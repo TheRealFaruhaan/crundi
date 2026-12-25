@@ -1,9 +1,12 @@
-// The workbench's suite (F80, F77, F64, F83): the "+" menu and its items,
-// add-pane, Fit to screen and Layout, moving a pane by its head (swap, onto
-// an empty leaf, a pinned one refused), renaming a chat by its title, a
-// narrow chat head's "…" menu, a chat head's tags, full screen over the
-// whole window, the double-click on an empty pane, the launcher's last-used
-// mark. Run as test/lib.mjs's header says (a FRESH stub server each run).
+// The workbench's suite (F80, F77, F64, F83; redesign-8 N2): the "+" menu
+// and its items, add-pane, Share the width out again and Layout, moving a
+// pane by its head (swap, a pinned one refused, the ghost drawn and not the
+// bodies), renaming a chat by its title, the header's kind word, folds and
+// "…" in the web's order, "Sure?", Move left and right, full screen over the
+// whole window and the order Esc leaves it in, the double-click on an empty
+// pane, the launcher's last-used mark, and a still workbench of five panels
+// drawing nothing. Run as test/lib.mjs's header says (a FRESH stub server
+// each run).
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,11 +20,14 @@ const keyAt = (s, id) => s.leaves?.find((l) => l.id === id)?.key;
 await T.until('a fresh project shows the New terminal launcher', (s) => s.panes?.length === 1 && s.panes[0].startsWith('pend:'), 10000);
 
 // ─── The "+" menu (F77) ───
-const PLUS = { x: 379, y: 64 };
+// (Found by its label, "Add to workbench": the project bar is the shell's.)
+const plusAt = async () => { const f = await T.ui('find', 'Add to workbench'); return f?.ok ? { x: f.x + f.w / 2, y: f.y + f.h / 2, bottom: f.y + f.h, left: f.x } : { x: 379, y: 64, bottom: 78, left: 365 }; };
+let PLUS = await plusAt();
 await T.mouse('click', PLUS.x, PLUS.y);
 const m0 = await T.until('the project bar\'s "+" opens the menu', (s) => s.addMenu?.open, 5000);
-t.check('the menu has the web\'s items, Panel among them (F64)', JSON.stringify(m0?.addMenu.items.map((i) => i.label)) === JSON.stringify(['Terminal', 'Files', 'Git', 'Kanban', 'Notes', 'Mindmap', 'Media', 'Factory', 'Panel', 'Fit to screen', 'Layout']), m0?.addMenu.items);
-t.check('it sits 4px under the "+"', m0 && Math.abs(m0.addMenu.y - 82) <= 2 && Math.abs(m0.addMenu.x - (PLUS.x - 14)) <= 16, m0?.addMenu);
+t.check('the menu has the web\'s items, Panel among them (F64)', JSON.stringify(m0?.addMenu.items.map((i) => i.label)) === JSON.stringify(['Terminal', 'Files', 'Git', 'Kanban', 'Notes', 'Mindmap', 'Media', 'Factory', 'Widget', 'Share the width out again', 'Layout']), m0?.addMenu.items);
+// (The "+" is 28 square about its centre.)
+t.check('it sits 4px under the "+", level with its left edge', m0 && Math.abs(m0.addMenu.y - (PLUS.y + 14 + 4)) <= 1.5 && Math.abs(m0.addMenu.x - (PLUS.x - 14)) <= 1.5, { menu: m0?.addMenu && { x: m0.addMenu.x, y: m0.addMenu.y }, plus: PLUS });
 await snap('add-menu');
 const lay = m0.addMenu.items.find((i) => i.id === 'layout');
 await T.mouse('move', lay.x + 20, lay.y + lay.h / 2);
@@ -60,31 +66,65 @@ for (const k of s.panes.filter((k) => k.startsWith('panel:'))) { await T.ui('pan
 await T.ui('new-chat');
 s = await T.until('a chat pane', (s) => s.chat && s.panes?.includes(`live:${s.chat}`), 30000);
 const chat = `live:${s.chat}`;
-await T.until('the chat head carries the "chat" tag (F80)', (s) => s.headProps?.[chat]?.tags?.includes('chat'), 5000);
+await T.until('the chat\'s header names its kind "Chat" (redesign-2 3.6)', (s) => s.headProps?.[chat]?.kind === 'Chat', 5000);
 await T.ui('add-pane', 'layout:cols2');
 await T.ui('add-pane', 'fit');
 s = await T.until('the chat and a launcher side by side', (s) => s.leaves?.filter((l) => l.key).length >= 2, 5000);
 await snap('chat-head-wide');
+{
+  const hp = s.headProps[chat], ids = hp.more.map((r) => r.id), w = hp.rect.w;
+  // The web's folds for a chat: size, Pin and Full under 591, the kind under 531, the word under 496, Secrets under 439.
+  const want = { size: w < 591, controls: w < 591, kind: w < 531, word: w < 496, secrets: w < 439 };
+  t.check(`a chat ${Math.round(w)} wide folds as the web`, Object.entries(want).every(([k, v]) => hp.folds[k] === v), { w, folds: hp.folds });
+  // (Open in its own window: the PC's, before Rename; DS › Panels in their own window.)
+  const tail = ['split-right', 'split-down', 'move-left', 'move-right', 'own-window', 'rename'];
+  // (The chat's own rows follow, as the web's chatOwnRows: Scheduled messages after phase 2's items, then Put away.)
+  const panel = ids.filter((i) => !/^(own|top):/.test(i));
+  t.check('…its panel rows end with the web\'s in order: Split right, Split down, Move left, Move right, (Open in its own window,) Rename', JSON.stringify(panel.slice(-6)) === JSON.stringify(tail) && (!want.controls || (ids.includes('pin') && ids.includes('full'))), ids);
+  t.check('…then the chat\'s own rows: Scheduled messages among them, Put away last', hp.more.some((r) => r.label === 'Scheduled messages') && hp.more[hp.more.length - 1].label === 'Put away', hp.more.map((r) => r.label));
+}
 
 // Rename: a click on the title, type, Enter.
 let cl = leafOf(s, chat);
-await T.mouse('click', cl.x + 52, cl.y + 14);
+await T.mouse('click', cl.x + 45, cl.y + 20);
 await T.until('a click on the chat\'s title opens the rename box', (s) => s.headProps?.[chat]?.renaming, 3000);
 await snap('rename-box');
 await T.key('Renamed chat');
 await T.key('Return');
 await T.until('Enter saves: the head shows the new title at once', (s) => !s.headProps?.[chat]?.renaming && s.heads?.[chat] === 'Renamed chat', 3000);
+await T.until('…with the pencil after it: "You named this" (the web\'s tbyMarked)', (s) => s.headProps?.[chat]?.mark === true, 5000);
 await t.sleep(800);
 const list = await T.api.http('GET', '/api/ui-sessions');
 const onServer = JSON.stringify(list.body || '').includes('Renamed chat');
 t.check('the server got the rename (POST /api/ui-sessions/:id/rename)', onServer, list.body);
 // Escape cancels.
 s = await T.state(); cl = leafOf(s, chat);
-await T.mouse('click', cl.x + 52, cl.y + 14);
+await T.mouse('click', cl.x + 45, cl.y + 20);
 await T.until('the box again', (s) => s.headProps?.[chat]?.renaming, 3000);
 await T.key('Nope');
 await T.key('Escape');
 await T.until('Escape puts the title back', (s) => !s.headProps?.[chat]?.renaming && s.heads?.[chat] === 'Renamed chat', 3000);
+
+// ─── "Sure?": a chat's × asks once, and lets go after 3 s ───
+{
+  s = await T.state(); const r = s.headProps[chat].rect;
+  await T.mouse('click', r.x + r.w - 4 - 14, r.y + 20);
+  await T.until('a chat\'s × turns into "Sure?"', (s) => s.headProps?.[chat]?.armed && leafOf(s, chat)?.armed, 3000);
+  await snap('sure');
+  await T.until('…and goes back after 3 s, the chat still open', (s) => !s.headProps?.[chat]?.armed && s.panes.includes(chat), 5000);
+}
+// ─── Move left and right ("…", the web's wbMovePane) ───
+{
+  s = await T.state();
+  const other = s.leaves.find((l) => l.key && l.key !== chat), before = leafOf(s, chat);
+  const dir = before.x < other.x ? 'right' : 'left';
+  const hp = s.headProps[chat];
+  t.check(`…Move ${dir === 'right' ? 'left' : 'right'} is off at the end of the row`, hp.more.find((r) => r.id === (dir === 'right' ? 'move-left' : 'move-right'))?.off === true, hp.more);
+  await T.ui('pane-move', chat, dir);
+  await T.until(`Move ${dir} swaps the chat with its neighbour`, (s) => keyAt(s, other.id) === chat && keyAt(s, before.id) === other.key, 3000);
+  await T.ui('pane-move', chat, dir === 'right' ? 'left' : 'right');
+  await T.until('…and back', (s) => keyAt(s, before.id) === chat, 3000);
+}
 
 // ─── Moving a pane (F80): swap by a real drag on the head ───
 s = await T.state();
@@ -104,6 +144,11 @@ await snap('drag-mid');
 await T.mouse('up', b.x + b.w / 2, a.y + 12 + 240);
 const r1 = (await T.state()).renders || {};
 t.check('moving a pane redrew no head (only the card and the layout views)', (r1.head || 0) - (r0.head || 0) <= 2, { head: [r0.head, r1.head], workbench: [r0.workbench, r1.workbench] });
+{
+  // (Counted mid-drag: the drop then lays the two panes out again.)
+  const rm = mid.renders || {};
+  t.check('…a drag draws the ghost, not the panels\' bodies', (r1['drag-card'] || 0) > (r0['drag-card'] || 0) && (rm['pane-body'] || 0) === (r0['pane-body'] || 0), { card: [r0['drag-card'], rm['drag-card'], r1['drag-card']], body: [r0['pane-body'], rm['pane-body']] });
+}
 s = await T.until('the drop swaps the two panes', (s) => keyAt(s, a.id) === bKey && keyAt(s, b.id) === chat, 3000);
 // Back with the driver's drag (one go, as a hand fast).
 s = await T.state();
@@ -128,67 +173,105 @@ await T.mouse('dblclick', empty.x + empty.w / 2, empty.y + 20);
 s = await T.until('a double-click on an empty pane fills its split', (s) => (s.leaves.find((l) => l.id === empty.id)?.w || 0) > empty.w + 50, 3000);
 await snap('empty-maximised');
 
-// ─── The narrow head's "…" menu (F80) ───
+// ─── The divider's double click shares two panes evenly; a pane header's fills its split (read until round 13) ───
+// (Here, in the split layout: the empty pane, maximised, and the pane it was split from beside it. Put back as it was after.)
+{
+  let s = await T.state();
+  const e = s.leaves.find((l) => l.id === empty.id);
+  const nb = s.leaves.find((l) => l.key === bKey);
+  const beside = !!e && !!nb && Math.abs(nb.y - e.y) < 2 && nb.x < e.x && e.x - (nb.x + nb.w) < 16;
+  t.check('the empty pane and the pane it was split from, side by side', beside, s.leaves);
+  if (beside) {
+    await T.mouse('dblclick', nb.x + nb.w + (e.x - (nb.x + nb.w)) / 2, e.y + Math.min(e.h, nb.h) / 2);
+    s = await T.until('a double click on the divider between them shares the two out evenly', (s) => { const a = s.leaves.find((x) => x.id === e.id), b = s.leaves.find((x) => x.id === nb.id); return a && b && Math.abs(a.w - b.w) <= 3; }, 3000);
+    const even = s && s.leaves.find((x) => x.id === nb.id);
+    if (even) {
+      // (Right of its title, clear of its buttons: a press on the title renames.)
+      await T.mouse('dblclick', even.x + even.w * 0.6, even.y + 14);
+      s = await T.until('a double click on a pane\'s header fills its split', (s) => (s.leaves.find((l) => l.id === nb.id)?.w || 0) > even.w + 50, 3000);
+      await snap('header-maximised');
+    }
+    const e2 = (await T.state()).leaves.find((l) => l.id === empty.id);
+    if (e2) await T.mouse('dblclick', e2.x + e2.w / 2, e2.y + 20);
+    await T.until('…put back: the empty pane fills its split again', (s) => (s.leaves.find((l) => l.id === empty.id)?.w || 0) > (e2?.w || 0) + 50, 3000);
+  }
+}
+
+// ─── A narrow chat folds as the web, its "…" in the web's order (F80, N2) ───
 s = await T.until('the chat pane is narrow', (s) => leafOf(s, chat)?.narrow, 5000);
 cl = leafOf(s, chat);
-t.check('narrow: its tools are folded (no A- in the head)', true);
-// "…": right of full screen, left of ×: × 28 wide, 4 from the edge.
-const moreX = cl.x + cl.w - 1 - 4 - 28 - 4 - 12;
-await T.mouse('click', moreX, cl.y + 13);
+{
+  const hp = s.headProps[chat], ids = hp.more.map((r) => r.id);
+  t.check('under 439 a chat folds its kind, its word, its size, Pin, Full screen and Secrets', ['kind', 'word', 'size', 'controls', 'secrets'].every((k) => hp.folds[k]) && hp.kind == null && hp.state === '', hp);
+  const want = ['fold-size', 'pin', 'full', 'split-right', 'split-down', 'move-left', 'move-right', 'rename'];
+  // The chat's own rows (the web's chatOwnRows): Enter sends where the bar folded its hint, Scheduled messages.
+  const labels = hp.more.map((r) => r.label);
+  t.check('…"…" has Enter sends (the bar folded it) and Scheduled messages', labels.includes('Enter sends') && labels.includes('Scheduled messages'), labels);
+  t.check('…"…" holds what folded first (not the kind\'s word, as the web), then the web\'s rows', JSON.stringify(ids.filter((i) => want.includes(i))) === JSON.stringify(want.filter((i) => i !== 'fold-size' || ids.includes('fold-size'))) && !ids.includes('info-kind'), ids);
+}
+// "…": left of × (Pin and Full screen folded): × 28 wide, 4 from the edge, 2 between.
+const headR = () => s.headProps[chat].rect;
+const moreX = headR().x + headR().w - 4 - 28 - 2 - 14, moreY = headR().y + 20;
+await T.mouse('click', moreX, moreY);
 await T.until('"…" opens the folded tools', (s) => s.headProps?.[chat]?.menu, 3000);
 await snap('narrow-more-menu');
-await T.mouse('click', moreX, cl.y + 13);
+await T.mouse('click', moreX, moreY);
 await T.until('"…" again closes them', (s) => !s.headProps?.[chat]?.menu, 3000);
-await T.mouse('click', moreX, cl.y + 13);
+await t.sleep(400);
+await T.mouse('click', moreX, moreY);
 await T.until('open again', (s) => s.headProps?.[chat]?.menu, 3000);
 await T.mouse('click', cl.x + 40, cl.y + 300);
 await T.until('a press outside closes them', (s) => !s.headProps?.[chat]?.menu, 3000);
 // A very long title never pushes the head's right side out (the owner's
 // "Factory: Replace Electron…" chat): the title takes what is left, elided;
-// the WORKING badge and the buttons keep their size, inside the pane.
+// the buttons keep their size, inside the pane.
 {
   const long = 'Factory: Replace Electron with the native client, and everything the owner uses, carried over without anything lost';
   const id = chat.slice('live:'.length);
   await T.api.http('POST', `/api/ui-sessions/${id}/rename`, { title: long });
   await T.until('a very long title in a narrow pane', (s) => s.heads?.[chat] === long && leafOf(s, chat)?.narrow, 8000);
   await T.ui('composer-event', JSON.stringify({ type: 'state', state: 'working' }));
-  s = await T.until('…working: the WORKING badge drawn', (s) => s.headProps?.[chat]?.rects?.badge, 5000);
+  s = await T.until('…working: its dot, the word folded', (s) => s.headProps?.[chat]?.state === '', 5000);
   cl = leafOf(s, chat);
-  const r = s.headProps[chat].rects;
-  const right = (b) => b.x + b.w;
-  t.check('…the buttons stay inside the pane', right(r.tools) <= cl.x + cl.w + 0.5 && r.tools.w >= 28 + 24 + 24, { r, cl });
-  t.check('…the badge whole, left of the buttons', r.badge.w >= 40 && right(r.badge) <= r.tools.x + 0.5, r);
-  t.check('…the title elided in the room left, before the badge', right(r.title) <= r.badge.x + 0.5 && r.title.w < cl.w / 2, { r, cl });
+  t.check('…the header stays inside the pane (its 1px edge each side)', Math.abs(headR().w - (cl.w - 2)) < 1, { head: headR(), cl });
   await snap('long-title-narrow');
   await T.ui('composer-event', JSON.stringify({ type: 'state', state: 'idle' }));
 }
-// A head button's tooltip after a click (F213): it stays away while the
-// pointer rests there, and comes back once the pointer has left and returned
-// (as a browser's title; w::tip).
-{
-  const tipOf = async (x, y) => { await T.mouse('move', x, y); await T.mouse('move', x + 1, y); await t.sleep(1300); return (await T.state()).workspace?.tip || {}; };
-  let tip = await tipOf(moreX, cl.y + 13);
-  const text = tip.text;
-  t.check('resting on a head button shows its tooltip', !!text && tip.shown && tip.ago < 1200, tip);
-  await T.mouse('click', moreX + 1, cl.y + 13);
-  await T.until('…a click opens its menu', (s) => s.headProps?.[chat]?.menu, 3000);
-  tip = await tipOf(moreX + 2, cl.y + 13);
-  t.check('after a click on a head button its tooltip stays away while the pointer rests there (F213)', tip.text === text && !tip.shown, tip);
-  await T.mouse('click', cl.x + 40, cl.y + 300);
-  await T.until('…its menu closed', (s) => !s.headProps?.[chat]?.menu, 3000);
-  await t.sleep(200);
-  tip = await tipOf(moreX, cl.y + 13);
-  t.check('…and comes back once the pointer left and returned', tip.text === text && tip.shown && tip.ago < 1200, tip);
-  await T.mouse('move', cl.x + 40, cl.y + 300);
-}
+// A head button's tooltip after a click (F213): the header's buttons are the
+// design system's icon buttons, whose tooltip is the kit's managed one: a
+// press keeps it away until the pointer leaves (gpui-component tooltip.rs,
+// its own tests); w::tip's readout does not see it, so nothing to read here.
 
-// ─── Full screen over the whole window (F80) ───
+// ─── Full screen over the whole window (F80, N2) ───
 await T.ui('pane-full', chat);
 await T.until('full screen', (s) => s.full === chat, 3000);
 await t.sleep(300);
+s = await T.state();
+{
+  const hp = s.headProps[chat];
+  t.check('…its "…" or button says "Leave full screen", no × drawn', hp.more.every((r) => r.id !== 'full' || r.label === 'Leave full screen') && !hp.folds.controls, hp);
+}
 await snap('full-screen');
+// Esc leaves it only when nothing else used it: a menu first, then a rename.
+await T.ui('pane-menu', chat);
+await T.until('(the "…" menu open in full screen)', (s) => s.headProps?.[chat]?.menu, 3000);
+await T.key('Escape');
+s = await T.until('Esc closes the menu, still full screen', (s) => !s.headProps?.[chat]?.menu, 3000);
+await t.sleep(200);
+t.check('…still full screen', (await T.state()).full === chat);
+s = await T.state();
+await T.mouse('click', headR().x + 45, headR().y + 20);
+await T.until('(the rename box in full screen)', (s) => s.headProps?.[chat]?.renaming, 3000);
+await T.key('Escape');
+await T.until('Esc puts the title back, still full screen', (s) => !s.headProps?.[chat]?.renaming, 3000);
+await t.sleep(200);
+t.check('…still full screen', (await T.state()).full === chat);
+await T.key('Escape');
+await T.until('then Esc leaves full screen', (s) => !s.full, 3000);
 await T.ui('pane-full', chat);
-await T.until('and back', (s) => !s.full, 3000);
+await T.until('(full again)', (s) => s.full === chat, 3000);
+await T.ui('pane-full', chat);
+await T.until('and the button leaves it', (s) => !s.full, 3000);
 
 // ─── The launcher's last-used mark (F80) ───
 writeFileSync(join(T.configDir, 'launch-modes.json'), JSON.stringify({ demo: 'normal' }));
@@ -203,10 +286,24 @@ await snap('launcher-last-used');
 // its head too (src/webapp-html.js:8388, 16998): four columns at 1400 px are
 // wider than the grid, and a pane held in its 60 px edge band scrolls it.
 await T.d.send({ cmd: 'resize', w: 1400, h: 860 });
+// (The grid as wide as these scenes were written for, 1160: the window
+// narrower by what a rail saves on the sidebar.)
+{
+  await t.sleep(400);
+  const gw = (await T.state()).grid?.w || 1160;
+  if (gw > 1170) { await T.d.send({ cmd: 'resize', w: Math.round(1400 - (gw - 1160)), h: 860 }); await t.sleep(400); }
+}
 await T.ui('add-pane', 'layout:cols3');
 s = await T.state();
-await T.ui('pane-split', s.leaves.find((l) => l.key).key, 'right');
-s = await T.until('four columns, wider than the grid', (s) => s.leaves.length >= 4 && s.grid?.max > 100, 5000);
+// (Columns until the strip is wider than the grid: four with the sidebar, more beside the rail.)
+for (let i = 0; i < 4 && !(s.grid?.max > 100); i++) {
+  const n = s.leaves.length;
+  // (The first pane's: the new column opens near the strip's start, which stays in view.)
+  await T.ui('pane-split', s.leaves.find((l) => l.key).key, 'right');
+  s = await T.until('(a column more)', (s) => s.leaves.length > n, 5000);
+  await t.sleep(300); s = await T.state();
+}
+s = await T.until('four columns or more, wider than the grid', (s) => s.leaves.length >= 4 && s.grid?.max > 100, 5000);
 let g = s.grid;
 // The chat to the third column (its head dropped on the launcher there: they
 // swap), where it stays wholly in view while the grid scrolls (F213 below).
@@ -278,11 +375,13 @@ await T.until('let go, the move ends', (s) => !s.drag, 3000);
   }
   // (The last move took a column: four again, wider than the grid.)
   s = await T.state();
-  if (!(s.grid?.max > 100)) {
+  for (let i = 0; i < 4 && !(s.grid?.max > 100); i++) {
     const n = s.leaves.length;
     await T.ui('pane-split', s.leaves.filter((l) => l.key).sort((p, q) => q.x - p.x)[0].key, 'right');
-    s = await T.until('(four columns again)', (s) => s.leaves.length > n && s.grid?.max > 100, 5000);
+    s = await T.until('(a column more)', (s) => s.leaves.length > n, 5000);
+    await t.sleep(300); s = await T.state();
   }
+  t.check('(wider than the grid again)', s.grid?.max > 100, s.grid);
   await t.sleep(300);
   s = await T.state();
   // (A new column is scrolled into view (T7): the strip back at its start
@@ -362,13 +461,26 @@ await T.until('let go, the move ends', (s) => !s.drag, 3000);
   // A new pane (the "+" menu's Terminal) opens at the strip's right and comes wholly into view.
   for (let i = 0; i < 40 && (await scrollOf()) > 0.5; i++) await T.mouse('wheel', at[0], at[1], { dx: 200 });
   const before = new Set((await T.state()).leaves.map((l) => l.key).filter(Boolean));
+  PLUS = await plusAt();
   await T.mouse('click', PLUS.x, PLUS.y);
   const mt = await T.until('(the "+" menu)', (s) => s.addMenu?.open, 3000);
   const term = mt.addMenu.items.find((i) => i.label === 'Terminal');
   await T.mouse('click', term.x + 20, term.y + term.h / 2);
   s = await T.until('T7: a new pane comes wholly into view in the strip', (s) => { const l = s.leaves.find((x) => x.key && !before.has(x.key)); return l && l.x >= s.grid.x - 1 && l.x + l.w <= s.grid.x + s.grid.w + 1; }, 5000);
-  { const st = await T.state(); console.log('  T7 new pane:', JSON.stringify({ grid: st.grid, leaves: st.leaves.map((l) => [l.id, l.key, Math.round(l.x), Math.round(l.w)]) })); }
   await snap('t7-strip-scrollbar');
+  // The drawer opened narrows the strip: its scroll stays where it stands (the
+  // web's #term-grid), the focused pane at the right is not pulled into view,
+  // so the first pane does not slide off to the left.
+  for (let i = 0; i < 40 && (await scrollOf()) > 0.5; i++) await T.mouse('wheel', at[0], at[1], { dx: 200 });
+  const w0 = (await T.state()).grid.w;
+  await T.ui('desktop:drawer', 'true');
+  s = await T.until('(the drawer open, the strip narrower)', (s) => s.areas?.desktop?.drawer?.open && s.grid.w < w0 - 100, 8000);
+  await t.sleep(400);
+  s = await T.state();
+  const first = s.leaves.filter((l) => l.key).sort((a, b) => a.x - b.x)[0];
+  t.check('the drawer opened: the strip keeps its scroll, the first pane in place', s.grid.scroll < 0.5 && first && Math.abs(first.x - (s.grid.x + 6)) <= 1.5, { scroll: s.grid.scroll, grid: s.grid, first: first && [first.key, first.x] });
+  await T.ui('desktop:drawer', 'false');
+  await T.until('(the drawer closed)', (s) => !s.areas?.desktop?.drawer?.open && s.grid.w >= w0 - 1, 8000);
 }
 // ─── Kinetic scrolling: a touchpad's scroll glides on, a wheel's does not ───
 // (vendor/gpui patch (f): the one scroll path every list and pane uses.)
@@ -414,5 +526,25 @@ await T.until('let go, the move ends', (s) => !s.drag, 3000);
 }
 await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
 
-// (No idle check here: the launcher on screen animates UI Mode, by the owner's call.)
+// ─── Idle: a still workbench of five panels draws nothing (rule 2) ───
+{
+  await T.ui('add-pane', 'layout:cols3');
+  for (const k of ['files', 'git', 'kanban', 'notes']) await T.ui('add-pane', k);
+  await T.ui('add-pane', 'fit');
+  s = await T.until('five panels and more on the workbench', (s) => s.panes?.length >= 5, 8000);
+  // (Nothing holds the keys: a press on the sidebar's empty foot; the
+  // toasts cleared, whose fade-out is an animation that ends.)
+  await T.mouse('click', 5, 850);
+  await T.ui('toasts-clear');
+  const quiet = await T.settle(1500, 15000);
+  console.log(`  settled before the idle check: ${quiet}`);
+  const r0 = (await T.state()).renders || {}, f0 = T.frames.mark(), w0 = await T.windows();
+  await t.sleep(3000);
+  const r1 = (await T.state()).renders || {}, frames = T.frames.since(f0).frames, w1 = await T.windows();
+  const d = Object.fromEntries(Object.keys(r1).map((k) => [k, (r1[k] || 0) - (r0[k] || 0)]).filter(([, v]) => v));
+  t.check(`a still workbench of ${s.panes.length} panels moves no counter in 3 s, and draws no frame`, Object.keys(d).length === 0 && frames === 0, { d, frames, panes: s.panes });
+  // The driver's windows (windows spec 3.10): the main one, first, by name; its frames stand still.
+  t.check('the driver lists the main window, first, its frames standing still while idle', w0.length === 1 && w0[0].id === 'main' && w0[0].main && w0[0].draws > 0 && w1[0]?.draws === w0[0].draws, { w0, w1 });
+  await snap('five-panels');
+}
 await T.end();

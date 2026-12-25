@@ -1,0 +1,52 @@
+{
+  "$comment": "A sample of \"card\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "card",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Card",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "state": {"more":false},
+    "view": {
+      "type": "grid",
+      "columns": {"wide":3,"medium":2,"narrow":2},
+      "gap": 12,
+      "children": [
+        {
+          "type": "card",
+          "header": {
+            "title": "With header",
+            "meta": "3 of 4",
+            "icon": "server",
+            "actions": [
+              {
+                "type": "button",
+                "label": "More",
+                "icon": "more",
+                "variant": "ghost",
+                "size": "sm",
+                "action": {"kind":"toggle","key":"state.more"}
+              }
+            ]
+          },
+          "body": [{"type":"text","text":"Body"}],
+          "footer": [
+            {
+              "type": "row",
+              "justify": "end",
+              "children": [{"type":"button","label":"Open","size":"sm","action":{"kind":"link","url":"https://example.com"}}]
+            }
+          ]
+        },
+        {"type":"card","density":"compact","children":[{"type":"text","text":"Compact, children as the body"}]},
+        {
+          "type": "card",
+          "clickable": true,
+          "action": {"kind":"emit","name":"picked","payload":{"card":"third"}},
+          "body": [{"type":"heading","text":"Clickable","level":"md"},{"type":"text","text":"Hover --bg3","tone":"muted"}]
+        }
+      ]
+    }
+  },
+  "data": {}
+}

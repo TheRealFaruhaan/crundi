@@ -1,0 +1,461 @@
+/* Crundi Factory screens (docs/build/redesign-7a.md, 3.2 to 3.8): the factories list, the start form, triggers,
+   cleanup, the workbench Factory panel and the run view's chat column. fac- classes, built on the design system's
+   tokens and shared components (ds.css). The flow (editor, canvas, run detail) is the bundle's own (ff-).
+   Every rule here reads only the new names; none reads an old alias. */
+
+/* ─── The factory's cards (app/vendor/crundi-factory-cards.js) ─────────── */
+/* What a run waits on the person for, in the Director's chat band, the Factory panel and the compact chat page:
+   the permission card (ds-card--edge2), the Ask me card (the chat's question card, cc-q), and a one-line ds-alert for
+   the rest (a secret's PIN, a limit, a crash, the finished run, a PC away). 8 apart. */
+
+.fac-cards { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.fac-cards[hidden] { display: none; }
+
+.fac-perm { min-width: 0; }
+.fac-perm__h { display: flex; align-items: flex-start; gap: var(--s-2); min-width: 0; }
+.fac-perm__ic { width: 14px; height: 14px; margin-top: 3px; color: var(--warn); }
+.fac-perm__t {
+  flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--t1);
+  font: 500 13px/1.5 var(--sans); text-align: left; overflow-wrap: anywhere;
+}
+.fac-perm__t:is(button) { cursor: pointer; border-radius: 4px; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; text-underline-offset: 3px; }
+@media (hover: hover) { .fac-perm__t:is(button):hover { text-decoration: underline; } }
+.fac-perm__t:is(button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fac-perm__cmd {
+  box-sizing: border-box; display: block; max-width: 100%; margin: var(--s-2) 0 0; padding: var(--s-2) var(--s-3); overflow-x: auto;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); color: var(--t1);
+  font: 400 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.fac-perm__what { margin: var(--s-1) 0 0; font-size: 12.5px; line-height: 1.5; color: var(--t1); overflow-wrap: anywhere; }
+.fac-perm__why { margin: var(--s-2) 0 0; font-size: 12px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.fac-perm__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }
+
+.fac-ask__ic { width: 12px; height: 12px; color: var(--t3); }
+
+.fac-wait .fac-wait__t { color: var(--t1); }
+.fac-wait .fac-wait__sub { color: var(--t2); }
+.fac-wait--finish { background: var(--bg2); }
+.fac-wait--finish > .ds-alert__ic { color: var(--ok); }
+.fac-wait--secret, .fac-wait--cap, .fac-wait--pc-away { background: var(--warn-dim); }
+.fac-wait--secret > .ds-alert__ic, .fac-wait--cap > .ds-alert__ic, .fac-wait--pc-away > .ds-alert__ic { color: var(--warn); }
+
+/* An answer the server took: the card stays, still, until the next data takes it away. */
+.fac-cards .is-answered { opacity: .55; }
+.fac-card__alert { margin-top: var(--s-2); }
+.fac-bt { white-space: nowrap; }
+
+/* ═══ Bench (crundi-factory-bench.js) ═══ */
+/* The project's Factory panel (3.6, 3.7) and the run screen's Director column (3.4.4, 3.4.5). The panel's header is
+   the workbench's ds-ph; what it adds there (the run's name, Tree | Canvas, Open in Factories) folds by the header's
+   own width (P - 19, as ds.css's panel header says): under 564 Open in Factories, Pin and Full screen go into the
+   "…", under 504 the timer (the dot stays) and the word "Factory" go, under 447 Tree | Canvas keeps its icons, under 370 the name
+   truncates. Nothing here moves while the screen is still: the live dot is the shared one, on working rows only. */
+.fac-ph-run { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.5; color: var(--t3); }
+/* A run's name and its short id on one line: the name gives way with an ellipsis, the id is always whole. */
+.fac-ph-run, .fac-dchat__run, .fac-run__ph > .ds-ph__title { display: flex; align-items: baseline; min-width: 0; }
+.fac-idn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-idk { flex: none; white-space: pre; }
+.ds-ph > .ds-ph__title.fac-ph-word { flex: none; }
+.fac-ph-seg { flex: none; }
+.fac-ph-seg > .ds-seg__item { height: 24px; padding: 0 var(--s-2); font-size: 12px; }
+@container ds-ph (max-width: 545px) {
+  .fac-ph-open { display: none; }
+}
+@container ds-ph (max-width: 545px) {
+  .ds-ph:has(.fac-ph-seg) .pane-pin, .ds-ph:has(.fac-ph-seg) .term-full { display: none; }
+}
+@container ds-ph (max-width: 485px) {
+  .ds-ph:has(.fac-ph-seg) > .ds-ph__state > .ds-mono { display: none; }
+  /* The word "Factory" is whole or not there: it goes here, before the run's name is cut to a few letters (F88). */
+  .ds-ph:has(.fac-ph-run) > .fac-ph-word { display: none; }
+}
+@container ds-ph (max-width: 428px) {
+  .fac-ph-seg__t { display: none; }
+  .fac-ph-seg > .ds-seg__item > .ds-seg__ic { margin-right: 0; }
+}
+@container ds-ph (max-width: 351px) {
+  .fac-ph-run { flex-shrink: 1; }
+}
+
+/* The panel: a body that scrolls, the foot under it, the dock on the phone. */
+.fac-bench { box-sizing: border-box; min-height: 0; color: var(--t1); }
+.fac-bench--live { display: flex; flex-direction: column; height: 100%; }
+.fac-bench__body { box-sizing: border-box; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--s-3); }
+.fac-bench__body--canvas { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.fac-bench__canvas { position: relative; flex: 1 1 auto; min-height: 0; }
+.fac-bench__foot {
+  box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2); height: 40px; padding: 0 var(--s-3);
+  border-top: 1px solid var(--line); overflow: hidden;
+}
+.fac-bench__sp { flex: 1 1 auto; }
+.fac-none { display: none; }
+
+/* The Waiting for you card: rows 48 here (52 on the phone, ds.css). */
+.fac-wcard { margin-bottom: var(--s-3); }
+.fac-wcard .ds-card__row { min-height: 48px; }
+.fac-wcard .ds-card__rt > .ds-mono { font-size: 12.5px; }
+.fac-wcard__chev { width: 16px; height: 16px; color: var(--t3); }
+.fac-tiles { margin-bottom: var(--s-3); container: fac-tiles / inline-size; }
+/* A narrow panel: the time's limit goes under the time ("1:52:10" over "of 8:00:00"), never away (O4, as Android). */
+@container fac-tiles (max-width: 479px) { .fac-tiles > .ds-stat:first-child .ds-stat__of { display: block; margin-left: 0; } }
+.fac-sect__tools { display: inline-flex; align-items: center; gap: var(--s-05); }
+.fac-tree { border-top: 1px solid var(--line); }
+.fac-extra { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-3); }
+.fac-extra:empty { display: none; }
+.fac-findings[hidden] { display: none; }
+
+/* Canvas: the wait line over the flow's live view. */
+.fac-waitline {
+  box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2); width: 100%; min-height: 40px; margin: 0;
+  padding: var(--s-2) var(--s-3); border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--warn);
+  font: 500 13px/1.5 var(--sans); text-align: left; cursor: pointer;
+}
+.fac-waitline[hidden] { display: none; }
+.fac-waitline > .fac-waitline__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-waitline .ds-mono { font-size: 12px; }
+.fac-waitline__ring {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); border-radius: 50%;
+}
+.fac-waitline__ring > i { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+@media (hover: hover) { .fac-waitline:hover { background: var(--bg2); } }
+.fac-waitline.is-hover { background: var(--bg2); }
+.fac-waitline:focus-visible, .fac-waitline.is-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fac-err { margin: var(--s-3); }
+
+/* A person's transcript over the panel, with "‹ Tree" or "‹ Canvas". */
+.fac-over { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg1); }
+.fac-over__bar { box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2); height: 40px; padding: 0 var(--s-1) 0 var(--s-1); border-bottom: 1px solid var(--line); }
+.fac-over__t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.fac-over__frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: var(--bg1); }
+.fac-bench--live, .fac-run__canvas { position: relative; }
+
+/* The dock to the Director's chat: the phone's only. */
+.fac-dock {
+  box-sizing: border-box; display: none; align-items: center; flex: none; gap: var(--s-2); height: 52px; margin: 0 var(--s-2) var(--s-2);
+  padding: 0 var(--s-1) 0 var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--bg2);
+}
+.fac-dock__ic { width: 16px; height: 16px; flex: none; color: var(--warn); }
+.fac-dock__t { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.fac-dock__name { font-size: 13px; line-height: 1.4; font-weight: 500; color: var(--t1); }
+.fac-dock__line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.45; color: var(--t2); }
+.fac-dock[hidden] { display: none; }
+.fac-dock--on:not([hidden]) { display: flex; }
+@media (max-width: 640px) {
+  /* The phone (3.6, 3.4.5): the Waiting card, the tree and the dock; the figures, Tree | Canvas and the run's controls
+     are in the "…" sheet. */
+  .fac-bench__foot, .fac-tiles, .fac-sect, .fac-ph-seg { display: none; }
+  .fac-wcard .ds-card__rs { white-space: normal; }
+  .fac-bench .fac-dock:not([hidden]) { display: flex; }
+  .fac-wcard .ds-card__row { min-height: 52px; }
+  .fac-wcard .ds-card__head, .fac-wcard .ds-card__rt { font-size: 14px; }
+  .fac-wcard .ds-card__rs { font-size: 13px; }
+}
+
+/* Nothing running (3.7). */
+.fac-idle { box-sizing: border-box; display: flex; flex-direction: column; padding: var(--s-3); }
+.fac-idle__lede { max-width: 46ch; margin: 0 0 var(--s-3); font-size: 12.5px; line-height: 1.55; color: var(--t2); }
+.fac-idle__start { width: 100%; justify-content: center; margin-bottom: var(--s-4); }
+.fac-idle__list { display: flex; flex-direction: column; margin-bottom: var(--s-4); }
+.fac-idle__list[hidden] { display: none; }
+.fac-idle__list > .ds-btn { align-self: flex-start; margin-top: var(--s-2); }
+.fac-idle__note { margin: 0 0 var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
+
+/* Pause's and Recover's popovers. */
+.fac-pause { width: 360px; }
+.fac-pause__body { padding: var(--s-1) var(--s-2) var(--s-2); }
+.fac-pause__body > .ds-area { width: 100%; box-sizing: border-box; }
+.fac-pause__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-1) var(--s-2) var(--s-2); }
+
+/* The run screen: the flow's live view | the Director's chat (420). */
+.fac-run { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; height: 100%; min-height: 0; color: var(--t1); }
+.fac-run__work { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) var(--fac-dchat-w, 420px); min-height: 0; }
+.fac-run__work--nochat { grid-template-columns: minmax(0, 1fr); }
+.fac-run__work--nochat > .fac-dchat { display: none; }
+/* The live view takes the chat into its own column (its chatSlot): one grid column from the first frame, the chat's
+   width carried in, and the chat (with its way back) not drawn until it is there (F205). */
+.fac-run__work--slot { grid-template-columns: minmax(0, 1fr); }
+.fac-run__work--slot > .fac-dchat, .fac-run__work--slot .fac-run__reopen { display: none; }
+.fac-run__work .ff-chatcol { width: var(--fac-dchat-w, 420px); }
+.fac-run__canvas { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.fac-run__flow { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.fac-run__reopen { position: absolute; top: var(--s-2); right: var(--s-2); z-index: 4; }
+.fac-run__reopen[hidden] { display: none; }
+.fac-dchat { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--bg1); }
+/* The column is the chat panel (3.4.4): the live chat header (the page's headHtmlDock), crown in --warn. Its left
+   edge drags the width, as the workbench's gutters do; pinned, it is locked. Full screen is the workbench's own. */
+.fac-dchat > .term-head > .ds-ph__ic { color: var(--warn); cursor: default; }
+/* Its title, "Director", is never cut. Its kind is the run and its id: kept at the column's 420 (a header under 502
+   drops its kind), its name cut with an ellipsis, gone under 360 as a narrow header's tools fold. */
+.fac-dchat > .ds-ph > .ds-ph__title { flex: none; }
+.fac-dchat > .ds-ph > .ds-ph__kind { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container ds-ph (max-width: 501px) { .fac-dchat > .ds-ph > .ds-ph__kind { display: block; } }
+@container ds-ph (max-width: 359px) { .fac-dchat > .ds-ph > .ds-ph__kind { display: none; } }
+.fac-dchat__grip { position: absolute; top: 0; bottom: 0; left: -4px; z-index: 3; width: 7px; cursor: col-resize; touch-action: none; }
+.fac-dchat__grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; }
+@media (hover: hover) { .fac-dchat__grip:hover::after { background: var(--accent); } }
+.fac-dchat.is-pinned > .fac-dchat__grip { cursor: not-allowed; }
+.fac-dchat.is-pinned > .fac-dchat__grip::after { background: transparent; }
+.fac-dchat.pane-full { position: fixed; inset: 0; z-index: 390; border-left: 0; background: var(--bg0); }
+.fac-dchat.pane-full > .fac-dchat__grip, .fac-dchat.pane-full .ds-ph__close { display: none; }
+.fac-dchat.pane-full > .fac-dchat__body { width: 100%; max-width: 820px; margin-inline: auto; }
+/* A container is the box of what is fixed inside it: none while the chat covers the screen. */
+.fac-tab:has(.fac-dchat.pane-full) { container-type: normal; }
+.fac-dchat__crown, .fac-dchat__crown > .ic { color: var(--warn); }
+.fac-dchat__body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.fac-dchat__none { margin: 0; padding: var(--s-4); font-size: 12.5px; color: var(--t3); }
+.fac-run__ph { height: 48px; }
+.fac-run__ph .ds-ph__title { font-size: 15px; }
+.fac-run__seg { flex: none; padding: var(--s-2) var(--s-3); }
+.fac-run__pbody { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.fac-run__tree { box-sizing: border-box; padding: var(--s-1) var(--s-3) var(--s-3); }
+.fac-run__pbody--canvas { overflow: hidden; }
+/* The change request's title after the run's name and id in the phone's header (WS-7). */
+/* The change request's title gives way first, then the name. */
+.fac-ph-task { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: var(--s-2); font-weight: 400; color: var(--t2); }
+.fac-sheet__info .ds-mono { color: var(--t1); }
+
+
+/* ═══ The Factories tab (crundi-factories.js; docs/build/redesign-7a.md 3.2 and 3.8) ═══
+   The bar (ds-bar), three framed panels on the desktop (400 | 1fr | 1fr; two under 1280), folding sections on the
+   phone, and the shared dialog for the start form, a trigger, Cleanup and the asks. Still between changes: no
+   animation of its own; the menus and sheets rise as every one does. */
+
+.fac-tab { container: fac-tab / inline-size; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg0); color: var(--t1); }
+.fac-tab__bar[hidden], .fac-tab__main[hidden], .fac-tab__full[hidden] { display: none; }
+.fac-tab__n { margin-left: var(--s-2); font-size: 12px; line-height: 1.5; color: var(--t3); }
+.fac-tab__main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.fac-tab__full { display: flex; flex: 1 1 auto; min-height: 0; }
+.fac-tab__host { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; height: 100%; }
+.fac-tab__loading { padding: var(--s-4); }
+.fac-sp { flex: 1 1 auto; }
+.fac-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* The three columns: each a framed panel whose body scrolls on its own. */
+.fac-cols { display: grid; grid-template-columns: 400px minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-2); flex: 1 1 auto; min-height: 0; padding: var(--s-2); }
+.fac-cols__stack { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; min-height: 0; }
+.fac-pn--runs { flex: 1.35 1 0; }
+.fac-pn--trig { flex: 1 1 0; }
+.fac-pn { min-height: 0; }
+.fac-pn .ds-ph__title { font-size: 13px; }
+.fac-pn__body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.fac-cols__start .fac-pn__body { padding: var(--s-4); }
+@container fac-tab (max-width: 1279px) {
+  .fac-cols { grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .fac-cols__start { grid-row: 1 / span 2; }
+  .fac-cols__stack { flex-direction: row; }
+  .fac-pn--runs, .fac-pn--trig { flex: 1 1 0; min-width: 0; }
+}
+
+/* ─── Start a factory ─── */
+.fac-start { display: flex; flex-direction: column; gap: var(--s-4); }
+.fac-lede { max-width: 46ch; margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--t2); }
+.fac-fld { display: flex; flex-direction: column; min-width: 0; }
+.fac-fld[hidden] { display: none; }
+.fac-fld__req { margin-left: 6px; font-size: 11px; color: var(--t3); }
+.fac-fld .fac-crown, .fac-fitem.is-sel .ds-lrow__lead.fac-crown { color: var(--warn); }
+.fac-fld--mono .ds-field__input, .fac-mono { font-family: var(--mono); font-size: 12px; }
+.fac-cr { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); }
+.fac-cr.is-drop { border-color: var(--line-2); background: var(--bg2); }
+.fac-cr__head { display: flex; flex-direction: column; gap: var(--s-05); }
+.fac-cr__t { margin: 0; color: var(--t1); font-weight: 500; }
+.fac-cr__hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--t3); }
+.fac-cr__secs { display: flex; flex-direction: column; gap: var(--s-3); }
+.fac-cr__secs:empty { display: none; }
+.fac-cr__att { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.fac-cr__att > .fac-cr__hint { flex-basis: 100%; }
+.fac-cr__chips { display: contents; }
+.fac-cr__chip { max-width: 220px; }
+.fac-cr__chipt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-opts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-2); }
+.fac-opt { position: relative; display: flex; flex-direction: column; gap: var(--s-05); min-width: 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.fac-opt__k { font-size: 12px; line-height: 1.5; color: var(--t3); }
+.fac-opt__v { display: flex; align-items: center; gap: var(--s-1); min-width: 0; font-size: 13px; line-height: 1.5; color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-opt--sel { width: 100%; margin: 0; background: none; font: 400 13px/1.5 var(--sans); text-align: left; cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { .fac-opt--sel:hover { background: var(--bg2); } }
+.fac-opt--sel.is-hover, .fac-opt--sel:active, .fac-opt--sel[aria-expanded="true"] { background: var(--bg2); }
+.fac-opt--sel:focus-visible, .fac-opt--sel.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fac-opt__chev { flex: none; width: 12px; height: 12px; color: var(--t3); pointer-events: none; }
+.fac-start__info { display: flex; flex-direction: column; gap: var(--s-2); }
+.fac-start__info:empty { display: none; }
+.fac-start__acts { display: flex; justify-content: flex-end; margin-bottom: calc(var(--s-2) * -1); }
+.fac-start__go { flex: none; width: 100%; }
+.fac-start__after { margin: 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: 12px; line-height: 1.6; color: var(--t3); }
+.fac-start__after:empty { display: none; }
+.fac-start__after .ds-mono { color: var(--t2); }
+
+/* A message in place: --warn or --bad on its dim, an icon, the words, an optional small button. */
+.fac-msg { display: flex; align-items: flex-start; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-ctl); font-size: 12.5px; line-height: 1.45; color: var(--t2); }
+.fac-msg--warn { background: var(--warn-dim); color: var(--t1); }
+.fac-msg--bad { background: var(--bad-dim); color: var(--t1); }
+.fac-msg__ic { flex: none; width: 14px; height: 14px; margin-top: var(--s-05); }
+.fac-msg--warn > .fac-msg__ic { color: var(--warn); }
+.fac-msg--bad > .fac-msg__ic { color: var(--bad); }
+.fac-msg__t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.fac-msg__act { flex: none; align-self: center; }
+.fac-msg:has(> .fac-msg__act) { align-items: center; }
+.fac-msg:has(> .fac-msg__act) > .fac-msg__ic { margin-top: 0; }
+.fac-note { margin: 0; padding: var(--s-2) var(--s-1); font-size: 12.5px; line-height: 1.6; color: var(--t2); }
+.fac-code { display: block; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); font: 12px/1.5 var(--mono); color: var(--t2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ─── Saved factories ─── */
+.fac-ltools { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-2); }
+.fac-ltools__f { flex: 1 1 auto; }
+.fac-flist { display: flex; flex-direction: column; padding: 0 var(--s-2) var(--s-2); }
+.fac-fitem { position: relative; border-radius: var(--r-ctl); }
+.fac-fitem.is-sel { background: var(--bg2); }
+.fac-fitem.is-sel::after { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--accent); }
+.fac-fitem.is-sel > .ds-lrow { background: none; }
+.fac-fitem__dot { margin-right: 6px; vertical-align: middle; }
+.fac-fitem__dot--none { display: none; }
+.fac-fx { padding: 0 var(--s-3) var(--s-3) 36px; }
+.fac-fx__desc { margin: 0 0 var(--s-2); font-size: 12.5px; line-height: 1.55; color: var(--t2); }
+.fac-fx__pills { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-bottom: var(--s-3); }
+.fac-fx__mark--ok > .ic { color: var(--ok); }
+.fac-fx__mark--warn { color: var(--warn); }
+.fac-fx__mark--warn > .ic { color: var(--warn); }
+.fac-fx__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.fac-lfoot { display: flex; align-items: center; flex: none; gap: var(--s-1); height: 40px; padding: 0 var(--s-3); border-top: 1px solid var(--line); font-size: 12px; color: var(--t3); }
+.fac-lfoot .ds-mono { color: var(--t2); }
+.fac-tpls { padding: var(--s-3) var(--s-2) var(--s-2); }
+.fac-tpls:empty { display: none; }
+.fac-tpls__body { display: flex; flex-direction: column; }
+.fac-tpls__body[hidden] { display: none; }
+.fac-tpl__rt { display: flex; align-items: center; grid-row: 1 / 3; }
+
+/* ─── Runs and triggers ─── */
+.fac-rlist { display: flex; flex-direction: column; padding: var(--s-1) var(--s-2) var(--s-2); }
+.fac-rrow .ds-lrow__rt { text-align: right; }
+/* Recent runs in a narrow panel (two columns, under 1280): when, how long and what it cost go under the row's two
+   lines, so the name, its id and the change's title have the row. */
+.fac-pn--runs > .fac-pn__body { container: fac-runs / inline-size; }
+@container fac-runs (max-width: 379px) {
+  .fac-rrow { grid-template-columns: 16px minmax(0, 1fr); padding-top: var(--s-2); padding-bottom: var(--s-2); }
+  .fac-rrow .ds-lrow__rt { grid-column: 2; grid-row: 3; flex-direction: row; justify-content: space-between; }
+}
+.fac-trow__dot { margin-right: 6px; vertical-align: middle; }
+.fac-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-2); }
+.fac-chip { cursor: pointer; font: inherit; font-size: 12px; -webkit-appearance: none; appearance: none; }
+.fac-chip[aria-pressed="true"] { background: var(--bg3); color: var(--t1); }
+@media (hover: hover) { .fac-chip:hover { background: var(--bg3); } }
+.fac-chip.is-hover { background: var(--bg3); }
+.fac-chip:focus-visible, .fac-chip.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fac-chip__n { margin-left: 6px; color: var(--t3); }
+.fac-pn--all { flex: 1 1 auto; margin: var(--s-2); }
+
+/* ─── The phone: the explanation, Start a factory, folding sections ─── */
+.fac-phone { display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-4); }
+.fac-phone__go { width: 100%; height: 44px; font-size: 15px; }
+.fac-pgrp { display: flex; flex-direction: column; }
+.fac-pgrp[hidden] { display: none; }
+.fac-pgrp__body { display: flex; flex-direction: column; }
+.fac-pgrp .ds-sect__r { font-size: 13px; color: var(--t3); }
+.fac-pgrp__body[hidden] { display: none; }
+.fac-pgrp__body > .fac-fld { margin: var(--s-2) 0; }
+.fac-pgrp__more { display: flex; }
+.fac-pgrp__more:empty { display: none; }
+.fac-pgrp__all { flex: 1 1 auto; }
+.fac-pgrp__add { align-self: flex-start; margin-top: var(--s-2); }
+.fac-sortb { height: var(--h-ctl); margin: 0; padding: 0 var(--s-1); border: 0; border-radius: var(--r-ctl); background: none; color: var(--t3); font: 400 13px/1.5 var(--sans); cursor: pointer; -webkit-appearance: none; appearance: none; }
+@media (hover: hover) { .fac-sortb:hover { color: var(--t1); } }
+.fac-sortb.is-hover { color: var(--t1); }
+.fac-sortb:focus-visible, .fac-sortb.is-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .fac-phone .fac-flist, .fac-phone .fac-rlist { padding: 0; }
+  .fac-phone .fac-fx { padding-left: var(--s-4); }
+  .fac-tpls { padding: var(--s-3) 0 0; }
+}
+
+/* ─── The shared dialog (the shell's dialog sheet): its head, a body that scrolls, the buttons at its foot ─── */
+.fac-dlg.ds-sheet:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+.fac-dlg__head { display: flex; align-items: center; flex: none; gap: var(--s-2); padding-right: var(--s-1); }
+.fac-dlg__t { flex: 1 1 auto; min-width: 0; font-weight: 500; color: var(--t1); }
+.fac-dlg__body { display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--s-4); min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 var(--s-3) var(--s-3); }
+.fac-dlg__foot { display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) var(--s-3) 0; border-top: 1px solid var(--line); }
+.fac-dlg__foot:empty { display: none; }
+.fac-ask .fac-dlg__foot { justify-content: flex-end; border-top: 0; }
+.fac-ask__body { margin: 0; }
+/* Wider than the shell's 400 dialog (its rule is two classes; these are three, and name no shell class, as the
+   compact chat page, which gets this file, holds its CSS to). */
+@media not all and (max-width: 640px) {
+  .ds-sheet.fac-dlg.fac-dlg { width: 560px; }
+  .ds-sheet.fac-dlg.fac-dlg--wide { width: 680px; }
+  .ds-sheet.fac-dlg.fac-ask, .ds-sheet.fac-dlg.fac-pin { width: 440px; }
+}
+@media (max-width: 640px) {
+  .fac-dlg--full.ds-sheet { top: 0; max-height: none; border-top: 0; border-radius: 0; }
+  .fac-opts { grid-template-columns: minmax(0, 1fr); }
+}
+.fac-pin__step:empty { display: none; }
+.fac-pin__sub { margin: 0; }
+.fac-pin__err { min-height: 18px; font-size: 12px; color: var(--bad); }
+
+/* ─── The trigger dialog: fields grouped under section heads ─── */
+.fac-grp { display: flex; flex-direction: column; gap: var(--s-3); }
+.fac-grp:empty { display: none; }
+.fac-grp > .ds-sect { margin-bottom: 0; }
+.fac-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-3); }
+.fac-row2[hidden] { display: none; }
+@media (max-width: 640px) { .fac-row2 { grid-template-columns: minmax(0, 1fr); } }
+.fac-kind { align-self: flex-start; }
+.fac-kindbox { display: flex; flex-direction: column; gap: var(--s-3); }
+.fac-kindbox:empty { display: none; }
+.fac-days { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.fac-day[aria-pressed="true"] { border-color: var(--t1); background: var(--t1); color: var(--bg0); }
+.fac-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: var(--h-ctl); font-size: 13px; color: var(--t1); }
+.fac-try { display: flex; flex-direction: column; }
+.fac-try__body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
+.fac-try__body[hidden] { display: none; }
+.fac-try__body > .fac-fld { align-self: stretch; }
+.fac-prev { display: flex; flex-direction: column; gap: var(--s-1); align-self: stretch; }
+.fac-prev:empty { display: none; }
+.fac-prev__t { font-size: 13px; font-weight: 500; color: var(--t1); }
+.fac-prev__l { font-size: 12px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.fac-prev__k { color: var(--t3); }
+.fac-hist { display: flex; flex-direction: column; gap: var(--s-1); }
+.fac-hist[hidden] { display: none; }
+.fac-hist__r { display: flex; gap: var(--s-2); font-size: 12.5px; line-height: 1.5; color: var(--t2); }
+.fac-hist__at { flex: none; font-size: 12px; color: var(--t3); }
+
+/* ─── Cleanup ─── */
+.fac-clean__auto { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.fac-clean__w { font-size: 12.5px; line-height: 1.5; color: var(--t2); }
+.fac-clean__days { width: 96px; }
+.fac-clean__list { display: flex; flex-direction: column; }
+.fac-clean__row.ds-check { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; column-gap: var(--s-3); padding: var(--s-2) var(--s-1); border-top: 1px solid var(--line); cursor: pointer; }
+.fac-clean__box { margin-top: var(--s-05); }
+.fac-clean__main { display: flex; flex-direction: column; gap: var(--s-05); min-width: 0; }
+.fac-clean__what { font-size: 13px; font-weight: 500; color: var(--t1); }
+.fac-clean__sub { font-size: 12px; line-height: 1.5; color: var(--t3); overflow-wrap: anywhere; }
+.fac-clean__warn { font-size: 12px; line-height: 1.5; color: var(--warn); }
+.fac-clean__rt { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-05); font-size: 12px; color: var(--t2); }
+
+/* ─── An employee's transcript over the page (today's overlay) ─── */
+.fac-chat { position: fixed; inset: 0; z-index: 900; display: flex; justify-content: flex-end; background: var(--scrim); }
+.fac-chat__box { width: min(560px, 100%); height: 100%; border-radius: 0; border-width: 0 0 0 1px; }
+.fac-chat__frame { flex: 1 1 auto; width: 100%; border: 0; background: var(--bg0); }
+
+/* ─── A run's wait (time, signal, check) ─── */
+.fac-waitc { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); }
+.fac-waitc__h { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.fac-waitc__ic { flex: none; width: 14px; height: 14px; color: var(--t3); }
+.fac-waitc__t { font-size: 13px; font-weight: 500; color: var(--t1); }
+.fac-waitc__w { min-width: 0; font-size: 12.5px; color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-waitc__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+/* UAT r1: the Factories tab (crundi-factories.js) */
+/* A dialog's foot: its hairline runs the sheet's full width (out over the sheet's own 8 of padding); the start
+   form's Clear form and Start a factory on one row, as Android's (Clear form at the left, the primary at the right). */
+.fac-dlg__foot { margin: 0 calc(var(--s-2) * -1); padding-left: calc(var(--s-3) + var(--s-2)); padding-right: calc(var(--s-3) + var(--s-2)); }
+.fac-dlg__foot .fac-start__go { width: auto; }
+.fac-dlg--start .fac-dlg__foot { flex-wrap: nowrap; }
+/* Recover's note on an older server, under its checkbox. */
+.fac-start__autonote { margin: calc(var(--s-3) * -1) 0 0; white-space: normal; }
+.fac-start__autonote[hidden] { display: none; }
+/* The phone's saved factories: a hairline between rows, as every phone list (ds-lrow's own rule meets only
+   rows that are siblings; these sit in their items). */
+@media (max-width: 640px) {
+  .fac-phone .fac-fitem { border-radius: 0; }
+  .fac-pgrp__body > .fac-msg { margin: var(--s-2) 0; }
+  .fac-phone .fac-flist > .fac-fitem + .fac-fitem { border-top: 1px solid var(--line); }
+}

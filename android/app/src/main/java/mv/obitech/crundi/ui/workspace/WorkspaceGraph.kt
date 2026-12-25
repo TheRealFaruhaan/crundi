@@ -7,10 +7,7 @@ import androidx.navigation.compose.composable
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.workspace.files.FileViewRoute
 import mv.obitech.crundi.ui.workspace.files.FilesRoute
-import mv.obitech.crundi.ui.workspace.git.CommitRoute
-import mv.obitech.crundi.ui.workspace.git.DiffRoute
 import mv.obitech.crundi.ui.workspace.git.GitRoute
-import mv.obitech.crundi.ui.workspace.git.HistoryRoute
 import mv.obitech.crundi.ui.workspace.media.MediaRoute
 import mv.obitech.crundi.ui.workspace.media.MediaViewRoute
 import mv.obitech.crundi.ui.workspace.terminal.TerminalRoute
@@ -22,10 +19,8 @@ import mv.obitech.crundi.ui.workspace.terminal.TerminalRoute
  * area key.
  */
 fun NavGraphBuilder.workspaceGraph() {
+    // Git's diffs, commits and conflicts open inside the tab (its own pages, Back closes the innermost).
     composable(Area.Git.key) { GitRoute() }
-    composable(WorkspaceRoutes.DIFF, arguments = listOf(str("file"), str("staged"))) { e -> DiffRoute(e.arguments?.getString("file").orEmpty(), e.arguments?.getString("staged") == "true") }
-    composable(WorkspaceRoutes.HISTORY) { HistoryRoute() }
-    composable(WorkspaceRoutes.COMMIT) { e -> CommitRoute(e.arguments?.getString("hash").orEmpty()) }
 
     composable(Area.Files.key) { FilesRoute() }
     composable(WorkspaceRoutes.FILE, arguments = listOf(str("path"))) { e -> FileViewRoute(e.arguments?.getString("path").orEmpty()) }

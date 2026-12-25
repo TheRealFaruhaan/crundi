@@ -32,6 +32,7 @@
 //     Update the server to use it." The rest of the screen keeps working.
 
 import { compareVersions, parseVersion } from './whatsnew.js';
+import { NATIVE_WIDGETS } from './widget-native-flag.js';
 
 export const HANDSHAKE_PATH = '/api/handshake';
 
@@ -381,7 +382,298 @@ export const CAPABILITIES = Object.freeze([
   // An older server drops those fields when saving and runs no branches, so
   // a client offers the manager role and branches only when this is listed.
   'factory-branches',
+  // Phase 7a (docs/build/redesign-7a.md, 1.5), in this order:
+  // A manager's Finish may lead on to a step of its parent's branch, not only
+  // back to the parent; a route back into a finished department starts its
+  // next round. An older server refuses such a factory (finish-not-parent):
+  // it stores it as a draft to fix and does not start it. A client offers
+  // connecting a Finish onward only when this is listed.
+  'factory-finish-onward',
+  // A roster entry may carry autocompact: a whole number of tokens from
+  // 100000 to 1000000 (absent = Auto, Claude Code's own setting); that
+  // employee's chats launch with --autocompact <n>. POST /api/factories save
+  // refuses any other value with the reason. An older server drops the field.
+  'factory-autocompact',
+  // GET /api/factory-runs/get and each row of GET /api/factory-runs carry an
+  // optional view (short, line, lineTone, figures, tree, out, returns,
+  // waiting, departments, and the optional working: true only while somebody
+  // is at work on a step, false when only a Wait, an Ask me, a permission or
+  // a join is out; the list rows only short, line, lineTone, working and
+  // figures), and every run summary a short id ("r7": the run's place among
+  // its factory's runs, the one short id every client shows) and the optional
+  // canDiff (the worktree is there to read the diff from); the run alone also
+  // an optional edgeCounts ({ edgeId: times taken }) and, on each of its
+  // history lines, an optional at (when it was made). GET /api/factories
+  // rows carry an optional stepCount (nodeCount without Start and End), GET
+  // /api/factories/get an optional tree, autocompactSizes and modelWindows.
+  // The Director chat's waitingOn may hold kind 'factory'. Without it a
+  // client keeps today's run screens.
+  'factory-run-view',
+  // POST /api/factory-runs action 'permission' { id, runId, allow, scope:
+  // 'once' | 'run', note? }: the person decides a request that went up to the
+  // Director. Whoever answers first, the person or the Director, decides.
+  'factory-person-permission',
+  // POST /api/factories/dry-run { definition, state?, log?, action } → { ok,
+  // state, log, needs }: one pure step of the engine, no run, no disk, no
+  // chat. The client sends back the state and the log it holds; the answer's
+  // log is that log plus this step's lines. Each needs entry carries the
+  // engine's requirements spread flat and whole under `requirements`.
+  'factory-dry-run',
+  // GET /api/kanban: a card whose kanban trigger started a run carries
+  // run: { id, short, status, line, tone } (read side only, nothing stored).
+  'kanban-card-run',
+  // Files: New folder and Rename (POST /api/files/mkdir { project, dir, name }, /api/files/rename { project, file, name };
+  // docs/build/redesign-7b.md 3.5). An older server answers 404, so clients show the two only when this is listed.
+  'files-rename',
+  // Git, several repositories (docs/build/redesign-7b.md 3.1, 3.2): GET /api/git/repos [since, fresh]
+  // → { ok, rev, truncated, repos: [entry] } or { ok, same: true, rev }; an optional `repo` (a
+  // repository's top, from the project's root) and `worktree` on every /api/git/* route; info
+  // answers today's fields plus one entry spread in and files[] rows with from, conflict,
+  // submodule, binary. Without it a client shows the root repository only and never sends `repo`.
+  'git-repos',
+  // Git, the rest of 3.2 and 3.3: graph (lanes laid out here), refs, stash, compare, file-history,
+  // blame, conflicts, conflict, op; diff and show with parts=1; POST /api/git/do { act, token? },
+  // /api/git/preview, /api/git/cancel; events git and git-op. Without it a client keeps today's
+  // routes and says the server does not support the rest.
+  'git-graph',
+  // A commit as an act (F201): POST /api/git/do { act: 'commit', message, all? } runs as a job (op, events
+  // git-op) that can be cancelled while a hook runs, answering busy behind it like the others. Writes stop
+  // after 30 minutes. Without it a client commits by POST /api/git/commit, as before, with no Cancel.
+  'git-commit-act',
+  // The branch an act was asked on, and a merge's other parent. POST /api/git/do cherry-pick and revert take an optional
+  // `on` (the branch checked out when the person was asked, '' for none): another one now is a question with code
+  // 'stale', like merge's `into`. GET /api/git/show?parts=1&against=<a parent> lists the files against that parent and
+  // answers commit.against. An older server ignores both: a client that gets no `against` back asks compare instead.
+  'git-asked-on',
+  // Files guarded on the server (contract 1): GET /api/files/read
+  // answers rev (16 hex of the sha-256 of the bytes); POST /api/files/write takes base (that rev,
+  // or 'none' for a new file only) and answers 409 code 'stale' or 'gone' instead of writing over
+  // a newer copy, with the new rev when written; POST /api/files/upload takes fresh: true and
+  // answers 409 code 'exists' instead of replacing a file, and takes an empty file (data '');
+  // POST /api/files/transfer refuses more than 200 items (400 'too-many') instead of cutting.
+  // An older server ignores base and fresh, so clients list the folder or compare first there.
+  'files-guard',
+  // A project's own icon, uploaded by the owner (src/project-icon-routes.js):
+  // PUT /api/project-icon/own?project=<alias> with the picture's bytes (PNG,
+  // JPEG, WebP, SVG or ICO, square, 2 MB at most; 413 past it, 400 with the
+  // reason, 403 for a collaborator, 404 for an unknown project) →
+  // { ok, icon, iconSource: 'own' }; DELETE the same address → { ok, icon:
+  // url | null, iconSource: 'found' | null }. Projects in GET /api/projects
+  // and the state may carry iconSource ('own' | 'found') and, for the owner,
+  // iconFoundAt (the found file's path inside the project). The picture is
+  // fetched through the same GET /api/project-icon address as before, so an
+  // older client shows it with no change. A client offers "Icon…" only when
+  // this is listed; otherwise it says the server does not support it.
+  'project-icon-own',
+  // Each chat in GET /api/ui-sessions may carry projectName, its project's
+  // display name (absent where the project is unknown). The compact chat page
+  // shows it and draws the project's letters from it, as the workbench does;
+  // without it (an older server) it falls back to the alias.
+  'chat-project-name',
+  // Every chat is launched with --allow-dangerously-skip-permissions (unless
+  // Claude Code refuses it, as root), so Bypass checks can be switched on in a
+  // running chat. The snapshot, meta() and GET /api/ui-sessions carry bypass:
+  // { ok: true } | { ok: false, why } (the words to grey the item with). POST
+  // .../permission-mode { mode: 'bypassPermissions' } in a collaborator's chat
+  // by the collaborator: 403 "Only the owner can turn this on". Without it
+  // (an older server) a client says "This server cannot switch to it in a
+  // running chat".
+  'chat-launch-bypass',
+  // GET /api/chat-defaults → { ok, permissionMode, autocompact }; POST the
+  // same with either field → the record (owner only, 403 for a collaborator;
+  // 400 for a value it does not take). permissionMode: '' (Claude Code's own
+  // setting) or default | acceptEdits | plan | auto | dontAsk |
+  // bypassPermissions; autocompact: '' | 'auto' | 100000..1000000. An SSE
+  // 'chat-defaults' event carries the record when it changes. A create with no
+  // permissionMode takes the default (not a collaborator's, a factory's or a
+  // scheduled job's chat), so an older client's launcher gets it too.
+  'chat-defaults',
+  // GET /api/chat-models → { ok, models: [{ id, full, name, description,
+  // efforts, window }], source: 'claude' | 'fallback' }: the account's models
+  // from Claude Code's initialize answer (default and older ones left out),
+  // or the fallback four before any chat has started.
+  'chat-models',
+  // POST /api/ui-sessions/<id>/effort { effort: low|medium|high|xhigh|max }
+  // → { ok, effort, nextTurn? } (400 for another value; nextTurn: true when a
+  // turn is running, Claude Code applies it from its next request). Chats
+  // carry effort and perTurnEffort (true: an effort change keeps the prompt
+  // cache; false after Claude Code fell back) in the snapshot and meta events.
+  // POST .../model answers nextTurn too while working.
+  'chat-effort',
+  // POST /api/ui-sessions/<id>/ultracode { on } → { ok, ultracode,
+  // ultracodeAvailable, nextTurn? }; 409 "Not available on this model" when
+  // the model has none. Chats carry ultracode and ultracodeAvailable (asked
+  // again after a model change). Measured on 2.1.347: switching it keeps the
+  // prompt cache (docs/build/redesign-3.md, 2.7).
+  'chat-ultracode',
+  // POST /api/ui-sessions/<id>/autocompact { window: 'auto' | '' |
+  // 100000..1000000 } → { ok, autocompact, from: 'next-start' }: the choice is
+  // stored with the chat (and its parked pane). Since phase 4 nothing launches
+  // with it (no chat or terminal gets --autocompact; the window is Claude
+  // Code's own setting): a phase 4 client sends live: true instead
+  // ('chat-autocompact-live'). Owner only since phase 4 (403 "Only the owner
+  // can change this"). Chats carry autocompact.
+  'chat-autocompact',
+  // Chats carry modelId (the resolved model) and context: { tokens, window,
+  // compactAt } (compactAt: where Claude Code compacts), in the snapshot and
+  // a meta event when it changes; asked after start, each turn's result, a
+  // compaction and a model change, never mid-turn or on a timer.
+  'chat-context',
+  // The state event is { type: 'state', state, since }; snapshot, meta() and
+  // each chat of GET /api/ui-sessions (and the SSE state) carry workingSince
+  // (ms, 0 unless working): the header's "Working 0:42" counts from it.
+  'chat-working-since',
+  // waitingOn: null | { kind, words, code, target, more } in the snapshot, a
+  // meta event when it changes, and each chat of GET /api/ui-sessions: what
+  // the chat has stopped for, in the design's words (src/chat-waiting.js;
+  // kinds permission, question, plan, homepool, pc, task, limit). code is the
+  // end of words a client sets in mono. The needs-input notification says the
+  // same words.
+  'chat-waiting-on',
+  // Every entry carries at (ms): live entries when emitted, history from the
+  // transcript's timestamps, subagents' entries too. The clients' day
+  // markers; history without it (an older server) has no markers.
+  'chat-times',
+  // POST /api/ui-sessions/<id>/icon and /api/terminals/<id>/icon { name,
+  // color } → { ok, icon } (name one of the picker's ids, '' clears it; color
+  // '' as O8 decided; 400 for an unknown one; a collaborator only on their own
+  // chat, 403 otherwise). icon: { name, color } (absent when none) on chats
+  // and terminals in GET /api/ui-sessions, the SSE state (parked panes too),
+  // the snapshot, meta events and the rows of /api/ui-sessions/resumable.
+  // Kept by chat id: a restart, a park and a resume keep it; Claude's renames
+  // never touch it.
+  'chat-icons',
+  // A homepool request made from a chat is an entry in it: { kind:
+  // 'homepool', requestId, req: { kind, name, networks, reason, project },
+  // networks: [{ id, name }], status: 'pending' | 'approved' | 'refused',
+  // decided?: { by: 'chat' | 'settings' | 'approvals', key } }, patched when
+  // decided wherever. POST /api/homepool { action: 'request-decide', by:
+  // 'chat' } records where. GET /api/approvals lists pending ones as source
+  // 'homepool' (sessionId, title, detail); POST /api/approvals { source:
+  // 'homepool', id, approve } decides them, a dismiss refuses. The chat's
+  // waitingOn says "Waiting for you: homepool access".
+  'homepool-in-chat',
+  // A scheduled message added, cancelled, sent or dropped is announced: an SSE
+  // event 'chat-schedule' { projects, chats } to the owner's pages, and a
+  // { type: 'schedule', mine } event in the stream of every live chat of that
+  // project (mine: one of its own changed). A client refreshes its rows on it;
+  // an older server sends neither, so a client also reloads after its own
+  // actions and when a turn ends, as before.
+  'chat-schedule-events',
+  // An ended chat's snapshot carries exitCode (a number, or null when the
+  // process gave none), so the transcript says "This chat's Claude has ended
+  // (code 1)" after a reload as well as on the exit event's own code.
+  'chat-exit-code',
+  // The phones' live cards (the silent 'state' push and GET
+  // /api/push/mobile/states) carry the chat's own icon (chat.icon: { name,
+  // color }) and what it waits on (chat.waitingOn, as the chat has it), both
+  // absent when there is none; a change of either sends the card again. A
+  // working chat waiting on the owner (homepool, a PC) is sent as needs-input.
+  'live-card-waiting-on',
+  // A chat's title changing (a rename by anyone, a title Claude gave it, or
+  // one given back) is also a { type: 'meta', title, titleBy, long? } event in
+  // that chat's stream, so a page showing only this chat follows it; an older
+  // server sends none and the page keeps the title it loaded with.
+  'chat-rename-meta',
+  // Phase 4 (docs/build/redesign-4.md, 2.6). Parked rows (the state's
+  // terminals, kind 'parked') carry gauge: { tokens, model, modelName, window,
+  // compactAt, lastUsedAt } (window 0: the model is not known; compactAt 0:
+  // no auto-compact tick) and long: { tokens } (over 100k; size only, the
+  // owner's O2), for a chat or Claude terminal with a conversation; tokens
+  // and heavy stay as before. /api/ui-sessions/resumable rows carry model,
+  // modelName, window, compactAt, lastUsedAt and long. GET /api/panes/<id> →
+  // { ok, pane: <the parked row, with icon> }, 404 "This pane is not parked".
+  'parked-gauge',
+  // POST /api/ui-sessions/<id>/autocompact { window: 'auto' | 100000..1000000,
+  // live: true } sends Claude Code's /autocompact to the chat: it applies at
+  // once and becomes Claude Code's setting for every chat and terminal of that
+  // model. Idle → { ok, autocompact, from: 'now', said, context } (said:
+  // Claude Code's words, also one notice entry in the chat, live and from
+  // history, command: 'autocompact'); working → { ok, autocompact,
+  // from: 'turn-end' } and sent when the turn ends (the last pick wins).
+  // 403 for a collaborator; 409 when CLAUDE_CODE_AUTO_COMPACT_WINDOW is set.
+  // context also carries max (the window in force), source ('settings',
+  // 'env', or 'model-default' for Auto, Claude Code's 'experiment' included)
+  // and raisedFrom (when Claude Code raised this conversation's window).
+  'chat-autocompact-live',
+  // GET /api/claude-autocompact → { ok, models: [{ id, full, name, window,
+  // value: 'auto' | n, from: 'model' | 'all' | 'none' }], env: n | null,
+  // sizes } (Claude Code's saved window per model; env: the server's
+  // CLAUDE_CODE_AUTO_COMPACT_WINDOW, which then wins); POST { model, value }
+  // saves it as /autocompact would and answers the same. Owner only (403
+  // "Only the owner can set this"); a settings file that is not valid JSON
+  // → 409 { ok: false, invalid: true, error }. SSE 'claude-autocompact' with
+  // the same answer after any change (Settings, or a chat's /autocompact).
+  'claude-autocompact-settings',
+  // GET /api/homepool names the chat of each request, and of each key for
+  // one chat, as chatTitle (its long title, else its title), while the server
+  // knows that chat; absent otherwise. Settings › Homepool shows it in place
+  // of the chat's id; an older server has no chatTitle and the id stays.
+  'homepool-chat-title',
+  // Cru's workings (phase 5, C2): each turn's steps (tool calls and their
+  // results) are kept with it. POST /api/voice/turn answers workings: [{ tool,
+  // what, ok, result, ms }] (result the first 400 characters; at most 40,
+  // then "and N more"); GET /api/voice/history's turns carry workings when
+  // they took steps; SSE 'voice-step' { requestId, i, tool, what } when a step
+  // starts and { requestId, i, ok, ms } when it ends, to the owner's pages.
+  // An older server sends none of these, and Cru shows no Workings rows.
+  'cru-workings',
+  // Phase 6 (docs/build/redesign-6.md 1.3): a widget names a short value shown
+  // beside its title in its header ("3 of 4"). publicMeta (GET /api/widgets and
+  // the doc's widget) carries meta: a template string or { source, path,
+  // format }, worked out by the client from the data it already has; the chip
+  // may carry tone { path, map, else } for its status dot; a complex widget's
+  // frame may post { t: 'meta', text } (crundi.meta). An older server sends no
+  // meta, and the header shows the title alone, as before.
+  'widget-meta',
+  // Phase 7c: GET /api/maintenance also lists a task this machine has but
+  // cannot run, available: false with reason (why, in words). An older server
+  // leaves such a task out.
+  'maintenance-reason',
+  // Phase 7c: a service in the state push and in GET /api/services carries
+  // createdByName, the name of the collaborator who registered it ('' for the
+  // owner's own, and never sent to a collaborator). An older server says only
+  // byCollaborator, and the clients then say "a collaborator".
+  'service-created-by',
+  // Phase 7c: GET /api/whatsnew carries palette, the colours (token name to
+  // value) a step's art may use, so a client that draws the art itself does
+  // not keep its own copy. An older server has none and the client's own are used.
+  'whatsnew-palette',
+  // POST /api/forwards takes replace: true: the forward of that name, if there
+  // is one, becomes the one asked for in one step (its watch goes with it, and
+  // its project and description where the body names none). Refused, it is as it
+  // was. A collaborator's public one answers 202 pendingApproval as before, and
+  // the old one stands until the owner approves, which makes the change. An
+  // older server ignores the field and answers that the name is in use: there
+  // the old one is removed first and made again when the new one is refused or
+  // waits for the owner.
+  'forward-replace',
+  // (widgets-native comes after widget-meta: NATIVE_CAPABILITY below, named only while native widgets are on.)
 ]);
+
+/**
+ * Phase 6b (docs/build/redesign-6.md 2.2, 4, D3, D4): native widgets, a widget.json with a view of
+ * Crundi's components that each client draws itself, with no frame. GET /api/widgets/doc for one adds
+ * kind: 'native', view (linted and normalised; null with problems and error when the lint refuses it),
+ * chipView, when, state, storeDefaults, density and voice (Crundi's voice is set up: a speak action uses
+ * POST /api/voice/speak, else the device's), and keeps html: a page saying the widget needs a newer
+ * Crundi, which an older client shows in its frame. publicMeta gains kind ('native' or 'complex').
+ * POST /api/widgets/upload { project, id, name, mime, data } keeps a capture in the widget's files
+ * ({ ok, file: { ref, name, size, mime, at, path } }); GET (and HEAD) /api/widgets/file?project&id&path
+ * [&download=1] serves a file of the widget's folder, its files or its project, nothing else.
+ * /api/widgets/call's prompt takes attach: [refs]; manifest actions gain the write kinds sqlite and file
+ * (approved once). widget_set_data takes store; widget_get returns store and files. An older server has
+ * no native widgets, so a new client never meets one there.
+ *
+ * Named in the handshake, after widget-meta, only while NATIVE_WIDGETS (src/widget-native-flag.js) is on;
+ * the 6b hook round turns it on. Off, none of the above is served.
+ */
+export const NATIVE_CAPABILITY = 'widgets-native';
+
+/** The capabilities this server names now: CAPABILITIES, and widgets-native while native widgets are on. */
+export function serverCapabilities() {
+  return NATIVE_WIDGETS ? [...CAPABILITIES, NATIVE_CAPABILITY] : [...CAPABILITIES];
+}
 
 const KINDS = new Set(Object.keys(MIN_CLIENT));
 
@@ -514,7 +806,7 @@ export function isUnpairedSignIn(req, path) {
 export const PAIR_REQUIRED = {
   ok: false,
   code: 'pair_required',
-  error: 'The Crundi app signs in by pairing. On another device, open Settings, then Connect a phone, and scan the picture with this app.',
+  error: 'The Crundi app signs in by pairing. On another device, open Settings, then Phone app, press Connect, and scan the picture with this app.',
 };
 
 /** The body of a refusal, the same on HTTP and in the handshake. */
@@ -534,7 +826,7 @@ export function handshake(req, serverVersion, minimums = ACTIVE) {
   const refusal = refusalFor(client, minimums);
   return {
     ok: true,
-    server: { version: serverVersion, minClient: { ...minimums }, capabilities: [...CAPABILITIES] },
+    server: { version: serverVersion, minClient: { ...minimums }, capabilities: serverCapabilities() },
     client: {
       kind: client.kind, flavor: client.flavor, version: client.version, web: client.web,
       accepted: !refusal,

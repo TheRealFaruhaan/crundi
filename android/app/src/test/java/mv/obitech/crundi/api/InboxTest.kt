@@ -7,6 +7,8 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import mv.obitech.crundi.screens.FakeApi
+import mv.obitech.crundi.ui.inbox.InboxText
+import mv.obitech.crundi.ui.inbox.stamp
 import mv.obitech.crundi.ui.nav.DeepLinks
 import mv.obitech.crundi.ui.nav.Routes
 import mv.obitech.crundi.ui.shell.ShellData
@@ -55,7 +57,7 @@ class InboxTest {
         assertEquals("", q.chatId)
         assertEquals("help-circle", InboxItem.iconOf(q.kind))
         // A kind this app does not know still shows, with a plain icon.
-        assertEquals("info", InboxItem.iconOf(page.items[2].kind))
+        assertEquals("message-square", InboxItem.iconOf(page.items[2].kind))
         assertTrue(page.items[2].read)
     }
 
@@ -104,7 +106,7 @@ class InboxTest {
         assertEquals("Backup done", r.threads[1].last!!.line)
         assertEquals("", r.threads[1].subtitle)
         assertEquals(0L, r.threads[2].at)
-        assertEquals("server", InboxThread.iconOf("system"))
+        assertEquals("info", InboxThread.iconOf("system"))
         assertEquals("message-square", InboxThread.iconOf("chat"))
         // The badge is the total.
         assertEquals(5, CrundiClient(t).inbox.unread())
@@ -274,5 +276,36 @@ class InboxTest {
         assertNull(n.inboxPath(org.json.JSONObject().put("inboxId", "../etc")))
         assertEquals(Routes.chat("abc"), DeepLinks.route("/chat/abc"))
         assertEquals("inbox/thread", Routes.inboxThread(null, null))
+    }
+
+    /** A message's stamp: the clock's time today, the day before it else, by the now it is given and never "5 min ago". */
+    @Test fun aStampIsTheTimeTodayAndTheDayBefore() {
+        val zone = java.time.ZoneId.of("Indian/Maldives")
+        val now = 1_797_114_900_000L                    // Sunday 13 December 2026, 03:35
+        val midnight = now - (3 * 60 + 35) * 60_000L
+        val day = 86_400_000L
+        assertEquals("03:34", stamp(now - 60_000, now, zone = zone)); assertEquals("00:00", stamp(midnight, now, zone = zone))
+        assertEquals("Yesterday, 23:59", stamp(midnight - 60_000, now, zone = zone))
+        assertEquals("Yesterday", stamp(midnight - 60_000, now, short = true, zone = zone)); assertEquals("03:34", stamp(now - 60_000, now, short = true, zone = zone))
+        assertEquals("11 Dec, 03:35", stamp(now - 2 * day, now, zone = zone))
+        // A year before, on the same day of the year, is not today.
+        assertEquals("13 Dec 2025, 03:35", stamp(now - 365 * day, now, zone = zone))
+        assertEquals("", stamp(0, now, zone = zone))
+    }
+
+    /** What Copy gives, held to the file the web is held to (scripts/fixtures/plain-text.json, copied to the test resources). */
+    @Test fun copyGivesTheWordsWithoutTheirMarks() {
+        val fx = kotlinx.serialization.json.Json.parseToJsonElement(javaClass.classLoader!!.getResource("plain-text.json")!!.readText().replace("\r\n", "\n")) as kotlinx.serialization.json.JsonObject
+        fun cases(k: String) = (fx[k] as kotlinx.serialization.json.JsonArray).map { it as kotlinx.serialization.json.JsonObject }
+        fun kotlinx.serialization.json.JsonObject.s(k: String) = (this[k] as kotlinx.serialization.json.JsonPrimitive).content
+        assertTrue(cases("plain").size >= 26); assertTrue(cases("whole").size >= 7)
+        for (c in cases("plain")) assertEquals(c.s("name"), c.s("text"), InboxText.plain(c.s("markdown")))
+        for (c in cases("whole")) assertEquals(c.s("name"), c.s("whole"), InboxText.whole(c.s("title"), c.s("text")))
+    }
+
+    /** The copy in the test resources is the web's file. */
+    @Test fun theFixtureIsTheWebs() {
+        val web = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "scripts/fixtures/plain-text.json") }.firstOrNull { it.isFile } ?: return
+        assertEquals(web.readText().replace("\r\n", "\n"), javaClass.classLoader!!.getResource("plain-text.json")!!.readText().replace("\r\n", "\n"))
     }
 }

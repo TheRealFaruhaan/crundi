@@ -47,12 +47,6 @@ pub fn alias_multi(raw: &str) -> String {
     raw.trim().to_lowercase().chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_' || *c == '-').collect()
 }
 
-/// The single mode's hint: where the folder goes.
-pub fn folder_hint(dir: &str) -> String {
-    let sep = if dir.contains('/') { "/" } else { "\\" };
-    format!("Folder: {dir}{sep}...")
-}
-
 /// An approvals item's buttons: (id, label, kind, title), Dismiss last.
 pub fn acts_of(it: &Value) -> Vec<(String, String, &'static str, String)> {
     let src = s(it, "source");
@@ -77,6 +71,11 @@ pub fn acts_of(it: &Value) -> Vec<(String, String, &'static str, String)> {
             let id = s(c, "id");
             (format!("{src}:{id}"), s(c, "label"), if id == "no" { "no" } else { "yes" }, String::new())
         }).collect(),
+        ("homepool", _) => return vec![
+            a("yes", "Approve", "yes", "As the chat asked: its networks, no expiry, no cap"),
+            a("no", "Refuse", "no", ""),
+            a("goto", "Open the chat", "dismiss", "Its card in the chat sets the networks, the expiry and a daily cap"),
+        ],
         ("chat", _) => vec![a("goto", "Open the chat", "go", "")],
         _ => vec![a("secrets", "Open secrets", "go", "")],
     };
@@ -84,12 +83,24 @@ pub fn acts_of(it: &Value) -> Vec<(String, String, &'static str, String)> {
     v
 }
 
-/// An item's title line: "<name> — <title>" when a person asked.
+/// An item's title line: "<name>: <title>" when a person asked (the web's).
 pub fn title_of(it: &Value) -> String {
     let nm = s(it, "name");
     let t = s(it, "title");
-    if nm.is_empty() { t } else { format!("{nm} \u{2014} {t}") }
+    if nm.is_empty() { t } else { format!("{nm}: {t}") }
 }
+
+/// Where an item comes from, in a word (the web's SRC, the phone's Approvals.kt).
+pub fn source_word(src: &str) -> String {
+    match src {
+        "secret" => "Secret".into(), "collab" => "Collaborator".into(), "kid" => "Kid".into(), "cru" => "Cru".into(),
+        "chat" => "Chat".into(), "homepool" => "Homepool".into(),
+        o => { let mut c = o.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
+    }
+}
+
+/// Its detail is a command (mono), or words.
+fn detail_is_code(it: &Value) -> bool { truthy(it.get("command").unwrap_or(&Value::Null)) || (s(it, "source") == "collab" && s(it, "kind") == "command") }
 
 /// Clear all: how many would be declined (all but chat cards).
 pub fn declines(items: &[Value]) -> usize { items.iter().filter(|i| s(i, "source") != "chat").count() }
@@ -122,16 +133,6 @@ pub fn decided(r: &Value, approve: bool) -> (String, bool) {
 /// What's new: the step shown at `at` of `n` (the last one is the recap).
 pub fn wn_step(steps: &[Value], at: usize) -> Option<&Value> { steps.get(at) }
 
-/// What's new: a kicker's words as the web sets them (upper case, wide
-/// letter-spacing). GPUI has no letter-spacing: a hair space between the
-/// letters is the closest (PLAN.md, Known gaps).
-pub fn wn_kicker(t: &str) -> String {
-    let up = t.to_uppercase();
-    let mut out = String::with_capacity(up.len() * 4);
-    for (i, c) in up.chars().enumerate() { if i > 0 { out.push('\u{200A}'); } out.push(c); }
-    out
-}
-
 /// What's new: the dots, one per step and the recap: "on" (this one),
 /// "done" (before it), "" (still to come).
 pub fn wn_dots(at: usize, k: usize) -> Vec<&'static str> {
@@ -162,7 +163,8 @@ struct St {
     select: Option<String>,
     items: Vec<Value>,
     appr_open: bool,
-    add: Option<Entity<AddProject>>,
+    /// Add project's form is open.
+    add_open: bool,
     wn: Option<Wn>,
     wn_tries: u32,
     wn_gen: u32,
@@ -171,7 +173,7 @@ struct St {
     /// never reach the next).
     wn_view: Option<WeakEntity<WhatsNew>>,
     wn_seq: u64,
-    wn_ticking: bool,
+    wn_look: Option<(String, (bool, bool, bool, u64))>,
     /// Every page view the tour made (the driver's count of those still held).
     wn_keys: Vec<String>,
 }
@@ -208,55 +210,18 @@ pub fn init(cx: &mut App) {
 }
 
 // ─── Add project ───
+//
+// The web's showAddModal (src/webapp-html.js): the shared form (DS ›
+// Question and form). One folder of projects: a name is enough. Projects
+// anywhere: an alias and the folder, made if it is not there.
 
-pub struct AddProject {
-    single: bool,
-    hint: String,
-    name: Entity<w::InputState>,
-    alias: Entity<w::InputState>,
-    path: Entity<w::InputState>,
-    dname: Entity<w::InputState>,
-    busy: bool,
-    _subs: Vec<Subscription>,
+/// What is wrong with a single mode's name (the web's check), or None.
+pub fn name_wrong(t: &str) -> Option<&'static str> {
+    if t.contains('/') || t.contains('\\') { Some("Its name only, not a path") } else if alias_single(t).is_empty() { Some("A name needs a letter or a number") } else { None }
 }
 
-impl AddProject {
-    fn new(single: bool, hint: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mk = |ph: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| w::InputState::new(window, cx).placeholder(ph));
-        let (name, alias, path, dname) = (mk("my-project", window, cx), mk("my-project", window, cx), mk("C:\\Projects\\my-project", window, cx), mk("My Project", window, cx));
-        let subs = [&name, &alias, &path, &dname].into_iter().map(|i| cx.subscribe_in(i, window, |_, _, ev: &w::InputEvent, window, cx| {
-            if let w::InputEvent::PressEnter { .. } = ev { add(window, cx); }
-        })).collect();
-        let first = if single { name.clone() } else { alias.clone() };
-        first.update(cx, |s, cx| s.focus(window, cx));
-        AddProject { single, hint, name, alias, path, dname, busy: false, _subs: subs }
-    }
-}
-
-impl Render for AddProject {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crundi_core::driver::rendered("add-project");
-        let label = |t: &'static str| w::field_label(t).pt(T::SP_8);
-        // Esc closes it (the web's hideAddModal on Escape; the modal layer
-        // itself leaves Esc to its dialogs).
-        div().flex().flex_col().gap(T::SP_4).p(T::SP_16)
-            .capture_key_down(|e, window, cx| if e.keystroke.key == "escape" { cx.stop_propagation(); w::close_dialog(window, cx); })
-            .child(div().pb(T::SP_12).text_size(T::TEXT_16).font_weight(T::W_SEMIBOLD).text_color(T::text()).child("Add Project"))
-            .when(self.single, |d| d
-                .child(label("PROJECT NAME")).child(w::input(&self.name))
-                .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child(self.hint.clone())))
-            .when(!self.single, |d| d
-                .child(label("ALIAS")).child(w::input(&self.alias))
-                .child(label("PATH")).child(w::input(&self.path))
-                .child(label("DISPLAY NAME (OPTIONAL)")).child(w::input(&self.dname)))
-            .child(div().flex().justify_end().gap(T::SP_10).pt(T::SP_16)
-                .child(w::button("ap-cancel", "Cancel").on_click(cx.listener(|_, _, window, cx| close_add(window, cx))))
-                .child(w::disabled(w::primary("ap-add", "Add"), self.busy).on_click(cx.listener(|_, _, window, cx| add(window, cx)))))
-            // The ask layer (the missing folder's confirm) over the dialog,
-            // unless an operations tab draws it already.
-    }
-}
-
+/// What is wrong with an alias (the web's check), or None.
+pub fn alias_wrong(t: &str) -> Option<&'static str> { if alias_multi(t).is_empty() { Some("An alias needs a letter or a number") } else { None } }
 
 fn load_config(cx: &mut App) {
     crundi_shell::call(cx, |api| api.get("/api/projects/config"), |r, cx| {
@@ -265,65 +230,68 @@ fn load_config(cx: &mut App) {
 }
 
 /// The sidebar's "+ Add project": the dialog.
-pub fn open_add_project(window: &mut Window, cx: &mut App) {
+pub fn open_add_project(window: &mut Window, cx: &mut App) { add_form(window, cx, None); }
+
+/// The form; `kept` the multi mode's words again (the folder was not made).
+fn add_form(window: &mut Window, cx: &mut App, kept: Option<(String, String, String)>) {
     let (single, dir) = with(cx, |st| (st.single, st.dir.clone()));
-    let view = cx.new(|cx| AddProject::new(single, folder_hint(&dir), window, cx));
-    with(cx, |st| st.add = Some(view.clone()));
-    w::modal(window, cx, T::EXTRAS_ADD_W, view.into(), |_, cx| { with(cx, |st| st.add = None); bump(cx); });
-}
-
-fn close_add(window: &mut Window, cx: &mut App) {
-    if with(cx, |st| st.add.take()).is_some() && w::modal_open(cx) { w::close_dialog(window, cx); }
+    let f = if single {
+        let sep = if dir.contains('/') { "/" } else { "\\" };
+        w::Form { title: "Add project".into(), ok: "Add".into(), fields: vec![
+            w::FormField::new("name", "Name", "").placeholder("my-project").required().desc(format!("Its folder is made in {dir}{sep}")),
+        ], ..Default::default() }
+    } else {
+        let (a, p, n) = kept.unwrap_or_default();
+        let ph = if cfg!(windows) { "C:\\Projects\\my-project" } else { "/home/me/my-project" };
+        w::Form { title: "Add project".into(), ok: "Add".into(), fields: vec![
+            w::FormField::new("alias", "Alias", a).placeholder("my-project").required().mono().desc("Letters, numbers, _ and -"),
+            w::FormField::new("path", "Folder", p).placeholder(ph).required().mono(),
+            w::FormField::new("name", "Name", n).placeholder("My project").desc("What it is called on screen. Empty: the alias."),
+        ], ..Default::default() }
+    };
+    with(cx, |st| st.add_open = true);
     bump(cx);
-}
-
-fn val(i: &Entity<w::InputState>, cx: &App) -> String { i.read(cx).value().to_string() }
-
-fn set_busy(on: bool, cx: &mut App) {
-    if let Some(v) = with(cx, |st| st.add.clone()) { v.update(cx, |v, cx| { v.busy = on; cx.notify(); }); }
-}
-
-fn add(_window: &mut Window, cx: &mut App) {
-    let Some(v) = with(cx, |st| st.add.clone()) else { return };
-    let (single, busy, name, alias, path, dname) = { let x = v.read(cx); (x.single, x.busy, val(&x.name, cx), val(&x.alias, cx), val(&x.path, cx), val(&x.dname, cx)) };
-    if busy { return; }
-    if single {
-        let raw = name.trim().to_string();
-        if raw.is_empty() { return toast_error(cx, "Project name is required"); }
-        let a = alias_single(&raw);
-        if a.is_empty() { return toast_error(cx, "Invalid project name"); }
-        return register(json!({ "alias": a, "name": raw, "create": true }), "Project created", cx);
-    }
-    let a = alias_multi(&alias);
-    let path = path.trim().to_string();
-    let dn = dname.trim().to_string();
-    let name = if dn.is_empty() { a.clone() } else { dn };
-    if a.is_empty() || path.is_empty() { return toast_error(cx, "Alias and path are required"); }
-    set_busy(true, cx);
-    let p = path.clone();
-    crundi_shell::call(cx, move |api| api.post("/api/projects/check-path", &json!({ "path": p })), move |r, cx| {
-        set_busy(false, cx);
-        // Unknown: assume it exists (the web's).
-        let exists = r.ok().and_then(|v| v.get("exists").and_then(|e| e.as_bool())).unwrap_or(true);
-        let body = move |create: bool| json!({ "alias": a, "path": path, "name": name, "create": create });
-        if exists { return register(body(false), "Project added", cx); }
-        let b = body(true);
-        with_window(cx, move |window, cx| {
-            w::ask_confirm(window, cx, w::Ask { title: "Add project".into(), message: "Path does not exist. Create empty folder?".into(), ok: "Create".into(), ..Default::default() }, move |yes, _, cx| {
-                if yes { register(b.clone(), "Project added", cx); }
+    w::form(window, cx, f, move |vals, reply, _, cx| {
+        let v = |k: &str| vals.iter().find(|x| x.0 == k).map(|x| x.1.clone()).unwrap_or_default();
+        if single {
+            let raw = v("name").trim().to_string();
+            if let Some(e) = name_wrong(&raw) { return reply.refused(e, Some("name"), cx); }
+            let a = alias_single(&raw);
+            return register(json!({ "alias": a, "name": raw, "create": true }), "Project created", Some(reply), cx);
+        }
+        let (raw_alias, path, dn) = (v("alias"), v("path").trim().to_string(), v("name").trim().to_string());
+        if let Some(e) = alias_wrong(&raw_alias) { return reply.refused(e, Some("alias"), cx); }
+        let a = alias_multi(&raw_alias);
+        let name = if dn.is_empty() { a.clone() } else { dn.clone() };
+        let p = path.clone();
+        crundi_shell::call(cx, move |api| api.post("/api/projects/check-path", &json!({ "path": p })), move |r, cx| {
+            // Unknown: the server says it when it adds it (the web's).
+            let there = r.ok().and_then(|v| v.get("exists").and_then(|e| e.as_bool())).unwrap_or(true);
+            if there { return register(json!({ "alias": a, "path": path, "name": name, "create": false }), "Project added", Some(reply), cx); }
+            // "Make this folder?": the shared layer has one dialog at a time,
+            // so the form makes way for the question and comes back, its
+            // words kept, when the answer is Cancel.
+            let (body, kept) = (json!({ "alias": a, "path": path, "name": name, "create": true }), (raw_alias.clone(), path.clone(), dn.clone()));
+            with_window(cx, move |window, cx| {
+                reply.done(window, cx);
+                let q = w::Ask { title: "Make this folder?".into(), message: format!("{} is not there yet.", s(&body, "path")).into(), ok: "Make it".into(), ..Default::default() };
+                let (body, kept) = (body.clone(), kept.clone());
+                w::ask_confirm(window, cx, q, move |yes, window, cx| {
+                    if yes { register(body.clone(), "Project added", None, cx); } else { add_form(window, cx, Some(kept.clone())); }
+                });
             });
         });
-    });
+    }, |_, _, cx| { with(cx, |st| st.add_open = false); bump(cx); });
 }
 
-fn register(body: Value, done: &'static str, cx: &mut App) {
+/// Add it; the form (when still open) closes on success, or says the server's reason.
+fn register(body: Value, done: &'static str, reply: Option<w::FormReply>, cx: &mut App) {
     let alias = s(&body, "alias");
-    set_busy(true, cx);
     crundi_shell::call(cx, move |api| api.post("/api/projects", &body), move |r, cx| {
-        set_busy(false, cx);
+        let fail = |e: String, cx: &mut App| match reply { Some(rp) => rp.refused(e, None, cx), None => toast_error(cx, e) };
         match r {
             Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => {
-                with_window(cx, close_add);
+                if let Some(rp) = reply { with_window(cx, move |window, cx| rp.done(window, cx)); }
                 toast(cx, done, w::Toast::Success);
                 // The server's state event brings the new list; the project
                 // opens then (and a moment later at the latest).
@@ -336,13 +304,11 @@ fn register(body: Value, done: &'static str, cx: &mut App) {
                     });
                 }).detach();
             }
-            Ok(v) => toast_error(cx, { let e = s(&v, "error"); if e.is_empty() { "Failed".into() } else { e } }),
-            Err(e) => toast_error(cx, format!("Error: {e}")),
+            Ok(v) => fail({ let e = s(&v, "error"); if e.is_empty() { "Failed".into() } else { e } }, cx),
+            Err(e) => fail(e, cx),
         }
     });
 }
-
-// ─── Approvals ───
 
 fn load_approvals(cx: &mut App) {
     if crundi_shell::api(cx).is_none() { return; }
@@ -426,6 +392,15 @@ fn dismiss(list: Vec<Value>, cx: &mut App) {
 }
 
 fn decide(id: &str, approve: bool, scope: &str, cx: &mut App) {
+    // A homepool request is decided by its source (the web's decideApproval).
+    if item(id, cx).is_some_and(|i| s(&i, "source") == "homepool") {
+        let body = json!({ "id": id, "approve": approve, "source": "homepool" });
+        return crundi_shell::call(cx, move |api| api.post("/api/approvals", &body), move |r, cx| match r {
+            Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => toast(cx, if approve { "Homepool access approved" } else { "Homepool request refused" }, w::Toast::Success),
+            Ok(v) => toast_error(cx, { let e = s(&v, "error"); if e.is_empty() { "That could not be applied".into() } else { e } }),
+            Err(_) => toast_error(cx, "That could not be applied"),
+        });
+    }
     let body = json!({ "id": id, "approve": approve, "scope": scope });
     crundi_shell::call(cx, move |api| api.post("/api/approvals", &body), move |r, cx| match r {
         Ok(v) => { let (m, bad) = decided(&v, approve); if bad { toast_error(cx, m); } else { toast(cx, m, w::Toast::Success); } }
@@ -433,60 +408,73 @@ fn decide(id: &str, approve: bool, scope: &str, cx: &mut App) {
     });
 }
 
-/// The top bar's button (#approvals-btn), beside the connection badge:
-/// None at zero (a permanent grey icon teaches you to stop looking at it);
-/// yellow with the count otherwise. A click toggles the panel.
+/// The top bar's button (#approvals-btn, `ds-ib--count` in `warn`): None
+/// at zero (a permanent grey icon teaches you to stop looking at it); the
+/// shield and the count otherwise. A click toggles the panel.
 pub fn approvals_button(cx: &App) -> Option<AnyElement> {
-    let k = rd(cx, |st| st.items.len());
+    let (k, open) = rd(cx, |st| (st.items.len(), st.appr_open));
     if k == 0 { return None; }
-    let b = div().id("approvals-btn").flex().flex_none().items_center().gap(T::SP_6).h(T::SP_24).px(T::SP_8).rounded(T::R_PILL)
-        .border_1().border_color(T::yellow()).bg(T::bg_secondary()).cursor_pointer()
-        .text_color(T::yellow()).hover(|d| d.text_color(T::text()))
-        .child(w::icon(IconName::ShieldAlert, T::ICON_MD))
-        .child(w::tag(k.to_string(), "warn"))
-        .on_click(|_, _, cx| appr_toggle(cx));
-    Some(w::tip(b, "Things waiting on you").into_any_element())
+    let tip = format!("{k} waiting on you");
+    // Where it is, for the panel under it (the web's getBoundingClientRect).
+    let at = canvas(|b, _, _| APPR_AT.with(|a| a.set(Some(b))), |_, _, _, _| {}).absolute().top_0().left_0().size_full();
+    Some(div().relative().flex_none()
+        .child(w::icon_count_toned("approvals-btn", IconName::Shield, k, tip, open, Some(T::warn())).on_click(|_, _, cx| appr_toggle(cx)))
+        .child(at).into_any_element())
 }
 
-/// The approvals panel (.appr-panel), under the top bar at the right, over
-/// the window; None while closed. For the shell to draw over everything.
+thread_local! {
+    /// The button's place where it was last drawn.
+    static APPR_AT: std::cell::Cell<Option<Bounds<Pixels>>> = const { std::cell::Cell::new(None) };
+}
+
+/// The panel of things waiting on you (.shl-appr-panel): a dialog under its
+/// button, over the window; None while closed. Its rows: where it comes from
+/// in a word, the request, the project, the detail (a command in mono), then
+/// small buttons, the first yes primary.
 pub fn approvals_panel(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let (open, items) = rd(cx, |st| (st.appr_open, st.items.clone()));
     if !open { return None; }
     let vp = window.viewport_size();
-    let pw = T::EXTRAS_APPR_W.min(vp.width - T::SP_16);
-    let mut col = div().id("appr-list").flex().flex_col().p(T::SP_6).max_h(vp.height * T::EXTRAS_APPR_MAX_SHARE).overflow_y_scroll();
+    let pw = T::EXTRAS_APPR_W.min(vp.width - T::S_4);
+    let mut col = div().id("appr-list").flex().flex_col().p(T::S_2).max_h(vp.height * T::EXTRAS_APPR_MAX_SHARE).overflow_y_scroll();
     if items.is_empty() {
-        col = col.child(div().py(T::SP_12).text_center().text_size(T::TEXT_12).text_color(T::text_muted()).child("Nothing is waiting."));
+        col = col.child(w::empty_state("Nothing is waiting").icon(crundi_theme::Ico::Shield));
     } else {
-        col = col.child(div().flex().items_center().px(T::SP_8).pt(T::SP_2).pb(T::SP_6).border_b_1().border_color(T::border_subtle())
-            .child(div().flex_1().min_w_0().text_size(T::TEXT_12).text_color(T::text_muted()).child(format!("{} waiting", items.len())))
-            .child(w::button("appr-clear", "Clear all").on_click(|_, window, cx| appr_clear(window, cx))));
+        col = col.child(div().flex().items_center().justify_between().gap(T::S_2).px(T::S_1).pb(T::S_2).border_b_1().border_color(T::line())
+            .child(div().text_size(T::TX_META).text_color(T::t3()).child(format!("{} waiting", items.len())))
+            .child(w::small_button("appr-clear", "Clear all", None, w::Kind::Ghost).tooltip("Dismiss everything in this list").on_click(|_, window, cx| appr_clear(window, cx))));
     }
+    let n = items.len();
     for (i, it) in items.iter().enumerate() {
-        let src = s(it, "source");
-        let tn = match src.as_str() { "chat" => "accent", "secret" | "kid" => "warn", "collab" => "sky", _ => "" };
         let project = s(it, "project");
         let detail: String = s(it, "detail").chars().take(1200).collect();
-        let mut acts = div().flex().gap(T::SP_6).pt(T::SP_2);
+        let code = detail_is_code(it);
+        let mut acts = div().flex().flex_wrap().gap(px(6.));
         for (j, (aid, label, kind, tip)) in acts_of(it).into_iter().enumerate() {
             let id = s(it, "id");
-            let b = if kind == "dismiss" { w::ghost(("appr-act", i * 16 + j), label) } else { w::button(("appr-act", i * 16 + j), label) };
+            // The first answer primary when it is a yes (the web's).
+            let k = match kind { "yes" if j == 0 => w::Kind::Primary, "dismiss" => w::Kind::Ghost, _ => w::Kind::Default };
+            let b = w::small_button(("appr-act", i * 16 + j), label, None, k);
             let b = if tip.is_empty() { b } else { b.tooltip(tip) };
             acts = acts.child(b.on_click(move |_, _, cx| appr_act(&id, &aid, cx)));
         }
-        col = col.child(div().flex().flex_col().gap(T::SP_4).px(T::SP_8).py(T::SP_10).when(i > 0, |d| d.border_t_1().border_color(T::border_subtle()))
-            .child(div().flex().items_center().gap(T::SP_6)
-                .child(w::tag(src.clone(), tn))
-                .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_13).text_color(T::text()).child(title_of(it))))
-            .when(!project.is_empty(), |d| d.child(div().px(T::SP_8).py(T::SP_4).rounded(T::R_CONTROL).bg(T::bg()).opacity(T::PANELS_O_SOFT)
-                .font_family(T::MONO).text_size(T::TEXT_11).text_color(T::text_secondary()).child(project)))
-            .when(!detail.is_empty(), |d| d.child(div().id(("appr-detail", i)).max_h(T::EXTRAS_APPR_DETAIL_H).overflow_y_scroll().px(T::SP_8).py(T::SP_4).rounded(T::R_CONTROL).bg(T::bg())
-                .font_family(T::MONO).text_size(T::TEXT_11).text_color(T::text_secondary()).child(detail)))
+        let meta = |t: String| div().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child(t);
+        col = col.child(div().flex().flex_col().gap(px(6.)).px(T::S_1).py(T::S_3).when(i + 1 < n, |d| d.border_b_1().border_color(T::line()))
+            .child(div().flex().items_center().gap(T::S_2).min_w_0()
+                .child(meta(source_word(&s(it, "source"))).flex_none())
+                .child(div().flex_1().min_w_0().text_size(T::TX).line_height(relative(T::LH)).text_color(T::t1()).child(title_of(it))))
+            .when(!project.is_empty(), |d| d.child(meta(project)))
+            .when(!detail.is_empty(), |d| d.child(div().id(("appr-detail", i)).max_h(T::EXTRAS_APPR_DETAIL_H).overflow_y_scroll().px(T::S_2).py(px(6.)).rounded(T::R_CTL).bg(T::bg1())
+                .when(code, |d| d.font_family(T::MONO_DS)).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t2()).child(detail)))
             .child(acts));
     }
-    let panel = div().id("appr-panel").occlude().absolute().top(T::TOPBAR_H + T::SP_4).right(T::SP_8).w(pw)
-        .rounded(T::R_CARD).border_1().border_color(T::border()).bg(T::bg_secondary()).overflow_hidden()
+    // Under its button: 4 below it, its right edge at the button's, 8 from the window's at least (shlApprOpen).
+    let (top, right) = match APPR_AT.with(|a| a.get()) {
+        Some(b) => (b.bottom() + T::S_1, (vp.width - b.right()).max(T::S_2)),
+        None => (T::TOPBAR_H - T::S_1, T::S_2),
+    };
+    let panel = div().id("appr-panel").occlude().absolute().top(top).right(right).w(pw)
+        .rounded(T::R_PANEL).border_1().border_color(T::line_2()).bg(T::bg2()).shadow(T::shadow_float()).overflow_hidden()
         .child(col);
     Some(deferred(anchored().position(point(px(0.), px(0.))).child(div().w(vp.width).h(vp.height).child(panel))).with_priority(2).into_any_element())
 }
@@ -511,7 +499,7 @@ fn later(cx: &mut App, ms: u64, f: impl FnOnce(&mut App) + 'static) {
 fn maybe_show(g: u32, cx: &mut App) {
     if with(cx, |st| st.wn_gen != g || st.wn.is_some()) || crundi_shell::api(cx).is_none() { return; }
     with_window(cx, move |window, cx| {
-        let busy = w::dialog_open(window, cx) || !w::ask_props(cx).is_null() || with(cx, |st| st.add.is_some());
+        let busy = w::dialog_open(window, cx) || !w::ask_props(cx).is_null() || with(cx, |st| st.add_open);
         if busy {
             if with(cx, |st| { st.wn_tries += 1; st.wn_tries < 20 }) { later(cx, 1500, move |cx| maybe_show(g, cx)); }
             return;
@@ -540,7 +528,7 @@ pub fn open_whatsnew(all: bool, cx: &mut App) {
             with(cx, |st| { st.wn = Some(Wn { version: s(&v, "version"), steps, at: 0, all, page: None }); st.wn_view = Some(weak); });
             // A full-window view: drawn by the modal host (its own card is
             // hidden under it), so it covers every tab and takes the keys.
-            w::modal(window, cx, T::DIALOG_W, view.into(), |_, cx| { wn_finish(cx); });
+            w::modal(window, cx, T::ASK_W, view.into(), |_, cx| { wn_finish(cx); });
             window.focus(&fh, cx);
         });
     });
@@ -583,27 +571,19 @@ fn wn_page_seen(b: Bounds<Pixels>, scale: f32, cx: &mut App) {
         st.wn_keys.push(key.clone());
         if let Some(wn) = &mut st.wn { wn.page = Some(WnPage { key, at, url }); }
     });
-    wn_ticker(cx);
 }
 
-/// While a page is live: the tour draws again when it paints (its own
-/// animation), at most every 33 ms.
-fn wn_ticker(cx: &mut App) {
-    if with(cx, |st| std::mem::replace(&mut st.wn_ticking, true)) { return; }
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        let mut last = 0u64;
-        loop {
-            cx.background_executor().timer(Duration::from_millis(33)).await;
-            let go = cx.update(|cx| {
-                let view = with(cx, |st| st.wn.as_ref().and_then(|wn| wn.page.as_ref()).and(st.wn_view.clone()));
-                let Some(v) = view.and_then(|v| v.upgrade()) else { with(cx, |st| st.wn_ticking = false); return false };
-                let now = crate::web::host(cx).map(|h| h.frame_generation()).unwrap_or(0);
-                if now != last { last = now; v.update(cx, |_, cx| cx.notify()); }
-                true
-            });
-            if !go { break; }
-        }
-    }).detach();
+/// The desktop's pump (each wake): the tour draws again when its page's
+/// state moved (its first paint, a load, a failure, a crash). Its later
+/// frames notify it by themselves (the page's texture knows the view that
+/// draws it), so nothing ticks while the page is still.
+pub fn pump(cx: &mut App) {
+    let Some(key) = rd(cx, |st| st.wn.as_ref().and_then(|wn| wn.page.as_ref()).map(|p| p.key.clone())) else { return };
+    let Some(web) = crate::web::host(cx) else { return };
+    let look = (web.frame_painted(&key), web.frame_failed(&key), web.frame_crashed(&key), web.frame_loads(&key));
+    let moved = with(cx, |st| { let now = Some((key, look)); if st.wn_look == now { false } else { st.wn_look = now; true } });
+    if !moved { return; }
+    if let Some(v) = rd(cx, |st| st.wn_view.clone()).and_then(|v| v.upgrade()) { v.update(cx, |_, cx| cx.notify()); }
 }
 
 /// Closed (Skip, Esc, Done): marked seen unless opened from Settings. True when it was open.
@@ -632,6 +612,13 @@ fn wn_key(e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     cx.stop_propagation();
 }
 
+/// How the tour is laid out (whatsnew.css): wide, the words at the left and
+/// the art at the right; narrow (under 820), the art over the words and the
+/// buttons at the foot; short (520 high at most, 600 wide at least), side by
+/// side again but tight.
+#[derive(Clone, Copy, PartialEq)]
+enum WnFit { Wide, Narrow, Short }
+
 impl Render for WhatsNew {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("whatsnew");
@@ -640,26 +627,50 @@ impl Render for WhatsNew {
         let last = at == k - 1;
         let step = wn_step(&steps, at).cloned().unwrap_or(Value::Null);
         let vp = window.viewport_size();
-        let copy_w = T::EXTRAS_WN_COPY_MIN.max(vp.width * T::EXTRAS_WN_COPY_SHARE);
+        let fit = if vp.height <= T::EXTRAS_WN_SHORT && vp.width >= T::EXTRAS_WN_SHORT_MIN_W { WnFit::Short } else if vp.width <= T::EXTRAS_WN_NARROW { WnFit::Narrow } else { WnFit::Wide };
         let tag = s(&step, "tag");
-        // The words, on the left.
-        let mut copy = div().flex().flex_col().justify_center().gap(T::SP_12).w(copy_w).h_full().pl(T::SP_48 + T::SP_16).pr(T::SP_48)
-            .child(div().flex().items_center().gap(T::SP_10)
-                .child(div().text_size(T::TEXT_12).font_weight(T::W_BOLD).text_color(T::accent_hover()).child(wn_kicker(if last { "That is everything" } else if tag.is_empty() { "New" } else { &tag })))
-                .when(!last && !s(&step, "version").is_empty(), |d| d.child(div().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).child(wn_kicker(&format!("new in {}", s(&step, "version")))))))
-            .child(div().text_size(T::EXTRAS_WN_TITLE).line_height(relative(T::EXTRAS_WN_TITLE_LH)).font_weight(T::W_BOLD).text_color(T::text()).child(if last { "You are up to date".to_string() } else { s(&step, "title") }))
-            .child(div().text_size(T::TEXT_16).text_color(T::text_secondary()).child(if last { "This shows once after each update. You can open it again any time from Settings, under What's new.".to_string() } else { s(&step, "body") }));
-        if !last {
-            for kr in step.get("keys").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-                let mut keys = div().flex().flex_none().gap(T::SP_4).w(T::EXTRAS_WN_KEY_W);
-                for kk in kr.get("keys").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-                    keys = keys.child(div().px(T::SP_6).py(T::SP_2).rounded(T::R_CONTROL).border_1().border_color(T::border()).bg(T::bg_secondary())
-                        .font_family(T::MONO).text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(kk.as_str().unwrap_or("").to_string()));
-                }
-                copy = copy.child(div().flex().items_center().gap(T::SP_12).child(keys).child(div().flex_1().min_w_0().text_size(T::TEXT_14).text_color(T::text_secondary()).child(s(&kr, "text"))));
+        // The words (.wn-copy): the eyebrow (the tag, "new in" its version), the title, the body, the keys.
+        let (title_sz, title_mb, body_sz, body_mb, krow_sz, key_w, keys_gap) = match fit {
+            WnFit::Wide => (T::EXTRAS_WN_TITLE, T::S_3, T::EXTRAS_WN_BODY, T::S_5, T::EXTRAS_WN_EYEBROW, T::EXTRAS_WN_KEY_W, T::S_2),
+            WnFit::Narrow => (T::EXTRAS_WN_TITLE_NARROW, T::S_2, T::EXTRAS_WN_BODY, T::S_4, T::TX_TITLE, T::EXTRAS_WN_KEY_W_NARROW, T::S_2),
+            WnFit::Short => (T::EXTRAS_WN_TITLE_SHORT, T::S_1, T::EXTRAS_WN_EYEBROW, T::S_2, T::EXTRAS_WN_EYEBROW, T::EXTRAS_WN_KEY_W, T::S_1),
+        };
+        let mut words = div().flex().flex_col().min_w_0()
+            .child(div().flex().flex_wrap().items_baseline().gap(T::S_2).mb(T::S_2).text_size(T::EXTRAS_WN_EYEBROW).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t2())
+                .child(if last { "That is everything".to_string() } else if tag.is_empty() { "New".to_string() } else { tag.clone() })
+                .when(!last && !s(&step, "version").is_empty(), |d| d.child(div().text_color(T::t3()).child(format!("new in {}", s(&step, "version"))))))
+            .child(div().mb(title_mb).text_size(title_sz).line_height(relative(T::EXTRAS_WN_TITLE_LH)).font_weight(T::W_600).text_color(T::t1())
+                .child(if last { "You are up to date".to_string() } else { s(&step, "title") }))
+            .child(div().max_w(T::EXTRAS_WN_BODY_MAX).mb(body_mb).text_size(body_sz).line_height(relative(T::EXTRAS_WN_BODY_LH)).text_color(T::t2())
+                .child(if last { "This shows once after each update. You can open it again any time from Settings, under What's new.".to_string() } else { s(&step, "body") }));
+        let key_rows = if last { vec![] } else { step.get("keys").and_then(|x| x.as_array()).cloned().unwrap_or_default() };
+        if !key_rows.is_empty() {
+            let mut keys = div().flex().flex_col().gap(keys_gap);
+            for kr in key_rows {
+                let mut caps = div().flex().flex_none().flex_wrap().gap(T::S_1).w(key_w);
+                for kk in kr.get("keys").and_then(|x| x.as_array()).cloned().unwrap_or_default() { caps = caps.child(w::kbd(kk.as_str().unwrap_or("").to_string())); }
+                keys = keys.child(div().flex().items_baseline().gap(T::S_3).text_size(krow_sz).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t2())
+                    .child(caps).child(div().flex_1().min_w_0().child(s(&kr, "text"))));
             }
+            words = words.child(keys);
         }
-        // The art (or the recap), on the right.
+        // The art (.wn-art): the frame, its bar, then the step's page live (or the recap).
+        let copy_w = match fit { WnFit::Wide => T::EXTRAS_WN_COPY_MIN.max(vp.width * T::EXTRAS_WN_COPY_SHARE), WnFit::Short => vp.width * T::EXTRAS_WN_SHORT_SHARE, WnFit::Narrow => vp.width };
+        let (art_w, art_h) = match fit {
+            WnFit::Wide => (vp.width - copy_w - T::S_2 - T::EXTRAS_WN_OUT, vp.height - T::EXTRAS_WN_TOP - T::EXTRAS_WN_BOTTOM),
+            WnFit::Short => (vp.width - copy_w - T::S_2 - T::S_4, vp.height - T::EXTRAS_WN_SHORT_TOP - T::EXTRAS_WN_SHORT_ART_BOTTOM),
+            WnFit::Narrow => (vp.width - T::S_4 * 2., (vp.height * T::EXTRAS_WN_NARROW_ART).floor() - T::S_4 - T::EXTRAS_WN_FBAR_H - T::S_1),
+        };
+        let stage_ratio = T::EXTRAS_WN_STAGE_H / T::EXTRAS_WN_STAGE_W;
+        let (frame_w, frame_h) = match fit {
+            // As wide as there is room for, up to 760; as tall as its stage (640 by 400), up to the room.
+            WnFit::Wide | WnFit::Short => {
+                let fw = if fit == WnFit::Wide { T::EXTRAS_WN_FRAME_MAX.min(art_w) } else { art_w };
+                (fw, (T::EXTRAS_WN_FBAR_H + T::S_05 + (fw - T::S_05) * stage_ratio).min(art_h))
+            }
+            // As tall as its room, 640 by 440 at most as wide.
+            WnFit::Narrow => (art_w.min(art_h * (T::EXTRAS_WN_STAGE_W / T::EXTRAS_WN_NARROW_STAGE_H)), art_h),
+        };
         let stage: AnyElement = if !last {
             // The step's page, live: its view's picture once it has painted;
             // until then a quiet spinner; the step's title when it can't load
@@ -668,72 +679,95 @@ impl Render for WhatsNew {
             let report = canvas(|b, window, cx| wn_page_seen(b, window.scale_factor(), cx), |_, _, _, _| {}).absolute().inset_0().size_full();
             let no_page = web.is_none() || s(&step, "page").is_empty();
             let failed = no_page || page.as_ref().is_some_and(|k| web.as_ref().is_some_and(|h| h.frame_failed(k)));
-            let image = page.as_ref().filter(|k| !failed && web.as_ref().is_some_and(|h| h.frame_painted(k))).and_then(|k| web.as_ref().and_then(|h| h.frame_image(k)));
+            let picture = page.as_ref().filter(|k| !failed && web.as_ref().is_some_and(|h| h.frame_painted(k))).and_then(|k| web.as_ref().and_then(|h| h.frame_texture(k, window)));
             let crashed = page.as_ref().is_some_and(|k| web.as_ref().is_some_and(|h| h.frame_crashed(k)));
             let inner: AnyElement = if let (Some(k), Some(h)) = (page.as_ref().filter(|_| crashed), web.as_ref()) {
                 h.crash_overlay(k)
             } else if failed {
                 w::empty(s(&step, "title")).size_full().into_any_element()
-            } else if let Some(img) = image {
-                gpui::img(ImageSource::Render(img)).absolute().inset_0().size_full().into_any_element()
+            } else if let Some(t) = picture {
+                gpui::page_picture(Some(t)).absolute().inset_0().size_full().into_any_element()
             } else {
-                div().size_full().flex().items_center().justify_center().child(w::spinner(T::SPINNER)).into_any_element()
+                div().size_full().flex().items_center().justify_center().child(w::spinner(T::SPIN)).into_any_element()
             };
             div().id("wn-stage").relative().flex_1().min_w_0().min_h_0().overflow_hidden()
                 .child(report)
                 .child(inner)
                 .into_any_element()
         } else {
-            let mut rc = div().id("wn-recap").flex().flex_col().flex_1().min_w_0().gap(T::SP_8).px(T::SP_20).py(T::SP_16).overflow_y_scroll();
+            // The recap (.wn-recap): a row a step, a check, its title and tag, a hairline between.
+            let mut rc = div().id("wn-recap").flex().flex_col().flex_1().min_h_0().overflow_y_scroll();
             for (i, st) in steps.iter().enumerate() {
-                rc = rc.child(div().id(("wn-recap-item", i)).flex().items_center().gap(T::SP_12).px(T::SP_12).py(T::SP_10).rounded(T::R_BUBBLE).border_1().border_color(T::border()).bg(T::bg_card())
-                    .cursor_pointer().hover(|d| d.border_color(T::accent()))
-                    .child(div().text_color(T::green()).child(w::icon(IconName::Check, T::ICON_LG)))
-                    .child(div().flex().flex_col().flex_1().min_w_0()
-                        .child(div().text_size(T::TEXT_14).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(s(st, "title")))
-                        .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child(s(st, "tag"))))
+                rc = rc.child(div().id(("wn-recap-item", i)).flex().flex_none().items_center().gap(T::S_3).min_h(T::H_ROW).px(T::S_4).py(T::S_2)
+                    .when(i > 0, |d| d.border_t_1().border_color(T::line()))
+                    .cursor_pointer().hover(|d| d.bg(T::bg2()))
+                    .child(div().text_color(T::ok()).child(w::icon(IconName::Check, T::IC)))
+                    .child(div().flex().flex_col().min_w_0()
+                        .child(div().text_size(T::EXTRAS_WN_EYEBROW).line_height(relative(T::EXTRAS_WN_LH)).font_weight(T::W_500).text_color(T::t1()).child(s(st, "title")))
+                        .child(div().text_size(T::TX_META).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t2()).child(s(st, "tag"))))
                     .on_click(move |_, _, cx| wn_go(i as i64, cx)));
             }
             rc.into_any_element()
         };
-        let art_title = if last { "In this update".to_string() } else { Some(s(&step, "artTitle")).filter(|t| !t.is_empty()).unwrap_or_else(|| tag.clone()) };
-        let fw = T::EXTRAS_WN_FRAME_MAX.min(vp.width - copy_w - T::SP_48 - T::SP_24);
-        let fh = (fw * (T::EXTRAS_WN_STAGE_H / T::EXTRAS_WN_STAGE_W) + T::SP_32).min(vp.height - T::SP_48 * 4.);
-        let art = div().flex().flex_1().min_w_0().items_center().justify_center().pr(T::SP_48)
-            .child(div().flex().flex_col().w(fw).h(fh).rounded(T::R_BUBBLE).border_1().border_color(T::border()).bg(T::bg_secondary()).overflow_hidden()
-                .child(div().flex().flex_none().items_center().gap(T::SP_8).h(T::SP_32).pl(T::SP_12).border_b_1().border_color(T::border())
-                    .children((0..3).map(|_| w::dot(T::bg_hover())))
-                    .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_secondary()).child(art_title)))
-                .child(stage));
-        // The top: the brand, the version, Skip.
-        let top = div().flex().flex_none().items_center().gap(T::SP_10).h(T::CONTROL_LG).mt(T::SP_16).px(T::SP_24)
+        let art_title = if last { "In this update".to_string() } else { Some(s(&step, "artTitle")).filter(|t| !t.is_empty()).unwrap_or_else(|| if tag.is_empty() { "New".to_string() } else { tag.clone() }) };
+        let frame = div().flex().flex_col().flex_none().w(frame_w).h(frame_h).overflow_hidden().rounded(T::R_PANEL).border_1().border_color(T::line_2()).bg(T::bg1())
+            .child(div().flex().flex_none().items_center().h(T::EXTRAS_WN_FBAR_H).px(T::S_4).border_b_1().border_color(T::line())
+                .child(div().flex_1().min_w_0().truncate().text_size(T::EXTRAS_WN_EYEBROW).font_weight(T::W_500).text_color(T::t1()).child(art_title)))
+            .child(stage);
+        // The top (.wn-top): the brand, the version, Skip (hidden on the recap).
+        let side = if fit == WnFit::Wide { T::S_6 } else { T::S_4 };
+        let top = div().absolute().top_0().left_0().right_0().flex().items_center().gap(T::S_2).pt(T::S_4).px(side)
             .child(w::brand_mark(T::BRAND_HEAD))
-            .when(!version.is_empty(), |d| d.child(w::tag(version.clone(), "accent")))
-            .child(div().flex_1().min_w_0())
-            .when(!last, |d| d.child(w::label_icon_button("wn-skip", "Skip", IconName::X, true, w::Look::Quiet, false).rounded(T::R_PILL).on_click(|_, window, cx| wn_close(window, cx))));
-        // The foot: Back, the dots, the count, the hint, Next / Done.
-        let mut dots = div().flex().items_center().gap(T::SP_6);
+            .when(!version.is_empty(), |d| d.child(w::tag(version.clone(), "")))
+            .child(div().flex_1())
+            .child(div().mr(-T::EXTRAS_WN_SKIP_PULL).when(last, |d| d.invisible())
+                .child(w::small_button("wn-skip", "Skip", None, w::Kind::Ghost).on_click(|_, window, cx| wn_close(window, cx))));
+        // The foot (.wn-foot): the dots, the count, the hint, Back (not on the first), Next or Done.
+        let mut dots = div().flex().flex_wrap().items_center().gap(T::EXTRAS_WN_DOT);
         for (i, d) in wn_dots(at, k).into_iter().enumerate() {
-            let c = match d { "on" => T::accent(), "done" => T::accent_edge(), _ => T::bg_hover() };
-            dots = dots.child(div().id(("wn-dot", i)).h(T::SP_6).w(if d == "on" { T::SP_24 } else { T::SP_6 }).rounded(T::R_PILL).bg(c).cursor_pointer()
+            let c = match d { "on" => T::t1(), "done" => T::t3(), _ => T::bg3() };
+            dots = dots.child(div().id(("wn-dot", i)).h(T::EXTRAS_WN_DOT).w(if d == "on" { T::EXTRAS_WN_DOT_ON } else { T::EXTRAS_WN_DOT }).rounded(T::EXTRAS_WN_DOT / 2.).bg(c).cursor_pointer()
                 .on_click(move |_, _, cx| wn_go(i as i64, cx)));
         }
         let at_i = at as i64;
-        let foot = div().flex().flex_none().items_center().gap(T::SP_16).h(T::CONTROL_LG).mb(T::SP_24).pl(T::SP_48 + T::SP_16).pr(T::SP_48)
-            .child(div().when(at == 0, |d| d.invisible()).child(w::label_icon_button("wn-back", "Back", IconName::ChevronLeft, false, w::Look::Quiet, true).on_click(move |_, _, cx| if at_i > 0 { wn_go(at_i - 1, cx) })))
-            .child(dots)
-            .child(div().font_family(T::MONO).text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).child(format!("{} / {}", at + 1, k)))
-            .child(div().flex_1().min_w_0())
-            .child(div().text_size(T::TEXT_12).text_color(T::text_muted()).child("Arrow keys, or swipe"))
-            .child(w::label_icon_button("wn-next", if last { "Done" } else { "Next" }, if last { IconName::Check } else { IconName::ChevronRight }, !last, w::Look::Primary, true)
-                // .wn-btn.primary: its accent glow alone (no focus ring: F97).
-                .shadow(vec![BoxShadow { color: T::accent().opacity(0.35), offset: point(px(0.), T::SP_8), blur_radius: T::SP_24, spread_radius: px(0.), inset: false }])
-                .on_click(move |_, window, cx| if last { wn_close(window, cx) } else { wn_go(at_i + 1, cx) }));
+        let (btn_h, btn_tx) = match fit { WnFit::Wide => (T::H_FIELD, None), WnFit::Narrow => (T::EXTRAS_WN_BTN_NARROW, Some(T::TX_BAR)), WnFit::Short => (T::EXTRAS_WN_BTN_SHORT, Some(T::EXTRAS_WN_EYEBROW)) };
+        let back = (at > 0).then(|| w::label_icon_button("wn-back", "Back", IconName::ChevronLeft, false, w::Look::Quiet, false).h(btn_h).px(T::S_4)
+            .when_some(btn_tx, |b, t| b.text_size(t)).on_click(move |_, _, cx| wn_go(at_i - 1, cx)));
+        let next = w::label_icon_button("wn-next", if last { "Done" } else { "Next" }, if last { IconName::Check } else { IconName::ChevronRight }, !last, w::Look::Primary, false).h(btn_h).px(T::S_4)
+            .when_some(btn_tx, |b, t| b.text_size(t))
+            .on_click(move |_, window, cx| if last { wn_close(window, cx) } else { wn_go(at_i + 1, cx) });
+        let count = div().font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t3()).child(format!("{} / {}", at + 1, k));
+        let hint = div().text_size(T::TX_META).line_height(relative(T::EXTRAS_WN_LH)).text_color(T::t3()).child("Arrow keys, or swipe");
+        let foot = div().absolute().left_0().right_0().bottom_0().flex().items_center().bg(T::bg0());
+        let foot = match fit {
+            WnFit::Wide => foot.gap(T::S_4).pt(T::S_4).pb(T::S_6).pl(T::EXTRAS_WN_IN).pr(T::EXTRAS_WN_OUT)
+                .child(dots).child(count).child(div().flex_1()).child(hint)
+                .when_some(back, |d, b| d.child(div().mr(-T::S_2).child(b))).child(next),
+            // The dots on a row of their own, centred; Back and a wide Next under them.
+            WnFit::Narrow => foot.flex_wrap().gap_x(T::S_2).gap_y(T::S_3).pt(T::S_3).pb(T::S_4).px(T::S_4)
+                .child(div().w_full().flex().justify_center().child(dots))
+                .when_some(back, |d, b| d.child(b)).child(div().flex_1().flex().child(next.w_full())),
+            WnFit::Short => foot.gap(T::S_4).pt(T::S_2).pb(T::EXTRAS_WN_SHORT_FOOT).pl(T::S_6).pr(T::S_4)
+                .child(dots).child(count).child(div().flex_1()).child(hint)
+                .when_some(back, |d, b| d.child(div().mr(-T::S_2).child(b))).child(next),
+        };
+        // The words and the art, as the window's shape has them.
+        let body = match fit {
+            WnFit::Wide => div().flex().size_full()
+                .child(div().flex().flex_col().justify_center().flex_none().w(copy_w).min_h_0().pt(T::EXTRAS_WN_TOP).pb(T::EXTRAS_WN_BOTTOM).pl(T::EXTRAS_WN_IN).pr(T::EXTRAS_WN_GAP).child(words))
+                .child(div().flex().flex_1().min_w_0().items_center().justify_center().pt(T::EXTRAS_WN_TOP).pb(T::EXTRAS_WN_BOTTOM).pl(T::S_2).pr(T::EXTRAS_WN_OUT).child(frame)),
+            WnFit::Short => div().flex().size_full()
+                .child(div().id("wn-copy").flex().flex_col().flex_none().w(copy_w).min_h_0().overflow_y_scroll().pt(T::EXTRAS_WN_SHORT_TOP).pb(T::EXTRAS_WN_SHORT_BOTTOM).pl(T::S_6).pr(T::S_4).child(words))
+                .child(div().flex().flex_1().min_w_0().items_center().justify_center().pt(T::EXTRAS_WN_SHORT_TOP).pb(T::EXTRAS_WN_SHORT_ART_BOTTOM).pl(T::S_2).pr(T::S_4).child(frame)),
+            WnFit::Narrow => div().flex().flex_col().size_full()
+                .child(div().flex().flex_none().h((vp.height * T::EXTRAS_WN_NARROW_ART).floor()).items_center().justify_center().pt(T::S_4 + T::EXTRAS_WN_FBAR_H).pb(T::S_1).px(T::S_4).child(frame))
+                .child(div().id("wn-copy").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().pt(T::S_4).pb(T::EXTRAS_WN_NARROW_BOTTOM).px(T::S_5).child(words)),
+        };
         let full = div().id("whatsnew").occlude().track_focus(&self.focus).on_key_down(wn_key)
-            .w(vp.width).h(vp.height).flex().flex_col().bg(T::bg()).text_color(T::text()).font(crundi_theme::ui_font())
+            .relative().w(vp.width).h(vp.height).bg(T::bg0()).text_color(T::t1()).font(crundi_theme::ui_font())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(body)
             .child(top)
-            .child(div().flex().flex_1().min_w_0().min_h_0().items_center().child(copy).child(art))
             .child(foot);
         div().child(deferred(anchored().position(point(px(0.), px(0.))).child(full)).with_priority(2)).into_any_element()
     }
@@ -771,7 +805,7 @@ pub fn on_signed_in(cx: &mut App) {
 
 pub fn on_signed_out(cx: &mut App) {
     wn_page_close(cx);
-    with(cx, |st| { st.wn_view = None; st.items.clear(); st.select = None; st.wn_gen += 1; st.appr_open = false; st.add = None; st.wn = None; });
+    with(cx, |st| { st.wn_view = None; st.items.clear(); st.select = None; st.wn_gen += 1; st.appr_open = false; st.add_open = false; st.wn = None; });
     with_window(cx, |window, cx| if w::modal_open(cx) { w::close_dialog(window, cx); });
     bump(cx);
 }
@@ -783,15 +817,6 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
     let a = |i: usize| args.get(i).cloned().unwrap_or_default();
     match name {
         "extras-add-open" => open_add_project(window, cx),
-        "extras-add-set" => {
-            let Some(v) = with(cx, |st| st.add.clone()) else { return Some(json!({ "ok": false, "error": "not open" })) };
-            let x = v.read(cx);
-            let i = match a(0).as_str() { "name" => x.name.clone(), "alias" => x.alias.clone(), "path" => x.path.clone(), "dname" => x.dname.clone(), _ => return Some(json!({ "ok": false })) };
-            let t = a(1);
-            i.update(cx, |s, cx| s.set_value(t, window, cx));
-        }
-        "extras-add-submit" => add(window, cx),
-        "extras-add-cancel" => close_add(window, cx),
         "extras-appr-toggle" => appr_toggle(cx),
         "extras-appr-act" => {
             // By id, or by the item's title.
@@ -815,7 +840,7 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
 
 /// The driver's view of this screen (the Slint client's names).
 pub fn props(_window: &mut Window, cx: &mut App) -> Value {
-    let (add, items, appr_open, select) = rd(cx, |st| (st.add.clone(), st.items.clone(), st.appr_open, st.select.clone()));
+    let (add_open, single, items, appr_open, select) = rd(cx, |st| (st.add_open, st.single, st.items.clone(), st.appr_open, st.select.clone()));
     let wn = rd(cx, |st| st.wn.as_ref().map(|wn| {
         let k = wn.steps.len() + 1;
         let step = wn.steps.get(wn.at);
@@ -834,9 +859,10 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
     // The tour's page views still held (none once it closed).
     let host = crate::web::host(cx);
     let wn_views = with(cx, |st| st.wn_keys.iter().filter(|k| host.as_ref().is_some_and(|h| h.frame_exists(k))).count());
-    let add_v = add.as_ref().map(|v| { let x = v.read(cx); json!({ "single": x.single, "hint": x.hint, "name": val(&x.name, cx), "alias": val(&x.alias, cx), "path": val(&x.path, cx), "dname": val(&x.dname, cx), "busy": x.busy }) });
+    // The form's words are the shared dialog's ("dialog" in the state).
+    let add_v = add_open.then(|| json!({ "single": single }));
     json!({
-        "modal": add.is_some() || wn.is_some(),
+        "modal": add_open || wn.is_some(),
         "add": add_v.unwrap_or(Value::Null),
         "appr": { "open": appr_open, "count": items.len(), "items": items.iter().map(|i| json!({
             "id": s(i, "id"), "source": s(i, "source"), "title": title_of(i), "project": s(i, "project"), "detail": s(i, "detail").chars().take(1200).collect::<String>(),
@@ -850,7 +876,7 @@ pub fn props(_window: &mut Window, cx: &mut App) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{acts_of, alias_multi, alias_single, decided, declines, folder_hint, title_of, wn_dots, wn_kicker, wn_page_url, wn_step};
+    use super::{acts_of, alias_multi, alias_single, decided, declines, name_wrong, alias_wrong, title_of, wn_dots, wn_page_url, wn_step};
     use serde_json::json;
 
     #[::core::prelude::v1::test]
@@ -860,8 +886,12 @@ mod tests {
         assert_eq!(alias_single("!!!"), "");
         assert_eq!(alias_single("web_app-2"), "web_app-2");
         assert_eq!(alias_multi(" My Proj_1 "), "myproj_1");
-        assert_eq!(folder_hint("/home/x/projects"), "Folder: /home/x/projects/...");
-        assert_eq!(folder_hint("C:\\Projects"), "Folder: C:\\Projects\\...");
+        assert_eq!(name_wrong("a/b"), Some("Its name only, not a path"));
+        assert_eq!(name_wrong("C:\\x"), Some("Its name only, not a path"));
+        assert_eq!(name_wrong("!!!"), Some("A name needs a letter or a number"));
+        assert_eq!(name_wrong("My Project"), None);
+        assert_eq!(alias_wrong("--"), None);
+        assert_eq!(alias_wrong("!!"), Some("An alias needs a letter or a number"));
     }
 
     #[::core::prelude::v1::test]
@@ -877,7 +907,10 @@ mod tests {
         assert_eq!(kid[0].0, "kid:yes");
         assert_eq!(kid[1].2, "no");
         assert_eq!(acts_of(&json!({ "source": "chat" })).last().unwrap().3, "Hide here; still answerable in the chat");
-        assert_eq!(title_of(&json!({ "name": "Sam", "title": "push" })), "Sam \u{2014} push");
+        assert_eq!(title_of(&json!({ "name": "Sam", "title": "push" })), "Sam: push");
+        assert_eq!(super::source_word("collab"), "Collaborator");
+        assert_eq!(super::source_word("newthing"), "Newthing");
+        assert_eq!(labels(json!({ "source": "homepool" })), ["Approve", "Refuse", "Open the chat"]);
         assert_eq!(declines(&[json!({ "source": "chat" }), json!({ "source": "secret" })]), 1);
     }
 
@@ -894,7 +927,6 @@ mod tests {
         let steps = vec![json!({ "title": "A" })];
         assert!(wn_step(&steps, 0).is_some());
         assert!(wn_step(&steps, 1).is_none(), "the recap is past the steps");
-        assert_eq!(wn_kicker("new in 1.2"), "N\u{200A}E\u{200A}W\u{200A} \u{200A}I\u{200A}N\u{200A} \u{200A}1\u{200A}.\u{200A}2");
         assert_eq!(wn_dots(1, 4), ["done", "on", "", ""]);
         assert_eq!(wn_dots(3, 4), ["done", "done", "done", "on"]);
         let page = json!({ "page": "/whatsnew/1.21.6/inbox.html" });

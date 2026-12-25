@@ -1,0 +1,36 @@
+{
+  "$comment": "Worked example 1 (4.2): a one-line status, as a chip and as a dock when opened.",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "CI",
+    "slot": "chip",
+    "icon": "git-branch",
+    "sources": {"ci":{"kind":"push"}},
+    "chip": {
+      "view": [
+        {
+          "type": "badge",
+          "dot": true,
+          "tone": {"path":"ci.state","map":{"passed":"ok","failed":"bad","running":"warn"}},
+          "text": "{{ci.state}}"
+        },
+        {"type":"text","text":"{{ci.duration|duration}}","mono":true}
+      ]
+    },
+    "view": {
+      "type": "row",
+      "gap": 12,
+      "children": [
+        {
+          "type": "badge",
+          "dot": true,
+          "tone": {"path":"ci.state","map":{"passed":"ok","failed":"bad","running":"warn"}},
+          "text": "{{ci.state}}"
+        },
+        {"type":"text","text":"{{ci.duration|duration}}","mono":true,"size":"lg"},
+        {"type":"text","text":"{{ci.branch}} · {{ci.at|ago}}","tone":"meta"}
+      ]
+    }
+  },
+  "data": {"ci":{"state":"passed","duration":252000,"branch":"dev","at":"2026-12-19T11:52:00Z"}}
+}

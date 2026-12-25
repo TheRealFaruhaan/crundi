@@ -3,97 +3,120 @@ package mv.obitech.crundi.ui.planning
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import mv.obitech.crundi.api.FactoriesApi
 import mv.obitech.crundi.api.model.FactoryRun
 import mv.obitech.crundi.api.model.FactoryTrigger
+import mv.obitech.crundi.api.model.RunToken
+import mv.obitech.crundi.api.model.ViewRow
+import mv.obitech.crundi.api.model.WaitItem
+import mv.obitech.crundi.api.model.timeMs
 import mv.obitech.crundi.api.str
 import mv.obitech.crundi.ui.chats.ChatRoute
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiCard
-import mv.obitech.crundi.ui.components.CrundiChip
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiDivider
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.EmptyState
-import mv.obitech.crundi.ui.components.ErrorState
-import mv.obitech.crundi.ui.components.LoadingState
-import mv.obitech.crundi.ui.components.StatusBadge
-import mv.obitech.crundi.ui.icons.CrundiIcon
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsBenchDimens
+import mv.obitech.crundi.ui.ds.DsPanelRun
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.ds.DsEmpty
+import mv.obitech.crundi.ui.ds.DsFailed
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsListCard
+import mv.obitech.crundi.ui.ds.DsListCardRow
+import mv.obitech.crundi.ui.ds.DsListRow
+import mv.obitech.crundi.ui.ds.DsLoading
+import mv.obitech.crundi.ui.ds.DsMenuItem
+import mv.obitech.crundi.ui.ds.DsMenuSeparator
+import mv.obitech.crundi.ui.ds.DsPanelFold
+import mv.obitech.crundi.ui.ds.DsPanelState
+import mv.obitech.crundi.ui.ds.DsSectionHead
+import mv.obitech.crundi.ui.ds.DsSegmented
+import mv.obitech.crundi.ui.ds.DsSheetInfo
+import mv.obitech.crundi.ui.ds.DsSheetRow
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.ui.ds.DsTextArea
+import mv.obitech.crundi.ui.ds.dsWorkTime
+import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.LocalPane
 import mv.obitech.crundi.ui.workbench.LocalWorkbench
+import mv.obitech.crundi.ui.workbench.PaneHead
 import mv.obitech.crundi.ui.workbench.PaneInfo
 import mv.obitech.crundi.ui.workbench.PaneKind
 
 /*
- * The workbench's Factory pane, as the web's project Factory panel
- * (app/vendor/crundi-factories.js mountPanel, specs/factory.md 5.2a):
- * - while a run of this project is going, its live graph fills the pane: the
- *   god's-eye view of tools/factory-flow/src/Viewer.jsx in mode 'panel'
- *   (top bar, needs-you banner, working-now strip, a camera that follows the
- *   work, a person's live transcript inside the pane, Details on demand);
- * - with none, what the web panel shows then: what a factory is, Start,
- *   earlier runs and the project's triggers.
- * The Factories tab keeps its own run page (FactoryRunRoute).
+ * The workbench's Factory pane (spec 7a 3.6 and 3.7, the web's #bench in app/vendor/crundi-factory-bench.js):
+ * - while a run of this project is going: Tree (the Waiting for you card, the Time / Handoffs / Cost tiles, the
+ *   departments and branches) or Canvas (the wait line over the live canvas), and the foot (Pause, Stop, Run
+ *   detail); the pane's header carries the run, its live dot and timer, Tree | Canvas and Open in Factories, and
+ *   on the phone its "…" sheet holds O5's rows (the figures, Tree and Canvas, Run detail, Pause, Stop). A person's
+ *   transcript opens over the panel ("‹ Tree", "‹ Canvas"). A server without 'factory-run-view' gets the canvas
+ *   with today's needs line;
+ * - with none: what a factory is, Start a factory, the earlier runs and the project's triggers.
+ * Nothing polls: the factoryRun event refreshes, and one safety refetch a minute runs while a live run is shown.
  */
 
-/** Run statuses that make the pane the live graph, as the web panel's. */
+/** Run statuses that make the pane the live panel, as the web panel's. */
 internal val LIVE_STATUSES = setOf("starting", "running", "waiting", "paused", "crashed", "finishing")
 
-/** A person's chat opened inside the pane. */
-data class OpenChat(val chatId: String, val name: String)
+/**
+ * A person's chat opened inside the pane. [card]: the factory card its band brings into view first (a Waiting row
+ * or the wait line pressed: the item's id for a permission, its token for an Ask me), as the web opens the run at it.
+ */
+data class OpenChat(val chatId: String, val name: String, val card: String? = null)
 
 /**
  * The words and choices of the live view, worked out from the run's summary
@@ -337,17 +360,23 @@ internal object LiveRun {
     private fun num(o: kotlinx.serialization.json.JsonObject?, k: String) = (o?.get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     fun needs(r: FactoryRun): Needs? = when {
-        r.status == "crashed" -> Needs(Tone.Bad, "It stopped: ${r.crash?.str("reason")?.ifEmpty { null } ?: "it was interrupted"}. Recover picks it up where it was.", Act.Recover, "Recover")
+        r.status == "crashed" -> Needs(Tone.Bad, FactoryWords.sentence("It stopped: " + (r.crash?.str("reason")?.ifEmpty { null } ?: "it was interrupted")) + " Recover picks it up where it was.", Act.Recover, "Recover")
+        // Over: it takes no answer and carries on from nothing (F207, F232).
+        !r.active -> null
         r.status == "finishing" -> Needs(
             Tone.You, "Done. The result is in the Director's chat: merge it, ask for changes, keep the branch or discard it.",
             if (r.managerChatId.isNotEmpty()) Act.OpenResult else null, "Open the result",
         )
         r.capHit != null -> {
             val limit = num(r.capHit, "limit")
-            Needs(Tone.You, "It reached its limit ($limit ${if (num(r.capHit, "which") == "maxMinutes") "minutes" else "handoffs"}).", Act.CarryOn, "Let it carry on")
+            Needs(Tone.You, "It reached its limit ($limit ${if (num(r.capHit, "which") == "maxMinutes") "minutes" else "handoffs"})", Act.CarryOn, "Let it carry on")
         }
-        r.asks.isNotEmpty() -> Needs(Tone.You, "A question for you: " + r.asks[0].prompt.replace("**", ""), Act.Answer, "Answer")
-        r.waitingOn == "manager" -> Needs(Tone.You, "The Director is talking to you in its chat.", if (r.managerChatId.isNotEmpty()) Act.OpenManager else null, "Open its chat")
+        r.openAsks.isNotEmpty() -> Needs(Tone.You, "A question for you: " + r.asks[0].prompt.replace("**", ""), Act.Answer, "Answer")
+        r.waitingOn == "manager" -> Needs(Tone.You, "The Director is talking to you in its chat", if (r.managerChatId.isNotEmpty()) Act.OpenManager else null, "Open its chat")
+        // The Director's own request, waiting in its chat: its docked chat leaves it out of the band, so the line says it.
+        r.openWaiting.any { it.own } -> Needs(
+            Tone.You, FactoryWords.waitLine(r.openWaiting)?.text.orEmpty(), if (r.managerChatId.isNotEmpty()) Act.OpenManager else null, "Open its chat",
+        )
         r.paused != null -> Needs(Tone.Info, pausedText(r.paused), Act.Resume, "Resume")
         else -> null
     }
@@ -356,26 +385,32 @@ internal object LiveRun {
     fun pausedText(p: kotlinx.serialization.json.JsonObject): String {
         val by = p.str("by")
         val reason = p.str("reason").orEmpty()
-        if (by == "usage") return "Paused: usage reached the limit set for this run; it carries on by itself after the window resets."
+        if (by == "usage") return "Paused: usage reached the limit set for this run; it carries on by itself after the window resets"
         val head = if (by == "manager") "Paused by the Director" + if (reason.isNotEmpty()) ": $reason" else "" else "Paused"
         val resets = (p["resumeOnReset"] as? JsonPrimitive)?.contentOrNull == "true"
         return when {
-            resets -> "$head; it carries on by itself when the usage window resets."
-            by == "manager" && reason.isNotEmpty() -> head
-            else -> "$head."
+            resets -> "$head; it carries on by itself when the usage window resets"
+            else -> head
         }
     }
 
-    /** The web's dur(): "12 min", "1 h 5 min". */
-    fun dur(ms: Long): String {
-        val m = Math.round(maxOf(0L, ms) / 60_000.0)
-        return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
+    /** How long is left of a wait, in the web's words: "2 h 5 min", "12 min" (a countdown in words; a duration is [dsWorkTime]). */
+    fun left(ms: Long): String {
+        val m = ms / 60_000
+        return if (m >= 60) "${m / 60} h ${m % 60} min" else if (m >= 1) "$m min" else "under a minute"
+    }
+
+    /** Where a Wait step stands: "12 min left", "trying (3 so far)", or the signal it waits for. */
+    fun waitWords(w: mv.obitech.crundi.api.model.RunWait, now: Long): String = when (w.kind) {
+        "command" -> "trying (${w.tries} so far)"
+        "signal" -> w.what.ifEmpty { "waiting for a signal" }
+        else -> timeMs(w.deadline).let { at -> if (at > now) "${left(at - now)} left" else "any moment now" }
     }
 
     /** Handoffs, time, turns and spend, open findings. */
     fun progress(r: FactoryRun, now: Long): String = listOfNotNull(
         "${r.handoffs} handoff${if (r.handoffs == 1) "" else "s"}",
-        if (r.createdAtMs > 0) dur(now - r.createdAtMs) else null,
+        if (r.createdAtMs > 0) dsWorkTime(now - r.createdAtMs) else null,
         if (r.usage.turns > 0) "${r.usage.turns} turns" + if (r.usage.costUsd > 0) " · $" + "%.2f".format(r.usage.costUsd) else "" else null,
         if (r.findings.isNotEmpty()) "${r.findings.count { it.status == "open" || it.status == "claimed" }} open findings" else null,
     ).joinToString(" · ")
@@ -405,326 +440,651 @@ internal object LiveRun {
         }
     }
 
-    /** Pause while it moves, Resume while paused, Stop while it lives (the web viewer's controls). */
+    /** Pause while it moves, Resume while paused (never on a crashed run: it only recovers), Stop while it lives (the web viewer's controls). */
     fun controls(r: FactoryRun): List<String> = listOfNotNull(
         if (r.status in setOf("running", "waiting") && r.paused == null) "pause" else null,
-        if (r.paused != null) "resume" else null,
+        if (r.paused != null && r.canResume) "resume" else null,
         if (r.status in setOf("running", "waiting", "paused", "crashed", "finishing")) "stop" else null,
     )
 }
 
-/** What the live pane has open: a transcript, the Details drawer and its tab, the selected step; and whether the camera follows. */
+/** What the live pane has open: a transcript, the selected step; and whether the camera follows. */
 @Stable
-class LivePaneState(chat: OpenChat? = null, drawer: Boolean = false, follow: Boolean = true, selected: String? = null, tab: RunTab = RunTab.Run) {
+class LivePaneState(chat: OpenChat? = null, follow: Boolean = true, selected: String? = null) {
     var chat by mutableStateOf(chat)
-    var drawer by mutableStateOf(drawer)
     var follow by mutableStateOf(follow)
     var selected by mutableStateOf(selected)
-    var tab by mutableStateOf(tab)
+}
+
+// ═══ The panel's state, shared with its header and its "…" ═══
+
+/** The panel's body while a run goes: Tree or Canvas. */
+enum class BenchView { Tree, Canvas }
+
+/** What the panel asks before it acts (from its foot or the phone's "…" sheet). */
+enum class BenchAsk { Pause, Stop, Recover }
+
+/**
+ * What the Factory pane's header and its "…" read from the pane's body (3.6): the run it shows (null while nothing
+ * runs: the header is then "Factory" and Refresh, as 3.7 has it), Tree or Canvas, and what the rows do. One per
+ * pane, by the pane's key ([FactoryBenches]).
+ */
+@Stable
+class FactoryBench(view: BenchView = FactoryBenches.lastView) {
+    var run by mutableStateOf<FactoryRun?>(null)
+    var view by mutableStateOf(view)
+    /** The run has a view to draw a tree from (the server's 'factory-run-view'); without it the panel is the canvas. */
+    var tree by mutableStateOf(true)
+    var ask by mutableStateOf<BenchAsk?>(null)
+    var onDetail: () -> Unit = {}
+    /** Open in Factories: the run on its Live tab (Run detail opens it on Detail). */
+    var onOpen: () -> Unit = {}
+    var onResume: () -> Unit = {}
+    fun show(v: BenchView) { view = v; FactoryBenches.lastView = v; FactoryBenches.store?.putView(v) }
+}
+
+/**
+ * What the panel keeps on this device, as the web keeps it in localStorage (crundi.facBench.*): Tree or Canvas, each
+ * run's tree folds, and the folds of Earlier runs and Triggers while nothing runs.
+ */
+class BenchStore(ctx: android.content.Context) {
+    private val prefs = ctx.getSharedPreferences("crundi.facBench", android.content.Context.MODE_PRIVATE)
+    fun view(): BenchView? = prefs.getString("view", null)?.let { v -> BenchView.entries.firstOrNull { it.name == v } }
+    fun putView(v: BenchView) { prefs.edit().putString("view", v.name).apply() }
+    fun folds(runId: String): Map<String, Boolean>? = prefs.getString("folds.$runId", null)?.let { s ->
+        runCatching { mv.obitech.crundi.api.CrundiJson.decodeFromString<Map<String, Boolean>>(s) }.getOrNull()
+    }
+    fun putFolds(runId: String, f: Map<String, Boolean>) { prefs.edit().putString("folds.$runId", mv.obitech.crundi.api.CrundiJson.encodeToString(f)).apply() }
+    /** A section of the panel with nothing running ("past", "trig"): open or folded, null until the person chose. */
+    fun section(name: String): Boolean? = if (prefs.contains("sect.$name")) prefs.getBoolean("sect.$name", true) else null
+    fun putSection(name: String, open: Boolean) { prefs.edit().putBoolean("sect.$name", open).apply() }
+}
+
+/** The Factory panes' states by pane key, for PaneFrame's header and sheet; Tree or Canvas and each run's folds, as last left. */
+object FactoryBenches {
+    private val benches = mutableStateMapOf<String, FactoryBench>()
+    /** Tree or Canvas, as last chosen (the web keeps it per browser). */
+    var lastView = BenchView.Tree
+    /** Each run's folds in its tree, as the person left them. */
+    val folds = mutableMapOf<String, Map<String, Boolean>>()
+    /** Where they are kept on the device (the app's; none in pictures and tests). */
+    var store: BenchStore? = null
+        private set
+    /** Once, from the app: the view last chosen comes back. */
+    fun attach(s: BenchStore) { if (store == null) { store = s; s.view()?.let { lastView = it } } }
+    fun foldsOf(runId: String): Map<String, Boolean> = folds[runId] ?: store?.folds(runId)?.also { folds[runId] = it }.orEmpty()
+    fun putFolds(runId: String, f: Map<String, Boolean>) { folds[runId] = f; store?.putFolds(runId, f) }
+    fun of(key: String): FactoryBench? = benches[key]
+    internal fun put(key: String, b: FactoryBench) { benches[key] = b }
+    internal fun drop(key: String, b: FactoryBench) { if (benches[key] === b) benches.remove(key) }
+}
+
+/** The panel's words (pure, for tests). */
+internal object BenchWords {
+    /** The run in the header's kind place: "Crundi redesign, r7" (the server's short id; none from an older server). */
+    fun runName(r: FactoryRun) = listOf(r.factoryName.ifEmpty { "Factory" }, FactoryWords.short(r)).filter { it.isNotEmpty() }.joinToString(", ")
+
+    /** Whether the run's clock runs: the view's since, or (no view) a moving run that is not paused. */
+    fun live(r: FactoryRun): Boolean = r.view?.figures?.since != null || (r.view == null && r.status in setOf("running", "waiting", "starting") && r.paused == null)
+
+    /**
+     * The header's dot and timer (the web's head().state): green with the timer while its clock runs, pulsing only
+     * while somebody works (view.working, UAT F210); paused hollow; waiting on you (also while its clock runs, F240)
+     * or crashed amber. A run that is over has no colour.
+     */
+    fun state(r: FactoryRun): DsPanelState {
+        val live = live(r)
+        val since = r.view?.figures?.since ?: if (live) r.createdAtMs else 0L
+        val (say, dot) = when {
+            r.status == "crashed" -> "Crashed" to DsDotKind.Warn
+            !r.active -> RunWords.state(r).first to DsDotKind.Parked
+            r.paused != null && !live -> "Paused" to DsDotKind.Parked
+            r.openWaiting.isNotEmpty() -> "Waiting on you" to DsDotKind.Warn
+            live -> "Running" to DsDotKind.Ok
+            else -> "Waiting on you" to DsDotKind.Parked
+        }
+        return DsPanelState(dot, null, live = live && dot == DsDotKind.Ok && r.view?.working == true, say = say, since = if (live) since else 0L)
+    }
+
+    /**
+     * What the run's buttons offer now, one rule for the bar, the foot and the phone's sheets (the web's runControl):
+     * Recover alone on a crashed run, also when it was paused before (Resume would leave it stuck, UAT F207); else
+     * Pause, Resume or Let it carry on; null when none fits.
+     */
+    fun pauseAct(r: FactoryRun): Pair<String, String>? = when {
+        r.status == "crashed" -> "Recover" to "rotate-ccw"
+        !r.active -> null
+        r.canResume -> (if (r.capHit != null) "Let it carry on" else "Resume") to "play"
+        r.status in setOf("running", "waiting", "starting") -> "Pause" to "pause"
+        else -> null
+    }
+
+    /** One row of the phone's "…" sheet (O5): [act] tree, canvas, detail, pause, resume, recover, stop. */
+    data class Row(val icon: String, val title: String, val act: String, val checked: Boolean? = null, val danger: Boolean = false)
+
+    /** O5's rows after the info line, in order: Tree and Canvas ticked, Run detail, Pause or Resume (Recover on a crashed run), Stop last in red while there is a run to stop. */
+    fun sheetRows(r: FactoryRun, view: BenchView, tree: Boolean = true): List<Row> = buildList {
+        if (tree) {
+            add(Row("list", "Tree", "tree", checked = view == BenchView.Tree))
+            add(Row("network", "Canvas", "canvas", checked = view == BenchView.Canvas))
+        }
+        add(Row("history", "Run detail", "detail"))
+        pauseAct(r)?.let { (t, ic) -> add(Row(ic, t, when (t) { "Pause" -> "pause"; "Recover" -> "recover"; else -> "resume" })) }
+        if (r.active) add(Row("stop", "Stop", "stop", danger = true))
+    }
+
+    /** The card a waiting item opens the Director's chat at: a permission's id, an Ask me's token (null: none). */
+    fun card(w: WaitItem): String? = when (w.kind) {
+        "permission" -> w.id.ifEmpty { null }
+        "ask" -> w.tokenId.ifEmpty { null }
+        else -> null
+    }
+
+    /** The phone's dock: the Director's row's line, else the run's. */
+    fun dockLine(r: FactoryRun) = r.view?.tree.orEmpty().firstOrNull { it.kind == "director" }?.sub?.ifEmpty { null } ?: r.view?.line.orEmpty()
+
+    /** "Waiting for you: …" as the canvas' wait line says it, the commands in mono. */
+    fun waitLine(waiting: List<WaitItem>): AnnotatedString? = FactoryWords.waitLine(waiting)
+
+    /** What a Wait step says (today's wait card): minutes left, tries, or the signal. */
+    fun waitHead(t: RunToken, now: Long): String {
+        val w = t.wait ?: return ""
+        return "${t.label.ifEmpty { "Wait" }}: ${LiveRun.waitWords(w, now)}"
+    }
 }
 
 // ═══ The pane ═══
 
-/** The Factory pane's body: the live graph while a run of this project is going, else the web panel's start page. */
+/** The Factory pane's body: the run going in this project, else the start page (3.7). */
 @Composable
 fun FactoryPaneRoute() {
-    val api = LocalAppServices.current.api
+    val services = LocalAppServices.current
+    val api = services.api
     val nav = LocalNavigator.current
     val project = LocalWorkbench.current?.project ?: currentProject()
-    if (project == null) { EmptyState("factory", "Pick a project", body = "A Factory pane shows the current project's factory. Choose a project from the menu at the top left."); return }
+    val paneKey = LocalPane.current?.key
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    if (!androidx.compose.ui.platform.LocalInspectionMode.current) remember { FactoryBenches.attach(BenchStore(ctx.applicationContext)) }
+    val bench = remember(paneKey) { FactoryBench() }
+    if (paneKey != null) DisposableEffect(paneKey, bench) { FactoryBenches.put(paneKey, bench); onDispose { FactoryBenches.drop(paneKey, bench) } }
+    if (project == null) {
+        bench.run = null
+        DsEmpty("Pick a project", icon = "factory", body = "A Factory pane shows the current project's factory. Choose a project from the menu at the top left.")
+        return
+    }
     val runs = rememberLoader(project, events = arrayOf("factoryRun")) { api.factories.runs(project) }
-    val triggers = rememberLoader(project, events = arrayOf("factories", "factoryRun")) { api.factories.triggers(project) }
     when (val l = runs.load) {
-        is Load.Loading -> LoadingState(text = "Loading the factory")
-        is Load.Failed -> ErrorState(l.message, onRetry = { runs.refresh() })
+        is Load.Loading -> DsLoading()
+        is Load.Failed -> DsFailed(l.message, onRetry = { runs.refresh() })
         is Load.Ready -> {
             val active = l.value.sortedByDescending { it.createdAtMs }.firstOrNull { it.status in LIVE_STATUSES }
-            if (active != null) key(active.id) { FactoryLiveRoute(active.id, onEnded = { runs.refresh() }) }
-            else FactoryPanelScreen(
-                l.value, triggers.load,
-                FactoryPanelCallbacks(
-                    onStart = { nav.to(FactoryRoutes.start(null)) },
-                    onOpenRun = { nav.to(FactoryRoutes.run(it.id)) },
-                    onOpenTrigger = { nav.to(FactoryRoutes.trigger(it?.id)) },
-                ),
-            )
+            if (active != null) key(active.id) { FactoryLiveRoute(active.id, bench, onEnded = { runs.refresh() }) }
+            else {
+                LaunchedEffect(Unit) { bench.run = null }
+                val triggers = rememberLoader(project, events = arrayOf("factories", "factoryRun")) { api.factories.triggers(project) }
+                FactoryPanelScreen(
+                    l.value, triggers.load,
+                    FactoryPanelCallbacks(
+                        onStart = { nav.to(FactoryRoutes.start(null)) },
+                        onOpenRun = { nav.to(FactoryRoutes.run(it.id)) },
+                        onOpenTrigger = { nav.to(FactoryRoutes.trigger(it?.id)) },
+                    ),
+                )
+            }
         }
     }
 }
 
-/** One run's live view in the pane, kept up to date every 3 s while it is on screen (the web viewer's ACTIVITY_MS). */
+/** What the live panel does: the run's controls ([run]), Run detail, and answering what waits on the person. */
+@Stable
+class BenchCallbacks(
+    val run: RunCallbacks = RunCallbacks(),
+    val onDetail: () -> Unit = {},
+    val onOpen: () -> Unit = {},
+    val onAnswer: suspend (WaitItem, WaitAnswer) -> Unit = { _, _ -> },
+    val onError: (String) -> Unit = {},
+)
+
+/** One run's panel: fetched on the factoryRun event, and once a minute while it is shown and live (D6). */
 @Composable
-fun FactoryLiveRoute(id: String, onEnded: () -> Unit = {}) {
-    val api = LocalAppServices.current.api
+fun FactoryLiveRoute(id: String, bench: FactoryBench = remember { FactoryBench() }, onEnded: () -> Unit = {}) {
+    val services = LocalAppServices.current
+    val api = services.api
     val nav = LocalNavigator.current
-    val loader = rememberLoader(id, events = arrayOf("factoryRun"), accept = { it.id == null || it.id == id }) { api.factories.run(id) }
+    // A refetch that only moves the clock is not put in (sameRun): the panel runs its clock itself from since (F142).
+    val loader = rememberLoader(id, events = arrayOf("factoryRun"), accept = { it.id == null || it.id == id }, same = ::sameRun) { api.factories.run(id) }
     val actions = rememberActions { loader.refresh() }
     val state = remember(id) { LivePaneState() }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    // Who is doing what changes all the time without changing the run: fetch
-    // the summary every few seconds while the pane is on screen.
-    LaunchedEffect(loader, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(3_000); loader.refresh() } } }
+    val run = loader.load.valueOrNull
+    SafetyRefetch(loader, live = run?.status in setOf("starting", "running", "waiting", "finishing"))
     val ended by rememberUpdatedState(onEnded)
-    val status = loader.load.valueOrNull?.status
+    val status = run?.status
     LaunchedEffect(status) { if (status != null && status !in LIVE_STATUSES) ended() }
-    val shell by LocalAppServices.current.shell.state.collectAsStateWithLifecycle()
-    val pauseOptions = PauseOptions.supported(shell.capabilities)
-    val runLimits = RunLimits.supported(shell.capabilities)
-    val cb = remember(id, pauseOptions, runLimits) {
-        RunCallbacks(
-            onPause = { actions.run { api.factories.pause(id) } },
-            onPauseWith = { now, reset -> actions.run { api.factories.pause(id, now, reset) } },
-            pauseOptions = pauseOptions,
-            onResume = { actions.run { api.factories.resume(id) } },
-            onStop = { actions.run { api.factories.stop(id) } },
-            onRecover = { n -> actions.run { api.factories.recover(id, n.ifBlank { null }) } },
-            onAnswer = { a, r, n -> actions.run { api.factories.answerAsk(id, a.tokenId, r, n.ifBlank { null }) } },
-            onEndWait = { t, o -> actions.run { api.factories.endWait(id, t.id, o) } },
-            onManagerMode = { m -> actions.run { api.factories.setManagerMode(id, m) } },
-            onTeamMode = { m -> actions.run { api.factories.setTeamMode(id, m) } },
-            onFinish = { c, n -> actions.run { api.factories.finish(id, c, n) } },
-            // A person's chat opens as their live transcript inside the pane.
-            onOpenChat = { chatId ->
-                val r = loader.load.valueOrNull
-                val name = when {
-                    r == null -> "Chat"
-                    chatId == r.managerChatId -> "Director"
-                    else -> r.employees.values.firstOrNull { it.chatId == chatId }?.name?.ifEmpty { null } ?: "Chat"
-                }
-                state.chat = OpenChat(chatId, name)
-            },
-            onDiff = { nav.to(FactoryRoutes.diff(id)) },
-            onRetry = { loader.refresh() },
-            onMoveToServer = { w -> actions.run { api.factories.moveToServer(id, w) } },
-            runLimits = runLimits,
-            onRunLimits = { e, m, h -> actions.run { api.factories.setRunLimits(id, e, m, h) } },
+    val shell by services.shell.state.collectAsStateWithLifecycle()
+    val caps = shell.capabilities
+    val pauseOptions = PauseOptions.supported(caps)
+    val runView = FactoriesApi.Caps.RUN_VIEW in caps
+    val answers = remember(caps) { WaitAnswers(api.factories, caps) { chatId -> state.chat = OpenChat(chatId, "Director") } }
+    val cb = remember(id, pauseOptions, answers) {
+        BenchCallbacks(
+            run = RunCallbacks(
+                onPause = { actions.run { api.factories.pause(id) } },
+                onPauseWith = { now, reset -> actions.run { api.factories.pause(id, now, reset) } },
+                pauseOptions = pauseOptions,
+                onResume = { actions.run { api.factories.resume(id) } },
+                onStop = { actions.run { api.factories.stop(id) } },
+                onRecover = { n -> actions.run { api.factories.recover(id, n.ifBlank { null }) } },
+                onAnswer = { a, r, n -> actions.run { api.factories.answerAsk(id, a.tokenId, r, n.ifBlank { null }) } },
+                onEndWait = { t, o -> actions.run { api.factories.endWait(id, t.id, o) } },
+                onManagerMode = { m -> actions.run { api.factories.setManagerMode(id, m) } },
+                onTeamMode = { m -> actions.run { api.factories.setTeamMode(id, m) } },
+                onFinish = { c, n -> actions.run { api.factories.finish(id, c, n) } },
+                // A person's chat opens as their live transcript inside the pane.
+                onOpenChat = { chatId ->
+                    val r = loader.load.valueOrNull
+                    val name = when {
+                        r == null -> "Chat"
+                        chatId == r.managerChatId -> "Director"
+                        else -> r.employees.values.firstOrNull { it.chatId == chatId }?.name?.ifEmpty { null } ?: "Chat"
+                    }
+                    state.chat = OpenChat(chatId, name)
+                },
+                onDiff = { nav.to(FactoryRoutes.diff(id)) },
+                onRetry = { loader.refresh() },
+                onMoveToServer = { w -> actions.run { api.factories.moveToServer(id, w) } },
+            ),
+            onDetail = { nav.to(FactoryRoutes.run(id, detail = true)) },
+            onOpen = { nav.to(FactoryRoutes.run(id)) },
+            onAnswer = { w, a -> loader.load.valueOrNull?.let { r -> answers.answer(r, w, a) }; loader.refresh() },
+            onError = { actions.message = it },
         )
     }
     Box(Modifier.fillMaxSize()) {
-        FactoryLiveScreen(loader.load, cb, state, busy = actions.busy)
+        FactoryLiveScreen(loader.load, cb, state, bench = bench, runView = runView, busy = actions.busy, transcript = { PaneTranscript(it) }, onOpenChat = { nav.chat(it.chatId, it.card) })
         ActionError(actions)
     }
 }
 
 /**
- * The live graph filling the pane. [transcript] draws a person's chat (the
- * real chat in the app; a still one in screenshots).
+ * The live panel (3.6). [runView]: the server sends the run's view (else the canvas with today's needs line).
+ * [transcript] draws a person's chat over the panel (the real chat in the app; a still one in pictures);
+ * [onOpenChat] opens a chat on its own screen (at its card, if it has one).
  */
 @Composable
 fun FactoryLiveScreen(
     run: Load<FactoryRun>,
-    cb: RunCallbacks = RunCallbacks(),
+    cb: BenchCallbacks = BenchCallbacks(),
     state: LivePaneState = remember { LivePaneState() },
+    bench: FactoryBench = remember { FactoryBench() },
+    runView: Boolean = true,
     busy: Boolean = false,
-    now: Long = System.currentTimeMillis(),
-    transcript: @Composable (OpenChat) -> Unit = { PaneTranscript(it.chatId) },
+    phone: Boolean = dsPhone(),
+    now: Long? = null,
+    transcript: @Composable (OpenChat) -> Unit = { PaneTranscript(it) },
+    onOpenChat: (OpenChat) -> Unit = {},
 ) {
-    var stopping by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = state.chat != null || state.drawer) {
-        if (state.chat != null) state.chat = null else state.drawer = false
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().background(CrundiColors.BgPrimary)) {
-        // A narrow pane: the bar goes icon-only and the run's name keeps its room (the web's 560 px).
-        val compact = maxWidth < 560.dp
-        val drawerWidth = minOf(360.dp, maxWidth * 0.92f)
-        when (run) {
-            is Load.Loading -> LoadingState(text = "Loading the run")
-            is Load.Failed -> ErrorState(run.message, onRetry = cb.onRetry)
-            is Load.Ready -> Column(Modifier.fillMaxSize().imePadding()) {
-                val r = run.value
-                LiveTopBar(r, state, compact, busy, now, cb) { stopping = true }
-                LiveRun.needs(r)?.let { n ->
-                    NeedsBar(n, enabled = !busy) {
-                        when (n.act) {
-                            LiveRun.Act.Recover -> cb.onRecover("")
-                            LiveRun.Act.CarryOn, LiveRun.Act.Resume -> cb.onResume()
-                            LiveRun.Act.OpenResult, LiveRun.Act.OpenManager -> state.chat = OpenChat(r.managerChatId, "Director")
-                            LiveRun.Act.Answer -> { state.selected = null; state.tab = RunTab.Run; state.drawer = true }
-                            null -> Unit
-                        }
+    when (run) {
+        is Load.Loading -> DsLoading()
+        is Load.Failed -> DsFailed(run.message, onRetry = cb.run.onRetry)
+        is Load.Ready -> {
+            val r = run.value
+            val view = if (runView) r.view else null
+            // The header and the "…" read the run and the view from here.
+            LaunchedEffect(bench, r) { bench.run = r }
+            LaunchedEffect(bench, view != null) { bench.tree = view != null }
+            bench.onDetail = cb.onDetail
+            bench.onOpen = cb.onOpen
+            bench.onResume = cb.run.onResume
+            androidx.activity.compose.BackHandler(enabled = state.chat != null || state.selected != null) {
+                if (state.chat != null) state.chat = null else state.selected = null
+            }
+            val canvas = bench.view == BenchView.Canvas || view == null
+            Box(Modifier.fillMaxSize().testTag("fac-bench")) {
+                Column(Modifier.fillMaxSize().imePadding()) {
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        if (canvas) CanvasBody(r, view, state, bench, cb, phone)
+                        else TreeBody(r, view!!, phone, state, cb, now)
+                    }
+                    if (!phone) BenchFoot(r, bench, cb, busy)
+                    if (phone && r.managerChatId.isNotEmpty()) Dock(r) { state.chat = OpenChat(r.managerChatId, "Director") }
+                }
+                state.chat?.let { c -> Over(c, if (canvas) "Canvas" else "Tree", { state.chat = null }, { onOpenChat(c) }) { key(c.chatId) { transcript(c) } } }
+            }
+            // A step tapped on the canvas with no chat to open: its card as a sheet.
+            state.selected?.let { sel ->
+                DsBottomSheet(onDismiss = { state.selected = null }, title = "Step") {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S3), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+                        StepPane(r, sel, cb.run, transcript = true) { state.selected = null }
                     }
                 }
-                WorkingStrip(r) { w -> state.chat = OpenChat(w.chatId, w.name) }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    val snap = r.snapshot
-                    if (snap != null) FactoryGraph(
-                        snap, r, state.selected,
-                        onSelect = { nodeId ->
-                            if (nodeId == null) state.selected = null
-                            else {
-                                val chat = LiveRun.chatAt(r, nodeId)
-                                if (chat != null) state.chat = chat
-                                else { state.selected = nodeId; state.tab = RunTab.Run; state.drawer = true }
-                            }
-                        },
-                        live = true, follow = state.follow && state.chat == null, onManualMove = { if (state.follow) state.follow = false },
-                    ) else Text("This run has no graph to show.", style = CrundiType.Small, modifier = Modifier.align(Alignment.Center))
-                    state.chat?.let { c ->
-                        Column(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).blockTouchesBelow()) {
-                            Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                CrundiIcon(if (c.chatId == r.managerChatId) "crown" else "user", size = 13.dp, tint = CrundiColors.TextSecondary)
-                                Text("Transcript: ${c.name}", style = CrundiType.Small.copy(color = CrundiColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            CrundiDivider()
-                            Box(Modifier.fillMaxWidth().weight(1f)) { key(c.chatId) { transcript(c) } }
-                        }
-                    }
-                    if (state.drawer) DetailsDrawer(r, state, cb, now, Modifier.align(Alignment.CenterEnd).width(drawerWidth))
+            }
+            BenchAsks(r, bench, cb)
+        }
+    }
+}
+
+/** Pause's choices, Stop's question and Recover's note: asked from the foot or the phone's sheet. */
+@Composable
+private fun BenchAsks(r: FactoryRun, bench: FactoryBench, cb: BenchCallbacks) {
+    when (bench.ask) {
+        BenchAsk.Pause -> if (cb.run.pauseOptions) PauseChoiceDialog({ bench.ask = null }) { now, reset -> bench.ask = null; cb.run.onPauseWith(now, reset) }
+            else LaunchedEffect(Unit) { bench.ask = null; cb.run.onPause() }
+        BenchAsk.Stop -> DsDialog({ bench.ask = null }, "Stop this factory?", description = "Its team stops; the worktree is kept") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2).padding(top = DsDimens.S3, bottom = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
+                DsButton("Cancel", { bench.ask = null }, variant = DsButtonVariant.Ghost)
+                DsButton("Stop", { bench.ask = null; cb.run.onStop() }, variant = DsButtonVariant.Danger, icon = "stop")
+            }
+        }
+        BenchAsk.Recover -> {
+            var note by remember { mutableStateOf("") }
+            DsDialog({ bench.ask = null }, "Recover this run?", description = "It picks up where it was. A note goes to the Director with it.") {
+                DsTextArea(note, { note = it }, Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2), placeholder = "A note for the Director (optional)")
+                Row(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2).padding(top = DsDimens.S3, bottom = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
+                    DsButton("Cancel", { bench.ask = null }, variant = DsButtonVariant.Ghost)
+                    DsButton("Recover", { bench.ask = null; cb.run.onRecover(note) }, variant = DsButtonVariant.Primary, icon = "rotate-ccw")
                 }
             }
         }
+        null -> Unit
     }
-    if (stopping) CrundiDialog(
-        "Stop this factory?", { stopping = false }, message = "Its team stops; the Director's chat stays as an ordinary chat. The worktree is kept (see Cleanup).",
-        confirm = "Stop", danger = true, onConfirm = { stopping = false; cb.onStop() },
+}
+
+/** Tree (3.6): the Waiting card, the tiles (not on the phone), the departments and branches, then what stays from today's panel. */
+@Composable
+private fun TreeBody(r: FactoryRun, v: mv.obitech.crundi.api.model.RunView, phone: Boolean, state: LivePaneState, cb: BenchCallbacks, now: Long?) {
+    var folds by remember(r.id) { mutableStateOf(FactoryBenches.foldsOf(r.id)) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(DsDimens.S3).testTag("fac-tree-body")) {
+        // An Ask me row: the Director's chat at its card, where it is answered (the web opens the run at it).
+        WaitingForYouCard(r.openWaiting, cb.onAnswer, onOpenChat = { w -> if (r.managerChatId.isNotEmpty()) state.chat = OpenChat(r.managerChatId, "Director", BenchWords.card(w)) }, onError = cb.onError)
+        if (r.openWaiting.isNotEmpty()) Spacer(Modifier.height(DsDimens.S2))
+        if (!phone) {
+            RunTiles(v.figures, now = now)
+            Spacer(Modifier.height(DsDimens.S3))
+        }
+        RunTree(
+            v.tree, folds, onFold = { folds = it; FactoryBenches.putFolds(r.id, it) },
+            onPick = { row -> pick(r, row, state) },
+            head = !phone,
+        )
+        BenchExtra(r, cb, now ?: System.currentTimeMillis())
+    }
+}
+
+/** A tree row pressed: the Director's chat for the Director and an Ask me, a person's transcript for theirs. */
+private fun pick(r: FactoryRun, row: ViewRow, state: LivePaneState) {
+    val chat = row.target?.chatId.orEmpty()
+    val token = row.target?.tokenId.orEmpty()
+    when {
+        row.kind == "director" || (chat.isNotEmpty() && chat == r.managerChatId) || (row.kind == "ask" && token.isNotEmpty()) ->
+            if (r.managerChatId.isNotEmpty()) state.chat = OpenChat(r.managerChatId, "Director", token.takeIf { row.kind == "ask" && it.isNotEmpty() })
+        chat.isNotEmpty() -> state.chat = OpenChat(chat, row.name)
+    }
+}
+
+/** What stays from today's panel at the foot of the tree: the paused line (a crashed run says Crashed, F207), the Wait steps and the review findings. */
+@Composable
+private fun BenchExtra(r: FactoryRun, cb: BenchCallbacks, now: Long) {
+    val waits = r.openWaits
+    val paused = r.paused?.takeIf { r.takesAnswers }
+    val crashed = r.status == "crashed"
+    if (paused == null && !crashed && waits.isEmpty() && r.findings.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(top = DsDimens.S3), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+        if (crashed) DsAlertLine(DsAlertTone.Warn, "Crashed", icon = "alert-triangle")
+        paused?.let { DsAlertLine(DsAlertTone.Info, LiveRun.pausedText(it), icon = "pause") }
+        if (waits.isNotEmpty()) DsListCard("Waits", Modifier.fillMaxWidth(), count = waits.size.toString()) {
+            for (t in waits) {
+                val w = t.wait!!
+                val timeout = timeMs(w.timeoutAt)
+                val sub = listOfNotNull(
+                    if (w.kind in setOf("command", "signal") && timeout > now) "Gives up in ${LiveRun.left(timeout - now)}" else null,
+                    w.last.ifEmpty { null }?.let { "Last: $it" },
+                ).joinToString(" · ").ifEmpty { null }
+                DsListCardRow(BenchWords.waitHead(t, now), sub = sub, icon = "wait", action = {
+                    if (w.kind in setOf("command", "signal")) DsButton("Treat as timed out", { cb.run.onEndWait(t, "timeout") }, variant = DsButtonVariant.Ghost, small = true)
+                    DsButton("End the wait now", { cb.run.onEndWait(t, "done") }, small = true)
+                })
+            }
+        }
+        if (r.findings.isNotEmpty()) {
+            var open by remember { mutableStateOf(false) }
+            val openN = r.findings.count { it.status == "open" || it.status == "claimed" }
+            DsSectionHead("Review findings", count = "$openN of ${r.findings.size}", folded = !open, onToggle = { open = !open })
+            if (open) for (i in r.findings) {
+                val s = when (i.status) { "open" -> "open"; "claimed" -> "said fixed"; "closed" -> "verified"; "dismissed" -> "dismissed"; else -> i.status }
+                DsListRow(i.id, quiet = true, wrap = true, sub = s + (if (i.blocking) ", blocking" else ", nit") + ": " + i.text + (if (i.where.isNotEmpty()) " (${i.where})" else ""),
+                    lead = { DsStatusDot(if (i.status == "open") DsDotKind.Warn else DsDotKind.Idle) })
+            }
+        }
+    }
+}
+
+/**
+ * Canvas (3.6): the wait line on top (a press goes to Tree), then the live canvas, read-only, Follow at its top
+ * right. Without the run's view: today's needs line in its place, with its one action.
+ */
+@Composable
+private fun CanvasBody(r: FactoryRun, v: mv.obitech.crundi.api.model.RunView?, state: LivePaneState, bench: FactoryBench, cb: BenchCallbacks, phone: Boolean) {
+    Column(Modifier.fillMaxSize()) {
+        // The wait line opens what answers its first item: the Director's chat at its card (a permission, an Ask me),
+        // else the Tree with the Waiting card and its action.
+        if (v != null) BenchWords.waitLine(r.openWaiting)?.let {
+            WaitLine(it) {
+                val w = r.openWaiting.first()
+                val card = BenchWords.card(w)
+                if (card != null && r.managerChatId.isNotEmpty()) state.chat = OpenChat(r.managerChatId, "Director", card) else bench.show(BenchView.Tree)
+            }
+        }
+        else LiveRun.needs(r)?.let { n ->
+            Box(Modifier.padding(DsDimens.S2)) {
+                DsAlertLine(
+                    when (n.tone) { LiveRun.Tone.Bad -> DsAlertTone.Bad; LiveRun.Tone.You -> DsAlertTone.Warn; LiveRun.Tone.Info -> DsAlertTone.Info },
+                    n.text, actionLabel = if (n.act != null) n.label else null, actionIcon = null,
+                    onAction = {
+                        when (n.act) {
+                            LiveRun.Act.Recover -> bench.ask = BenchAsk.Recover
+                            LiveRun.Act.CarryOn, LiveRun.Act.Resume -> cb.run.onResume()
+                            LiveRun.Act.OpenResult, LiveRun.Act.OpenManager, LiveRun.Act.Answer -> state.chat = OpenChat(r.managerChatId, "Director")
+                            null -> Unit
+                        }
+                    },
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f).testTag("fac-canvas")) {
+            val snap = r.snapshot
+            // The departments' folds, held here so the canvas' Open all and Close all reach them.
+            val folds = rememberFrameFolds(snap?.id.orEmpty())
+            if (snap != null) FactoryGraph(
+                snap, r, null,
+                onSelect = { nodeId ->
+                    if (nodeId != null) {
+                        val chat = LiveRun.chatAt(r, nodeId)
+                        if (chat != null) state.chat = chat else state.selected = nodeId
+                    }
+                },
+                live = true, follow = state.follow && state.chat == null, onManualMove = { if (state.follow) state.follow = false },
+                folds = folds,
+                // The server's view (Out now, the node timers, its words); null from a server without it.
+                serverView = v,
+            ) else DsEmpty("This run has no canvas to show")
+            if (snap != null) Row(Modifier.align(Alignment.TopEnd).padding(DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
+                // Open all and Close all on the wide canvas (the run bar's, F41); the phone opens a frame by its own toggle.
+                val depts = remember(snap) { FactoryEdit.departments(snap).keys }
+                if (!phone && depts.isNotEmpty()) {
+                    DsIconButton("max", "Open all", { folds.openAll() }, enabled = folds.closed.isNotEmpty())
+                    DsIconButton("min", "Close all", { folds.closeAll(depts) }, enabled = !folds.closed.containsAll(depts))
+                }
+                DsIconButton("route", if (state.follow) "Following the work: tap to stop" else "Follow the work", { state.follow = !state.follow }, on = state.follow)
+            }
+        }
+    }
+}
+
+/** "Waiting for you: allow `pnpm build` and 1 more" over the canvas: a ringed --warn dot, 13 / 500 --warn, a hairline under it. */
+@Composable
+private fun WaitLine(text: AnnotatedString, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = DsBenchDimens.BarH).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = DsDimens.S3, vertical = DsDimens.S2).testTag("fac-waitline"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+    ) {
+        Box(Modifier.size(DsDimens.AlertIcon).border(DsDimens.Hairline, DsColors.Warn.copy(alpha = .5f), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+            DsStatusDot(DsDotKind.Warn)
+        }
+        Text(text, style = DsType.Label.copy(color = DsColors.Warn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
+}
+
+/** The foot (40, padding 0 12, a hairline above): Pause or Resume (Recover on a crashed run), Stop while there is a run to stop; then Move to this server and Run detail. */
+@Composable
+private fun BenchFoot(r: FactoryRun, bench: FactoryBench, cb: BenchCallbacks, busy: Boolean) {
+    Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
+    Row(
+        Modifier.fillMaxWidth().height(DsBenchDimens.BarH).padding(horizontal = DsDimens.S3).testTag("fac-foot"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+    ) {
+        BenchWords.pauseAct(r)?.let { (t, ic) ->
+            DsButton(t, { when (t) { "Pause" -> bench.ask = BenchAsk.Pause; "Recover" -> bench.ask = BenchAsk.Recover; else -> cb.run.onResume() } }, small = true, icon = ic, enabled = !busy)
+        }
+        if (r.active) DsButton("Stop", { bench.ask = BenchAsk.Stop }, variant = DsButtonVariant.GhostDanger, small = true, icon = "stop", enabled = !busy)
+        Spacer(Modifier.weight(1f))
+        if (r.takesAnswers) for (a in r.pcsAway) DsButton("Move to this server", { cb.run.onMoveToServer(a.workerId) }, variant = DsButtonVariant.Ghost, small = true, icon = "server", enabled = !busy,
+            hint = "${a.worker} is offline: ${a.employees.joinToString(", ")} wait for it")
+        DsButton("Run detail", cb.onDetail, variant = DsButtonVariant.Ghost, small = true, icon = "history")
+    }
+}
+
+/** The phone's dock to the Director's chat: 52 high, the crown, "Director" over its line, and Chat. */
+@Composable
+private fun Dock(r: FactoryRun, onChat: () -> Unit) {
+    Row(
+        Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S2).fillMaxWidth().height(DsBenchDimens.DockH)
+            .background(DsColors.Bg2, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard)
+            .padding(start = DsDimens.S3, end = DsDimens.S1).testTag("fac-dock"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+    ) {
+        DsIcon("crown", size = DsDimens.Icon, tint = DsColors.Warn)
+        Column(Modifier.weight(1f)) {
+            Text("Director", style = DsType.Label, maxLines = 1)
+            val line = BenchWords.dockLine(r)
+            if (line.isNotEmpty()) Text(line, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DsButton("Chat", onChat, icon = "message-square")
+    }
+}
+
+/** A person's transcript over the panel: "‹ Tree" or "‹ Canvas", their name, and Open on its own screen. */
+@Composable
+private fun Over(c: OpenChat, back: String, onBack: () -> Unit, onOpen: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(DsColors.Bg1).blockTouchesBelow().testTag("fac-over")) {
+        Row(Modifier.fillMaxWidth().height(DsBenchDimens.BarH).padding(horizontal = DsDimens.S1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            DsButton(back, onBack, variant = DsButtonVariant.Ghost, small = true, icon = "chevron-left")
+            Text(c.name, style = DsType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            DsIconButton("external-link", "Open on its own screen", onOpen)
+        }
+        Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
+        Box(Modifier.fillMaxWidth().weight(1f)) { content() }
+    }
+}
+
+/** The real chat, as a pane shows it (no header of its own), at the pane's text size once (the pane already scaled it), at its card when it has one. */
+@Composable
+private fun PaneTranscript(c: OpenChat) {
+    val p = LocalPane.current
+    CompositionLocalProvider(LocalPane provides (p?.copy(fontScale = 1f) ?: PaneInfo("factory-transcript", PaneKind.Factory))) { ChatRoute(c.chatId, card = c.card) }
+}
+
+/** Touches over this layer stop here, not at the canvas beneath. */
+private fun Modifier.blockTouchesBelow() = this.then(Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+
+// ═══ The header's hook (PaneFrame reads these for PaneKind.Factory) ═══
+
+/** The Factory pane's header while a run goes: "Factory", the run in the kind's place, its dot and timer. Null: nothing runs. */
+fun factoryPaneHead(paneKey: String): PaneHead? {
+    val r = FactoryBenches.of(paneKey)?.run ?: return null
+    return PaneHead("factory", "Factory", BenchWords.runName(r), BenchWords.state(r), "Close panel", false)
+}
+
+/** A run shows in this Factory pane: its header then carries the run, Tree | Canvas and the panel's own folds. */
+fun factoryPaneHasRun(paneKey: String) = FactoryBenches.of(paneKey)?.run != null
+
+/** The header's run after "Factory" (the web's fac-ph-run): the name and its mono short id, the dot, the timer from 504 up; under 458 the word "Factory" goes first, then the name truncates. */
+@Composable
+fun FactoryPaneRun(paneKey: String, width: androidx.compose.ui.unit.Dp, phone: Boolean = false) {
+    val r = FactoryBenches.of(paneKey)?.run ?: return
+    DsPanelRun(
+        r.factoryName.ifEmpty { "Factory" }, BenchWords.state(r), timer = width >= DsBenchDimens.FoldTimer,
+        title = if (width < DsBenchDimens.FoldWord) "" else "Factory", phone = phone, id = FactoryWords.short(r),
     )
 }
 
-/** The real chat, as a pane shows it (no header of its own), at the pane's text size once (the pane already scaled it). */
+/** The Factory pane's own fold while a run shows: Pin and Full screen go into "…" under 564 (the web's fac-ph), not at 360. */
+fun factoryPaneFold(paneKey: String, fold: DsPanelFold, width: androidx.compose.ui.unit.Dp) =
+    if (factoryPaneHasRun(paneKey) && width < DsBenchDimens.FoldOpen) fold.copy(pinFull = false) else fold
+
+/**
+ * The header's own tools while a run goes: Tree | Canvas (icons list and network; under 447 the icons alone)
+ * and Open in Factories; with no run, Refresh. They fold into "…" with the panel's tools.
+ */
 @Composable
-private fun PaneTranscript(chatId: String) {
-    val p = LocalPane.current
-    CompositionLocalProvider(LocalPane provides (p?.copy(fontScale = 1f) ?: PaneInfo("factory-transcript", PaneKind.Factory))) { ChatRoute(chatId) }
+fun RowScope.FactoryPaneTools(paneKey: String, fold: DsPanelFold, width: androidx.compose.ui.unit.Dp, onRefresh: () -> Unit) {
+    val b = FactoryBenches.of(paneKey)
+    val r = b?.run
+    if (b == null || r == null) { DsIconButton("refresh", "Refresh", onRefresh); return }
+    if (!fold.tools) return
+    if (b.tree) DsSegmented(
+        if (width < DsBenchDimens.FoldSegWords) listOf("", "") else listOf("Tree", "Canvas"),
+        if (b.view == BenchView.Tree) 0 else 1, { b.show(if (it == 0) BenchView.Tree else BenchView.Canvas) },
+        icons = listOf("list", "network"),
+        modifier = Modifier.semantics { contentDescription = "View: Tree or Canvas" },
+    )
+    if (width >= DsBenchDimens.FoldOpen) DsIconButton("max", "Open in Factories", b.onOpen)
 }
 
-/** Touches over this layer stop here, not at the graph beneath. */
-private fun Modifier.blockTouchesBelow() = this.then(Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
-
+/** The desktop "…" rows: Tree and Canvas ticked, then Open in Factories when it has folded. */
 @Composable
-private fun LiveTopBar(r: FactoryRun, state: LivePaneState, compact: Boolean, busy: Boolean, now: Long, cb: RunCallbacks, onStop: () -> Unit) {
-    var choosing by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().height(44.dp).padding(horizontal = if (compact) 8.dp else 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
-    ) {
-        if (state.chat != null) BarButton("Graph", "chevron-left", compact, primary = true, description = "Back to the graph") { state.chat = null }
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                r.snapshot?.name?.ifEmpty { null } ?: r.factoryName.ifEmpty { "Factory" },
-                style = CrundiType.Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-            )
-            OutlineChip(LiveRun.stateLabel(r.status), runStatus(r.status, "").second)
-            val progress = LiveRun.progress(r, now)
-            if (!compact && progress.isNotEmpty()) Text(progress, style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        }
-        if (choosing) PauseChoiceDialog({ choosing = false }) { now, reset -> choosing = false; cb.onPauseWith(now, reset) }
-        if (state.chat == null) BarButton("Follow", "route", compact, primary = state.follow, description = "Follow: keep the view on where people are working") { state.follow = !state.follow }
-        BarButton("Details", "sliders", compact, primary = state.drawer, description = "Details: the run and its timeline") { state.drawer = !state.drawer }
-        for (a in LiveRun.controls(r)) when (a) {
-            "pause" -> BarButton("Pause", "pause", compact, enabled = !busy) { if (cb.pauseOptions) choosing = true else cb.onPause() }
-            "resume" -> BarButton("Resume", "play", compact, enabled = !busy, onClick = cb.onResume)
-            "stop" -> BarButton("Stop", "stop", compact, ghost = true, enabled = !busy, onClick = onStop)
-        }
+fun ColumnScope.FactoryPaneMenuItems(paneKey: String, fold: DsPanelFold, width: androidx.compose.ui.unit.Dp, onRefresh: () -> Unit, done: () -> Unit) {
+    val b = FactoryBenches.of(paneKey)
+    if (b?.run == null) { if (!fold.tools) DsMenuItem("Refresh", { done(); onRefresh() }, tick = false, icon = "refresh"); return }
+    if (b.tree) {
+        DsMenuItem("Tree", { done(); b.show(BenchView.Tree) }, selected = b.view == BenchView.Tree, icon = "list")
+        DsMenuItem("Canvas", { done(); b.show(BenchView.Canvas) }, selected = b.view == BenchView.Canvas, icon = "network")
     }
-    CrundiDivider()
+    if (!fold.tools || width < DsBenchDimens.FoldOpen) DsMenuItem("Open in Factories", { done(); b.onOpen() }, tick = false, icon = "max")
+    DsMenuSeparator()
 }
 
-/** A top-bar button: icon and label, the icon alone on a narrow pane (its words stay for TalkBack). */
+/** The phone's "…" sheet (O5): the figures, Tree and Canvas ticked, Run detail, Pause or Resume, Stop last in red (it asks). */
 @Composable
-private fun BarButton(label: String, icon: String, compact: Boolean, primary: Boolean = false, ghost: Boolean = false, enabled: Boolean = true, description: String = label, onClick: () -> Unit) {
-    val fg = if (primary) Color.White else CrundiColors.TextPrimary
-    Row(
-        Modifier.height(32.dp).alpha(if (enabled) 1f else 0.45f).clip(Dimens.ShapeSm)
-            .background(when { primary -> CrundiColors.Accent; ghost -> Color.Transparent; else -> CrundiColors.BgTertiary })
-            .border(Dimens.Hairline, if (primary || ghost) Color.Transparent else CrundiColors.Border, Dimens.ShapeSm)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description }
-            .padding(horizontal = if (compact) 8.dp else 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        CrundiIcon(icon, size = 14.dp, tint = if (ghost) CrundiColors.TextSecondary else fg)
-        if (!compact) Text(label, style = CrundiType.Small.copy(color = if (ghost) CrundiColors.TextSecondary else fg, fontWeight = FontWeight.Medium), maxLines = 1, softWrap = false)
+fun ColumnScope.FactoryPaneSheetRows(paneKey: String, onRefresh: () -> Unit, done: () -> Unit) {
+    val b = FactoryBenches.of(paneKey)
+    val r = b?.run
+    if (b == null || r == null) { DsSheetRow("refresh", "Refresh", { done(); onRefresh() }); return }
+    r.view?.figures?.let { f ->
+        val now = rememberRunNow(f.since != null)
+        DsSheetInfo(FactoryWords.infoLine(f, now))
     }
-}
-
-@Composable
-private fun NeedsBar(n: LiveRun.Needs, enabled: Boolean, onAct: () -> Unit) {
-    val (bg, fg) = when (n.tone) {
-        LiveRun.Tone.Bad -> CrundiColors.RedDim to CrundiColors.Red
-        LiveRun.Tone.You -> CrundiColors.YellowDim to CrundiColors.Yellow
-        LiveRun.Tone.Info -> CrundiColors.BgCard to CrundiColors.TextSecondary
-    }
-    Row(Modifier.fillMaxWidth().background(bg).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CrundiIcon("alert-triangle", size = 14.dp, tint = fg)
-        Text(n.text, style = CrundiType.Small.copy(color = fg), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (n.act != null) BarButton(n.label, when (n.act) {
-            LiveRun.Act.Recover -> "rotate-ccw"; LiveRun.Act.CarryOn, LiveRun.Act.Resume -> "play"
-            LiveRun.Act.Answer -> "help-circle"; LiveRun.Act.OpenResult, LiveRun.Act.OpenManager -> "crown"
-        }, compact = false, primary = true, enabled = enabled, onClick = onAct)
-    }
-    CrundiDivider()
-}
-
-/** Everyone at work right now and what they are doing this second; each opens that person's transcript. */
-@Composable
-private fun WorkingStrip(r: FactoryRun, onOpen: (LiveRun.Worker) -> Unit) {
-    val working = LiveRun.working(r)
-    val seats = r.waitingForSeat
-    // Managers waiting for their branches: named, so the strip never looks empty while their people work.
-    val waiting = LiveRun.waiting(r)
-    if (working.isEmpty() && seats.isEmpty() && waiting.isEmpty()) return
-    val pill = RoundedCornerShape(50)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (w in working) Row(
-            Modifier.widthIn(max = 300.dp).clip(pill).background(CrundiColors.BgCard)
-                .border(Dimens.Hairline, if (w.blocked) CrundiColors.Yellow else CrundiColors.Border, pill)
-                .alpha(if (w.chatId.isEmpty()) 0.7f else 1f)
-                .clickable(enabled = w.chatId.isNotEmpty(), role = Role.Button) { onOpen(w) }
-                .semantics { if (w.chatId.isNotEmpty()) contentDescription = "Open ${w.name}'s transcript: ${w.what}" }
-                .padding(start = 9.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Pulse(w.state == "working", blocked = w.blocked)
-            Text(w.name, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
-            Text(if (w.blocked) "Needs permission" else w.what, style = CrundiType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        }
-        for (s in seats) Row(
-            Modifier.alpha(0.6f).dashedBorder(CrundiColors.Border, 14.dp).padding(start = 9.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Pulse(false)
-            Text(s.employee.ifEmpty { "Someone" }, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
-            Text("Waiting its turn", style = CrundiType.Small, maxLines = 1, softWrap = false)
-        }
-        for (line in waiting) Row(
-            Modifier.alpha(0.75f).clip(pill).border(Dimens.Hairline, CrundiColors.Border, pill).padding(start = 9.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CrundiIcon("crown", size = 12.dp, tint = CrundiColors.Yellow)
-            Text(line, style = CrundiType.Small, maxLines = 1, softWrap = false)
-        }
-    }
-    CrundiDivider()
-}
-
-/** Details: the run (or the selected step) and its timeline, over the right of the graph. */
-@Composable
-private fun DetailsDrawer(r: FactoryRun, state: LivePaneState, cb: RunCallbacks, now: Long, modifier: Modifier) {
-    Row(modifier.fillMaxHeight().blockTouchesBelow()) {
-        Box(Modifier.width(Dimens.Hairline).fillMaxHeight().background(CrundiColors.Border))
-        Column(Modifier.weight(1f).fillMaxHeight().background(CrundiColors.BgSecondary)) {
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val sel = state.selected
-                CrundiChip(if (sel != null) "Step" else "Run", state.tab == RunTab.Run, { state.tab = RunTab.Run }, icon = if (sel != null) "user" else "sliders")
-                CrundiChip("Timeline", state.tab == RunTab.Timeline, { state.tab = RunTab.Timeline }, icon = "route")
-                Spacer(Modifier.weight(1f))
-                CrundiIconButton("x", { state.drawer = false }, contentDescription = "Close the details", touch = 40.dp)
+    for (row in BenchWords.sheetRows(r, b.view, b.tree)) DsSheetRow(
+        row.icon, row.title,
+        {
+            when (row.act) {
+                "tree" -> b.show(BenchView.Tree)
+                "canvas" -> b.show(BenchView.Canvas)
+                "detail" -> { done(); b.onDetail() }
+                "pause" -> { done(); b.ask = BenchAsk.Pause }
+                "resume" -> { done(); b.onResume() }
+                "recover" -> { done(); b.ask = BenchAsk.Recover }
+                "stop" -> { done(); b.ask = BenchAsk.Stop }
             }
-            CrundiDivider()
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val sel = state.selected
-                when {
-                    state.tab == RunTab.Timeline -> Timeline(r)
-                    sel != null -> StepPane(r, sel, cb, transcript = true) { state.selected = null }
-                    else -> RunPane(r, cb, now, hint = "Tap someone at work to read their transcript live; tap a finished step to see what happened there.")
-                }
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-    }
+        },
+        danger = row.danger,
+        // Tree and Canvas are a ticked pair: the check at the chosen one's end (the web's sheet).
+        trailing = if (row.checked == true) (@Composable { DsIcon("check", size = DsDimens.IconRow, tint = DsColors.T1) }) else null,
+    )
 }
 
-// ═══ No run going: the web panel's start page ═══
+// ═══ No run going: the panel's start page (3.7) ═══
 
 @Stable
 class FactoryPanelCallbacks(
@@ -733,61 +1093,49 @@ class FactoryPanelCallbacks(
     val onOpenTrigger: (FactoryTrigger?) -> Unit = {},
 )
 
-/** What a factory is and Start, the earlier runs (folded, the last 8) and the project's triggers, as the web panel without a run. */
+/** What a factory is and Start a factory, the earlier runs (the last 8, open) and the project's triggers (open when any). */
 @Composable
-fun FactoryPanelScreen(runs: List<FactoryRun>, triggers: Load<List<FactoryTrigger>>, cb: FactoryPanelCallbacks = FactoryPanelCallbacks(), now: Long = System.currentTimeMillis(), initialRunsOpen: Boolean = false) {
-    var runsOpen by remember { mutableStateOf(initialRunsOpen) }
-    var triggersOpen by remember { mutableStateOf<Boolean?>(null) }
+fun FactoryPanelScreen(
+    runs: List<FactoryRun>,
+    triggers: Load<List<FactoryTrigger>>,
+    cb: FactoryPanelCallbacks = FactoryPanelCallbacks(),
+    now: Long = System.currentTimeMillis(),
+    initialRunsOpen: Boolean = true,
+    phone: Boolean = dsPhone(),
+) {
+    val store = FactoryBenches.store
+    var runsOpen by remember { mutableStateOf(store?.section("past") ?: initialRunsOpen) }
+    var triggersOpen by remember { mutableStateOf(store?.section("trig")) }
     val past = runs.sortedByDescending { it.createdAtMs }.take(8)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(DsDimens.S3).testTag("fac-idle")) {
         Text(
-            "A factory is a team of Claude employees, run by a Director, that takes a large piece of work from start to finish in its own worktree. One runs at a time per project.",
-            style = CrundiType.Small,
+            "A team you designed takes one change request to a merged result in its own worktree. One runs at a time per project.",
+            style = DsType.Desc, modifier = Modifier.widthIn(max = DsBenchDimens.LedeMaxW).padding(bottom = DsDimens.S3),
         )
-        CrundiButton("Start a factory", cb.onStart, kind = ButtonKind.Primary, icon = "play")
+        DsButton("Start a factory", cb.onStart, variant = DsButtonVariant.Primary, icon = "play", modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(DsDimens.S4))
         if (past.isNotEmpty()) {
-            Fold("Earlier runs (${past.size})", runsOpen) { runsOpen = !runsOpen }
-            if (runsOpen) for (r in past) RunRow(r, now) { cb.onOpenRun(r) }
+            DsSectionHead("Earlier runs", count = past.size.toString(), folded = !runsOpen, onToggle = { runsOpen = !runsOpen; store?.putSection("past", runsOpen) })
+            if (runsOpen) for (r in past) RunRow(r, now, phone = phone) { cb.onOpenRun(r) }
+            Spacer(Modifier.height(DsDimens.S4))
         }
         val list = triggers.valueOrNull.orEmpty()
-        // Open when there are any, as the web's <details open>.
         val tOpen = triggersOpen ?: list.isNotEmpty()
-        Fold("Triggers" + (if (list.isNotEmpty()) " (${list.size})" else "") + ": start a run by itself", tOpen) { triggersOpen = !tOpen }
+        // Its count (0 too) and Add a trigger in the head, so it is there folded or not (3.7, the web's).
+        DsSectionHead(
+            "Triggers", count = list.size.toString(), folded = !tOpen, onToggle = { triggersOpen = !tOpen; store?.putSection("trig", !tOpen) },
+            end = { DsButton("Add a trigger", { cb.onOpenTrigger(null) }, variant = DsButtonVariant.Ghost, small = true, icon = "plus") },
+        )
         if (tOpen) {
             when (triggers) {
-                is Load.Loading -> Text("Loading triggers", style = CrundiType.Small)
-                is Load.Failed -> Text(triggers.message, style = CrundiType.Small.copy(color = CrundiColors.Red))
+                is Load.Loading -> DsLoading(fill = false)
+                is Load.Failed -> DsFailed(triggers.message, onRetry = null)
                 is Load.Ready -> if (list.isEmpty()) Text(
-                    "Start a factory at a time of day, when a kanban card enters a column, or when a webhook is called (CI, an issue tracker). The change request is filled in from the card or the call.",
-                    style = CrundiType.Small,
+                    "Start a factory at a time of day, when a kanban card enters a column, or when a webhook is called. The change request is filled in from the card or the call.",
+                    style = DsType.Meta, modifier = Modifier.padding(top = DsDimens.S1, bottom = DsDimens.S1),
                 )
             }
-            for (t in list) CrundiCard(Modifier.fillMaxWidth().alpha(if (t.enabled) 1f else 0.6f), onClick = { cb.onOpenTrigger(t) }) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(t.name.ifBlank { "Trigger" }, style = CrundiType.Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (!t.enabled) StatusBadge("off")
-                }
-                Text(triggerWhen(t), style = CrundiType.Small, modifier = Modifier.padding(top = 3.dp))
-                t.history.firstOrNull()?.let { h ->
-                    Text(
-                        listOf(ago(jsonMs(h.at), now), h.outcome).filter { it.isNotEmpty() }.joinToString(": ") + (h.note?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""),
-                        style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans), modifier = Modifier.padding(top = 3.dp),
-                    )
-                }
-            }
-            CrundiButton("Add a trigger", { cb.onOpenTrigger(null) }, icon = "plus")
+            for (t in list) TriggerRow(t, now = now, phone = phone) { cb.onOpenTrigger(t) }
         }
-    }
-}
-
-/** A folding section heading, as the web's <summary>. */
-@Composable
-private fun Fold(title: String, open: Boolean, onToggle: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(Dimens.ShapeSm).clickable(role = Role.Button, onClick = onToggle).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        CrundiIcon(if (open) "chevron-down" else "chevron-right", size = 14.dp, tint = CrundiColors.TextSecondary)
-        Text(title, style = CrundiType.Small.copy(color = CrundiColors.TextSecondary), modifier = Modifier.weight(1f))
     }
 }

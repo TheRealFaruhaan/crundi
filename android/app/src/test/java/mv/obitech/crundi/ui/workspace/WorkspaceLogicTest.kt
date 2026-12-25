@@ -1,17 +1,27 @@
 package mv.obitech.crundi.ui.workspace
 
+import androidx.compose.ui.geometry.Offset
+import java.time.Instant
+import mv.obitech.crundi.ui.browser.BRZ_DEVICES
+import mv.obitech.crundi.api.model.ServerBrowser
+import mv.obitech.crundi.ui.browser.browserMeta
+import mv.obitech.crundi.ui.browser.browserPlace
+import mv.obitech.crundi.ui.browser.browserTitle
+import mv.obitech.crundi.ui.browser.brzFit
+import mv.obitech.crundi.ui.browser.brzTarget
+import mv.obitech.crundi.ui.browser.serverTarget
+import mv.obitech.crundi.ui.ds.dsRingPick
 import mv.obitech.crundi.ui.workspace.git.DiffParser
 import mv.obitech.crundi.ui.workspace.git.newFileDiff
 import mv.obitech.crundi.ui.workspace.terminal.TermEmulator
+import mv.obitech.crundi.ui.workspace.terminal.TermKeyMap
 import mv.obitech.crundi.ui.workspace.terminal.TermKeys
+import mv.obitech.crundi.ui.workspace.terminal.termRingBytes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import mv.obitech.crundi.ui.browser.brzTarget
-import mv.obitech.crundi.ui.workspace.terminal.radialPick
-import java.time.Instant
 
 /** The workspace's pure parts: the terminal emulator, the diff reader, the small formatters. */
 class WorkspaceLogicTest {
@@ -181,7 +191,6 @@ class WorkspaceLogicTest {
 
     @Test fun routesCarryTheirAreaKey() {
         assertTrue(WorkspaceRoutes.file("/home/a b/c.kt").startsWith("files/view?path=%2Fhome%2Fa+b%2Fc.kt"))
-        assertTrue(WorkspaceRoutes.diff("src/a.kt", true).startsWith("git/"))
         assertTrue(WorkspaceRoutes.terminal("abc").startsWith("terminals/"))
         assertTrue(WorkspaceRoutes.mediaItem("abc").startsWith("media/"))
     }
@@ -189,7 +198,7 @@ class WorkspaceLogicTest {
     // ─── Change 2: the terminal pane's keys and the browser ───
 
     @Test fun keyPanelBytes() {
-        val k = mv.obitech.crundi.ui.workspace.terminal.TermKeyMap
+        val k = TermKeyMap
         assertEquals("\u001b", k.bytes("Escape", false))
         assertEquals("\u001b[Z", k.bytes("shift+tab", false))
         assertEquals("\u0003", k.bytes("ctrl+c", false))
@@ -203,13 +212,14 @@ class WorkspaceLogicTest {
         assertEquals("\r", k.bytes("Enter", false))
     }
 
-    @Test fun radialPicksByAngle() {
-        val pick = ::radialPick
-        val c = androidx.compose.ui.geometry.Offset(200f, 200f)
-        assertEquals(null, pick(c, androidx.compose.ui.geometry.Offset(210f, 205f), 80f, listOf(-90f, 90f, 180f, 0f, -135f, -45f, 135f, 45f)))
-        assertEquals(0, pick(c, androidx.compose.ui.geometry.Offset(200f, 120f), 80f, listOf(-90f, 90f, 180f, 0f, -135f, -45f, 135f, 45f)))   // up
-        assertEquals(3, pick(c, androidx.compose.ui.geometry.Offset(290f, 202f), 80f, listOf(-90f, 90f, 180f, 0f, -135f, -45f, 135f, 45f)))   // right
-        assertEquals(6, pick(c, androidx.compose.ui.geometry.Offset(140f, 260f), 80f, listOf(-90f, 90f, 180f, 0f, -135f, -45f, 135f, 45f)))   // down-left: ^C
+    @Test fun holdRingPicksByAngle() {
+        // The hold ring (DsHoldRing) picks by angle, none near the middle; each slot sends today's bytes.
+        val c = Offset(200f, 200f)
+        fun at(x: Float, y: Float) = dsRingPick(c, Offset(x, y), 80f)
+        assertEquals(null, at(210f, 205f))
+        assertEquals("\u001b[A", termRingBytes(at(200f, 120f)!!, false))   // up
+        assertEquals("\u001b[C", termRingBytes(at(290f, 202f)!!, false))   // right
+        assertEquals("\u0003", termRingBytes(at(140f, 260f)!!, false))     // down-left: Ctrl C
     }
 
     @Test fun browserUrlBarAsTheWeb() {
@@ -219,18 +229,36 @@ class WorkspaceLogicTest {
         assertEquals("http://example.com/a", t("http://example.com/a"))
         assertEquals("http://localhost:3000", t("localhost:3000"))
         assertEquals("https://www.google.com/search?q=kotlin+compose", t("kotlin compose"))
-        assertEquals("http://localhost:4811", mv.obitech.crundi.ui.browser.serverTarget("localhost:4811"))
-        assertEquals("https://dhivo.mv", mv.obitech.crundi.ui.browser.serverTarget("dhivo.mv"))
+        assertEquals("http://localhost:4811", serverTarget("localhost:4811"))
+        assertEquals("https://dhivo.mv", serverTarget(" dhivo.mv "))
+        assertEquals("http://127.0.0.1:8080/a", serverTarget("127.0.0.1:8080/a"))
+        assertEquals("http://dhivo.mv", serverTarget("http://dhivo.mv"))
+        assertEquals("about:blank", serverTarget("about:blank"))
+        assertEquals(null, serverTarget("  "))
+    }
+
+    /** A browser nobody named is called by where it is; what it is under its name reads as the web's. */
+    @Test fun browserWords() {
+        fun b(name: String, url: String = "http://127.0.0.1:4711/app", host: String = "", logs: Int = 0) = ServerBrowser("p:$name", "p", name, url, 390, 844, "ready", on = "server", hostName = host, consoleLogCount = logs)
+        assertEquals("checkout", browserTitle(b("checkout")))
+        assertEquals("127.0.0.1:4711", browserTitle(b("default")))
+        assertEquals("dhivo.mv", browserTitle(b("browser-2", "https://dhivo.mv/x")))
+        assertEquals("Browser", browserTitle(b("", "")))
+        assertEquals("This server", browserPlace(b("a")))
+        assertEquals("office-pc", browserPlace(b("a", host = "office-pc")))
+        assertEquals("Dhivo · 390×844 · 1 console line", browserMeta(b("a", logs = 1), "Dhivo"))
+        assertEquals("p · 390×844 · 3 console lines", browserMeta(b("a", logs = 3), null))
+        assertEquals("p · 390×844", browserMeta(b("a"), null))
     }
 
     @Test fun browserDeviceFitsAndCentres() {
-        val devs = mv.obitech.crundi.ui.browser.BRZ_DEVICES
+        val devs = BRZ_DEVICES
         assertTrue(devs.first().responsive)
         assertEquals(19, devs.size)
-        val (s0, _, _) = mv.obitech.crundi.ui.browser.brzFit(devs.first(), 400f, 700f)
+        val (s0, _, _) = brzFit(devs.first(), 400f, 700f)
         assertEquals(1f, s0)
         val desk = devs.first { it.name == "Desktop 1280" }
-        val (s, l, top) = mv.obitech.crundi.ui.browser.brzFit(desk, 400f, 700f)
+        val (s, l, top) = brzFit(desk, 400f, 700f)
         assertEquals(380f / 1280f, s, 0.0001f)
         assertEquals(10f, l, 0.01f)
         assertTrue(top > 10f)

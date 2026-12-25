@@ -57,7 +57,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/cef
-          key: cef-156.0.26-${{ runner.os }}-${{ runner.arch }}
+          key: cef-156.0.31-${{ runner.os }}-${{ runner.arch }}
 
       - name: Cache cargo
         uses: actions/cache@v4
@@ -72,7 +72,7 @@ jobs:
 
       - name: Fetch CEF
         run: |
-          CEF=$(node native-gpui/scripts/fetch-cef.mjs "$RUNNER_TEMP/cef")
+          CEF=$(node native-v2/tools/fetch-cef.mjs "$RUNNER_TEMP/cef")
           echo "CEF_PATH=$CEF" >> "$GITHUB_ENV"
 
       - name: Build the client and its browser host
@@ -174,7 +174,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/cef
-          key: cef-156.0.26-${{ runner.os }}-${{ runner.arch }}
+          key: cef-156.0.31-${{ runner.os }}-${{ runner.arch }}
 
       - name: Cache cargo
         uses: actions/cache@v4
@@ -188,7 +188,7 @@ jobs:
 
       - name: Fetch CEF
         run: |
-          CEF=$(node native-gpui/scripts/fetch-cef.mjs "$RUNNER_TEMP/cef")
+          CEF=$(node native-v2/tools/fetch-cef.mjs "$RUNNER_TEMP/cef")
           echo "CEF_PATH=$CEF" >> "$GITHUB_ENV"
 
       - name: Build the client and its browser host

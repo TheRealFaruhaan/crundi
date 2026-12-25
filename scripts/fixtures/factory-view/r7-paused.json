@@ -1,0 +1,480 @@
+{
+  "about": "r7 paused: the same run with every clock still (no since anywhere), live dots shown as parked. Nothing ticks or animates on this screen.",
+  "now": 1797806730000,
+  "status": "paused",
+  "view": {
+    "short": "r7",
+    "line": "Paused, 2 waiting on you",
+    "lineTone": "warn",
+    "working": false,
+    "figures": {
+      "elapsedMs": 6730000,
+      "maxMinutes": 480,
+      "handoffs": 34,
+      "maxHandoffs": 200,
+      "costUsd": 18.4
+    },
+    "tree": [
+      {
+        "id": "dir",
+        "parent": "",
+        "level": 0,
+        "kind": "director",
+        "icon": "crown",
+        "name": "Director",
+        "k": "",
+        "sub": "Reading Design system's Finish",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_dir",
+          "nodeId": "dir"
+        }
+      },
+      {
+        "id": "branch:dir/spec",
+        "parent": "dir",
+        "level": 1,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Spec",
+        "k": "",
+        "sub": "Back, read",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "spec"
+        }
+      },
+      {
+        "id": "branch:dir/owner",
+        "parent": "dir",
+        "level": 1,
+        "kind": "ask",
+        "icon": "ask",
+        "name": "Owner",
+        "k": "",
+        "sub": "Ask me waits for your answer",
+        "subTone": "warn",
+        "state": {
+          "dot": "warn",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "owner",
+          "tokenId": "t9"
+        }
+      },
+      {
+        "id": "dept:design",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Design system",
+        "k": "",
+        "sub": "Finished",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": false,
+        "target": {
+          "nodeId": "design"
+        }
+      },
+      {
+        "id": "dept:weblead",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Web shell",
+        "k": "",
+        "sub": "2 of 3 out, 1 to read",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "mgr:weblead",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "manager",
+        "icon": "crown",
+        "name": "Web lead",
+        "k": "manager",
+        "sub": "Mid-turn; Tokens back is queued",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_weblead",
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "branch:weblead/shell",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Shell",
+        "k": "round 2 of 3",
+        "sub": "Web reviewer, reviewing",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_webrev",
+          "nodeId": "webreviewer"
+        }
+      },
+      {
+        "id": "branch:weblead/panels",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Panels",
+        "k": "round 1",
+        "sub": "Panel dev waits for a permission",
+        "subTone": "warn",
+        "state": {
+          "dot": "warn",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_paneldev",
+          "nodeId": "paneldev"
+        }
+      },
+      {
+        "id": "branch:weblead/tokens",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Tokens",
+        "k": "back",
+        "sub": "Queued for Web lead",
+        "subTone": "",
+        "state": {
+          "dot": "unread",
+          "text": "Unread",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "after:weblead",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "after",
+        "icon": "flask",
+        "name": "After Finish: Web tester",
+        "k": "",
+        "sub": "Then Approved?, a no sends a new round",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": false,
+          "tag": "max 2"
+        },
+        "open": true,
+        "target": {
+          "nodeId": "webtester"
+        }
+      },
+      {
+        "id": "dept:uat",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "UAT",
+        "k": "",
+        "sub": "Reviews phase 1 after Web shell",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": false,
+        "target": {
+          "nodeId": "uat"
+        }
+      },
+      {
+        "id": "dept:webchat",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Web chat",
+        "k": "",
+        "sub": "Phase 2",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": false,
+        "target": {
+          "nodeId": "webchat"
+        }
+      },
+      {
+        "id": "dept:android",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Android",
+        "k": "",
+        "sub": "Phase 2",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": false,
+        "target": {
+          "nodeId": "android"
+        }
+      },
+      {
+        "id": "dept:native",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Native client",
+        "k": "",
+        "sub": "Phase 3",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": false,
+        "target": {
+          "nodeId": "native"
+        }
+      }
+    ],
+    "out": [
+      {
+        "home": "dir",
+        "branch": "owner",
+        "name": "Owner",
+        "round": 1,
+        "of": 0,
+        "step": "Ask me",
+        "words": "Waits for your answer",
+        "tone": "warn"
+      },
+      {
+        "home": "dir",
+        "branch": "webshell",
+        "name": "Web shell",
+        "dept": "Web shell",
+        "round": 1,
+        "of": 0,
+        "step": "Web lead",
+        "words": "2 of 3 out, 1 to read",
+        "tone": ""
+      },
+      {
+        "home": "weblead",
+        "branch": "shell",
+        "name": "Shell",
+        "dept": "Web shell",
+        "round": 2,
+        "of": 3,
+        "step": "Web reviewer",
+        "words": "Web reviewer, reviewing",
+        "tone": ""
+      },
+      {
+        "home": "weblead",
+        "branch": "panels",
+        "name": "Panels",
+        "dept": "Web shell",
+        "round": 1,
+        "of": 0,
+        "step": "Panel dev",
+        "words": "Panel dev waits for a permission",
+        "tone": "warn"
+      }
+    ],
+    "returns": [
+      {
+        "home": "dir",
+        "branch": "design",
+        "name": "Design system",
+        "what": "Finish",
+        "words": "read by the Director now",
+        "at": "2026-12-13T21:02:00Z",
+        "reading": true
+      },
+      {
+        "home": "weblead",
+        "branch": "tokens",
+        "name": "Tokens",
+        "what": "Return",
+        "words": "queued for Web lead",
+        "at": "2026-12-13T21:31:00Z",
+        "reading": false
+      }
+    ],
+    "waiting": [
+      {
+        "kind": "permission",
+        "id": "p7",
+        "title": "Allow pnpm build",
+        "mono": "pnpm build",
+        "sub": "Panel dev, Web shell",
+        "passedBy": "Web lead",
+        "why": "Passed up by Web lead: I cannot allow commands in this run",
+        "cwd": "apps/web",
+        "canRule": true,
+        "head": "Panel dev, in Web shell, wants to run a command",
+        "rule": "Bash(pnpm build)"
+      },
+      {
+        "kind": "ask",
+        "tokenId": "t9",
+        "nodeId": "owner",
+        "title": "Which goes first in phase 2?",
+        "sub": "Ask me, Owner branch",
+        "prompt": "Phase 1 is nearly in. Which part should phase 2 start with?",
+        "replies": [
+          {
+            "id": "r1",
+            "label": "Web chat, then Android",
+            "hint": "The web shell is fresh in everyone’s mind"
+          },
+          {
+            "id": "r2",
+            "label": "Android, then Web chat",
+            "hint": "The phone is furthest behind"
+          },
+          {
+            "id": "r3",
+            "label": "Both at once",
+            "hint": "Two departments, more handoffs"
+          }
+        ]
+      }
+    ],
+    "departments": [
+      {
+        "nodeId": "design",
+        "name": "Design system",
+        "manager": "Design lead",
+        "state": "finished",
+        "round": 1,
+        "finishedAt": "2026-12-13T21:02:00Z",
+        "after": null
+      },
+      {
+        "nodeId": "weblead",
+        "name": "Web shell",
+        "manager": "Web lead",
+        "state": "stopped",
+        "round": 1,
+        "finishedAt": "",
+        "after": null
+      },
+      {
+        "nodeId": "uat",
+        "name": "UAT",
+        "manager": "UAT lead",
+        "state": "not-started",
+        "round": 0,
+        "finishedAt": "",
+        "after": null
+      },
+      {
+        "nodeId": "webchat",
+        "name": "Web chat",
+        "manager": "Web chat lead",
+        "state": "not-started",
+        "round": 0,
+        "finishedAt": "",
+        "after": null
+      },
+      {
+        "nodeId": "android",
+        "name": "Android",
+        "manager": "Android lead",
+        "state": "not-started",
+        "round": 0,
+        "finishedAt": "",
+        "after": null
+      },
+      {
+        "nodeId": "native",
+        "name": "Native client",
+        "manager": "Native lead",
+        "state": "not-started",
+        "round": 0,
+        "finishedAt": "",
+        "after": null
+      }
+    ]
+  }
+}

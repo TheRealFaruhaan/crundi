@@ -1,0 +1,178 @@
+/* Docker tab: dk-... classes only (docs/build/redesign-7c.md, 3.7; docs/design-system.md, Patterns, Docker). Reads only the
+   new tokens, has no colour and no keyframes of its own; a component two tabs need goes into ds.css instead. Held by
+   scripts/test-tabs-css.mjs. app/vendor/crundi-docker.js draws it. */
+
+.dk-tab { flex: 1 1 auto; font: 400 13px/1.5 var(--sans); }
+.dk-tab [hidden] { display: none; }
+
+/* ─── The bar: the segment (a select under 700), the filter, the view's primary, "…" ─── */
+.dk-bar { gap: var(--s-2); }
+.dk-bar > .ds-bar__t { flex: none; }
+.dk-bar > .dk-seg { flex: none; }
+.dk-bar > .dk-sel { display: none; flex: 0 1 200px; min-width: 96px; }
+.dk-bar > .dk-primary { display: inline-flex; flex: none; }
+.dk-bar > .ds-ib { flex: none; }
+.dk-tab--gated > .dk-bar { display: none; }
+@container ds-view (max-width: 1099px) { .dk-bar > .dk-meta { display: none; } }
+@container ds-view (max-width: 999px) { .dk-seg .ds-seg__n { display: none; } }
+@container ds-view (max-width: 899px) { .dk-bar > .dk-primary { display: none; } }
+@container ds-view (max-width: 699px) {
+  .dk-bar > .dk-seg { display: none; }
+  .dk-bar > .dk-sel { display: flex; }
+}
+
+/* ─── A list view ─── */
+.dk-v { display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--s-2); min-width: 0; }
+.dk-sum { margin: 0; font-size: 12px; line-height: 1.5; color: var(--t3); }
+.dk-sum .ds-mono { color: var(--t1); }
+.dk-list { display: flex; flex-direction: column; min-width: 0; }
+.dk-list:empty, .dk-slot:empty, .dk-notice:empty { display: none; }
+.dk-slot { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.dk-help { margin: 0 0 var(--s-1); font-size: 12.5px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.dk-group { margin: var(--s-4) 0 var(--s-1); }
+.dk-list > .dk-group:first-child { margin-top: 0; }
+
+/* A row: the ds-lrow, its chips where there is room, then its 24 "…". */
+.dk-row { position: relative; display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.dk-row > .ds-lrow { flex: 1 1 auto; min-width: 0; }
+/* The hover's fill goes across the whole row, the chips and the "…" too, not the name's part alone. */
+.dk-row { border-radius: var(--r-ctl); }
+@media (hover: hover) { .dk-row:hover { background: var(--bg2); } }
+.dk-row__chips { display: flex; align-items: center; flex: none; gap: var(--s-1); min-width: 0; max-width: 36%; overflow: hidden; }
+.dk-row__more { flex: none; margin-right: var(--s-1); }
+/* The containers' chips stand in one column, so CPU and memory line up row under row, whatever each row publishes. */
+@container ds-view (min-width: 760px) { .dk-row__chips--col { flex: 0 0 176px; max-width: none; justify-content: flex-end; } }
+/* A chip that does not fit ends in an ellipsis, not cut mid-word; "+2" never shrinks. */
+.dk-row__chips > .dk-chip { flex: 0 1 auto; min-width: 0; }
+.dk-row__chips > .dk-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-row__chips > .dk-chip--more, .dk-row__chips > .dk-chip > .ic { flex: none; }
+/* Narrow, the chips go under the row's words, in line with its name. */
+@container ds-view (max-width: 759px) {
+  .dk-row { flex-wrap: wrap; row-gap: 0; }
+  .dk-row > .ds-lrow { flex: 1 1 0; }
+  .dk-row__chips { order: 9; flex: 1 1 100%; max-width: 100%; flex-wrap: wrap; padding: 0 var(--s-3) var(--s-2) 38px; }
+  .dk-row__chips:empty { display: none; }
+}
+@media (max-width: 640px) {
+  .dk-row, .dk-row > .ds-lrow { border-radius: 0; }
+  .dk-row + .dk-row { border-top: 1px solid var(--line); }
+}
+
+/* Chips: ports, forwards (links) and the containers a thing is used by (they open it). */
+.dk-chip { gap: var(--s-1); max-width: 200px; min-width: 0; height: 20px; overflow: hidden; text-decoration: none; }
+.dk-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-chip > .ic { flex: none; width: 11px; height: 11px; }
+.dk-chip--go { cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { .dk-chip--go:hover { background: var(--bg3); color: var(--t1); } }
+.dk-chip--go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dk-chip--go:active { background: var(--bg3); }
+
+/* Stacks: the tree, a stack's "…" at the end of its state. */
+.dk-tree { min-width: 0; }
+.dk-tn__more { margin-left: var(--s-1); }
+/* A service's name stays whole; the container's own name beside it gives way first (it read "w…" at 390). */
+.dk-tree .ds-tn__label { flex: 0 0 auto; max-width: 100%; }
+.dk-tree .ds-tn__k { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* System and the container's overview: sections, two side by side where there is room. */
+.dk-v[data-v="system"] > .dk-list { gap: var(--s-6); }
+.dk-two { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--s-6); min-width: 0; }
+@container ds-view (min-width: 760px) { .dk-two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-6) var(--s-4); } }
+.dk-sec { display: flex; flex-direction: column; min-width: 0; }
+.dk-sec > .dk-help { margin: var(--s-2) 0 0; }
+.dk-disk, .dk-warns, .dk-ov { display: flex; flex-direction: column; min-width: 0; }
+.dk-warns { gap: var(--s-2); }
+.dk-ov { gap: var(--s-6); }
+.dk-disk > .ds-card { margin-bottom: var(--s-2); }
+.dk-quiet { padding: var(--s-2) var(--s-3); font-size: 12.5px; line-height: 1.5; color: var(--t3); }
+.dk-portctl { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-1); min-width: 0; }
+
+/* ─── A container's page ─── */
+.dk-detail { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.dk-dbar { gap: var(--s-2); }
+.dk-crumbs { display: flex; flex: 0 1 auto; min-width: 0; }
+.dk-crumbs > .ds-crumbs { min-width: 0; }
+.dk-dstate { display: inline-flex; align-items: center; flex: 0 1 auto; gap: 6px; min-width: 0; overflow: hidden; font-size: 12px; line-height: 1.5; color: var(--t2); white-space: nowrap; }
+.dk-dstate__w { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dk-dacts { display: inline-flex; align-items: center; flex: none; gap: var(--s-2); }
+@container ds-view (max-width: 759px) {
+  .dk-dstate { display: none; }
+  .dk-dacts > .dk-wide { display: none; }
+}
+/* The phone: the arrow and the name; wider, the crumbs, whose first one goes back (as ds-bar__back beside ds-crumbs). */
+@media (max-width: 640px) { .dk-crumbs .ds-crumbs__c, .dk-crumbs .ds-crumbs__sep { display: none; } }
+@media (min-width: 641px) { .dk-dbar > .dk-back { display: none; } }
+.dk-dtabs { display: flex; flex: none; min-width: 0; padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); }
+@container ds-view (max-width: 559px) {
+  .dk-dtabs { padding: var(--s-2) var(--s-3); }
+  .dk-dseg { display: flex; width: 100%; }
+  .dk-dseg > .ds-seg__item { flex: 1 1 0; min-width: 0; padding: 0 var(--s-1); }
+}
+.dk-pane { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.dk-pane--fill { display: flex; flex-direction: column; }
+.dk-pane--pad { padding: var(--s-3) var(--s-4) var(--s-4); }
+
+/* Logs: the filter and the toggles over the output, which fills the page. */
+.dk-logbar { display: flex; align-items: center; flex: none; gap: var(--s-1); min-width: 0; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); }
+.dk-logbar > .dk-logfilter { flex: 0 1 280px; min-width: 0; margin-right: var(--s-1); }
+@container ds-view (max-width: 559px) { .dk-logbar > .dk-logfilter { flex: 1 1 auto; } }
+.dk-log { margin: var(--s-3) var(--s-4) var(--s-4); }
+.dk-ln { min-height: 18px; }
+.dk-ln--err { color: var(--bad); }
+.dk-ln--sys { color: var(--t3); }
+.dk-ts { display: none; color: var(--t3); }
+.dk-log--ts .dk-ts { display: inline; }
+.dk-log--nowrap > .ds-pre__t { white-space: pre; overflow-x: auto; overflow-wrap: normal; }
+.dk-mark { border-radius: 2px; background: var(--warn-dim); color: var(--t1); }
+.dk-a-b { font-weight: 600; }
+.dk-a-d, .dk-a-30 { color: var(--t3); }
+.dk-a-31 { color: var(--bad); }
+.dk-a-32 { color: var(--ok); }
+.dk-a-33 { color: var(--warn); }
+.dk-a-34, .dk-a-35, .dk-a-36 { color: var(--accent); }
+.dk-a-37 { color: var(--t1); }
+
+/* Stats: four cards, two a row where there is room; a sparkline 1.5 --t2, no fill, --warn only past its limit. */
+.dk-statsbody { display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--s-3); min-width: 0; }
+.dk-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+@container ds-view (min-width: 640px) { .dk-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dk-chart { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.dk-chart__h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); min-width: 0; }
+.dk-chart__k { flex: none; font-size: 12px; line-height: 1.5; color: var(--t3); }
+.dk-chart__v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.dk-chart__v > .ds-mono { font-weight: 500; color: var(--t1); }
+.dk-chart__v > .ds-mono.dk-over { color: var(--warn); }
+.dk-chart__of { margin-left: var(--s-1); font-size: 12px; color: var(--t3); }
+.dk-spark { display: block; width: 100%; height: 60px; overflow: visible; }
+.dk-spark__mid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; }
+.dk-spark__a, .dk-spark__b { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.dk-spark__a { stroke: var(--t2); }
+.dk-spark__b { stroke: var(--t3); }
+.dk-spark.is-over .dk-spark__a { stroke: var(--warn); }
+.dk-chart__leg { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: 12px; line-height: 1.5; color: var(--t3); }
+.dk-chart__leg:empty { display: none; }
+.dk-leg { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.dk-leg__sw { flex: none; width: 10px; height: 0; border-top: 1.5px solid var(--t2); }
+.dk-leg__sw--b { border-top-color: var(--t3); }
+
+/* Shell: a line saying what it is, then the terminal. */
+.dk-shellbar { display: flex; align-items: center; flex: none; gap: var(--s-2); min-height: var(--h-row); padding: var(--s-1) var(--s-3) var(--s-1) var(--s-4); border-bottom: 1px solid var(--line); font-size: 12.5px; line-height: 1.5; color: var(--t2); }
+.dk-shellbar__t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.dk-term { flex: 1 1 auto; min-height: 0; padding: var(--s-1) 0 0 var(--s-2); background: var(--bg0); }
+.dk-term .xterm { height: 100%; }
+
+/* ─── The job drawer at the foot; on the phone a sheet that folds away while the job runs ─── */
+.dk-job { display: flex; flex-direction: column; flex: none; min-width: 0; border-top: 1px solid var(--line); background: var(--bg1); }
+.dk-job__h { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding: 0 var(--s-3) 0 var(--s-4); }
+.dk-job__h > .ic { flex: none; width: 14px; height: 14px; color: var(--t3); }
+.dk-job__t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.dk-job__s { display: inline-flex; align-items: center; flex: none; gap: 6px; font-size: 12px; line-height: 1.5; color: var(--t2); }
+.dk-job > .ds-pre { margin: 0 var(--s-4) var(--s-3); }
+.dk-job > .ds-pre > .ds-pre__t { max-height: 240px; }
+.dk-job.is-folded > .ds-pre { display: none; }
+@media (max-width: 640px) {
+  .dk-job { border: 1px solid var(--line-2); border-bottom: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--bg2); }
+  .dk-job__h { min-height: 48px; padding: 0 var(--s-2) 0 var(--s-3); }
+  .dk-job > .ds-pre { margin: 0 var(--s-3) var(--s-3); }
+  .dk-job > .ds-pre > .ds-pre__t { max-height: 40vh; }
+}

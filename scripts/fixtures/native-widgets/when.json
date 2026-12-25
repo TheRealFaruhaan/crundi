@@ -1,0 +1,83 @@
+{
+  "about":"The when rules of a native widget (docs/design-system.md, Sound): how often a rule has played in all after each step, for copies of one widget on one screen. A step opens a copy (its data with each source's revision, its store), gives it a source's new value or its store, or closes it. Played once by whichever copy hears a turn first; the rule may play again once a copy heard it turn false at the same revision or a later one, or was itself still false at a later one than it played at; a value of an older revision than it played at counts for nothing. Within one step sequence no time passes.",
+  "cases":[
+    {"name":"never at the first values","if":"s.bad","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":true},"rev":1}}},"plays":0},
+      {"copy":"a","data":{"name":"s","value":{"bad":false},"rev":2},"plays":0},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":3},"plays":1}
+    ]},
+    {"name":"a copy opened later says nothing again","if":"s.bad","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":2},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":false},"rev":3},"plays":1},
+      {"copy":"b","open":{"data":{"s":{"value":{"bad":false},"rev":3}}},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":4},"plays":2},
+      {"copy":"b","data":{"name":"s","value":{"bad":true},"rev":4},"plays":2}
+    ]},
+    {"name":"a copy opened later that did not hear another source change","if":"s.bad","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false},"rev":1},"t":{"value":1,"rev":1}}},"plays":0},
+      {"copy":"a","data":{"name":"t","value":2,"rev":2},"plays":0},
+      {"copy":"b","open":{"data":{"s":{"value":{"bad":false},"rev":1},"t":{"value":2,"rev":2}}},"plays":0},
+      {"copy":"b","data":{"name":"s","value":{"bad":true},"rev":2},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":2},"plays":1}
+    ]},
+    {"name":"a copy that hears it late is not a second time","if":"s.bad","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"b","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":2},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":false},"rev":3},"plays":1},
+      {"copy":"b","data":{"name":"s","value":{"bad":true},"rev":2},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":4},"plays":2},
+      {"copy":"b","data":{"name":"s","value":{"bad":false},"rev":3},"plays":2},
+      {"copy":"b","data":{"name":"s","value":{"bad":true},"rev":4},"plays":2}
+    ]},
+    {"name":"a copy that missed a revision is not a second time","if":"s.bad","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"b","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":2},"plays":1},
+      {"copy":"b","data":{"name":"s","value":{"bad":true},"rev":3},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":3},"plays":1}
+    ]},
+    {"name":"a saved key that turns true again with no data change plays again","if":"store.on","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"b","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"a","store":{"on":true},"plays":1},
+      {"copy":"b","store":{"on":true},"plays":1},
+      {"copy":"a","store":{"on":false},"plays":1},
+      {"copy":"b","store":{"on":false},"plays":1},
+      {"copy":"a","store":{"on":true},"plays":2},
+      {"copy":"b","store":{"on":true},"plays":2}
+    ]},
+    {"name":"closed and opened again it plays again, though nothing else changed","if":"store.on","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false},"rev":1}},"store":{"on":false}},"plays":0},
+      {"copy":"a","store":{"on":true},"plays":1},
+      {"copy":"a","store":{"on":false},"plays":1},
+      {"copy":"a","close":true,"plays":1},
+      {"copy":"b","open":{"data":{"s":{"value":{"bad":false},"rev":1}},"store":{"on":false}},"plays":1},
+      {"copy":"b","store":{"on":true},"plays":2}
+    ]},
+    {"name":"the copy that played is closed: the other plays the next one","if":"s.bad","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"b","open":{"data":{"s":{"value":{"bad":false},"rev":1}}},"plays":0},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":2},"plays":1},
+      {"copy":"b","data":{"name":"s","value":{"bad":true},"rev":2},"plays":1},
+      {"copy":"a","close":true,"plays":1},
+      {"copy":"b","data":{"name":"s","value":{"bad":false},"rev":3},"plays":1},
+      {"copy":"b","data":{"name":"s","value":{"bad":true},"rev":4},"plays":2}
+    ]},
+    {"name":"a server that began again counts from the start","if":"s.bad","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false},"rev":8}}},"plays":0},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":9},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":false},"rev":1},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":true},"rev":2},"plays":2}
+    ]},
+    {"name":"without revisions, copies that turn within 2 s are one","if":"s.bad","steps":[
+      {"copy":"a","open":{"data":{"s":{"value":{"bad":false}}}},"plays":0},
+      {"copy":"b","open":{"data":{"s":{"value":{"bad":false}}}},"plays":0},
+      {"copy":"a","data":{"name":"s","value":{"bad":true}},"plays":1},
+      {"copy":"b","data":{"name":"s","value":{"bad":true}},"plays":1},
+      {"copy":"a","data":{"name":"s","value":{"bad":false}},"plays":1},
+      {"copy":"b","data":{"name":"s","value":{"bad":false}},"plays":1}
+    ]}
+  ]
+}

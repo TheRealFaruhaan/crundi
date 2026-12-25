@@ -1,0 +1,41 @@
+{
+  "$comment": "A sample of \"graph\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "graph",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Graph",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "graph",
+          "direction": "lr",
+          "nodes": [
+            {"id":"src","title":"Source"},
+            {"id":"build","title":"Build","sub":"4m 12s","tone":"ok"},
+            {"id":"test","title":"Test","sub":"failed","tone":"bad"},
+            {"id":"lint","title":"Lint","tone":"ok"},
+            {"id":"ship","title":"Ship"}
+          ],
+          "edges": [
+            {"from":"src","to":"build"},
+            {"from":"src","to":"lint"},
+            {"from":"build","to":"test"},
+            {"from":"lint","to":"ship"},
+            {"from":"test","to":"ship","label":"on pass"}
+          ],
+          "action": {"kind":"emit","name":"node","payload":{"id":"{{row.id}}"}}
+        },
+        {"type":"graph","direction":"tb","nodes":"demo.nodes","edges":"demo.edges"}
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "nodes": [{"id":"a","title":"Gateway"},{"id":"b","title":"Auth"},{"id":"c","title":"Orders","sub":"p95 120 ms"}],
+      "edges": [{"from":"a","to":"b"},{"from":"a","to":"c"}]
+    }
+  }
+}

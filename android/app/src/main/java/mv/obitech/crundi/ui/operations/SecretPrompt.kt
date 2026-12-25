@@ -1,180 +1,223 @@
 package mv.obitech.crundi.ui.operations
 
+import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import mv.obitech.crundi.LocalPinKeeper
+import mv.obitech.crundi.PinButtons
+import mv.obitech.crundi.SavedPins
+import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.model.ChatSecretGrant
 import mv.obitech.crundi.api.model.SecretRequest
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.errorText
-import mv.obitech.crundi.ui.icons.CrundiIcon
+import mv.obitech.crundi.api.model.ServerState
+import mv.obitech.crundi.ui.chats.ChatSecretPreauth
+import mv.obitech.crundi.api.errorText
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsCheckbox
+import mv.obitech.crundi.ui.ds.DsFootShare
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsOption
+import mv.obitech.crundi.ui.ds.DsOutputBox
+import mv.obitech.crundi.ui.ds.DsSelect
+import mv.obitech.crundi.ui.ds.dsEdge
+import mv.obitech.crundi.ui.ds.dsFloatShadow
+import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 
-/** One secret request's card state: nothing, asking for the PIN, or working. */
+/** The answer being given: which card, what is typed in it and ticked on it. */
 data class SecretPromptState(
+    /** The card whose lock field is open; null (or one that is gone): the first. */
     val armed: String? = null, val pin: String = "", val error: String? = null, val busy: String? = null,
     /** "Allow for this chat" ticked on the open card ('chat-secret-preauth'), and for how long (a preset key). */
     val allow: Boolean = false, val allowFor: String = "1h",
-    /** "Save PIN for fingerprint" ticked on the open card (BiometricPins): kept once the PIN is accepted. */
+    /** "Save it for fingerprint" ticked on the open card (BiometricPins): kept once the lock is accepted. */
     val save: Boolean = false,
+    /** The card was opened by a press on its Allow: its field takes the keyboard. The first one, open by itself, does not. */
+    val byHand: Boolean = false,
 )
 
+/** What waits and what its cards can do: the same in the tab, floating over the others, and over a chat by itself. */
+class SecretPromptUi(
+    val requests: List<SecretRequest>,
+    val state: SecretPromptState = SecretPromptState(),
+    /** Who asks, in words: the chat and its project. */
+    val who: (SecretRequest) -> String = { it.project },
+    /** Whether a card offers "Allow for this chat" (a run request from a chat, on a server that offers it). */
+    val canAllow: (SecretRequest) -> Boolean = { false },
+    /** Its lock is saved behind the fingerprint (BiometricPins). */
+    val savedPin: (SecretRequest) -> Boolean = { false },
+    /** Whether a card offers to save it (the option on, not saved yet). */
+    val canSave: (SecretRequest) -> Boolean = { false },
+    /** Allow on a card whose field is not open: open it. */
+    val onArm: (SecretRequest) -> Unit = {},
+    val onPin: (String) -> Unit = {},
+    val onAllow: (Boolean) -> Unit = {},
+    val onAllowFor: (String) -> Unit = {},
+    val onSave: (Boolean) -> Unit = {},
+    val onUnlock: (SecretRequest) -> Unit = {},
+    val onFingerprint: (SecretRequest) -> Unit = {},
+    val onDeny: (SecretRequest) -> Unit = {},
+) {
+    /** The card ready to be answered: typing its PIN and Done is the answer. */
+    val armed: String? get() = requests.firstOrNull { it.id == state.armed }?.id ?: requests.firstOrNull()?.id
+}
+
+/** The request cards' sizes (the web's cc-req, sec-dock and #cp-ask). */
+private object SecretDims {
+    val Icon = 14.dp
+    val CommandMaxH = 140.dp
+    val ForHowLongW = 164.dp
+    val DockW = 380.dp
+    const val DOCK_PHONE_H = 0.7f
+    const val CHAT_H = 0.6f
+}
+
 /**
- * Claude asking to use a secret, wherever the person is (the web's
- * sreq-dock, renderSecretPrompt): a card per request at the bottom of the
- * screen. "Release <name>" (Claude reads the value) or "Run a command with
- * <name>" (the command, the variable it is bound to). The PIN box is on the
- * card from the start: typing the PIN is the approval, Unlock (or the
- * fingerprint) sends it, Deny refuses. Stateless, for tests.
+ * What waits, over every tab but Secrets itself (the web's sec-dock): at the bottom end, 380 wide; on the phone as wide
+ * as the screen and, with [overNav], over the bottom bar. Stateless.
  */
 @Composable
-fun SecretPromptDock(
-    requests: List<SecretRequest>,
-    state: SecretPromptState,
-    onApprove: (SecretRequest) -> Unit = {},
-    onPin: (String) -> Unit = {},
-    onUnlock: (SecretRequest) -> Unit = {},
-    onCancel: () -> Unit = {},
-    onDeny: (SecretRequest) -> Unit = {},
-    modifier: Modifier = Modifier,
-    /** Whether a card offers "Allow for this chat" (a run request from a chat, on a server that offers it). */
-    canAllow: (SecretRequest) -> Boolean = { false },
-    onAllow: (Boolean) -> Unit = {},
-    onAllowFor: (String) -> Unit = {},
-    /** A PIN for this request's secret is saved behind the fingerprint (BiometricPins). */
-    savedPin: (SecretRequest) -> Boolean = { false },
-    onFingerprint: (SecretRequest) -> Unit = {},
-    /** Whether a card offers "Save PIN for fingerprint" (the option on, this PIN not saved yet). */
-    canSave: (SecretRequest) -> Boolean = { false },
-    onSave: (Boolean) -> Unit = {},
-) {
-    if (requests.isEmpty()) return
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+fun SecretPromptDock(ui: SecretPromptUi, modifier: Modifier = Modifier, overNav: Boolean = false) = DsTheme {
+    if (ui.requests.isEmpty()) return@DsTheme
+    val phone = dsPhone()
+    BoxWithConstraints(modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = if (phone) Alignment.BottomCenter else Alignment.BottomEnd) {
+        val side = if (phone) DsDimens.S3 else DsDimens.S4
         Column(
-            Modifier.navigationBarsPadding().padding(12.dp).widthIn(max = 460.dp).fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            for (r in requests) SecretRequestCard(r, state, onApprove, onPin, onUnlock, onCancel, onDeny, canAllow(r), onAllow, onAllowFor, savedPin(r), { onFingerprint(r) }, canSave(r), onSave)
-        }
+            Modifier.padding(start = side, end = side, top = side, bottom = if (overNav) DsDimens.BottomNav + DsDimens.S2 else side)
+                .then(if (phone) Modifier.fillMaxWidth().heightIn(max = maxHeight * SecretDims.DOCK_PHONE_H) else Modifier.width(SecretDims.DockW))
+                .dsFloatShadow(DsDimens.RCard).clip(DsDimens.ShapeCard).verticalScroll(rememberScrollState())
+                .semantics { contentDescription = "Secrets Claude asks for"; liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(DsDimens.S2),
+        ) { for (r in ui.requests) key(r.id) { SecretRequestCard(r, ui, framed = true) } }
     }
 }
 
+/** The same at the top of a chat by itself (a bubble; the web's #cp-ask): it moves the chat down, and cannot be missed. */
 @Composable
-private fun SecretRequestCard(
-    r: SecretRequest, s: SecretPromptState,
-    onApprove: (SecretRequest) -> Unit, onPin: (String) -> Unit, onUnlock: (SecretRequest) -> Unit, onCancel: () -> Unit, onDeny: (SecretRequest) -> Unit,
-    canAllow: Boolean = false, onAllow: (Boolean) -> Unit = {}, onAllowFor: (String) -> Unit = {},
-    saved: Boolean = false, onFingerprint: () -> Unit = {},
-    canSave: Boolean = false, onSave: (Boolean) -> Unit = {},
-) {
+fun SecretPromptStrip(ui: SecretPromptUi, modifier: Modifier = Modifier) = DsTheme {
+    if (ui.requests.isEmpty()) return@DsTheme
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = maxHeight * SecretDims.CHAT_H).background(DsColors.Bg1).dsEdge(top = false).verticalScroll(rememberScrollState()).padding(DsDimens.S2)
+                .semantics { liveRegion = LiveRegionMode.Assertive },
+            verticalArrangement = Arrangement.spacedBy(DsDimens.S2),
+        ) { for (r in ui.requests) key(r.id) { SecretRequestCard(r, ui, framed = true) } }
+    }
+}
+
+/**
+ * One request (the web's cc-req): what for and with which secret, who asks, why, the command or the warning; on the
+ * card that is [SecretPromptUi.armed] "Allow for this chat" and the lock's field; Reject and Allow. With a saved lock
+ * and nothing typed Allow is the fingerprint. [framed]: a card by itself; else a row of the tab's card.
+ */
+@Composable
+fun SecretRequestCard(r: SecretRequest, ui: SecretPromptUi, framed: Boolean = false) {
+    val s = ui.state
     val run = r.kind == "run"
+    val armed = ui.armed == r.id
     val busy = s.busy == r.id
-    // One card is being answered at a time: the one typed in last (or the
-    // only one). Its PIN, ticks and error are the state's; the others start empty.
-    val mine = s.armed == r.id
-    val pin = if (mine) s.pin else ""
+    val phone = dsPhone()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(armed, s.byHand) { if (armed && s.byHand) runCatching { focus.requestFocus() } }
+    val answer = { if (!armed) ui.onArm(r) else ui.onUnlock(r) }
     Column(
-        Modifier.fillMaxWidth().shadow(16.dp, Dimens.Shape).background(CrundiColors.BgCard, Dimens.Shape).border(Dimens.Hairline, CrundiColors.Accent, Dimens.Shape).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().then(if (framed) Modifier.background(DsColors.Bg2, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCard) else Modifier)
+            .padding(DsDimens.S3).testTag("secret-request-" + r.id),
+        verticalArrangement = Arrangement.spacedBy(DsDimens.S2),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            CrundiIcon("lock", size = 15.dp, tint = CrundiColors.AccentHover)
-            Text(if (run) "Run a command with " else "Release ", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary, fontWeight = FontWeight.SemiBold))
-            Text(r.secretName, style = CrundiType.Code.copy(fontSize = 13.sp, color = CrundiColors.AccentHover), maxLines = 1)
-        }
-        if (r.project.isNotEmpty()) Text("project: ${r.project}", style = CrundiType.Small)
-        if (r.reason.isNotEmpty()) Text(r.reason, style = CrundiType.Small)
-        if (run) {
-            // The command is the decision: room to read it, wrapped, never cut.
+        Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            DsIcon("key", size = SecretDims.Icon, tint = DsColors.Warn, modifier = Modifier.padding(top = DsDimens.S05))
             Text(
-                r.command, style = CrundiType.Code.copy(fontSize = 12.sp),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).background(CrundiColors.BgPrimary, Dimens.ShapeSm)
-                    .border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm).verticalScroll(rememberScrollState()).padding(8.dp),
+                buildAnnotatedString {
+                    append(if (run) "Run a command with " else "Read ")
+                    withStyle(SpanStyle(fontFamily = DsType.Mono)) { append(r.secretName) }
+                },
+                style = DsType.Label, modifier = Modifier.weight(1f),
             )
-            Text("the value is bound to \$${r.envName} and never shown to Claude", style = CrundiType.Meta)
-        } else Text("Claude will be able to read this value.", style = CrundiType.Small)
-        // The PIN is the approval: no separate step. Box and buttons one
-        // height, in one line: Approve (the fingerprint while nothing is
-        // typed and a PIN is saved) and Reject.
-        Row(
-            Modifier.fillMaxWidth().height(PIN_ROW_HEIGHT),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // A 6-digit PIN as always, or a passphrase ('secret-passphrase').
-            LockField(pin, { if (!mine) onApprove(r); onPin(it) }, r.lock, Modifier.weight(1f).fillMaxHeight())
-            // A PIN saved behind the fingerprint, nothing typed: the fingerprint
-            // in Approve's place. Typing brings Approve back (PinButtons).
-            if (mv.obitech.crundi.PinButtons.fingerprint(saved, pin)) FingerprintButton({ if (!mine) onApprove(r); onFingerprint() }, enabled = !busy, modifier = Modifier.fillMaxHeight().widthIn(min = PIN_ROW_HEIGHT))
-            else CrundiButton(if (busy) "Approving…" else "Approve", { onUnlock(r) }, Modifier.fillMaxHeight(), kind = ButtonKind.Primary, enabled = !busy && mine && SecretLocks.lockOk(r.lock, pin))
-            CrundiButton("Reject", { onDeny(r) }, Modifier.fillMaxHeight(), enabled = !busy)
         }
-        if (canAllow) {
-            CheckRow("Allow for this chat", mine && s.allow) { if (!mine) onApprove(r); onAllow(it) }
-            if (mine && s.allow) {
-                mv.obitech.crundi.ui.planning.ChipRow(ChatSecretGrant.PRESETS, s.allowFor) { onAllowFor(it) }
-                Text(mv.obitech.crundi.ui.chats.ChatSecretPreauth.ALLOW_HINT, style = CrundiType.Meta)
+        ui.who(r).takeIf { it.isNotEmpty() }?.let { Text(it, style = DsType.Desc) }
+        if (r.reason.isNotEmpty()) Text(r.reason, style = DsType.Control)
+        if (run) {
+            // The command is the decision: whole, wrapped, scrolling in its own box when long.
+            DsOutputBox(r.command, Modifier.semantics { contentDescription = "The command" }, maxHeight = SecretDims.CommandMaxH, follow = false, copy = false)
+            Text("It has the value as $" + r.envName.ifEmpty { "SECRET" } + ". Claude does not see it.", style = DsType.Desc)
+        } else Text("Claude will be able to read this value.", style = DsType.Desc.copy(color = DsColors.Warn))
+        if (armed && ui.canAllow(r)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                DsCheckbox(s.allow, ui.onAllow, Modifier.weight(1f), label = "Allow for this chat", enabled = !busy)
+                DsSelect(s.allowFor, ChatSecretGrant.PRESETS.map { DsOption(it.first, it.second) }, ui.onAllowFor, Modifier.width(SecretDims.ForHowLongW), label = "For how long", small = true, enabled = s.allow && !busy)
             }
+            if (s.allow) Text(ChatSecretPreauth.ALLOW_HINT, style = DsType.Desc)
         }
-        if (canSave) CheckRow(if (SecretLocks.passphrase(r.lock)) "Save passphrase for fingerprint" else "Save PIN for fingerprint", mine && s.save) { if (!mine) onApprove(r); onSave(it) }
-        if (mine) s.error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
+        if (armed && ui.canSave(r)) DsCheckbox(s.save, ui.onSave, label = SecretLocks.saveText(r.lock), enabled = !busy)
+        val fingerprint = PinButtons.fingerprint(ui.savedPin(r), if (armed) s.pin else "")
+        val field: @Composable (Modifier) -> Unit = { m -> LockField(s.pin, ui.onPin, r.lock, m, error = s.error, enabled = !busy, focus = focus, onDone = answer) }
+        val buttons: @Composable (Modifier) -> Unit = { m ->
+            DsButton("Reject", { ui.onDeny(r) }, m, enabled = !busy)
+            if (fingerprint) FingerprintAllow({ ui.onFingerprint(r) }, m, enabled = !busy)
+            else DsButton("Allow", answer, m, variant = DsButtonVariant.Primary, enabled = !busy)
+        }
+        if (phone) {
+            if (armed) field(Modifier.fillMaxWidth())
+            DsFootShare(Modifier.fillMaxWidth()) { buttons(Modifier.heightIn(min = DsDimens.HField)) }
+        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
+            if (armed) field(Modifier.weight(1f))
+            buttons(Modifier)
+        }
+        if (armed) s.error?.let { Text(it, style = DsType.Meta.copy(color = DsColors.Bad), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
     }
 }
 
-/** One height for the PIN box and its buttons, so they line up. */
-val PIN_ROW_HEIGHT = 48.dp
-
-/** The fingerprint button that stands where a PIN window's submit button is (BiometricPins). */
+/** Allow by the fingerprint, in Allow's place while a saved lock can answer and nothing is typed (BiometricPins). */
 @Composable
-fun FingerprintButton(onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier.size(PIN_ROW_HEIGHT)) {
-    androidx.compose.foundation.layout.Box(
-        modifier.clip(Dimens.ShapeSm).background(if (enabled) CrundiColors.Accent else CrundiColors.BgTertiary, Dimens.ShapeSm)
-            .clickable(enabled = enabled, onClickLabel = "Use your fingerprint", onClick = onClick)
-            .semantics { contentDescription = "Use your fingerprint" }.testTag("pin-fingerprint"),
-        contentAlignment = Alignment.Center,
-    ) { CrundiIcon("fingerprint", size = 24.dp, tint = androidx.compose.ui.graphics.Color.White) }
-}
+private fun FingerprintAllow(onClick: () -> Unit, modifier: Modifier, enabled: Boolean) =
+    DsButton("Allow", onClick, modifier.testTag("pin-fingerprint"), variant = DsButtonVariant.Primary, icon = "fingerprint", enabled = enabled, hint = "Use your fingerprint")
 
 /** Which requests a screen shows. */
 object SecretPrompts {
@@ -194,21 +237,27 @@ object SecretPrompts {
      */
     fun merge(live: List<SecretRequest>, fetched: List<SecretRequest>?): List<SecretRequest> =
         if (fetched == null) live else live + fetched.filter { f -> live.none { it.id == f.id } }
+
+    /** Who asks: the chat's title, known when a chat asked, and the project's name. */
+    fun who(r: SecretRequest, state: ServerState?): String {
+        val chat = r.sessionId.takeIf { it.isNotEmpty() }?.let { id -> state?.terminals?.firstOrNull { it.id == id } }?.label
+        val project = r.project.takeIf { it.isNotEmpty() }?.let { p -> state?.projects?.firstOrNull { it.alias.equals(p, true) }?.name?.ifEmpty { null } ?: p }
+        return listOfNotNull(chat?.ifEmpty { null }, project).joinToString(", ")
+    }
 }
 
 /**
- * The dock, live: the server's secret requests, answered with the PIN. The
- * shell shows it over every screen (all requests); a bubble's chat shows it
- * too, for that chat ([chatId]): without it a request from a chat open in a
- * bubble was never answerable there.
+ * What waits, live, and what answering it does; with the offer of a new lock after an old one. [chatId]: only what that
+ * chat may answer (a bubble). [onDone]: one was answered.
  */
 @Composable
-fun SecretPromptRoute(chatId: String? = null) {
+fun rememberSecretPrompts(chatId: String? = null, onDone: () -> Unit = {}): SecretPromptUi {
     val api = LocalAppServices.current.api
+    val ctx = LocalContext.current
     val live by api.events.secretRequests.collectAsStateWithLifecycle(initialValue = emptyList())
     var fetched by remember { mutableStateOf<List<SecretRequest>?>(null) }
-    val inspecting = androidx.compose.ui.platform.LocalInspectionMode.current
-    androidx.compose.runtime.LaunchedEffect(live) {
+    val inspecting = LocalInspectionMode.current
+    LaunchedEffect(live) {
         if (inspecting) return@LaunchedEffect
         runCatching { api.secrets.list().requests }.getOrNull()?.let { fetched = it }
     }
@@ -220,53 +269,61 @@ fun SecretPromptRoute(chatId: String? = null) {
     var upgrade by remember { mutableStateOf<PendingUpgrade?>(null) }
     val scope = rememberCoroutineScope()
     val shell by LocalAppServices.current.shell.state.collectAsStateWithLifecycle()
-    val preauth = mv.obitech.crundi.ui.chats.ChatSecretPreauth.supported(shell.capabilities) && server?.role != "collaborator"
-    // PINs saved behind the fingerprint, for this server (BiometricPins).
-    val keeper = mv.obitech.crundi.LocalPinKeeper.current
-    val serverKey = remember(api) { mv.obitech.crundi.SavedPins.serverKey(api.transport.baseUrl) }
-    fun unlockWith(r: SecretRequest, pin: String, typed: Boolean) {
-        val allow = if (preauth && st.allow && r.kind == "run" && r.sessionId.isNotEmpty()) st.allowFor else null
-        st = st.copy(pin = pin, busy = r.id, error = null)
+    val preauth = ChatSecretPreauth.supported(shell.capabilities) && server?.role != "collaborator"
+    // Locks saved behind the fingerprint, for this server (BiometricPins).
+    val keeper = LocalPinKeeper.current
+    val serverKey = remember(api) { SavedPins.serverKey(api.transport.baseUrl) }
+    val canAllow = { r: SecretRequest -> preauth && r.kind == "run" && r.sessionId.isNotEmpty() && (chatId == null || r.sessionId == chatId) }
+    fun gone(r: SecretRequest) { fetched = fetched?.filter { it.id != r.id }; onDone() }
+    fun say(words: String) = Toast.makeText(ctx.applicationContext, words, Toast.LENGTH_SHORT).show()
+    fun answer(r: SecretRequest, pin: String, typed: Boolean) {
+        val allow = if (st.allow && canAllow(r)) st.allowFor else null
+        st = st.copy(armed = r.id, pin = pin, busy = r.id, error = null)
         scope.launch {
             st = try {
-                api.secrets.approve(r.id, pin, allowForChat = allow)
-                fetched = fetched?.filter { it.id != r.id }
+                val kept = api.secrets.approve(r.id, pin, allowForChat = allow)
+                gone(r)
+                say(if (allow != null && kept) "Allowed, and for this chat from now on" else "Allowed")
                 if (SecretLocks.offerUpgrade(shell.capabilities, r.needsUpgrade)) upgrade = PendingUpgrade(r.secretId, r.secretName, r.lock, pin)
-                // "Save PIN for fingerprint" was ticked: keep it (the fingerprint confirms).
-                if (st.save && mv.obitech.crundi.PinButtons.offerSave(keeper.on, keeper.saved(serverKey, r.secretId), typed)) {
-                    keeper.save(serverKey, r.secretId, r.secretName, pin) { _, why -> if (why != null) st = st.copy(error = why) }
-                }
+                // Asked to keep it: the fingerprint confirms.
+                if (st.save && PinButtons.offerSave(keeper.on, keeper.saved(serverKey, r.secretId), typed)) keeper.save(serverKey, r.secretId, r.secretName, pin) { _, why -> if (why != null) say(why) }
                 SecretPromptState(allowFor = st.allowFor)
             } catch (e: Exception) {
-                // A saved PIN the server refuses (the secret was made again, or its
-                // lock changed): forget it, so the new one can be saved.
-                if (!typed && e is mv.obitech.crundi.api.ApiException && e.status in 200..499) keeper.forget(serverKey, r.secretId)
+                // A saved lock the server refuses (the secret was made again, or its lock changed): forget it, so the new one can be saved.
+                if (!typed && e is ApiException && e.status in 200..499) keeper.forget(serverKey, r.secretId)
+                // The request still waits: the card stays and says why.
                 st.copy(busy = null, pin = "", error = errorText(e))
             }
         }
     }
-    SecretPromptDock(
+    upgrade?.let { up -> UpgradeLockDialog(api, up) { upgrade = null; onDone() } }
+    return SecretPromptUi(
         requests, st,
-        canAllow = { r -> preauth && r.kind == "run" && r.sessionId.isNotEmpty() },
+        who = { SecretPrompts.who(it, server) },
+        canAllow = canAllow,
+        savedPin = { keeper.saved(serverKey, it.secretId) },
+        canSave = { keeper.on && !keeper.saved(serverKey, it.secretId) },
+        // Another card's answer begins empty.
+        onArm = { st = SecretPromptState(armed = it.id, allowFor = st.allowFor, byHand = true) },
+        onPin = { st = st.copy(pin = it, error = null) },
         onAllow = { st = st.copy(allow = it) },
         onAllowFor = { st = st.copy(allowFor = it) },
-        savedPin = { r -> keeper.saved(serverKey, r.secretId) },
-        onFingerprint = { r ->
-            keeper.unlock(serverKey, r.secretId, r.secretName, onPin = { pin -> unlockWith(r, pin, typed = false) }, onFail = { why -> if (why != null) st = st.copy(error = why) })
-        },
-        canSave = { r -> keeper.on && !keeper.saved(serverKey, r.secretId) },
         onSave = { st = st.copy(save = it) },
-        // Starting on another card: that card's answer begins empty.
-        onApprove = { if (st.armed != it.id) st = SecretPromptState(armed = it.id, allowFor = st.allowFor) },
-        onPin = { st = st.copy(pin = it, error = null) },
-        onCancel = { st = SecretPromptState() },
-        onUnlock = { r -> unlockWith(r, st.pin, typed = true) },
+        onUnlock = { r -> if (SecretLocks.lockOk(r.lock, st.pin)) answer(r, st.pin, typed = true) else st = st.copy(error = SecretLocks.askText(r.lock)) },
+        onFingerprint = { r ->
+            if (st.armed != r.id) st = SecretPromptState(armed = r.id, allowFor = st.allowFor, allow = st.allow && st.armed == null)
+            keeper.unlock(serverKey, r.secretId, r.secretName, onPin = { pin -> answer(r, pin, typed = false) }, onFail = { why -> if (why != null) st = st.copy(error = why) })
+        },
         onDeny = { r ->
-            st = st.copy(busy = r.id)
+            st = st.copy(armed = r.id, busy = r.id, error = null)
             scope.launch {
-                st = try { api.secrets.deny(r.id); fetched = fetched?.filter { it.id != r.id }; SecretPromptState() } catch (e: Exception) { st.copy(busy = null, error = errorText(e)) }
+                st = try { api.secrets.deny(r.id); gone(r); say("Rejected"); SecretPromptState(allowFor = st.allowFor) } catch (e: Exception) { st.copy(busy = null, error = errorText(e)) }
             }
         },
     )
-    upgrade?.let { up -> UpgradeLockDialog(api, up) { upgrade = null } }
 }
+
+/** What waits, over the app ([SecretPromptDock]), live; without it a request made while another tab is open goes unseen. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SecretPromptRoute(overNav: Boolean = false) = SecretPromptDock(rememberSecretPrompts(), overNav = overNav && dsPhone() && !WindowInsets.isImeVisible)

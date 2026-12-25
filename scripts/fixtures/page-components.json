@@ -1,0 +1,15 @@
+{
+  "_note": "The page parts' sizes (docs/build/redesign-7c.md 1.1, 1.2 and 1.4), in CSS px = dp, text in px = sp; a …Phone value is at 640 and under. The web (scripts/test-design-system.mjs) and Android (DsPageTest, ui/ds/DsPage.kt) both hold their parts to these. The Android copy under android/app/src/test/resources/ is the same file.",
+  "page": { "maxW": 880, "formW": 720, "pad": 16, "padPhone": 12, "listPadPhone": 0, "sectionGap": 24, "footPadY": 12, "footButtonPhone": 40, "fieldPhone": 40 },
+  "bar": { "h": 48, "titlePhone": 15, "titleWeight": 500, "backPhone": 44, "backIconPhone": 18 },
+  "columns": { "from": 760, "list": 300, "nav": 240, "listPad": 8, "listPadPhone": 0, "line": 1 },
+  "set": { "minH": 48, "minHPhone": 56, "padY": 8, "padX": 12, "stackPad": 12, "gapX": 16, "gapStack": 8, "lineGap": 2, "label": 13, "labelPhone": 14, "labelWeight": 500, "desc": 12.5, "error": 12, "value": 13, "valuePhone": 14, "chev": 14, "controlW": 200, "controlWPhone": 152, "dateWPhone": 184, "timeWPhone": 112, "datetimeW": 240, "offAlpha": 0.4 },
+  "search": { "w": 220, "h": 28, "icon": 13, "clear": 24, "iconUnder": 560, "rowH": 48, "rowPadX": 12, "rowFieldH": 32 },
+  "empty": { "icon": 20, "iconGap": 8, "title": 13, "titlePhone": 14, "titleWeight": 500, "body": 12.5, "bodyGap": 4, "actionGap": 16, "pad": 24, "between": 8 },
+  "loading": { "afterMs": 200 },
+  "alert": { "icon": 14, "text": 12.5, "padY": 6, "padX": 8, "gap": 8, "radius": 8, "fill": { "bad": "badDim", "warn": "warnDim", "info": "bg3", "done": "bg2" }, "iconColor": { "bad": "bad", "warn": "warn", "info": "t2", "done": "ok" }, "textColor": { "bad": "t1", "warn": "t1", "info": "t2", "done": "t1" }, "iconName": { "bad": "alert-triangle", "warn": "alert-triangle", "info": "info", "done": "check" } },
+  "output": { "text": 12, "line": 1.5, "padY": 8, "padX": 12, "maxH": 320, "radius": 8, "copy": 24, "copyInset": 4, "endSlack": 24 },
+  "keyValue": { "minH": 32, "padY": 6, "padX": 12, "keyW": 140, "keyWPhone": 112, "gap": 12, "key": 12.5, "value": 12.5, "copy": 24 },
+  "hidden": { "eye": 24 },
+  "when": { "cell": 32, "cellTouch": 44, "cellRadius": 8, "dayText": 12.5, "month": 13, "monthWeight": 500, "chevron": 28, "weekday": 12, "weekdayH": 24, "row": 32, "rowTouch": 44, "colsH": 216, "colsHPhone": 220, "colsHPhoneBoth": 132, "timeW": 112, "timeWPhone": 308, "timeField": 28, "timeFieldPhone": 40, "gap": 12, "pad": 8, "offAlpha": 0.4 }
+}

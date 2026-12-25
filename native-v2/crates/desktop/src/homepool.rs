@@ -9,8 +9,8 @@
 //! DATA 2, CLOSE 3, OPENED 4, ERROR 5, PAUSE 6, RESUME 7. Text frames:
 //! hello, stats, bye (server); info (node, on open and every 30 s).
 //!
-//! The Homepool tab's "This PC" card (ops) calls status(), share(), start(),
-//! stop() and forget().
+//! The Homepool tab's "This PC" card (operations) asks it through `Host`:
+//! status(), share(), start(), stop() and forget().
 
 use serde_json::{json, Value};
 use std::{
@@ -61,7 +61,8 @@ struct Node {
     saved: Saved,
     state: String,
     detail: String,
-    connected_at: Option<Instant>,
+    /// When it connected (ms), one number for as long as it is up.
+    connected_at: Option<u64>,
     node: Value,
     server_view: Value,
     public_ip: String,
@@ -116,11 +117,23 @@ pub fn status() -> Value {
         "supported": true, "configured": !n.saved.key.is_empty(), "enabled": n.saved.enabled, "server": n.saved.server,
         "deviceId": n.saved.device_id, "name": gethostname::gethostname().to_string_lossy(),
         "state": if n.saved.enabled { n.state.clone() } else { "off".into() }, "detail": n.detail,
-        "connectedAt": n.connected_at.map(|t| crundi_webview::engine::now_ms().saturating_sub(t.elapsed().as_millis() as u64)),
+        "connectedAt": n.connected_at,
         "node": n.node, "streams": n.streams, "bytesUp": up, "bytesDown": down, "opened": n.opened,
         "serverView": n.server_view, "publicIp": n.public_ip,
         "log": n.log.iter().rev().take(25).rev().cloned().collect::<Vec<_>>(),
     }))
+}
+
+/// The node as the Homepool tab's card asks for it (`set_node_host` at start).
+pub struct Host;
+
+impl crundi_operations::homepool::NodeHost for Host {
+    fn status(&self) -> Value { status() }
+    fn share(&self, server: &str, key: &str) -> Result<(), String> { share(server, key) }
+    fn start(&self) -> Result<(), String> { start() }
+    fn stop(&self) -> Result<(), String> { stop(); Ok(()) }
+    fn forget(&self) -> Result<(), String> { forget(); Ok(()) }
+    fn log(&self) -> Vec<String> { with(|n| n.log.iter().cloned().collect()) }
 }
 
 /// Share this PC: save the server and key, enabled, and start.
@@ -192,6 +205,12 @@ pub fn forget() {
     with(|n| { n.saved = Saved { device_id: n.saved.device_id.clone(), ..Default::default() }; save(&n.saved); n.state = "off".into(); n.node = Value::Null; });
 }
 
+/// Change what is shown of the node, unless another run has taken its place
+/// (switched off and on: the old one's end comes after the new one's start).
+fn of_run(stop: &Arc<AtomicBool>, f: impl FnOnce(&mut Node)) {
+    with(|n| if n.stop.as_ref().is_none_or(|s| Arc::ptr_eq(s, stop)) { f(n) });
+}
+
 /// Reconnect now (a lost socket waits for its backoff otherwise).
 pub fn kick() { with(|n| if let Some(k) = &n.kick { let _ = k.send(()); }); }
 
@@ -217,9 +236,9 @@ fn run(server: String, key: String, stop: Arc<AtomicBool>, kick: mpsc::Receiver<
             Ok((ws, _)) => {
                 wait = 1;
                 log("connected");
-                with(|n| { n.state = "connected".into(); n.connected_at = Some(Instant::now()); });
+                of_run(&stop, |n| { n.state = "connected".into(); n.connected_at = Some(crundi_webview::engine::now_ms()); });
                 let refused = session(ws, &stop);
-                with(|n| { n.connected_at = None; n.streams = 0; });
+                of_run(&stop, |n| n.connected_at = None);
                 if refused { return; }
                 log("disconnected");
             }
@@ -235,7 +254,27 @@ fn run(server: String, key: String, stop: Arc<AtomicBool>, kick: mpsc::Receiver<
         let _ = kick.recv_timeout(Duration::from_secs(wait));
         wait = (wait * 2).min(60);
     }
-    set_state("stopped", "");
+    of_run(&stop, |n| { n.state = "stopped".into(); n.detail.clear(); });
+}
+
+/// The open streams of one socket. The count the card shows is this list's
+/// length and nothing else: a stream that ends from both sides (the server's
+/// CLOSE, and the target's end that follows it) goes off it once.
+struct Streams { open: HashMap<u32, TcpStream>, count: fn(usize) }
+
+impl Streams {
+    fn new(count: fn(usize)) -> Self { count(0); Streams { open: HashMap::new(), count } }
+    fn add(&mut self, id: u32, s: TcpStream) { self.open.insert(id, s); (self.count)(self.open.len()); }
+    fn get(&mut self, id: u32) -> Option<&mut TcpStream> { self.open.get_mut(&id) }
+    /// It is over: its socket is shut. One that is gone already is not missed.
+    fn end(&mut self, id: u32) {
+        let Some(s) = self.open.remove(&id) else { return };
+        let _ = s.shutdown(Shutdown::Both);
+        (self.count)(self.open.len());
+    }
+}
+impl Drop for Streams {
+    fn drop(&mut self) { for (_, s) in self.open.drain() { let _ = s.shutdown(Shutdown::Both); } (self.count)(0); }
 }
 
 enum Out { Bin(Vec<u8>), Text(String) }
@@ -249,7 +288,7 @@ fn session(mut ws: tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<Tc
     }
     let (tx, rx) = mpsc::channel::<Out>();
     // OPENED must go before the stream's first DATA: the pump starts after it is queued.
-    let mut streams: HashMap<u32, TcpStream> = HashMap::new();
+    let mut streams = Streams::new(|n| with(|x| x.streams = n));
     let paused = Paused::default();
     let _ = tx.send(Out::Text(info()));
     let mut last_info = Instant::now();
@@ -259,16 +298,20 @@ fn session(mut ws: tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<Tc
         while let Ok((id, r)) = dial_rx.try_recv() {
             match r {
                 Ok(s) => {
-                    with(|n| { n.opened += 1; n.streams += 1; });
+                    with(|n| n.opened += 1);
                     if let Ok(rd) = s.try_clone() { pump(id, rd, tx.clone(), paused.clone()); }
-                    streams.insert(id, s);
+                    streams.add(id, s);
                     let _ = tx.send(Out::Bin(frame(OPENED, id, &[])));
                 }
                 Err(e) => { let _ = tx.send(Out::Bin(frame(ERROR, id, e.as_bytes()))); }
             }
         }
         while let Ok(o) = rx.try_recv() {
-            let r = match o { Out::Bin(b) => { UP.fetch_add(b.len().saturating_sub(5) as u64, Ordering::Relaxed); ws.send(Message::binary(b)) } Out::Text(t) => ws.send(Message::text(t)) };
+            let r = match o { Out::Bin(b) => {
+                // The target ended it.
+                if let Some((CLOSE, id, _)) = crundi_webview::net::parse(&b) { streams.end(id); }
+                UP.fetch_add(b.len().saturating_sub(5) as u64, Ordering::Relaxed); ws.send(Message::binary(b))
+            } Out::Text(t) => ws.send(Message::text(t)) };
             if r.is_err() { return false; }
         }
         if last_info.elapsed() > Duration::from_secs(30) || INFO_DUE.swap(false, Ordering::Relaxed) { last_info = Instant::now(); let _ = tx.send(Out::Text(info())); }
@@ -287,9 +330,9 @@ fn session(mut ws: tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<Tc
                     }
                     DATA => {
                         DOWN.fetch_add(p.len() as u64, Ordering::Relaxed);
-                        if let Some(s) = streams.get_mut(&id) { if s.write_all(p).is_err() { let _ = tx.send(Out::Bin(frame(CLOSE, id, &[]))); streams.remove(&id); } }
+                        if streams.get(id).is_some_and(|s| s.write_all(p).is_err()) { let _ = tx.send(Out::Bin(frame(CLOSE, id, &[]))); streams.end(id); }
                     }
-                    CLOSE => { paused.set(id, false); if let Some(s) = streams.remove(&id) { let _ = s.shutdown(Shutdown::Both); with(|n| n.streams = n.streams.saturating_sub(1)); } }
+                    CLOSE => { paused.set(id, false); streams.end(id); }
                     PAUSE => paused.set(id, true),
                     RESUME => paused.set(id, false),
                     _ => {}
@@ -305,7 +348,6 @@ fn session(mut ws: tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<Tc
                         if v.get("final").and_then(|f| f.as_bool()).unwrap_or(false) {
                             with(|n| { n.state = "refused".into(); n.saved.enabled = false; save(&n.saved); });
                             paused.clear();
-                            for (_, s) in streams.drain() { let _ = s.shutdown(Shutdown::Both); }
                             return true;
                         }
                     }
@@ -319,7 +361,6 @@ fn session(mut ws: tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<Tc
         }
     }
     paused.clear();
-    for (_, s) in streams.drain() { let _ = s.shutdown(Shutdown::Both); }
     false
 }
 
@@ -364,7 +405,6 @@ fn pump(id: u32, mut rd: TcpStream, tx: mpsc::Sender<Out>, paused: Paused) {
             }
         }
         let _ = tx.send(Out::Bin(frame(CLOSE, id, &[])));
-        with(|n| n.streams = n.streams.saturating_sub(1));
     });
 }
 
@@ -399,6 +439,27 @@ mod tests {
         p.set(7, false);
         assert!(t.join().unwrap());
         p.wait(8);
+    }
+
+    /// A stream ends from both sides: it is counted off once.
+    #[test]
+    fn a_stream_that_ends_twice_is_counted_once() {
+        thread_local! { static N: std::cell::Cell<usize> = const { std::cell::Cell::new(9) }; }
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = || TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let now = || N.with(|n| n.get());
+        let mut s = Streams::new(|n| N.with(|x| x.set(n)));
+        assert_eq!(now(), 0);
+        for id in [1, 2, 3] { s.add(id, open()); }
+        assert_eq!(now(), 3);
+        // The server's CLOSE, then the target's own end that comes of it.
+        s.end(2);
+        s.end(2);
+        assert_eq!(now(), 2, "the two others are still open");
+        s.end(7);
+        assert_eq!(now(), 2);
+        drop(s);
+        assert_eq!(now(), 0, "the socket is gone, and all of them with it");
     }
 
     #[test]

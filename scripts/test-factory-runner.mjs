@@ -223,6 +223,73 @@ let fullRunId = '';
   r.dispose();
 }
 
+// ─── One short run id, the Director's own requests, Stop and Discard end the sessions, a card's run (UAT 7a WC-1, WC-9, WC-24, WC-29) ───
+{
+  const repo = makeRepo('app6');
+  const team = fakeTeam({ manager: async () => null });   // the Director holds the turn
+  const pending = {};
+  const ended = [];
+  let pendingCb = null;
+  team.agents.pendingFor = (id) => pending[id] || [];
+  team.agents.onPendingChange = (cb) => { pendingCb = cb; };
+  team.agents.end = (id) => { ended.push(id); const s = team.sessions.get(id); if (s) s.alive = false; };
+  const changes = [];
+  const data6 = join(base, 'data6');   // its own runs only, so the numbering after a reload is this block's
+  const r = makeRunner(team, { app6: repo }, { std: standard() }, { dataDir: data6, onChange: (run) => changes.push(run) });
+  const trigger = { id: 't1', kind: 'kanban', name: 'Board', cardId: 'k1' };
+  const a = await r.startRun({ project: 'app6', factoryId: 'std', task: 'First', trigger });
+  ok(a.ok, 'short: the first run starts' + (a.ok ? '' : ' — ' + a.error));
+  const sa = r.getRun(a.run.id);
+  ok(sa.short === 'r1' && sa.view.short === 'r1', 'short: a factory\'s first run is r1, on its summary and its view');
+  const mgr = await until(() => team.of('manager')[0]);
+  ok(mgr && mgr.short === 'r1', 'short: the Director\'s chat is spawned with its run\'s short id');
+  const runnerSrc = readFileSync(new URL('../src/factory-runner.js', import.meta.url), 'utf-8');
+  ok(/factory: \{ runId: o\.runId, role: o\.role, employeeId: o\.employeeId, \.\.\.\(o\.short \? \{ short: o\.short \} : \{\}\) \}/.test(runnerSrc), 'short: claude-ui gets it as the chat\'s factory.short');
+  ok(r.cardRuns({ project: 'app6' }).get('k1')?.short === 'r1', 'card: the card\'s run is the run it started');
+
+  // The Director's own request (managerMode normal): in the view, answered once through the same action.
+  pending[mgr.id] = [{ requestId: 'rq1', tool: 'Bash', summary: 'npm test' }];
+  const before = changes.length;
+  if (pendingCb) pendingCb(mgr.id);
+  ok(changes.length > before, 'own: a request of the Director\'s own coming re-sends the run (its line and waiting change)');
+  const own = (r.getRun(a.run.id).view.waiting || []).find(w => w.own);
+  ok(own && own.id === 'own:rq1' && own.kind === 'permission', 'own: it is in view.waiting as own:<requestId>');
+  const twice = await r.personDecides(a.run.id, 'own:rq1', true, 'run');
+  ok(!twice.ok && /once/.test(twice.error), 'own: allowing it for the run is refused (it is answered once)');
+  const yes = await r.personDecides(a.run.id, 'own:rq1', true, 'once');
+  ok(yes.ok && mgr.responses.some(x => x.requestId === 'rq1' && x.behavior === 'allow'), 'own: allowed once, answered in the Director\'s chat');
+  const truthy = await r.personDecides(a.run.id, 'own:rq1', 'yes', 'once');
+  ok(truthy.ok && mgr.responses.some(x => x.requestId === 'rq1' && x.behavior === 'deny'), 'WC-25: only allow === true allows; any other value denies');
+  pending[mgr.id] = [];
+  const gone = await r.personDecides(a.run.id, 'own:rq2', true, 'once');
+  ok(!gone.ok && /no longer waiting/.test(gone.error), 'own: a request no longer waiting says so');
+
+  const stop = await r.stopRun(a.run.id);
+  ok(stop.ok && ended.includes(mgr.id), 'stop: the Director\'s session is ended (its chat kept, D-c)');
+  ok(team.of('manager').every(x => !x.alive), 'stop: nobody on the team is left running');
+  ok((r.getRun(a.run.id).view.out || []).length === 0, 'stop: a stopped run lists nobody out');
+
+  // A second run of the same factory: r2, the card's newest run; Discard ends the Director's session too.
+  r.dispose();
+  const team3 = fakeTeam(standardBrains());
+  const ended3 = [];
+  team3.agents.end = (id) => { ended3.push(id); const s = team3.sessions.get(id); if (s) s.alive = false; };
+  const r3 = makeRunner(team3, { app6: repo }, { std: standard() }, { dataDir: data6 });
+  r3.load();
+  ok(r3.getRun(a.run.id)?.short === 'r1', 'short: the id survives a restart');
+  const b = await r3.startRun({ project: 'app6', factoryId: 'std', task: 'Second', trigger });
+  ok(b.ok && r3.getRun(b.run.id).short === 'r2', 'short: the factory\'s next run is r2');
+  ok(r3.cardRuns({ project: 'app6' }).get('k1')?.id === b.run.id && r3.cardRuns({ project: 'other' }).size === 0, 'card: the newest run a card started is its run, per project');
+  const fin = await until(() => r3.getRun(b.run.id)?.status === 'finishing');
+  ok(!!fin, 'discard: the second run reaches its result');
+  if (fin) {
+    const d = await r3.finishAction(b.run.id, 'discard');
+    const m3 = team3.of('manager')[0];
+    ok(d.ok && ended3.includes(m3.id) && team3.of('manager').every(x => !x.alive), 'discard: the Director\'s session is ended once the result is shown (D-c)');
+  }
+  r3.dispose();
+}
+
 // ─── Restart ───
 {
   const team = fakeTeam({});

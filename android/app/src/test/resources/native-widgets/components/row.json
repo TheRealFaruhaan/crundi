@@ -1,0 +1,45 @@
+{
+  "$comment": "A sample of \"row\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "row",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Row",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "row",
+          "children": [
+            {"type":"badge","text":"start"},
+            {"type":"badge","text":"wraps"},
+            {"type":"badge","text":"when"},
+            {"type":"badge","text":"full"}
+          ]
+        },
+        {
+          "type": "row",
+          "justify": "between",
+          "children": [{"type":"text","text":"Left"},{"type":"text","text":"Right","mono":true}]
+        },
+        {
+          "type": "row",
+          "gap": 12,
+          "children": [
+            {"type":"metric","label":"Fill","value":42,"width":"fill"},
+            {"type":"metric","label":"Two shares","value":7,"width":"2fr","minWidth":120},
+            {"type":"metric","label":"Fixed 160","value":3,"width":160}
+          ]
+        },
+        {
+          "type": "row",
+          "align": "baseline",
+          "wrap": false,
+          "children": [{"type":"heading","text":"Baseline","level":"lg"},{"type":"text","text":"meta","tone":"meta"}]
+        }
+      ]
+    }
+  },
+  "data": {}
+}

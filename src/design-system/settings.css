@@ -1,0 +1,99 @@
+/* Settings: st-... classes only (docs/build/redesign-7c.md). Reads only the new tokens, has no colour and no keyframes
+   of its own; a component two tabs need goes into ds.css instead. Held by scripts/test-tabs-css.mjs. */
+
+/* The view fills its tab. Its own bar ("Settings") is the phone's: elsewhere the tab already says it. */
+.st-head { display: none; }
+@media (max-width: 640px) { .st-head { display: flex; } }
+
+/* ─── The list of pages ─── */
+.st-group { display: flex; align-items: flex-end; height: 28px; padding: 0 var(--s-2) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
+.st-group--bare { height: var(--s-3); padding: 0; }
+.st-news { padding-bottom: var(--s-1); }
+.st-row { height: auto; min-height: var(--h-ctl); padding-top: var(--s-05); padding-bottom: var(--s-05); font-size: 13px; text-align: left; }
+.st-row > .ic { flex: none; width: 15px; height: 15px; }
+.st-row__w { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.st-row__t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-row__s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.4; color: var(--t2); }
+.st-row > .st-row__go { display: none; width: 14px; height: 14px; }
+@container ds-view (max-width: 759px) {
+  .st-nav { padding: 0 0 var(--s-6); }
+  .st-news { padding: var(--s-3) var(--s-3) 0; }
+  .st-group { height: 36px; padding: 0 var(--s-4) 6px; }
+  .st-group--bare { height: var(--s-4); }
+  .st-row { min-height: 56px; padding: var(--s-2) var(--s-4); border-radius: 0; font-size: 15px; gap: var(--s-3); }
+  .st-row + .st-row { border-top: 1px solid var(--line); }
+  .st-row.is-on { background: none; }
+  .st-row > .ic { width: 18px; height: 18px; color: var(--t2); }
+  .st-row > .st-row__go { display: block; width: 16px; height: 16px; color: var(--t3); }
+  .st-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+}
+
+/* ─── A page's bar: its name, one step further in the path to it, its tools at the right ─── */
+.st-bar__l { display: inline-flex; align-items: center; min-width: 0; }
+.st-bar__t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.st-bar__r { display: inline-flex; align-items: center; flex: none; gap: var(--s-2); }
+@container ds-view (min-width: 760px) { .st-bar.st-bar--bare { display: none; } }
+@media (max-width: 640px) { .st-bar__t { font-size: 15px; } }
+/* One step further in: the phone has the arrow and the name; wider, the crumbs, whose first one goes back. */
+@media (max-width: 640px) { .st-bar__l > .ds-crumbs > :is(.ds-crumbs__c, .ds-crumbs__sep) { display: none; } }
+@media (min-width: 641px) { .st-bar > .ds-bar__back:has(~ .st-bar__l > .ds-crumbs) { display: none; } }
+
+/* ─── What a page is made of ─── */
+.st-part { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.st-part > .ds-sect { margin-bottom: calc(-1 * var(--s-2)); }
+.st-part > .ds-sect:has(.ds-btn) { margin-bottom: 0; }
+.st-stack { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.st-words { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; white-space: pre-line; }
+.st-words--warn { color: var(--warn); }
+.st-words--bad { color: var(--bad); }
+.st-quiet { font-size: 12px; line-height: 1.5; color: var(--t3); }
+.st-link { color: var(--accent); text-decoration: none; }
+@media (hover: hover) { .st-link:hover { text-decoration: underline; } }
+.st-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.st-ctls { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--s-2); min-width: 0; }
+.st-ctls > .ds-field { width: 160px; }
+.st-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); }
+.st-acts--end { justify-content: flex-end; }
+.st-in { padding-left: var(--s-6); }
+.st-steps { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; padding: 0 0 0 var(--s-4); font-size: 13px; line-height: 1.5; color: var(--t2); }
+.st-steps + .ds-dlg__p { margin-top: var(--s-3); }
+.ds-set__c > .st-when { width: 148px; }
+.st-code { min-height: min(56vh, 520px); font: 400 12.5px/1.55 var(--mono); white-space: pre; overflow: auto; }
+
+/* Teaching Cru a voice: one thing to read, large, and what came of each. */
+.st-train { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); }
+.st-train__n { font-size: 12px; line-height: 1.5; color: var(--t3); }
+.st-train__t { font-size: 18px; line-height: 1.45; font-weight: 500; color: var(--t1); overflow-wrap: anywhere; }
+.st-level { width: 100%; }
+.st-got { display: flex; align-items: center; gap: var(--s-2); font-size: 12.5px; line-height: 1.5; color: var(--t2); }
+.st-got > .ic { flex: none; width: 13px; height: 13px; color: var(--ok); }
+.st-got--bad > .ic { color: var(--bad); }
+
+/* What the child is learning: a line per skill, a bar per day. */
+.st-spark { flex: none; display: block; fill: none; stroke: var(--t2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.st-bars { display: flex; align-items: flex-end; gap: var(--s-05); height: 48px; }
+.st-bars__b { flex: 1 1 0; min-width: 3px; max-width: 14px; border-radius: 2px 2px 0 0; background: var(--t2); }
+
+/* A backup or a restore going on. */
+.st-run { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); }
+.st-run__t { flex: 0 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--t1); font-variant-numeric: tabular-nums; }
+.st-run > .ds-mline { flex: 1 1 60px; }
+
+/* Kid mode's card in its own page (crundi-kid.js note): as wide as the page's cards. */
+.st-stack.st-kid > .kid-card--note { max-width: none; margin: 0; padding: 0; }
+
+/* A backup is due: over any tab, until it is answered, in the notices' place under the tab bar (.shl-notices, shell.css): one
+   line where there is room, else its words and buttons under its name. */
+.st-due { box-sizing: border-box; position: relative; display: flex; flex-direction: column; gap: var(--s-2); width: 100%; max-width: 460px; margin: 0 auto; padding: var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--bg2); color: var(--t1); }
+.st-due__h { display: flex; align-items: center; min-height: 24px; padding-right: 32px; }
+.st-due__t { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.5; font-weight: 500; }
+.st-due > .ds-ib { position: absolute; top: var(--s-3); right: var(--s-3); }
+@container shl-notices (min-width: 720px) {
+  .st-due { flex-direction: row; align-items: center; max-width: 720px; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  .st-due__h { flex: none; padding-right: 0; }
+  .st-due > .st-words { flex: 1 1 0; min-width: 0; }
+  .st-due > .st-acts { flex: none; flex-wrap: nowrap; }
+  .st-due > .ds-ib { position: static; }
+}
+
+.st-part[hidden], .st-stack[hidden], .st-words[hidden], .st-row__s[hidden], .st-acts[hidden], .st-ctls[hidden], .st-run[hidden], .st-news[hidden], .st-bar__l[hidden] { display: none; }

@@ -22,7 +22,12 @@ pub struct Mark {
     /// A tip or a field's placeholder (the web's title / aria-label), not text
     /// on the control.
     label: bool,
+    /// The toast's own words: found by the driver, never a control the
+    /// toast keeps off (`controls`).
+    own: bool,
     seen: Cell<Bounds<Pixels>>,
+    /// The window it was last laid out in (each window finds its own: win.rs).
+    win: Cell<WindowId>,
 }
 
 thread_local! {
@@ -30,12 +35,20 @@ thread_local! {
 }
 
 /// A mark with the control's own words (a button's label).
-pub fn mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: false } }
+pub fn mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: false, own: false } }
+
+/// A mark the toast puts on its own words (found, never kept off).
+pub fn own_mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: false, own: true } }
 
 /// A mark with the control's tip or placeholder (an icon button's tooltip).
-pub fn label_mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: true } }
+pub fn label_mark(text: impl Into<SharedString>) -> MarkEl { MarkEl { text: text.into(), label: true, own: false } }
 
-pub struct MarkEl { text: SharedString, label: bool }
+pub struct MarkEl { text: SharedString, label: bool, own: bool }
+
+/// A control with no words of its own to find it by (a text box): only
+/// where it is, so the toast does not cover it (`controls`). `find` never
+/// returns it.
+pub fn spot() -> MarkEl { MarkEl { text: SharedString::default(), label: true, own: false } }
 
 impl IntoElement for MarkEl {
     type Element = Self;
@@ -57,15 +70,16 @@ impl Element for MarkEl {
         (window.request_layout(st, None, cx), ())
     }
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
-        if self.text.is_empty() { return; }
         let seen = bounds.intersect(&window.visible_mask());
-        let (text, label) = (self.text.clone(), self.label);
-        window.with_global_id(ElementId::Name(text.clone()), |gid, window| {
+        let wid = window.window_handle().window_id();
+        let (text, label, own) = (self.text.clone(), self.label, self.own);
+        let key = if text.is_empty() { SharedString::from("find-spot") } else { text.clone() };
+        window.with_global_id(ElementId::Name(key), |gid, window| {
             window.with_element_state::<Rc<Mark>, _>(gid, |st, _| {
                 let m = match st {
-                    Some(m) if m.text == text && m.label == label => m,
+                    Some(m) if m.text == text && m.label == label && m.own == own => m,
                     _ => {
-                        let m = Rc::new(Mark { text, label, seen: Cell::new(seen) });
+                        let m = Rc::new(Mark { text, label, own, seen: Cell::new(seen), win: Cell::new(wid) });
                         MARKS.with(|v| {
                             let mut v = v.borrow_mut();
                             v.0.push(Rc::downgrade(&m));
@@ -77,6 +91,7 @@ impl Element for MarkEl {
                     }
                 };
                 m.seen.set(seen);
+                m.win.set(wid);
                 ((), m)
             })
         });
@@ -123,6 +138,7 @@ impl Element for MarksEl {
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
         if self.items.is_empty() { return; }
         let mask = window.visible_mask();
+        let wid = window.window_handle().window_id();
         let items = self.items.clone();
         window.with_global_id(ElementId::Name("find-marks".into()), |gid, window| {
             type St = (Rc<Vec<(SharedString, Bounds<Pixels>)>>, Vec<Rc<Mark>>);
@@ -130,13 +146,14 @@ impl Element for MarksEl {
                 let (items, marks) = match st {
                     Some((had, marks)) if Rc::ptr_eq(&had, &items) => (had, marks),
                     _ => {
-                        let marks: Vec<Rc<Mark>> = items.iter().map(|(t, _)| Rc::new(Mark { text: t.clone(), label: false, seen: Cell::new(Bounds::default()) })).collect();
+                        let marks: Vec<Rc<Mark>> = items.iter().map(|(t, _)| Rc::new(Mark { text: t.clone(), label: false, own: false, seen: Cell::new(Bounds::default()), win: Cell::new(wid) })).collect();
                         for m in &marks { register(m); }
                         (items, marks)
                     }
                 };
                 for ((_, b), m) in items.iter().zip(&marks) {
                     m.seen.set(Bounds::new(bounds.origin + b.origin, b.size).intersect(&mask));
+                    m.win.set(wid);
                 }
                 ((), (items, marks))
             })
@@ -159,6 +176,7 @@ pub type Words = Rc<Vec<(Bounds<Pixels>, SharedString, bool)>>;
 pub fn words_at<'a>(key: &'static str, groups: impl IntoIterator<Item = (&'a Words, Point<Pixels>)>, window: &mut Window) {
     // (What is shown: inside a wide clip, its real clip.)
     let mask = window.visible_mask();
+    let wid = window.window_handle().window_id();
     window.with_global_id(ElementId::Name(key.into()), |gid, window| {
         // By the list and its occurrence (one drawing shown twice, as the
         // map's ghosts share theirs, keeps a set of marks for each place).
@@ -175,19 +193,76 @@ pub fn words_at<'a>(key: &'static str, groups: impl IntoIterator<Item = (&'a Wor
                 let (w, marks) = match old.remove(&k) {
                     Some(had) => had,
                     None => {
-                        let marks: Vec<Rc<Mark>> = words.iter().map(|(_, t, label)| Rc::new(Mark { text: t.clone(), label: *label, seen: Cell::new(Bounds::default()) })).collect();
+                        let marks: Vec<Rc<Mark>> = words.iter().map(|(_, t, label)| Rc::new(Mark { text: t.clone(), label: *label, own: false, seen: Cell::new(Bounds::default()), win: Cell::new(wid) })).collect();
                         for m in &marks { register(m); }
                         (words.clone(), marks)
                     }
                 };
                 for ((b, _, _), m) in w.iter().zip(&marks) {
                     m.seen.set(Bounds::new(origin + b.origin, b.size).intersect(&mask));
+                    m.win.set(wid);
                 }
                 now.insert(k, (w, marks));
             }
             ((), now)
         })
     });
+}
+
+// ─── Covers: what lies over the page ───
+
+/// A layer that hides the page under it while it is up (a dialog's card
+/// over its scrim): put it in the card, which it takes the size of.
+/// Zero-cost as a mark: no space, nothing painted.
+pub fn cover() -> CoverEl { CoverEl }
+
+struct Cover { seen: Cell<Bounds<Pixels>>, seq: Cell<u64>, win: Cell<WindowId> }
+
+thread_local! {
+    static COVERS: RefCell<Vec<Weak<Cover>>> = const { RefCell::new(Vec::new()) };
+    static SEQ: Cell<u64> = const { Cell::new(0) };
+}
+
+pub struct CoverEl;
+
+impl IntoElement for CoverEl {
+    type Element = Self;
+    fn into_element(self) -> Self { self }
+}
+
+impl Element for CoverEl {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+    fn id(&self) -> Option<ElementId> { None }
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> { None }
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        let mut st = Style::default();
+        st.position = Position::Absolute;
+        st.inset.top = px(0.).into();
+        st.inset.left = px(0.).into();
+        st.size.width = relative(1.).into();
+        st.size.height = relative(1.).into();
+        (window.request_layout(st, None, cx), ())
+    }
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
+        // The later laid out is on top (a dialog opened from a dialog).
+        let seq = SEQ.with(|s| { s.set(s.get() + 1); s.get() });
+        let wid = window.window_handle().window_id();
+        window.with_global_id(ElementId::Name("find-cover".into()), |gid, window| {
+            window.with_element_state::<Rc<Cover>, _>(gid, |st, _| {
+                let c = st.unwrap_or_else(|| {
+                    let c = Rc::new(Cover { seen: Cell::new(bounds), seq: Cell::new(seq), win: Cell::new(wid) });
+                    COVERS.with(|v| { let mut v = v.borrow_mut(); v.retain(|w| w.strong_count() > 0); v.push(Rc::downgrade(&c)); });
+                    c
+                });
+                c.seen.set(bounds);
+                c.seq.set(seq);
+                c.win.set(wid);
+                ((), c)
+            })
+        });
+    }
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), _: &mut Window, _: &mut App) {}
 }
 
 /// Spaces folded, trimmed, lower case (the web's norm).
@@ -218,12 +293,29 @@ pub fn best(want: &str, cands: impl IntoIterator<Item = Found>, viewport: Size<P
     top.map(|t| t.1)
 }
 
-/// The control on screen that best shows `want`, its bounds in the window
-/// (as it was last laid out). In handlers and timers only.
+/// The control on screen in `window` that best shows `want`, its bounds in
+/// the window (as it was last laid out). In handlers and timers only.
 pub fn find(want: &str, window: &Window) -> Option<Bounds<Pixels>> {
-    let live: Vec<Rc<Mark>> = MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).collect());
+    let wid = window.window_handle().window_id();
+    let live: Vec<Rc<Mark>> = MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).filter(|m| m.win.get() == wid).collect());
     let win = Bounds::new(Point::default(), window.viewport_size());
     best(want, live.iter().map(|m| Found { text: m.text.to_string(), label: m.label, bounds: m.seen.get().intersect(&win) }), window.viewport_size())
+}
+
+/// Where the controls on screen are (window coordinates, within the window):
+/// every mark's box as it was last laid out, words or none (`spot`). While a
+/// dialog is up (`cover`), only what lies in the top one: the rest is under
+/// its scrim (the web's `elementFromPoint` test in crundi-toast.js).
+/// In handlers and in a prepaint after the page's (the toast's). `window`'s alone.
+pub fn controls(window: &Window) -> Vec<Bounds<Pixels>> {
+    let wid = window.window_handle().window_id();
+    let win = Bounds::new(Point::default(), window.viewport_size());
+    let top = COVERS.with(|v| v.borrow().iter().filter_map(|w| w.upgrade()).filter(|c| c.win.get() == wid && c.seen.get().size.width > px(0.)).max_by_key(|c| c.seq.get()).map(|c| c.seen.get()));
+    let live: Vec<Rc<Mark>> = MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).filter(|m| m.win.get() == wid).collect());
+    live.iter().filter(|m| !m.own).map(|m| m.seen.get().intersect(&win))
+        .filter(|b| b.size.width >= px(2.) && b.size.height >= px(2.))
+        .filter(|b| top.is_none_or(|t| t.contains(&b.center())))
+        .collect()
 }
 
 /// How many marks are on screen (the driver's count).

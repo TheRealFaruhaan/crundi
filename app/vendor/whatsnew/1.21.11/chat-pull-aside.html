@@ -1,0 +1,27 @@
+<div class="wna a-c3u">
+  <div class="ph">
+    <div class="lg"><div class="me">Ship the hotfix</div><div class="cl">Building the release now. This takes a few minutes.</div>
+      <div class="pu"><span class="rg"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" class="tk"/><circle cx="10" cy="10" r="8" pathLength="1" class="ac"/></svg></span>Pull up for side chat</div></div>
+    <div class="sh"><div class="gb"></div><div class="h">Ask on the side</div><div class="fd">How long did the last release take?</div><div class="no">Not added to the conversation</div></div>
+  </div>
+  <style>
+    .a-c3u{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-secondary)}
+    .a-c3u .ph{position:absolute;left:220px;top:10px;width:200px;height:380px;border:1px solid var(--border);border-radius:22px;background:var(--bg-primary);overflow:hidden}
+    .a-c3u .lg{padding:18px 12px;display:flex;flex-direction:column;gap:10px;transform:translateY(-30px);animation:ac3uL 6s both}
+    .a-c3u .me{align-self:flex-end;padding:6px 10px;border-radius:12px 12px 4px 12px;background:var(--bg-hover)}
+    .a-c3u .cl{line-height:1.5}
+    .a-c3u .pu{display:flex;align-items:center;justify-content:center;gap:6px;height:40px;color:var(--text-secondary)}
+    .a-c3u .rg svg{width:20px;height:20px;transform:rotate(-90deg);fill:none;stroke-width:1.5}
+    .a-c3u .tk{stroke:var(--border)}.a-c3u .ac{stroke:var(--accent);stroke-dasharray:1 1;stroke-dashoffset:0;animation:ac3uR 6s both}
+    .a-c3u .sh{position:absolute;left:0;right:0;bottom:0;height:170px;padding:8px 12px;border-top:1px solid var(--border);border-radius:16px 16px 0 0;background:var(--bg-tertiary);transform:none;animation:ac3uS 6s both}
+    .a-c3u .gb{width:36px;height:4px;margin:0 auto 8px;border-radius:2px;background:var(--border)}
+    .a-c3u .h{color:var(--text-secondary);margin-bottom:8px}
+    .a-c3u .fd{padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary)}
+    .a-c3u .no{margin-top:8px;color:var(--text-muted);font-size:11px}
+    @keyframes ac3uL{0%,10%{transform:none}45%,100%{transform:translateY(-30px)}}
+    @keyframes ac3uR{0%,10%{stroke-dashoffset:1}45%,100%{stroke-dashoffset:0}}
+    @keyframes ac3uS{0%,50%{transform:translateY(100%)}62%,100%{transform:none}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c3u .lg,.a-c3u .ac,.a-c3u .sh{animation:none}}
+  </style>
+</div>

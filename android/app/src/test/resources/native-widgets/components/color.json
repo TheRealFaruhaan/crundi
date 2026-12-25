@@ -1,0 +1,19 @@
+{
+  "$comment": "A sample of \"color\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "color",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Colour",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"color","id":"tag","label":"Tag colour"},
+        {"type":"color","id":"own","label":"Your own","colors":["series-1","series-3","#e7e8eb"],"other":true}
+      ]
+    }
+  },
+  "data": {},
+  "store": {"tag":"series-2"}
+}

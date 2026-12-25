@@ -23,6 +23,13 @@
  * ask for the capability.
  *
  * No prompt/confirm/alert: a web view inside the phone app shows none.
+ *
+ * Drawn with the design system's dialog (ds-scrim, ds-sheet ds-dlg: a bottom
+ * sheet on the phone, a 560 card from 641), ds-check, ds-tag, ds-btn, ds-alert
+ * and ds-spin; its own rules are cc-pcp in src/design-system/chat-log.css,
+ * which both pages carry. Nothing moves while it waits: the bar changes only
+ * when the server says how far it is, and a pull of unknown size shows the
+ * shared spinner (docs/design-system.md, Patterns, Bring changes back).
  */
 (function () {
   'use strict';
@@ -36,23 +43,23 @@
     'git-branch': '<line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
     'hard-drive': '<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>',
     check: '<polyline points="20 6 9 17 4 12"/>',
+    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    'alert-circle': '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
     info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
   };
-  function icon(name) {
-    return '<svg class="pcp-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PATHS[name] || '') + '</svg>';
+  function icon(name, cls) {
+    return '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PATHS[name] || '') + '</svg>';
   }
 
   var host = { apiFetch: null, toast: function () {}, openPlace: null };
   var dlg = null;            // the open dialog: { chat, pc, root, body, foot, state, pull, preview, ... }
   var mine = {};             // chat -> id of a pull started from this page (its end is said even with the dialog shut)
-  var cssDone = false;
 
   function configure(o) {
     o = o || {};
     if (o.apiFetch) host.apiFetch = o.apiFetch;
     if (o.toast) host.toast = o.toast;
     if (o.openPlace) host.openPlace = o.openPlace;
-    injectCss();
   }
 
   function post(body) {
@@ -80,8 +87,9 @@
     if (text != null) e.textContent = text;
     return e;
   }
+  // cls: 'go' the primary, 'danger' a --bad label, '' the default button.
   function btn(text, cls, fn) {
-    var b = el('button', 'pcp-btn' + (cls ? ' ' + cls : ''), text);
+    var b = el('button', 'ds-btn' + (cls === 'go' ? ' ds-btn--primary' : cls === 'danger' ? ' ds-btn--danger' : ''), text);
     b.type = 'button';
     b.onclick = fn;
     return b;
@@ -108,7 +116,7 @@
     if (!dlg) return;
     var all = reachable(), pick = null;
     if (text) pick = all.filter(function (e) { return e.textContent === text; })[0];
-    if (!pick) pick = dlg.foot.querySelector('.pcp-go:not(:disabled)') || dlg.foot.querySelector('.pcp-btn:not(:disabled)') || all[0];
+    if (!pick) pick = dlg.foot.querySelector('.ds-btn--primary:not(:disabled)') || dlg.foot.querySelector('.ds-btn:not(:disabled)') || all[0];
     try { if (pick) pick.focus({ preventScroll: true }); } catch (e) { /* not focusable yet */ }
   }
 
@@ -117,20 +125,22 @@
     var cameFrom = dlg ? dlg.cameFrom : document.activeElement;
     if (dlg) dlg.cameFrom = null;
     close();
-    injectCss();
-    var root = el('div', 'pcp-scrim');
-    root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Bring changes back');
-    var card = el('div', 'pcp-card');
-    var head = el('div', 'pcp-head');
-    var ic = el('span', 'pcp-head-ic'); ic.innerHTML = icon('hard-drive'); head.appendChild(ic);
-    var title = el('div', 'pcp-title', 'Bring changes back' + (pc ? ' from ' + pc : ''));
+    // The scrim and the sheet side by side in one holder, as CrundiDS's own dialogs are.
+    var root = el('div', 'ds cc-pcp');
+    var scrim = el('div', 'ds-scrim is-open'); root.appendChild(scrim);
+    var card = el('div', 'ds-sheet ds-dlg ds-dlg--form is-open cc-pcp__dlg');
+    card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', 'Bring changes back');
+    card.appendChild(el('div', 'ds-sheet__grab'));
+    var head = el('div', 'ds-dlg__t cc-pcp__head');
+    var ic = el('span', 'cc-pcp__hic'); ic.innerHTML = icon('hard-drive'); head.appendChild(ic);
+    var title = el('span', 'cc-pcp__title', 'Bring changes back' + (pc ? ' from ' + pc : ''));
     head.appendChild(title);
-    var x = el('button', 'pcp-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.onclick = close; head.appendChild(x);
+    var x = el('button', 'ds-ib cc-pcp__x'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.innerHTML = icon('x'); x.onclick = close; head.appendChild(x);
     card.appendChild(head);
-    var body = el('div', 'pcp-body'); card.appendChild(body);
-    var foot = el('div', 'pcp-foot'); card.appendChild(foot);
+    var body = el('div', 'ds-dlg__body cc-pcp__body'); card.appendChild(body);
+    var foot = el('div', 'ds-dlg__foot cc-pcp__foot'); card.appendChild(foot);
     root.appendChild(card);
-    root.addEventListener('click', function (e) { if (e.target === root) close(); });
+    scrim.addEventListener('click', close);
     document.body.appendChild(root);
     // before: the id of the run the server already had (when the dialog
     // opened, or one that ended in it): never taken for the next one.
@@ -158,14 +168,22 @@
   function clear(state) {
     dlg.state = state;
     dlg.body.textContent = ''; dlg.foot.textContent = '';
-    dlg.body.className = 'pcp-body pcp-' + state;
+    dlg.body.className = 'ds-dlg__body cc-pcp__body cc-pcp--' + state;
     clearInterval(dlg.watch); dlg.watch = 0;
   }
   function message(text, sub) {
-    var box = el('div', 'pcp-msg');
-    box.appendChild(el('div', 'pcp-msg-main', text));
-    if (sub) box.appendChild(el('div', 'pcp-msg-sub', sub));
+    var box = el('div', 'cc-pcp__msg');
+    box.appendChild(el('div', 'cc-pcp__main', text));
+    if (sub) box.appendChild(el('p', 'ds-dlg__p', sub));
     dlg.body.appendChild(box);
+    return box;
+  }
+  /** While the PC is asked: the shared spinner beside the words. */
+  function waiting(text) {
+    var box = message(text);
+    var sp = el('span', 'ds-spin'); sp.setAttribute('aria-hidden', 'true');
+    box.className = 'cc-pcp__msg cc-pcp__wait';
+    box.insertBefore(sp, box.firstChild);
     return box;
   }
 
@@ -174,7 +192,7 @@
     opts = opts || {};
     var d = frame(String(chat || ''), opts.pcName || '');
     clear('wait');
-    message('Asking' + (d.pc ? ' ' + d.pc : ' the PC') + ' what would come back…');
+    waiting('Asking' + (d.pc ? ' ' + d.pc : ' the PC') + ' what would come back…');
     d.foot.appendChild(btn('Close', '', close));
     focusMain();
     post({ action: 'chat-pull-status', chat: d.chat }).then(function (st) {
@@ -193,7 +211,7 @@
     var d = dlg;
     if (!d) return;
     clear('wait');
-    message('Asking' + (d.pc ? ' ' + d.pc : ' the PC') + ' what would come back…');
+    waiting('Asking' + (d.pc ? ' ' + d.pc : ' the PC') + ' what would come back…');
     d.foot.appendChild(btn('Close', '', close));
     focusMain();
     post({ action: 'chat-pull-preview', chat: d.chat }).then(function (r) {
@@ -206,9 +224,13 @@
 
   function showError(text, again) {
     clear('error');
-    message(text);
+    var a = el('div', 'ds-alert ds-alert--bad cc-pcp__alert');
+    a.setAttribute('role', 'alert');
+    a.insertAdjacentHTML('beforeend', icon('alert-circle', 'ds-alert__ic'));
+    a.appendChild(el('div', 'ds-alert__t', text));
+    dlg.body.appendChild(a);
     if (again) dlg.foot.appendChild(btn('Try again', '', loadPreview));
-    dlg.foot.appendChild(btn('Close', 'pcp-go', close));
+    dlg.foot.appendChild(btn('Close', 'go', close));
     focusMain();
   }
 
@@ -225,60 +247,62 @@
       clear('old');
       message(pv.reason || 'The PC app needs an update to show what would come back.', whereText(pv.destination));
       d.foot.appendChild(btn('Cancel', '', close));
-      d.foot.appendChild(btn('Bring everything back', 'pcp-go', function () { start({ all: true }); }));
+      d.foot.appendChild(btn('Bring everything back', 'go', function () { start({ all: true }); }));
       focusMain();
       return;
     }
     if (pv.nothing) {
       clear('nothing');
       message('Nothing to bring back.', (d.pc || 'The PC') + ' has no changes for this chat that are not here already.');
-      d.foot.appendChild(btn('Close', 'pcp-go', close));
+      d.foot.appendChild(btn('Close', 'go', close));
       focusMain();
       return;
     }
     clear('preview');
-    d.body.appendChild(el('div', 'pcp-hint', whereText(pv.destination) + ' What you untick stays on ' + (d.pc || 'the PC') + '.'));
-    var list = el('div', 'pcp-list');
+    d.body.appendChild(el('p', 'ds-dlg__p', whereText(pv.destination) + ' What you untick stays on ' + (d.pc || 'the PC') + '.'));
+    var list = el('div', 'cc-pcp__list');
     if (pv.commits) {
-      var cr = el('div', 'pcp-row pcp-fixed');
-      var ci = el('span', 'pcp-row-ic'); ci.innerHTML = icon('git-branch'); cr.appendChild(ci);
-      var cn = el('span', 'pcp-path'); cn.appendChild(el('span', '', commitsText(pv.commits))); cn.appendChild(el('span', 'pcp-sub', 'Commits come whole.'));
+      var cr = el('div', 'cc-pcp__row cc-pcp__row--fixed');
+      var ci = el('span', 'cc-pcp__ric'); ci.innerHTML = icon('git-branch'); cr.appendChild(ci);
+      var cn = el('span', 'cc-pcp__path'); cn.appendChild(el('span', 'cc-pcp__words', commitsText(pv.commits))); cn.appendChild(el('span', 'cc-pcp__sub', 'Commits come whole.'));
       cr.appendChild(cn);
-      cr.appendChild(el('span', 'pcp-size', typeof pv.commits.bytes === 'number' ? size(pv.commits.bytes) : ''));
+      cr.appendChild(el('span', 'cc-pcp__size', typeof pv.commits.bytes === 'number' ? size(pv.commits.bytes) : ''));
       list.appendChild(cr);
     }
     var rows = pv.rows || [];
     rows.forEach(function (r, i) {
-      var row = el('label', 'pcp-row' + (r.status === 'removed' ? ' pcp-gone' : ''));
+      var row = el('label', 'ds-check cc-pcp__row' + (r.status === 'removed' ? ' cc-pcp__row--gone' : ''));
       var box = document.createElement('input');
-      box.type = 'checkbox'; box.className = 'pcp-box'; box.checked = !!r.ticked; box.dataset.i = String(i);
+      box.type = 'checkbox'; box.className = 'ds-check__input'; box.checked = !!r.ticked; box.dataset.i = String(i);
       box.onchange = function () { r.ticked = box.checked; total(); };
       row.appendChild(box);
-      var ri = el('span', 'pcp-row-ic'); ri.innerHTML = icon(r.cache ? 'archive' : r.dir ? 'folder' : 'file'); row.appendChild(ri);
-      var name = el('span', 'pcp-path');
+      var tick = el('span', 'ds-check__box'); tick.setAttribute('aria-hidden', 'true'); tick.innerHTML = icon('check'); row.appendChild(tick);
+      var ri = el('span', 'cc-pcp__ric'); ri.innerHTML = icon(r.cache ? 'archive' : r.dir ? 'folder' : 'file'); row.appendChild(ri);
+      var name = el('span', 'cc-pcp__path');
       name.appendChild(el('span', '', r.path));
       var tags = [];
       if (r.dir) tags.push(files(r.files));
       if (r.status === 'added' && !r.dir) tags.push('new');
       if (r.status === 'removed') tags.push('removed on ' + (d.pc || 'the PC'));
-      if (tags.length) name.appendChild(el('span', 'pcp-sub', tags.join(' · ')));
+      if (tags.length) name.appendChild(el('span', 'cc-pcp__sub', tags.join(' · ')));
       row.appendChild(name);
-      if (r.cache) row.appendChild(el('span', 'pcp-tag pcp-cache', 'cache'));
-      if (r.large) row.appendChild(el('span', 'pcp-tag pcp-large', 'large'));
-      row.appendChild(el('span', 'pcp-size', r.status === 'removed' ? '' : size(r.size)));
+      if (r.cache) row.appendChild(el('span', 'ds-tag', 'cache'));
+      // Large is past a limit: the one tag in a colour.
+      if (r.large) row.appendChild(el('span', 'ds-tag cc-pcp__large', 'large'));
+      row.appendChild(el('span', 'cc-pcp__size', r.status === 'removed' ? '' : size(r.size)));
       list.appendChild(row);
     });
     if (pv.more && pv.more.files > 0) {
-      var mr = el('div', 'pcp-row pcp-fixed');
-      var mi = el('span', 'pcp-row-ic'); mi.innerHTML = icon('file'); mr.appendChild(mi);
-      var mn = el('span', 'pcp-path'); mn.appendChild(el('span', '', 'and ' + files(pv.more.files) + ' more')); mn.appendChild(el('span', 'pcp-sub', 'Too many to list; they come too.'));
+      var mr = el('div', 'cc-pcp__row cc-pcp__row--fixed');
+      var mi = el('span', 'cc-pcp__ric'); mi.innerHTML = icon('file'); mr.appendChild(mi);
+      var mn = el('span', 'cc-pcp__path'); mn.appendChild(el('span', 'cc-pcp__words', 'and ' + files(pv.more.files) + ' more')); mn.appendChild(el('span', 'cc-pcp__sub', 'Too many to list; they come too.'));
       mr.appendChild(mn);
-      mr.appendChild(el('span', 'pcp-size', size(pv.more.bytes)));
+      mr.appendChild(el('span', 'cc-pcp__size', size(pv.more.bytes)));
       list.appendChild(mr);
     }
     d.body.appendChild(list);
-    var sum = el('div', 'pcp-sum'); d.body.appendChild(sum);
-    var go = btn('Bring back', 'pcp-go', function () {
+    var sum = el('div', 'cc-pcp__sum'); d.body.appendChild(sum);
+    var go = btn('Bring back', 'go', function () {
       var leave = [], take = [];
       rows.forEach(function (r) {
         if (r.cache) { if (r.ticked) take.push(r.path); }
@@ -296,12 +320,12 @@
       if (pv.more) { bring.n += pv.more.files || 0; bring.b += pv.more.bytes || 0; }
       var cb = pv.commits && typeof pv.commits.bytes === 'number' ? pv.commits.bytes : 0;
       sum.textContent = '';
-      var a = el('div', 'pcp-sum-bring');
+      var a = el('div', 'cc-pcp__bring');
       a.appendChild(el('span', '', 'Bring back'));
       a.appendChild(el('b', '', [pv.commits ? commitsText(pv.commits) : '', bring.n ? files(bring.n) : '', size(bring.b + cb)].filter(Boolean).join(', ')));
       sum.appendChild(a);
       if (stay.n) {
-        var s = el('div', 'pcp-sum-stay');
+        var s = el('div', 'cc-pcp__stay');
         s.appendChild(el('span', '', 'Stays on ' + (d.pc || 'the PC')));
         s.appendChild(el('span', '', files(stay.n) + (stay.b > 0 ? ', ' + size(stay.b) : '')));
         sum.appendChild(s);
@@ -412,23 +436,31 @@
     var line = applying ? 'It has all arrived. Putting it in place…'
       : p.starting ? 'Starting…'
         : known ? size(p.receivedBytes) + ' of ' + size(p.totalBytes) : size(p.receivedBytes) + ' received';
-    var box = el('div', 'pcp-prog');
-    box.appendChild(el('div', 'pcp-prog-line', line));
-    var bar = el('div', 'pcp-bar' + (known || applying ? '' : ' pcp-unknown'));
-    bar.setAttribute('role', 'progressbar');
-    var fill = el('i');
+    var box = el('div', 'cc-pcp__prog');
+    var top = el('div', 'cc-pcp__pline');
+    // How far it is, when that is known: the design system's bar (4 high, --t2 on --bg3, the
+    // words left and the share mono right above it). Not known: the shared spinner, no bar.
     var pct = applying ? 100 : known ? Math.max(0, Math.min(100, Math.round(100 * p.receivedBytes / p.totalBytes))) : 0;
-    if (known || applying) { fill.style.width = pct + '%'; bar.setAttribute('aria-valuenow', String(pct)); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100'); }
-    bar.appendChild(fill);
-    box.appendChild(bar);
+    if (!known && !applying) { var sp = el('span', 'ds-spin'); sp.setAttribute('aria-hidden', 'true'); top.appendChild(sp); }
+    top.appendChild(el('span', 'cc-pcp__pt', line));
+    if (known || applying) top.appendChild(el('span', 'cc-pcp__pv', pct + '%'));
+    box.appendChild(top);
+    if (known || applying) {
+      var bar = el('div', 'cc-pcp__bar');
+      bar.setAttribute('role', 'progressbar');
+      var fill = el('i', 'cc-pcp__fill');
+      fill.style.width = pct + '%'; bar.setAttribute('aria-valuenow', String(pct)); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
+      bar.appendChild(fill);
+      box.appendChild(bar);
+    }
     var sub = [];
     if (p.files >= 0) sub.push(files(p.files));
     if (!known && !applying && !p.starting) sub.push('The PC app on ' + (d.pc || 'the PC') + ' does not say how much is coming.');
     sub.push('It carries on if you close this.');
-    box.appendChild(el('div', 'pcp-prog-sub', sub.join(' · ')));
+    box.appendChild(el('p', 'ds-dlg__p', sub.join(' · ')));
     d.body.appendChild(box);
     d.foot.appendChild(btn('Hide', '', close));
-    var c = btn('Cancel', 'pcp-danger', function () {
+    var c = btn('Cancel', 'danger', function () {
       c.disabled = true; c.textContent = 'Cancelling…';
       post({ action: 'chat-pull-cancel', chat: d.chat }).then(function (r) {
         if (dlg !== d) return;
@@ -450,11 +482,12 @@
     if (p.state === 'done') {
       clear('done');
       var box = message(r.text || 'The changes are back.', r.leftText || '');
-      var mark = el('span', 'pcp-ok'); mark.innerHTML = icon('check'); box.insertBefore(mark, box.firstChild);
+      box.className = 'cc-pcp__msg cc-pcp__done';
+      var mark = el('span', 'cc-pcp__ok'); mark.innerHTML = icon('check'); box.insertBefore(mark, box.firstChild);
       d.foot.appendChild(btn('Close', '', close));
       var dest = r.destination;
       if (dest && dest.path && host.openPlace && !(r.nothing && dest.kind === 'folder')) {
-        var o = btn('Open the folder', 'pcp-go', function () { dlg.cameFrom = null; close(); host.openPlace(dest); });
+        var o = btn('Open the folder', 'go', function () { dlg.cameFrom = null; close(); host.openPlace(dest); });
         o.title = dest.path;
         d.foot.appendChild(o);
       }
@@ -464,7 +497,7 @@
     if (p.state === 'cancelled') {
       clear('cancelled');
       message('Cancelled.', r.text ? r.text.replace(/^Cancelled\.\s*/, '') : 'Nothing was changed on the server.');
-      d.foot.appendChild(btn('Close', 'pcp-go', close));
+      d.foot.appendChild(btn('Close', 'go', close));
       focusMain();
       return;
     }
@@ -489,66 +522,6 @@
       if (p.state === 'done') host.toast((r.text || 'Changes brought back') + (r.leftText ? ' ' + r.leftText : ''), 'success');
       else if (p.state === 'failed') host.toast(r.error || 'Could not bring the changes back', 'error');
     }
-  }
-
-  function injectCss() {
-    if (cssDone || !document.head) return;
-    cssDone = true;
-    var s = document.createElement('style');
-    s.textContent = [
-      '.pcp-scrim{position:fixed;inset:0;z-index:600;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px}',
-      '.pcp-card{width:100%;max-width:520px;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius,10px);box-shadow:var(--shadow-lg,0 10px 30px rgba(0,0,0,.4));padding:16px 18px;display:flex;flex-direction:column;gap:10px;color:var(--text-primary);font-size:13px}',
-      '.pcp-head{display:flex;align-items:flex-start;gap:8px;flex:none}',
-      '.pcp-head-ic{margin-top:2px}',
-      '.pcp-head-ic{display:inline-flex;color:var(--green)}',
-      '.pcp-ic{width:16px;height:16px;display:block;pointer-events:none}',
-      '.pcp-title{flex:1;min-width:0;font-weight:650;font-size:15px;line-height:1.3;overflow-wrap:anywhere}',
-      '.pcp-x{border:0;background:transparent;color:var(--text-secondary);font-size:20px;line-height:1;cursor:pointer;padding:2px 6px}',
-      // The list scrolls inside; the head and the buttons stay where they are.
-      '.pcp-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px}',
-      '.pcp-hint{flex:none;font-size:12.5px;color:var(--text-secondary);line-height:1.45;overflow-wrap:anywhere}',
-      '.pcp-list{flex:1 1 auto;min-height:72px;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-sm,6px);background:var(--bg-primary)}',
-      '.pcp-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border-subtle,var(--border));cursor:pointer;min-height:36px}',
-      '.pcp-row:last-child{border-bottom:0}',
-      '.pcp-row.pcp-fixed{cursor:default;padding-left:34px}',
-      '.pcp-box{flex:none;width:16px;height:16px;margin:0;accent-color:var(--accent)}',
-      '.pcp-row-ic{flex:none;display:inline-flex;color:var(--text-muted)}',
-      '.pcp-row-ic .pcp-ic{width:14px;height:14px}',
-      '.pcp-path{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;font-family:var(--mono,monospace);font-size:12.5px;overflow-wrap:anywhere}',
-      '.pcp-sub{font-family:inherit;font-size:11.5px;color:var(--text-muted)}',
-      '.pcp-path .pcp-sub{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}',
-      '.pcp-gone .pcp-path>span:first-child{text-decoration:line-through;color:var(--text-secondary)}',
-      '.pcp-tag{flex:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;border:1px solid var(--border);color:var(--text-secondary);white-space:nowrap}',
-      '.pcp-tag.pcp-large{color:var(--yellow);border-color:var(--yellow)}',
-      '.pcp-tag.pcp-cache{color:var(--sky,var(--text-secondary));border-color:var(--sky,var(--border))}',
-      '.pcp-size{flex:none;min-width:58px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px;color:var(--text-secondary);white-space:nowrap}',
-      '.pcp-sum{flex:none;display:flex;flex-direction:column;gap:3px;font-size:12.5px}',
-      '.pcp-sum>div{display:flex;justify-content:space-between;gap:12px}',
-      '.pcp-sum b{font-weight:650;text-align:right}',
-      '.pcp-sum-stay{color:var(--text-secondary)}',
-      '.pcp-sum-stay span:last-child{text-align:right}',
-      '.pcp-msg{padding:10px 2px;display:flex;flex-direction:column;gap:6px}',
-      '.pcp-msg-main{font-size:14px;line-height:1.45;overflow-wrap:anywhere}',
-      '.pcp-msg-sub{font-size:12.5px;color:var(--text-secondary);line-height:1.45;overflow-wrap:anywhere}',
-      '.pcp-msg-sub:empty{display:none}',
-      '.pcp-error .pcp-msg-main{color:var(--red)}',
-      '.pcp-ok{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--green-dim,rgba(16,185,129,.15));color:var(--green)}',
-      '.pcp-prog{padding:8px 2px;display:flex;flex-direction:column;gap:8px}',
-      '.pcp-prog-line{font-size:14px;font-variant-numeric:tabular-nums}',
-      '.pcp-prog-sub{font-size:12px;color:var(--text-secondary);line-height:1.45}',
-      '.pcp-bar{position:relative;height:8px;border-radius:99px;background:var(--bg-tertiary);overflow:hidden;border:1px solid var(--border)}',
-      '.pcp-bar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);border-radius:99px;transition:width .25s ease}',
-      '.pcp-bar.pcp-unknown i{width:35%;animation:pcp-slide 1.4s ease-in-out infinite}',
-      '@keyframes pcp-slide{from{left:-35%}to{left:100%}}',
-      '@media (prefers-reduced-motion:reduce){.pcp-bar.pcp-unknown i{animation:none;left:0;width:100%;opacity:.45}.pcp-bar i{transition:none}}',
-      '.pcp-foot{flex:none;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:2px}',
-      '.pcp-btn{padding:8px 14px;border-radius:var(--radius-sm,6px);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font:inherit;font-size:13px;cursor:pointer}',
-      '.pcp-btn:disabled{opacity:.55;cursor:default}',
-      '.pcp-go{background:var(--accent);border-color:var(--accent);color:#fff}',
-      '.pcp-danger{color:var(--red)}',
-      '@media (max-width:480px){.pcp-scrim{padding:10px}.pcp-card{padding:14px 12px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px)}.pcp-size{min-width:50px}.pcp-btn{padding:10px 14px}}',
-    ].join('');
-    document.head.appendChild(s);
   }
 
   window.CrundiPcPull = {

@@ -1,0 +1,48 @@
+{
+ "ok": true,
+ "doing": {
+  "kind": "merge",
+  "step": 0,
+  "of": 0,
+  "label": "Merging feature/clash into dev",
+  "canSkip": false,
+  "message": "Merge branch 'feature/clash' into dev"
+ },
+ "files": [
+  {
+   "file": "img.bin",
+   "kind": "both-modified",
+   "binary": true,
+   "submodule": false,
+   "hunks": 0
+  },
+  {
+   "file": "src/a.js",
+   "kind": "both-modified",
+   "binary": false,
+   "submodule": false,
+   "hunks": 1
+  },
+  {
+   "file": "src/gone.js",
+   "kind": "deleted-by-them",
+   "binary": false,
+   "submodule": false,
+   "hunks": 0
+  }
+ ],
+ "resolved": [],
+ "sides": {
+  "a": {
+   "label": "dev",
+   "sub": "d8e2fdb Change it here",
+   "yours": true
+  },
+  "b": {
+   "label": "feature/clash",
+   "sub": "84390a5 Remove gone.js",
+   "yours": false
+  }
+ },
+ "canContinue": false
+}

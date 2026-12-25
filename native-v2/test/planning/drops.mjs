@@ -25,7 +25,13 @@ export async function run(T, t) {
   // A terminal (an Empty Shell) that swallows what it is given.
   await T.ui('tab', 'workbench');
   // The suites before leave panes open: an empty workbench to start.
-  for (const k of (await T.props()).panes || []) if (!k.startsWith('pend:')) await T.ui('workbench:pane-close', k);
+  // (A chat's × asks once, "Sure?", and closes on the second press within 3 s: so a few rounds.)
+  for (let r = 0; r < 4; r++) {
+    const open = ((await T.props()).panes || []).filter((k) => !k.startsWith('pend:'));
+    if (!open.length) break;
+    for (const k of open) await T.ui('workbench:pane-close', k);
+    await t.sleep(200);
+  }
   await T.until('the workbench has its New terminal launcher', (p) => p.panes?.some((k) => k.startsWith('pend:')));
   await T.ui('workspace:launch', '', 'shell');
   let s = await T.until('an Empty Shell in a pane', (p) => p.panes?.some((k) => k.startsWith('term:')), 30000);

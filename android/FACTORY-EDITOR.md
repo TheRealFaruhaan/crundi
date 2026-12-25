@@ -31,7 +31,7 @@ and where the Android app has it. Android code: `ui/planning/FactoryEditor.kt`
 | Click a connection to edit it | Tap the dot halfway along it, or its row in the step's panel |
 | Delete key / trash: steps (not Start, Manager, End), connections (not Finish) | Trash in the panel, same limits |
 | Undo, redo (100 steps, typing coalesced) | Same |
-| Tidy the layout (dagre) | Tidy (the server's layoutFactory: the same top-to-bottom layering) |
+| Tidy the layout (layoutFactory, src/factory-model.js) | Tidy (the same layoutFactory, ported: the same positions to the pixel, held by factory-layout.json; always the open sizes, whatever is closed) |
 | Dry run (simulate a run on the canvas) | Not on Android |
 
 ## Steps and connections (Inspector.jsx)

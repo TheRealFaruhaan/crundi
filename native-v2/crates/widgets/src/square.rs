@@ -23,23 +23,23 @@ pub enum SquareLook {
     Hot,
 }
 
-/// A square button: `size` is its side (T::CONTROL in the box row).
+/// A square button: `size` is its side (T::H_CTL in the box row).
 pub fn square_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>, look: SquareLook, size: Pixels, icon_size: Pixels) -> Stateful<Div> {
     let tip: SharedString = tip.into();
-    let (bg, edge, ink) = match look {
-        SquareLook::Plain | SquareLook::Busy => (Some(T::bg()), T::border(), T::text_secondary()),
-        SquareLook::Bare => (None, T::border(), T::text_muted()),
-        SquareLook::On => (Some(T::accent()), T::accent(), T::white()),
-        SquareLook::Outline => (Some(T::bg()), T::accent(), T::accent_hover()),
-        SquareLook::Hot => (Some(T::red()), T::red(), T::white()),
+    // Retired: the system's button looks on a square (looks.rs): plain the
+    // default button, bare the icon button, on the primary, outline open,
+    // hot armed; busy at 40%.
+    let k = match look {
+        SquareLook::Plain | SquareLook::Busy => crate::Kind::Default,
+        SquareLook::Bare => crate::Kind::Icon,
+        SquareLook::On => crate::Kind::Primary,
+        SquareLook::Outline => crate::Kind::Open,
+        SquareLook::Hot => crate::Kind::Armed,
     };
-    let hover = matches!(look, SquareLook::Plain | SquareLook::Bare);
-    div().id(id).flex().flex_none().items_center().justify_center().size(size)
-        .rounded(T::R_CONTROL).border_1().border_color(edge).when_some(bg, |d, c| d.bg(c))
-        .text_color(ink).text_size(icon_size)
-        .when(look == SquareLook::Busy, |d| d.opacity(T::MEDIA_O_SOFT))
+    let d = div().id(id).flex().flex_none().items_center().justify_center().size(size).rounded(T::R_CTL).text_size(icon_size);
+    crate::looks::div_look(d, k)
+        .when(look == SquareLook::Busy, |d| d.opacity(T::O_OFF))
         .when(look != SquareLook::Busy, |d| d.cursor_pointer())
-        .when(hover, |d| d.hover(|s| s.border_color(T::accent()).text_color(T::accent_hover())))
         .child(icon)
         .tooltip(crate::tooltip(tip.clone()))
 }

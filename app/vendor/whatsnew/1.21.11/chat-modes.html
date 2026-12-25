@@ -1,0 +1,34 @@
+<div class="wna a-c3m">
+  <div class="mn">
+    <div class="h">Permission mode</div><div class="d">How Claude asks before it acts</div>
+    <div class="i"><span class="k"></span><span class="b"><b>Manual</b><i>Asks before edits and most commands</i></span><span class="n">1</span></div>
+    <div class="i"><span class="k"></span><span class="b"><b>Accept edits</b><i>Edits and deletes project files without asking</i></span><span class="n">2</span></div>
+    <div class="i"><span class="k"></span><span class="b"><b>Plan</b><i>Explores and presents a plan before editing</i></span><span class="n">3</span></div>
+    <div class="i"><span class="k"></span><span class="b"><b>Auto</b><i>Runs what it judges lower-risk, rarely asks</i></span><span class="n">4</span></div>
+    <div class="i"><span class="k"></span><span class="b"><b>Don't ask</b><i>Never asks. Anything not allowed is refused.</i></span><span class="n">5</span></div>
+    <div class="s"></div>
+    <div class="i by"><span class="k on"></span><span class="b"><b>Bypass checks</b><i>Claude never pauses, even for unsafe actions</i></span><span class="n">6</span></div>
+    <div class="s"></div>
+    <div class="i"><span class="k df"></span><span class="b"><b>Use as default for new chats</b><i class="dw">New chats start in Bypass checks</i></span></div>
+  </div>
+  <div class="pl">Bypass checks</div>
+  <style>
+    .a-c3m{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c3m .mn{position:absolute;left:150px;top:14px;width:340px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--bg-tertiary)}
+    .a-c3m .h{font-weight:500;padding:4px 8px 0}.a-c3m .d{color:var(--text-secondary);padding:0 8px 6px}
+    .a-c3m .i{display:flex;align-items:flex-start;gap:8px;padding:5px 8px;border-radius:6px}
+    .a-c3m .k{width:12px;height:12px;margin-top:2px}
+    .a-c3m .k.on{border-right:2px solid var(--text-primary);border-bottom:2px solid var(--text-primary);width:5px;height:9px;margin:1px 4px 0 3px;transform:rotate(45deg);opacity:1;animation:ac3mK 6s both}
+    .a-c3m .k.df{border-right:2px solid var(--text-primary);border-bottom:2px solid var(--text-primary);width:5px;height:9px;margin:1px 4px 0 3px;transform:rotate(45deg);opacity:1;animation:ac3mD 6s both}
+    .a-c3m .b{display:flex;flex-direction:column;flex:1}.a-c3m .b b{font-weight:500}.a-c3m .b i{font-style:normal;color:var(--text-secondary);font-size:11px}
+    .a-c3m .n{font-family:var(--mono);font-size:10px;color:var(--text-muted);border:1px solid var(--border);border-radius:4px;padding:0 4px}
+    .a-c3m .s{height:1px;margin:3px 0;background:var(--border)}
+    .a-c3m .by{background:var(--bg-hover);animation:ac3mB 6s both}
+    .a-c3m .pl{position:absolute;left:150px;top:366px;padding:3px 10px;border:1px solid var(--border);border-radius:6px;color:var(--red);background:var(--bg-tertiary)}
+    @keyframes ac3mK{0%,30%{opacity:0}36%,100%{opacity:1}}
+    @keyframes ac3mB{0%,22%{background:transparent}30%,100%{background:var(--bg-hover)}}
+    @keyframes ac3mD{0%,62%{opacity:0}70%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c3m .k.on,.a-c3m .k.df,.a-c3m .by{animation:none}}
+  </style>
+</div>

@@ -54,11 +54,27 @@ const put = (from, to) => {
 put(join(bin, exe('crundi-v2')), join(out, exe(full ? 'crundi' : 'crundi-client')));
 put(join(bin, exe('crundi-browser-host')), join(out, exe('crundi-browser-host')));
 put(worker, join(out, exe('crundi-worker')));
+// Windows: Microsoft's C++ runtime beside the programs (app-local, as
+// Microsoft allows). The client, the browser host, the worker and the
+// bundled ONNX runtime link against it, and a fresh Windows has none:
+// without these the app would not start ("VCRUNTIME140_1.dll was not
+// found"). Taken from the build machine's Visual Studio redistributable
+// folder (or CRUNDI_VC_REDIST); a Windows stage without them fails.
+if (win) {
+  const crt = vcRuntimeDir();
+  if (!crt) { console.error('stage.mjs: the Visual C++ runtime (Microsoft.VC14*.CRT) was not found; set CRUNDI_VC_REDIST to its folder'); process.exit(1); }
+  const dlls = readdirSync(crt).filter((f) => /\.dll$/i.test(f));
+  for (const f of dlls) copyFileSync(join(crt, f), join(out, f));
+  for (const must of ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll']) {
+    if (!existsSync(join(out, must))) { console.error(`stage.mjs: ${must} is missing from the Visual C++ runtime at ${crt}`); process.exit(1); }
+  }
+  console.log(`stage.mjs: the Visual C++ runtime (${dlls.length} files) from ${crt}`);
+}
 // The release's version, for the client to report and the updater to compare.
 const version = (args.version || JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version).replace(/^v/, '');
 writeFileSync(join(out, 'version'), `${version}\n`);
 
-// CEF next to the host, as native-gpui/scripts/stage-cef.mjs stages it (real copies).
+// CEF next to the host, as native-v2/tools/stage-cef.mjs stages it (real copies).
 const skip = new Set(['include', 'cmake', 'libcef_dll', 'CMakeLists.txt', 'CREDITS.html', 'archive.json', 'README.txt', 'LICENSE.txt',
   // The browser host runs CEF with no_sandbox (browser-host/src/host.rs): no setuid helper.
   'chrome-sandbox']);
@@ -107,5 +123,69 @@ if (full) {
     const f = join(server, p);
     if (!existsSync(f) || statSync(f).size === 0) { console.error(`stage.mjs: missing ${p}`); process.exit(1); }
   }
+  pruneModules(join(server, 'node_modules'), win ? 'win32' : process.platform, 'x64');
 }
 console.log(out);
+
+/** The x64 Visual C++ runtime folder (Microsoft.VC14x.CRT) of the newest Visual Studio, or ''. */
+function vcRuntimeDir() {
+  if (process.env.CRUNDI_VC_REDIST && existsSync(process.env.CRUNDI_VC_REDIST)) return process.env.CRUNDI_VC_REDIST;
+  const roots = [];
+  if (process.env.VCToolsRedistDir) roots.push(process.env.VCToolsRedistDir);
+  const vswhere = join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+  if (existsSync(vswhere)) {
+    try {
+      const inst = execFileSync(vswhere, ['-latest', '-products', '*', '-property', 'installationPath'], { encoding: 'utf8' }).trim();
+      const base = join(inst, 'VC', 'Redist', 'MSVC');
+      if (inst && existsSync(base)) for (const v of readdirSync(base).sort().reverse()) roots.push(join(base, v));
+    } catch { /* no Visual Studio found */ }
+  }
+  for (const r of roots) {
+    const x64 = join(r, 'x64');
+    if (!existsSync(x64)) continue;
+    const crt = readdirSync(x64).filter((d) => /^Microsoft\.VC\d+\.CRT$/.test(d)).sort().reverse()[0];
+    if (crt) return join(x64, crt);
+  }
+  return '';
+}
+
+/**
+ * What an install never needs from node_modules (thousands of files that
+ * made the Windows install slow): other systems' native binaries
+ * (onnxruntime-node, node-pty prebuilds), and TypeScript types, source maps
+ * and readmes. Licences stay.
+ */
+export function pruneModules(nm, platform, arch) {
+  if (!existsSync(nm)) return;
+  let files = 0, bytes = 0;
+  const drop = (p) => { try { const st = statSync(p); if (st.isDirectory()) { const n = countTree(p); files += n.files; bytes += n.bytes; } else { files += 1; bytes += st.size; } rmSync(p, { recursive: true, force: true }); } catch { /* gone */ } };
+  // Other systems' and architectures' binaries.
+  const ort = join(nm, 'onnxruntime-node', 'bin', 'napi-v3');
+  if (existsSync(ort)) {
+    for (const os of readdirSync(ort)) {
+      if (os !== platform) { drop(join(ort, os)); continue; }
+      for (const a of readdirSync(join(ort, os))) if (a !== arch) drop(join(ort, os, a));
+    }
+  }
+  const pty = join(nm, 'node-pty', 'prebuilds');
+  if (existsSync(pty)) for (const d of readdirSync(pty)) if (d !== `${platform}-${arch}`) drop(join(pty, d));
+  // Types, source maps, readmes (licences kept).
+  const junk = (name) => /\.(d\.ts|d\.mts|d\.cts|map)$/i.test(name) || (/\.(md|markdown)$/i.test(name) && !/^licen[cs]e/i.test(name));
+  const walk = (dir) => {
+    let entries; try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && junk(e.name)) drop(p);
+    }
+  };
+  walk(nm);
+  console.log(`stage.mjs: pruned ${files} files (${(bytes / 1048576).toFixed(0)} MB) from node_modules`);
+}
+
+function countTree(dir) {
+  let files = 0, bytes = 0;
+  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else { files += 1; try { bytes += statSync(p).size; } catch { /* gone */ } } } };
+  try { walk(dir); } catch { /* gone */ }
+  return { files, bytes };
+}

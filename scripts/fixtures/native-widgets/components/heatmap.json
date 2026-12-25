@@ -1,0 +1,69 @@
+{
+  "$comment": "A sample of \"heatmap\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "heatmap",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Heatmap",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"heatmap","items":"demo.commits","x":"day","value":"n","columns":"week"},
+        {
+          "type": "heatmap",
+          "items": "demo.matrix",
+          "x": "hour",
+          "y": "host",
+          "value": "load",
+          "columns": "category",
+          "format": "pct"
+        }
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "commits": [
+        {"day":"2026-11-22","n":0},
+        {"day":"2026-11-23","n":2},
+        {"day":"2026-11-24","n":4},
+        {"day":"2026-11-25","n":1},
+        {"day":"2026-11-26","n":3},
+        {"day":"2026-11-27","n":0},
+        {"day":"2026-11-28","n":2},
+        {"day":"2026-11-29","n":4},
+        {"day":"2026-11-30","n":1},
+        {"day":"2026-12-01","n":3},
+        {"day":"2026-12-02","n":0},
+        {"day":"2026-12-03","n":2},
+        {"day":"2026-12-04","n":4},
+        {"day":"2026-12-05","n":1},
+        {"day":"2026-12-06","n":3},
+        {"day":"2026-12-07","n":0},
+        {"day":"2026-12-08","n":2},
+        {"day":"2026-12-09","n":4},
+        {"day":"2026-12-10","n":1},
+        {"day":"2026-12-11","n":3},
+        {"day":"2026-12-12","n":0},
+        {"day":"2026-12-13","n":2},
+        {"day":"2026-12-14","n":4},
+        {"day":"2026-12-15","n":1},
+        {"day":"2026-12-16","n":3},
+        {"day":"2026-12-17","n":0},
+        {"day":"2026-12-18","n":2},
+        {"day":"2026-12-19","n":4}
+      ],
+      "matrix": [
+        {"host":"web-1","hour":"00","load":0},
+        {"host":"web-1","hour":"06","load":23},
+        {"host":"web-1","hour":"12","load":46},
+        {"host":"web-1","hour":"18","load":69},
+        {"host":"web-2","hour":"00","load":30},
+        {"host":"web-2","hour":"06","load":53},
+        {"host":"web-2","hour":"12","load":76},
+        {"host":"web-2","hour":"18","load":99}
+      ]
+    }
+  }
+}

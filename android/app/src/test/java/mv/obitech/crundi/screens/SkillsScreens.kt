@@ -1,30 +1,19 @@
 package mv.obitech.crundi.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.model.SkillDetail
 import mv.obitech.crundi.api.model.SkillFile
 import mv.obitech.crundi.api.model.SkillFileEntry
 import mv.obitech.crundi.api.model.SkillLinkFound
 import mv.obitech.crundi.api.model.SkillList
 import mv.obitech.crundi.api.model.SkillSource
-import mv.obitech.crundi.ui.components.DialogCard
 import mv.obitech.crundi.ui.operations.Actions
 import mv.obitech.crundi.ui.operations.Load
-import mv.obitech.crundi.ui.operations.ScopeOptions
 import mv.obitech.crundi.ui.operations.SkillEdit
 import mv.obitech.crundi.ui.operations.SkillForm
 import mv.obitech.crundi.ui.operations.SkillPending
 import mv.obitech.crundi.ui.operations.SkillRef
 import mv.obitech.crundi.ui.operations.SkillsScreen
 import mv.obitech.crundi.ui.operations.SkillsUi
-import mv.obitech.crundi.ui.theme.CrundiColors
 import org.junit.Test
 
 /**
@@ -49,12 +38,13 @@ class SkillsScreens : ScreenshotTest() {
         ),
     )
 
-    @Composable
-    private fun InDialog(content: @Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(CrundiColors.Scrim).padding(16.dp), contentAlignment = Alignment.Center) { content() }
-    }
+    /** What a real skill says of itself: a row shows two lines of it, the skill's own page all of it. */
+    private val long = "Turn the current project website into a short, polished, shareable launch video using Hyperframes. Use when someone says \"/brag\", \"let's brag about this\", \"make a launch video\", \"turn this into a video\", or wants to share what they built. Reads the project code directly: no live URL or screenshots needed. It finds the product's own words, colours and screens, writes a script of five or six scenes, asks before it renders, and leaves the video, its still frames and the project folder so that any scene can be changed and rendered again. Works for a web app, a landing page, a command line tool or a phone app; for a longer film, a voice-over or a slideshow it hands over to the skill made for that."
+    private val real = ready.copy(data = Load.Ready(list.copy(skills = list.skills.mapIndexed { i, s -> if (i % 2 == 0) s.copy(description = long) else s })))
 
-    @Test fun skillsList() = shoot("settings-skills") { SkillsScreen(ready.copy(showSynced = true)) }
+    @Test fun skillsList() { onPhone(1100); shoot("settings-skills") { SkillsScreen(real.copy(showSynced = true)) } }
+    @Test fun skillsListWide() { onWide(); shoot("settings-skills-1280") { SkillsScreen(real) } }
+    @Test fun skillsLongDetail() { onPhone(); shoot("settings-skills-detail-long") { SkillsScreen(real.copy(open = SkillRef(real.data.valueOrNull!!.skills[0].scope, real.data.valueOrNull!!.skills[0].name), detail = shipped.detail)) } }
 
     @Test fun skillsAdd() = shoot("settings-skills-add") {
         SkillsScreen(ready.copy(target = "project:crundi", form = SkillForm.New, pending = SkillPending(upload = true, scope = "global", existing = listOf("frontend-design"))))
@@ -70,7 +60,7 @@ class SkillsScreens : ScreenshotTest() {
 
     @Test fun skillsShipped() = shoot("settings-skills-shipped") { SkillsScreen(shipped) }
 
-    @Test fun skillsShippedCopy() = shoot("settings-skills-copy") { SkillsScreen(shipped.copy(form = SkillForm.Transfer)) }
+    @Test fun skillsShippedCopy() = shoot("settings-skills-copy") { SkillsScreen(shipped.copy(form = SkillForm.Copy)) }
 
     @Test fun skillsEditor() = shoot("settings-skills-editor") {
         SkillsScreen(own.copy(file = SkillEdit(file.path, file.text, file.text + "\n## Motion\n\n- One idea per screen.\n", size = file.size)))
@@ -88,19 +78,6 @@ class SkillsScreens : ScreenshotTest() {
         SkillsScreen(SkillsUi(data = Load.Failed("This server does not support this yet. Update the server to use it."), unsupported = true))
     }
 
-    @Test fun skillsDelete() = shoot("settings-skills-delete") {
-        InDialog {
-            DialogCard(
-                "Delete this skill?", message = "Delete the skill \"frontend-design\" and all its files? This cannot be undone.",
-                confirm = "Delete skill", danger = true,
-            )
-        }
-    }
-
-    @Test fun skillsReplaceFile() = shoot("settings-skills-replace") {
-        InDialog { DialogCard("Replace this file?", message = "Replace SKILL.md in this skill?", confirm = "Replace file", danger = true) }
-    }
-
     /** The list could not catch up (the reload failed): the skill still shows from its own detail. */
     @Test fun skillsDetailWithoutList() = shoot("settings-skills-detail-nolist") {
         SkillsScreen(SkillsUi(data = Load.Failed("The server cannot be reached."), open = SkillRef("global", "frontend-design"), detail = Load.Ready(detail)))
@@ -111,7 +88,7 @@ class SkillsScreens : ScreenshotTest() {
         SkillsScreen(ready.copy(link = "npx skills add https://github.com/latent-spaces/brag", pending = SkillPending(
             upload = false, scope = "global", link = "https://github.com/latent-spaces/brag",
             message = "latent-spaces/brag holds 2 skills. Choose one, or install all of them.",
-            choices = listOf(SkillLinkFound("brag", description = "Make a launch video from the project's code."), SkillLinkFound("brag-slim", description = "A shorter launch video.")),
+            choices = listOf(SkillLinkFound("brag", description = "Make a launch video from the project's code."), SkillLinkFound("brag-slim", description = long)),
         )))
     }
 
@@ -122,9 +99,5 @@ class SkillsScreens : ScreenshotTest() {
     @Test fun skillsFromGithub() = shoot("settings-skills-github") {
         val src = SkillSource("latent-spaces/brag", "main", "skills/brag-slim", "3f2a9c1d0b8e7f6a5c4d3e2f1a0b9c8d7e6f5a4b", "2026-10-24T10:00:00.000Z")
         SkillsScreen(own.copy(data = Load.Ready(list.copy(skills = list.skills.map { if (it.name == "frontend-design") it.copy(source = src) else it }))))
-    }
-
-    @Test fun skillsScopePicker() = shoot("settings-skills-where") {
-        InDialog { DialogCard("Where", dismiss = "Cancel") { ScopeOptions(list.scopes, "project:crundi") {} } }
     }
 }

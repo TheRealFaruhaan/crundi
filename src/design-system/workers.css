@@ -1,0 +1,150 @@
+/* Workers tab, with storage and cleanup: wk-... classes only (docs/design-system.md, Patterns, Workers). Reads only the
+   new tokens, has no colour and no keyframes of its own; a component two tabs need goes into ds.css instead. Held by
+   scripts/test-tabs-css.mjs. app/vendor/crundi-workers.js draws it. */
+
+.wk-tab { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; height: 100%; min-width: 0; min-height: 0; color: var(--t1); font: 400 13px/1.5 var(--sans); }
+.wk-tab [hidden] { display: none; }
+
+/* ─── The bar ─── */
+
+/* ─── The frame: ds-view, its bar, ds-cols and a PC on ds-page (docs/build/redesign-7c.md 1.1). The list is 340 wide from
+   760 (a PC's row carries its disk figures at the right); a part with nothing to show takes no gap. ─── */
+@container ds-cols (min-width: 760px) { .wk-cols > .ds-cols__list { flex-basis: 340px; } }
+.wk-dbar > .ds-crumbs { flex: 0 1 auto; min-width: 0; }
+.wk-dbar > .ds-crumbs > .ds-crumbs__cur { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-col > :empty { display: none; }
+.wk-sec { margin: 0; }
+
+.wk-list { display: flex; flex-direction: column; }
+
+/* ─── Add a PC ─── */
+.wk-add { margin: 0 0 var(--s-2); }
+.wk-add__head { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-pill); }
+.wk-add__t { flex: 1 1 auto; font-weight: 500; }
+.wk-p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--t2); }
+.wk-code { margin: var(--s-2) 0 var(--s-1); font-size: 22px; font-weight: 500; line-height: 1.3; letter-spacing: .12em; color: var(--t1); }
+.wk-code.is-off { color: var(--t3); }
+.wk-cmd { box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) 0 0; padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); font-size: 12px; color: var(--t1); }
+.wk-cmd > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.wk-sub { margin: var(--s-3) 0 var(--s-1); font-size: 12px; color: var(--t2); }
+.wk-kv { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-sm); }
+.wk-kv__v { flex: 1 1 auto; font-size: 13px; }
+
+/* ─── Words ─── */
+.wk-meta { margin: var(--s-1) 0 0; font-size: 12px; line-height: 1.5; color: var(--t3); overflow-wrap: anywhere; }
+.wk-t1 { color: var(--t1); }
+.wk-warn { color: var(--warn); }
+.wk-bad { color: var(--bad); }
+.wk-amt { margin-left: var(--s-1); font-size: 12px; font-weight: 400; color: var(--t2); }
+.wk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-2) 0 0; }
+.wk-dlg-est { margin-top: var(--s-1); }
+
+/* ─── One PC ─── */
+.wk-sect { margin: 0 0 var(--s-1); }
+.wk-head { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.wk-head > .ds-dot { width: 8px; height: 8px; }
+.wk-head__s { min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.wk-head + .ds-alert { margin-top: var(--s-2); }
+.wk-figs { margin: 0 0 var(--s-6); }
+.wk-pre__w { color: var(--warn); }
+.wk-sec > .ds-alert, .wk-store > .ds-alert { margin-top: var(--s-2); }
+/* A figure is read whole: a long one (a CPU's model, a folder) wraps rather than being cut. */
+.wk-tags { display: flex; flex-wrap: wrap; gap: var(--s-1); margin: var(--s-2) 0 0; }
+.wk-tag--own { color: var(--t1); }
+.wk-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--s-1) var(--s-3); font-size: 12px; }
+.wk-tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); }
+.wk-tool__k { color: var(--t2); }
+
+/* A setting: its title and words, the switch or the field at its end; the row is the switch's. */
+.wk-set { box-sizing: border-box; display: flex; align-items: center; gap: var(--s-3); min-height: var(--h-row); padding: 6px 0; border-top: 1px solid var(--line); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wk-sect + .wk-set { border-top: 0; }
+.wk-set--sel { cursor: default; }
+.wk-set.is-off { opacity: .4; cursor: default; }
+.wk-set__b { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.wk-set__t { font-weight: 500; }
+.wk-set__d { font-size: 12px; line-height: 1.5; color: var(--t2); }
+.wk-set > .wk-away { flex: none; width: 200px; }
+.wk-away > .ic:last-child { width: 12px; height: 12px; color: var(--t3); pointer-events: none; }
+
+/* ─── Jobs ─── */
+.wk-jobs { display: flex; flex-direction: column; margin: var(--s-1) 0 0; }
+.wk-job__cmd { font-size: 12.5px; font-weight: 400; }
+.wk-job__body { padding: 0 var(--s-2) var(--s-2) calc(var(--s-2) + 16px + var(--s-3)); }
+
+/* ─── Terminal ─── */
+.wk-term-host { margin: var(--s-2) 0 0; }
+.wk-term-wrap { overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg0); }
+.wk-termbar { padding: 6px var(--s-3); border-bottom: 1px solid var(--line); background: var(--bg1); font-size: 12px; color: var(--t3); }
+.wk-term { height: 360px; padding: var(--s-1); }
+
+/* ─── Storage ─── */
+.wk-disk { margin: var(--s-1) 0 var(--s-2); }
+.wk-disk__l { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-3); }
+.wk-disk__l > .wk-meta { margin: 0; }
+.wk-mline { margin: var(--s-2) 0 6px; overflow: hidden; }
+.wk-mline__crundi { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px; background: var(--t1); }
+.wk-legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); font-size: 12px; color: var(--t3); }
+.wk-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.wk-sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--bg3); }
+.wk-sw--crundi { background: var(--t1); }
+.wk-sw--used { background: var(--t2); }
+
+.wk-chosen { position: sticky; top: calc(var(--s-3) * -1); z-index: 1; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-height: 40px; margin: var(--s-2) 0 0; padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); }
+.wk-chosen__t { font-size: 12.5px; color: var(--t2); }
+.wk-chosen__t > .ds-mono { color: var(--t1); }
+
+.wk-grp { margin: var(--s-4) 0 0; }
+.wk-grp > .ds-sect > .ds-sect__r { font-size: 12px; font-weight: 400; }
+.wk-copies { display: flex; flex-direction: column; }
+/* A copy: the box to choose it, its name and folder over its words, its size and cache, then "…". */
+.wk-cp {
+  position: relative; box-sizing: border-box; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto var(--h-pill); align-items: center; column-gap: var(--s-3);
+  min-height: 44px; padding: 6px var(--s-1) 6px var(--s-2); border-radius: var(--r-ctl); cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.wk-cp--own { grid-template-columns: 16px minmax(0, 1fr) auto; padding-right: var(--s-2); cursor: default; }
+@media (hover: hover) { .wk-cp:not(.wk-cp--own):hover { background: var(--bg2); } }
+.wk-cp.is-on { background: var(--bg2); }
+.wk-cp__ck { align-self: center; }
+.wk-cp__ic { display: inline-flex; justify-content: center; color: var(--t3); }
+.wk-cp__ic > .ic { width: 14px; height: 14px; }
+.wk-cp__b { display: flex; flex-direction: column; min-width: 0; }
+.wk-cp__n { display: flex; align-items: baseline; min-width: 0; }
+.wk-cp__nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.wk-cp__f { flex: 0 1000 auto; min-width: 0; margin-left: var(--s-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
+.wk-cp__s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t2); }
+.wk-cp__rt { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; line-height: 1.5; color: var(--t3); white-space: nowrap; }
+
+.wk-run { margin: var(--s-2) 0 0; }
+.wk-run > .ds-card__head { gap: var(--s-2); }
+.wk-run .ds-card__ric.wk-warn { color: var(--warn); }
+.wk-run .ds-card__ric.wk-bad { color: var(--bad); }
+/* A line that went well stays quiet, also in a card that turned warn for another line. */
+.wk-run .ds-card__ric.wk-done { color: var(--t2); }
+/* A note in a section head (the terminal's "When the PC is online") at the notes' size, not the title's. */
+.wk-sect__note { font-size: 12px; font-weight: 400; color: var(--t3); }
+.wk-wrap { white-space: normal; overflow-wrap: anywhere; }
+.wk-errs { display: block; margin-top: var(--s-05); font-size: 11px; line-height: 1.45; color: var(--t3); overflow-wrap: anywhere; }
+
+/* ─── The phone ─── */
+@media (max-width: 640px) {
+  .wk-add { margin: var(--s-3); }
+  .wk-set { min-height: 56px; }
+  .wk-set__t { font-size: 15px; }
+  .wk-set__d { font-size: 13px; }
+  .wk-set > .wk-away { width: 160px; }
+  .wk-cp { min-height: 56px; border-radius: 0; padding-left: 0; }
+  .wk-cp + .wk-cp { border-top: 1px solid var(--line); }
+  .wk-cp__nm { font-size: 15px; }
+  .wk-cp__n { flex-wrap: wrap; }
+  .wk-cp__f { flex: 1 0 100%; margin-left: 0; }
+  /* Its words wrap on the phone, as Android: "used 52 d ago" was always cut. */
+  .wk-cp__s { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+  /* The chosen bar on one line: how much is chosen, and the words of its buttons without their icons. */
+  .wk-chosen { flex-wrap: nowrap; }
+  .wk-chosen .wk-amt, .wk-chosen > .ds-btn > .ic { display: none; }
+  .wk-chosen__t { white-space: nowrap; }
+  .wk-term { height: 300px; }
+  .wk-code { font-size: 20px; }
+}
+@media (pointer: coarse) { .wk-cp__more { --ds-reach: 10px; } }

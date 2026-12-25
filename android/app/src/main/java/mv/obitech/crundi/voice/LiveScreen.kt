@@ -15,22 +15,21 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -52,7 +51,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,16 +59,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.FrameMessage
-import mv.obitech.crundi.api.KidStatus
 import mv.obitech.crundi.api.LiveScreen
 import mv.obitech.crundi.api.ScreenBlock
 import mv.obitech.crundi.api.ScreenFilter
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 
 /**
  * Cru's live screen on the voice screen (capability "voice-screen"), as
@@ -96,39 +92,56 @@ fun LivePanel(
 ) {
     var folded by rememberSaveable { mutableStateOf(false) }
     val showBody = !(chat && folded)
-    Column(modifier.padding(top = 8.dp)) {
-        if (!full) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            CrundiIcon("panel", size = 14.dp, tint = CrundiColors.AccentHover)
+    Column(modifier.padding(top = DsDimens.S2)) {
+        if (!full) Row(Modifier.fillMaxWidth().padding(start = DsDimens.S05, bottom = DsDimens.S15), verticalAlignment = Alignment.CenterVertically) {
+            DsIcon("panel", size = DsDimens.IconRow, tint = DsColors.T3)
             Text(
                 screen.title.ifEmpty { "Cru's screen" },
-                style = CrundiType.Body.copy(fontWeight = FontWeight.SemiBold, color = CrundiColors.TextPrimary),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp),
+                style = DsType.Label,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = DsDimens.S15),
             )
-            if (chat) CrundiIconButton(if (folded) "chevron-down" else "chevron-up", { folded = !folded }, contentDescription = if (folded) "Show the live screen" else "Fold the live screen", size = 15.dp, touch = 34.dp)
+            if (chat) DsIconButton(if (folded) "chevron-down" else "chevron-up", if (folded) "Show the live screen" else "Fold the live screen", { folded = !folded })
             // Back to the full view (once the owner left it with Normal view); not for a video, not in kid mode.
-            if (closable && screen.video == null && !screen.kid) CrundiIconButton("maximize", actions.onFull, contentDescription = "Full view", size = 15.dp, touch = 34.dp)
-            if (closable) CrundiIconButton("x", actions.onClose, contentDescription = "Close the live screen", size = 15.dp, touch = 34.dp)
+            if (closable && screen.video == null && !screen.kid) DsIconButton("maximize", "Full view", actions.onFull)
+            if (closable) DsIconButton("x", "Close the live screen", actions.onClose)
         }
         if (!showBody) return@Column
-        val shape = RoundedCornerShape(14.dp)
-        val box = Modifier.fillMaxWidth().clip(shape).background(CrundiColors.BgCard).border(1.dp, CrundiColors.Border, shape)
+        val shape = DsDimens.ShapeCard
+        val box = Modifier.fillMaxWidth().clip(shape).background(DsColors.Bg2).border(1.dp, DsColors.Line, shape)
         if (screen.framed) {
-            Column((if (full) Modifier.fillMaxWidth() else box).then(if (chat) Modifier.height(300.dp) else Modifier.weight(1f, fill = true).heightIn(min = 220.dp))) {
+            Column((if (full) Modifier.fillMaxWidth() else box).then(if (chat) Modifier.height(BlockDimens.ScreenH) else Modifier.weight(1f, fill = true).heightIn(min = BlockDimens.GameMinH))) {
                 // A page with blocks too: the blocks above the frame.
                 if (screen.blocks.isNotEmpty() && screen.videoUrl == null) Column(
-                    Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.fillMaxWidth().heightIn(max = BlockDimens.OverMaxH).verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S3, vertical = DsDimens.S25),
+                    verticalArrangement = Arrangement.spacedBy(DsDimens.S25),
                 ) { Blocks(screen.blocks) }
                 ScreenFrame(screen, volume, command, actions.onFrame, referer, Modifier.fillMaxWidth().weight(1f))
             }
         } else {
             Column(
-                box.then(if (chat) Modifier.heightIn(max = 300.dp) else Modifier.weight(1f, fill = full))
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                box.then(if (chat) Modifier.heightIn(max = BlockDimens.ScreenH) else Modifier.weight(1f, fill = full))
+                    .verticalScroll(rememberScrollState()).padding(DsDimens.S3),
+                verticalArrangement = Arrangement.spacedBy(DsDimens.S25),
             ) { Blocks(screen.blocks) }
         }
     }
+}
+
+/** The blocks' sizes (the web's cru.css, crv-b-…). */
+private object BlockDimens {
+    val Text = DsType.Control
+    val Head = DsType.Label.copy(fontSize = 15.sp, lineHeight = 22.5.sp)
+    val Small = DsType.Meta.copy(color = DsColors.T2)
+    val Tick = 13.dp
+    val ListMark = 20.dp
+    val ColMin = 88.dp
+    /** Cru's screen in the chat view; a game there and its words over it; a picture. */
+    val ScreenH = 300.dp
+    val GameMinH = 220.dp
+    val OverMaxH = 160.dp
+    val PictureMaxH = 360.dp
+    val Bar = 6.dp
+    val ShapeBar = RoundedCornerShape(3.dp)
 }
 
 /** Cru's blocks, every text as text (nothing is read as markup). */
@@ -136,50 +149,50 @@ fun LivePanel(
 @Composable
 fun Blocks(blocks: List<ScreenBlock>) {
     for (b in blocks) when (b) {
-        is ScreenBlock.Heading -> Text(b.text, style = CrundiType.Heading.copy(fontSize = 16.sp))
-        is ScreenBlock.Text -> Text(b.text, style = CrundiType.Body.copy(color = CrundiColors.TextPrimary))
-        is ScreenBlock.Items -> Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        is ScreenBlock.Heading -> Text(b.text, style = BlockDimens.Head)
+        is ScreenBlock.Text -> Text(b.text, style = BlockDimens.Text)
+        is ScreenBlock.Items -> Column {
             b.items.forEachIndexed { i, t ->
                 Row {
-                    Text(if (b.ordered) "${i + 1}." else "•", style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), modifier = Modifier.width(22.dp))
-                    Text(t, style = CrundiType.Body.copy(color = CrundiColors.TextPrimary), modifier = Modifier.weight(1f))
+                    Text(if (b.ordered) "${i + 1}." else "•", style = BlockDimens.Text, modifier = Modifier.width(BlockDimens.ListMark))
+                    Text(t, style = BlockDimens.Text, modifier = Modifier.weight(1f))
                 }
             }
         }
-        is ScreenBlock.Checklist -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (c in b.items) Row(verticalAlignment = Alignment.Top) {
+        is ScreenBlock.Checklist -> Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S15)) {
+            for (c in b.items) Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                 Box(
-                    Modifier.padding(top = 3.dp).size(14.dp).clip(RoundedCornerShape(4.dp))
-                        .background(if (c.done) CrundiColors.Green else Color.Transparent)
-                        .border(1.5.dp, if (c.done) CrundiColors.Green else CrundiColors.TextMuted, RoundedCornerShape(4.dp)),
+                    Modifier.padding(top = DsDimens.IconTop).size(BlockDimens.Tick)
+                        .background(if (c.done) DsColors.Ok else Color.Transparent, DsDimens.ShapeKbd)
+                        .border(DsDimens.Hairline, if (c.done) DsColors.Ok else DsColors.T3, DsDimens.ShapeKbd),
                     contentAlignment = Alignment.Center,
-                ) { if (c.done) CrundiIcon("check", size = 10.dp, tint = Color.White) }
+                ) { if (c.done) DsIcon("check", size = DsDimens.TickIcon, tint = DsColors.Bg0) }
                 Text(
-                    c.text,
-                    style = CrundiType.Body.copy(color = if (c.done) CrundiColors.TextSecondary else CrundiColors.TextPrimary, textDecoration = if (c.done) TextDecoration.LineThrough else null),
-                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    c.text, modifier = Modifier.weight(1f),
+                    style = if (c.done) BlockDimens.Text.copy(color = DsColors.T2, textDecoration = TextDecoration.LineThrough) else BlockDimens.Text,
                 )
             }
         }
-        is ScreenBlock.Table -> Column {
-            if (b.headers.isNotEmpty()) TableRow(b.headers, head = true)
-            for (r in b.rows) TableRow(r, head = false)
+        // As wide as it has, its columns even; one with more columns than that holds goes sideways.
+        is ScreenBlock.Table -> BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val least = BlockDimens.ColMin * maxOf(b.headers.size, b.rows.maxOfOrNull { it.size } ?: 0)
+            Column(if (least > maxWidth) Modifier.horizontalScroll(rememberScrollState()).width(least) else Modifier.fillMaxWidth()) {
+                if (b.headers.isNotEmpty()) TableRow(b.headers, head = true)
+                for (r in b.rows) TableRow(r, head = false)
+            }
         }
-        is ScreenBlock.Progress -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text((if (b.label.isNotEmpty()) b.label + " " else "") + fmtPercent(b.value), style = CrundiType.Small.copy(fontSize = 12.sp))
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(CrundiColors.BgTertiary)) {
-                Box(Modifier.fillMaxWidth((b.value / 100.0).toFloat().coerceIn(0f, 1f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(CrundiColors.Sky, CrundiColors.Accent))))
+        is ScreenBlock.Progress -> Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+            Text((if (b.label.isNotEmpty()) b.label + " " else "") + fmtPercent(b.value), style = BlockDimens.Small)
+            Box(Modifier.fillMaxWidth().height(BlockDimens.Bar).clip(BlockDimens.ShapeBar).background(DsColors.MeterTrack)) {
+                Box(Modifier.fillMaxWidth((b.value / 100.0).toFloat().coerceIn(0f, 1f)).height(BlockDimens.Bar).background(DsColors.T2))
             }
         }
         is ScreenBlock.Image -> ScreenImage(b.url, b.alt)
-        is ScreenBlock.Chips -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (c in b.items) {
-                val col = toneColour(c.tone)
-                Text(
-                    c.text, style = CrundiType.Small.copy(fontSize = 12.sp, color = col),
-                    modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(col.copy(alpha = 0.12f)).border(1.dp, col.copy(alpha = 0.45f), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 2.dp),
-                )
-            }
+        is ScreenBlock.Chips -> FlowRow(horizontalArrangement = Arrangement.spacedBy(DsDimens.S15), verticalArrangement = Arrangement.spacedBy(DsDimens.S15)) {
+            for (c in b.items) Text(
+                c.text, style = BlockDimens.Small.copy(color = toneColour(c.tone)),
+                modifier = Modifier.border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapePill).padding(horizontal = DsDimens.S2, vertical = DsDimens.S05),
+            )
         }
     }
 }
@@ -187,25 +200,25 @@ fun Blocks(blocks: List<ScreenBlock>) {
 @Composable
 private fun TableRow(cells: List<String>, head: Boolean) {
     Column {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth()) {
             cells.forEachIndexed { i, c ->
                 Text(
-                    c, style = CrundiType.Small.copy(fontSize = 13.sp, color = if (head || i == 0) CrundiColors.TextSecondary else CrundiColors.TextPrimary, fontWeight = if (head) FontWeight.Medium else null),
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    c, style = if (head) DsType.Label.copy(color = DsColors.T2) else BlockDimens.Text.copy(color = if (i == 0) DsColors.T2 else DsColors.T1),
+                    modifier = Modifier.weight(1f).padding(horizontal = DsDimens.S2, vertical = DsDimens.S1),
                 )
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(CrundiColors.Border))
+        Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
     }
 }
 
-/** ok green, warn yellow, bad red, info sky, muted grey (crundi-voice.js TONE_COLOURS). */
+/** A chip's tone: ok, warn, bad, info, muted; one it does not know is info (the web's crv-b-ch). */
 fun toneColour(tone: String): Color = when (tone) {
-    "ok" -> CrundiColors.Green
-    "warn" -> CrundiColors.Yellow
-    "bad" -> CrundiColors.Red
-    "muted" -> CrundiColors.TextMuted
-    else -> CrundiColors.Sky
+    "ok" -> DsColors.Ok
+    "warn" -> DsColors.Warn
+    "bad" -> DsColors.Bad
+    "muted" -> DsColors.T3
+    else -> DsColors.CruListen
 }
 
 private fun fmtPercent(v: Double): String = (if (v == Math.floor(v)) v.toLong().toString() else "%.1f".format(java.util.Locale.US, v)) + "%"
@@ -219,8 +232,8 @@ private fun ScreenImage(url: String, alt: String) {
         value = withContext(Dispatchers.IO) { runCatching { LiveImages.load(url) }.getOrNull() }
     }
     val bmp = img
-    if (bmp != null) Image(bmp, contentDescription = alt.ifEmpty { null }, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(10.dp)))
-    else if (alt.isNotEmpty()) Text(alt, style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
+    if (bmp != null) Image(bmp, contentDescription = alt.ifEmpty { null }, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().heightIn(max = BlockDimens.PictureMaxH).clip(DsDimens.ShapeCtl))
+    else if (alt.isNotEmpty()) Text(alt, style = DsType.Meta)
 }
 
 internal object LiveImages {
@@ -262,7 +275,7 @@ internal object LiveImages {
 @Composable
 private fun ScreenFrame(screen: LiveScreen, volume: Float, command: GameCommand?, onMessage: (FrameMessage) -> Unit, referer: String, modifier: Modifier) {
     if (LocalInspectionMode.current) {
-        Box(modifier.background(Color(0xFF0F0F14)), contentAlignment = Alignment.Center) { CrundiIcon(if (screen.videoUrl != null) "film" else "panel", size = 28.dp, tint = CrundiColors.TextMuted) }
+        Box(modifier.background(DsColors.Bg0), contentAlignment = Alignment.Center) { DsIcon(if (screen.videoUrl != null) "film" else "panel", size = DsDimens.IconXl, tint = DsColors.T3) }
         return
     }
     val video = screen.videoUrl
@@ -285,7 +298,7 @@ private fun ScreenFrame(screen: LiveScreen, volume: Float, command: GameCommand?
                 }
             },
             onRelease = { wv -> if (frame[0] === wv) frame[0] = null; ScreenFrames.destroy(wv) },
-            modifier = modifier.clip(RoundedCornerShape(14.dp)),
+            modifier = modifier.clip(DsDimens.ShapeCard),
         )
     }
 }
@@ -374,50 +387,3 @@ object ScreenFrames {
     }
 }
 
-/**
- * Kid mode is on (it runs on the PC): the phone's voice screen says so, and
- * the parent can pause it, add time or end it from here. The kid screen
- * itself is not drawn on the phone.
- */
-@Composable
-fun KidOnNote(kid: KidStatus, onKid: (String) -> Unit, modifier: Modifier = Modifier) {
-    var confirmEnd by remember { mutableStateOf(false) }
-    val now by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(30_000); value = System.currentTimeMillis() } }
-    Column(
-        modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(CrundiColors.YellowDim)
-            .border(1.dp, CrundiColors.Yellow.copy(alpha = 0.4f), RoundedCornerShape(12.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (kid.paused) CrundiColors.TextMuted else CrundiColors.Yellow))
-            Text("Kid mode is on (on the PC)", style = CrundiType.Body.copy(fontWeight = FontWeight.SemiBold, color = CrundiColors.TextPrimary), modifier = Modifier.padding(start = 8.dp))
-        }
-        Text(kidLine(kid, now), style = CrundiType.Small)
-        KidButtons(kid, confirmEnd, onConfirm = { confirmEnd = it }, onKid = onKid)
-    }
-}
-
-/** "12 min, +15 added · Letters · paused". */
-fun kidLine(kid: KidStatus, now: Long): String =
-    listOfNotNull(
-        "${kid.minutes(now)} min" + (if (kid.extraMinutes > 0) ", +${kid.extraMinutes} added" else ""),
-        kid.playing.takeIf { it.isNotBlank() },
-        if (kid.paused) "paused" else null,
-    ).joinToString(" · ")
-
-/** Pause or Resume, Add 15 min, End kid mode (asks once more first). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun KidButtons(kid: KidStatus, confirmEnd: Boolean, onConfirm: (Boolean) -> Unit, onKid: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (confirmEnd) {
-            Text("End kid mode on the kid screen now?", style = CrundiType.Small.copy(color = CrundiColors.TextPrimary), modifier = Modifier.align(Alignment.CenterVertically))
-            CrundiButton("End kid mode", { onConfirm(false); onKid("end") }, kind = ButtonKind.Danger, icon = "stop")
-            CrundiButton("Cancel", { onConfirm(false) }, kind = ButtonKind.Ghost)
-        } else {
-            CrundiButton(if (kid.paused) "Resume" else "Pause", { onKid(if (kid.paused) "resume" else "pause") }, icon = if (kid.paused) "play" else "pause")
-            CrundiButton("Add 15 min", { onKid("time") }, icon = "clock")
-            CrundiButton("End kid mode", { onConfirm(true) }, kind = ButtonKind.Danger)
-        }
-    }
-}

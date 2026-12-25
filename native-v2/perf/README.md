@@ -12,7 +12,7 @@ refresh token can get the owner's login revoked, so the harness:
   folder (`~/.config/crundi-native`), or with a folder that already holds
   anything; it removes that folder when it is done;
 - signs in to a **fresh test server** on the Crundi server
-  (`native-gpui/tools/test-server.sh <port> --bare`, a port in 4880-4889),
+  (`native-v2/tools/test-server.sh <port> --bare`, a port in 4880-4889),
   reached from the PC through a forward, with that server's own new account
   (it refuses a server already set up, or one with a Telegram bot);
 - seeds what it measures there: a project "demo" and four chats with long
@@ -20,7 +20,7 @@ refresh token can get the owner's login revoked, so the harness:
 
 On the Crundi server, then on the PC:
 
-    native-gpui/tools/test-server.sh 4884 --bare        # (forward 4884 to the PC)
+    native-v2/tools/test-server.sh 4884 --bare        # (forward 4884 to the PC)
 
     export PATH=$HOME/.cargo/bin:$PATH
     CRUNDI_BUILD_JOBS=8 RUSTFLAGS='-C force-frame-pointers=yes' native-v2/tools/build.sh --release

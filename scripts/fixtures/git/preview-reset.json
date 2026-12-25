@@ -1,0 +1,75 @@
+{
+ "ok": true,
+ "preview": {
+  "act": "reset",
+  "title": "Reset dev to 02d568f?",
+  "body": "2 commits leave dev and your changes to 7 files are lost",
+  "note": "1 of these commits is on no other branch",
+  "confirm": "Reset and discard",
+  "danger": true,
+  "token": "tok-1",
+  "files": [
+   {
+    "file": "docs/new name.md",
+    "status": "renamed",
+    "add": 3,
+    "del": 0
+   },
+   {
+    "file": "src/a.js",
+    "status": "modified",
+    "add": 5,
+    "del": 3
+   },
+   {
+    "file": "src/git/run.js",
+    "status": "modified",
+    "add": 1,
+    "del": 1
+   },
+   {
+    "file": "assets/logo.png",
+    "status": "modified",
+    "add": 0,
+    "del": 0
+   },
+   {
+    "file": "libs/shared",
+    "status": "modified",
+    "add": 1,
+    "del": 1
+   },
+   {
+    "file": "src/webapp.js",
+    "status": "modified",
+    "add": 1,
+    "del": 1
+   },
+   {
+    "file": "win.txt",
+    "status": "modified",
+    "add": 3,
+    "del": 3
+   }
+  ],
+  "moreFiles": 0,
+  "commits": [
+   {
+    "hash": "ad5ed500ec5ca3dd330eb5555b18b264c9943d0d",
+    "short": "ad5ed50",
+    "subject": "Ignore the helper",
+    "date": "2026-01-01T09:13:00Z",
+    "author": "Ada Lovelace"
+   },
+   {
+    "hash": "5643f245a82f47b0d00902577f17e4ee14269fc7",
+    "short": "5643f24",
+    "subject": "Sign-in checks the user",
+    "date": "2026-01-01T09:10:00Z",
+    "author": "Ada Lovelace"
+   }
+  ],
+  "moreCommits": 0,
+  "conflicts": null
+ }
+}

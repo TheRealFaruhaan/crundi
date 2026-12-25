@@ -63,6 +63,37 @@ export function describeAct(name, input = {}) {
   return String(name).replace(/_/g, ' ');
 }
 
+/** Steps kept per turn (C2): at most this many, then one "and N more" entry. */
+export const MAX_WORKINGS = 40;
+const STEP_WORDS = {
+  get_kanban: 'Reading the board', get_kanban_task: 'Reading a card', list_projects: 'Looking at the projects', workbench_overview: 'Looking at the workbench',
+  read_chat: 'Reading a chat', read_terminal: 'Reading a terminal', read_file: 'Reading a file', list_folder: 'Looking in a folder', search_files: 'Searching the files',
+  list_services: 'Looking at the services', get_service_logs: 'Reading service logs', list_containers: 'Looking at the containers', get_container_logs: 'Reading container logs',
+  get_usage: 'Checking the usage', get_voice_spend: 'Checking the spending', list_schedules: 'Looking at the schedules', list_chat_schedules: 'Looking at chat schedules',
+  list_notes: 'Looking at the notes', read_note: 'Reading a note', mindmap_overview: 'Looking at the mind map', mindmap_search: 'Searching the mind map',
+  memory: 'Using the notebook', memory_search: 'Searching memory', list_secrets: 'Looking at the secrets', get_settings: 'Reading the settings',
+  browser_look: 'Looking at the browser', browser_tabs: 'Looking at the browser tabs', browser_inspect: 'Inspecting the page', browser_go: 'Opening a page', browser_do: 'Working in the browser',
+  say_now: 'Saying something', show_in_crundi: 'Showing it in Crundi', show_screen: 'Showing a screen', update_screen: 'Updating the screen', clear_screen: 'Clearing the screen',
+  show_image: 'Showing a picture', show_video: 'Showing a video', show_audio: 'Showing audio', show_file: 'Showing a file', show_embed: 'Showing a page', show_card: 'Showing a card',
+  view_widget: 'Looking at a widget', list_widgets: 'Looking at the widgets', list_panels: 'Looking at the panels', run_command: 'Running a command', write_file: 'Writing a file',
+};
+/** A step of a turn in Cru's words ("Reading the board"; an action as describeAct says it). */
+export function describeStep(name, input = {}) {
+  if (STEP_WORDS[name]) return STEP_WORDS[name];
+  const a = describeAct(name, input || {});
+  return a.charAt(0).toUpperCase() + a.slice(1);
+}
+/** A tool's result as the step's short text: the first 400 characters, a picture as "(picture)". */
+function stepResult(out) {
+  if (out && typeof out === 'object' && Array.isArray(out.content)) {
+    return out.content.map((b) => (b && b.type === 'image' ? '(picture)' : String((b && b.text) || ''))).join('\n').slice(0, 400);
+  }
+  // say_now's words and reply media are shown as their own messages: not repeated in the step.
+  const o = out && typeof out === 'object' && !Array.isArray(out) && (out.update || out.media) ? (({ update, media, ...rest }) => rest)(out) : out;
+  const s = typeof o === 'string' ? o : (() => { try { return JSON.stringify(o); } catch { return String(o); } })();
+  return String(s || '').slice(0, 400);
+}
+
 const MAX_TOOL_ROUNDS = 10;
 const MAX_HISTORY_MESSAGES = 80;
 /** Compaction while idle starts once the conversation has at least this many messages. */
@@ -209,10 +240,27 @@ export function cleanHistory(history) {
  * @returns {Promise<{content:string|Array, isError?:boolean}>}  content: text, or the API's text and image blocks
  */
 export async function runVoiceTool(t, name, input, signals) {
-  if (!t) return { isError: true, content: `No tool called ${name}` };
+  // The turn's workings (capability 'cru-workings'): a step per call, live to the screens (signals.onStep).
+  const w = signals && Array.isArray(signals.workings) ? signals.workings : null;
+  let step = null;
+  if (w) {
+    const i = (signals.stepCount = (signals.stepCount || 0) + 1) - 1;
+    step = { i, tool: String(name || ''), what: describeStep(name, input), t0: Date.now() };
+    if (typeof signals.onStep === 'function') { try { signals.onStep({ i, tool: step.tool, what: step.what }); } catch { /* live only */ } }
+  }
+  const done = (ok, result) => {
+    if (!step || step.done) return;
+    step.done = true;
+    const ms = Date.now() - step.t0;
+    if (step.i < MAX_WORKINGS) w.push({ i: step.i, tool: step.tool, what: step.what, ok, result: String(result || '').slice(0, 400), ms });
+    else signals.workingsMore = (signals.workingsMore || 0) + 1;
+    if (typeof signals.onStep === 'function') { try { signals.onStep({ i: step.i, ok, ms }); } catch { /* live only */ } }
+  };
+  if (!t) { done(false, `No tool called ${name}`); return { isError: true, content: `No tool called ${name}` }; }
   try {
     // The turn's signals too: say_now (say-now.js) needs to know whose turn it is.
     let out = await t.run(input || {}, signals);
+    done(!(out && typeof out === 'object' && !Array.isArray(out) && (out.ok === false || out.error)), stepResult(out));
     // Text and pictures (view_widget): MCP-style blocks become the API's own.
     if (out && typeof out === 'object' && Array.isArray(out.content)) {
       const blocks = out.content.map((b) => (b && b.type === 'image' && b.data
@@ -244,8 +292,16 @@ export async function runVoiceTool(t, name, input, signals) {
     if (s.length > MAX_RESULT_CHARS) s = s.slice(0, MAX_RESULT_CHARS) + '… (cut)';
     return { content: s };
   } catch (e) {
+    done(false, String(e.message || e));
     return { isError: true, content: String(e.message || e) };
   }
+}
+
+/** A turn's steps as kept and answered: in order, the cap's "and N more" as a last entry. */
+export function workingsOf(signals) {
+  const w = signals && Array.isArray(signals.workings) ? signals.workings.slice().sort((a, b) => a.i - b.i).map(({ i, ...x }) => x) : [];
+  if (signals && signals.workingsMore) w.push({ tool: '', what: `and ${signals.workingsMore} more`, ok: true, result: '', ms: 0 });
+  return w;
 }
 
 /**
@@ -261,7 +317,7 @@ export async function runVoiceTool(t, name, input, signals) {
  * [store]. [turnNote]() is something to tell the model once, in front of the
  * next turn (the games workshop's news), or ''.
  */
-export function createVoiceAgent({ tools, client = (apiKey) => new Anthropic({ apiKey }), settings = voiceSettings, beforeTurn = () => {}, beforeReport = () => {}, store = null, onTurnDone = () => {}, onCompacted = () => {}, persona = () => '', selfNote = null, selfFiles = null, onReflected = () => {}, systemPrompt = SYSTEM_PROMPT, intro = null, context = null, noCompact = false, refusal = "I'm afraid I can't help with that one, Sir.", turnNote = () => '' } = {}) {
+export function createVoiceAgent({ tools, client = (apiKey) => new Anthropic({ apiKey }), settings = voiceSettings, beforeTurn = () => {}, beforeReport = () => {}, store = null, onTurnDone = () => {}, onCompacted = () => {}, persona = () => '', selfNote = null, selfFiles = null, onReflected = () => {}, systemPrompt = SYSTEM_PROMPT, intro = null, context = null, noCompact = false, refusal = "I'm afraid I can't help with that one, Sir.", turnNote = () => '', onStep = null } = {}) {
   /**
    * The persona notes for the start of a conversation. Put in its first
    * message, not the system prompt, so the cached system + tools prefix
@@ -356,11 +412,12 @@ export function createVoiceAgent({ tools, client = (apiKey) => new Anthropic({ a
     const used = [];
     let cost = 0;
     const cache = { read: 0, written: 0, uncached: 0 };
-    const signals = { pending: [], needsUnlock: false, phoneActions: [], close: false, acted: [], media: [], updates: [], requestId: String(requestId || ''), sayNow: !!sayNow, report };
+    const signals = { pending: [], needsUnlock: false, phoneActions: [], close: false, acted: [], media: [], updates: [], workings: [], requestId: String(requestId || ''), sayNow: !!sayNow, report };
+    if (typeof onStep === 'function') signals.onStep = (e) => onStep({ requestId: signals.requestId, ...e });
     const me = { abort: new AbortController(), cancelled: false, signals };
     inFlight = me;
     let start = history.length;
-    const cancelledReply = () => { dropTurn(start, said, signals.acted); return { ok: false, cancelled: true, acted: signals.acted, tools: used, costUsd: cost, cache }; };
+    const cancelledReply = () => { dropTurn(start, said, signals.acted); return { ok: false, cancelled: true, acted: signals.acted, workings: workingsOf(signals), tools: used, costUsd: cost, cache }; };
     try {
       // A new turn: the owner has spoken, so actions proposed before may now be
       // confirmed. Not for a report: the owner said nothing, so nothing is agreed.
@@ -408,8 +465,9 @@ export function createVoiceAgent({ tools, client = (apiKey) => new Anthropic({ a
           return { ok: false, error: 'The answer ran out of room before it was finished', tools: used, costUsd: cost, cache };
         }
         const parts = splitReply(reply);
-        try { onTurnDone({ said: report ? `(report) ${said}` : said, ...parts, media: signals.media, updates: signals.updates, device: report ? '' : device, at: now.getTime() }); } catch { /* memory is best effort */ }
-        return { ok: true, ...parts, media: signals.media, updates: signals.updates, tools: used, costUsd: cost, cache, pending: signals.pending, needsUnlock: signals.needsUnlock, phoneActions: signals.phoneActions, close: signals.close };
+        const workings = workingsOf(signals);
+        try { onTurnDone({ said: report ? `(report) ${said}` : said, ...parts, media: signals.media, updates: signals.updates, workings, device: report ? '' : device, at: now.getTime() }); } catch { /* memory is best effort */ }
+        return { ok: true, ...parts, media: signals.media, updates: signals.updates, workings, tools: used, costUsd: cost, cache, pending: signals.pending, needsUnlock: signals.needsUnlock, phoneActions: signals.phoneActions, close: signals.close };
       }
       return { ok: false, error: 'Too many lookups for one request; try asking more specifically', tools: used, costUsd: cost, cache };
     } catch (e) {

@@ -78,14 +78,18 @@ pub fn query(history: &[Visit], q: &str, limit: usize) -> Vec<Visit> {
     }).take(limit.clamp(1, 200)).cloned().collect()
 }
 
-/// How long ago, as the History panel writes it: now, N min, N h, a date.
-pub fn ago(now_ms: u64, at_ms: u64) -> String {
-    let s = now_ms.saturating_sub(at_ms) / 1000;
-    if s < 60 { return "now".into(); }
-    if s < 3600 { return format!("{} min", s / 60); }
-    if s < 86400 { return format!("{} h", s / 3600); }
-    let d = chrono::DateTime::from_timestamp_millis(at_ms as i64).map(|d| d.with_timezone(&chrono::Local).format("%-d %b %Y").to_string());
-    d.unwrap_or_default()
+/// How long ago, as the History panel writes it (VD ago): now, N min, N h
+/// (each rounded, as the web), then the day alone as every screen writes it
+/// (`day.rs`, the year only when it is not this one).
+pub fn ago(now_ms: u64, at_ms: u64) -> String { ago_in(&chrono::Local, now_ms, at_ms) }
+
+pub fn ago_in<Tz: chrono::TimeZone>(tz: &Tz, now_ms: u64, at_ms: u64) -> String {
+    let m = ((now_ms as f64 - at_ms as f64) / 60_000.0).round();
+    if m < 1.0 { return "now".into(); }
+    if m < 60.0 { return format!("{m} min"); }
+    let h = (m / 60.0).round();
+    if h < 24.0 { return format!("{h} h"); }
+    crundi_core::day::date_text(tz, at_ms as i64, now_ms as i64, crundi_core::day::DateOpts { clock: false, ..Default::default() })
 }
 
 /// "Only this site": lower case, no scheme, path, port or leading dots; a
@@ -242,14 +246,20 @@ pub fn tab_title(title: &str, url: &str) -> String {
     if !title.is_empty() { title.to_string() } else if !url.is_empty() { url.to_string() } else { "New tab".into() }
 }
 
-/// The Browsers tab's Go (webapp-html.js browserNavigate): a scheme added
-/// when there is none (http for localhost, https else). "" stays "".
-pub fn browse_url(url: &str) -> String {
-    let url = url.trim();
-    if url.is_empty() { return String::new(); }
-    let l = url.to_lowercase();
-    if l.starts_with("http://") || l.starts_with("https://") || l.starts_with("about:") { return url.to_string(); }
-    format!("{}{url}", if l.starts_with("localhost") { "http://" } else { "https://" })
+/// An address as typed (crundi-browsers.js `address`): one with a scheme, or
+/// about:, data: and blob:, as it is; this machine's (localhost, 127.x.x.x,
+/// 0.0.0.0, [::1]) gets http://, any other https://. "" stays "".
+pub fn address(v: &str) -> String {
+    let v = v.trim();
+    if v.is_empty() { return String::new(); }
+    let l = v.to_ascii_lowercase();
+    let scheme = l.find("://").is_some_and(|i| i > 0 && l[..i].chars().next().is_some_and(|c| c.is_ascii_lowercase()) && l[..i].chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "+.-".contains(c)));
+    if scheme || ["about:", "data:", "blob:"].iter().any(|p| l.starts_with(p)) { return v.to_string(); }
+    let host_end = l.find([':', '/']).unwrap_or(l.len());
+    let host = if l.starts_with("[::1]") { "[::1]" } else { &l[..host_end] };
+    let ip127 = host.strip_prefix("127.").is_some_and(|r| { let p: Vec<&str> = r.split('.').collect(); p.len() == 3 && p.iter().all(|x| !x.is_empty() && x.len() <= 3 && x.chars().all(|c| c.is_ascii_digit())) });
+    let here = matches!(host, "localhost" | "0.0.0.0" | "[::1]") || ip127;
+    format!("{}{v}", if here { "http://" } else { "https://" })
 }
 
 #[cfg(test)]
@@ -293,6 +303,12 @@ mod tests {
         assert_eq!(ago(10_000, 9_000), "now");
         assert_eq!(ago(200_000, 0), "3 min");
         assert_eq!(ago(3_600_000 * 5, 0), "5 h");
+        assert_eq!(ago(30_000, 0), "1 min");
+        assert_eq!(ago(89 * 60_000, 0), "1 h");
+        // 24 Dec 2026 12:00 UTC, seen in UTC: two days back the day alone, last year with its year.
+        let now = 1_798_113_600_000u64;
+        assert_eq!(ago_in(&chrono::Utc, now, now - 2 * 86_400_000), "22 Dec");
+        assert_eq!(ago_in(&chrono::Utc, now, now - 369 * 86_400_000), "20 Dec 2025");
     }
 
     #[test]
@@ -364,10 +380,19 @@ mod tests {
         assert_eq!(tab_title("T", "u"), "T");
         assert_eq!(tab_title("", "https://a/"), "https://a/");
         assert_eq!(tab_title("", ""), "New tab");
-        assert_eq!(browse_url(" example.com "), "https://example.com");
-        assert_eq!(browse_url("localhost:3000/x"), "http://localhost:3000/x");
-        assert_eq!(browse_url("HTTP://a"), "HTTP://a");
-        assert_eq!(browse_url("about:blank"), "about:blank");
-        assert_eq!(browse_url(""), "");
+        // crundi-browsers.js address(), case for case.
+        assert_eq!(address(" example.com "), "https://example.com");
+        assert_eq!(address("localhost:3000/x"), "http://localhost:3000/x");
+        assert_eq!(address("localhost"), "http://localhost");
+        assert_eq!(address("127.0.0.1:8080"), "http://127.0.0.1:8080");
+        assert_eq!(address("0.0.0.0/a"), "http://0.0.0.0/a");
+        assert_eq!(address("[::1]:5173"), "http://[::1]:5173");
+        assert_eq!(address("127.0.0.1.example.com"), "https://127.0.0.1.example.com");
+        assert_eq!(address("localhostess.com"), "https://localhostess.com");
+        assert_eq!(address("HTTP://a"), "HTTP://a");
+        assert_eq!(address("ftp://a"), "ftp://a");
+        assert_eq!(address("about:blank"), "about:blank");
+        assert_eq!(address("data:text/plain,hi"), "data:text/plain,hi");
+        assert_eq!(address(""), "");
     }
 }

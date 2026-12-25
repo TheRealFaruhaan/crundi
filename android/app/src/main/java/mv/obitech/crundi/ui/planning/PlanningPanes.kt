@@ -1,5 +1,8 @@
 package mv.obitech.crundi.ui.planning
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,11 +20,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import mv.obitech.crundi.ui.components.CrundiDivider
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsPlanningDimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.workbench.LocalPane
 import mv.obitech.crundi.ui.workbench.LocalWorkbench
 import mv.obitech.crundi.ui.workbench.PaneKind
@@ -54,6 +57,7 @@ fun PlanningPane(v: PaneView) = PaneScaled {
                     onPages = { wb?.setCellData(v.key, "pageId" to null, "title" to null) },
                     onTitle = { t -> if (data["title"] != t) wb?.setCellData(v.key, "title" to t.ifBlank { "Untitled" }) },
                 ),
+                onMoved = { to -> wb?.setCellData(v.key, "pageId" to to) },
             ) else NotesRoute(
                 pane = NotePickerHooks(
                     busy = { id -> wb?.cells.orEmpty().any { it.kind == PaneKind.Notes && it.key != v.key && it.data["pageId"] == id } },
@@ -95,17 +99,11 @@ fun inPane(): Boolean = LocalPane.current != null
 @Composable
 fun PaneSubBar(backLabel: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.clip(Dimens.Shape).clickable(onClick = onBack).padding(horizontal = 6.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CrundiIcon("chevron-left", size = Dimens.IconSm, tint = CrundiColors.TextSecondary)
-                Text(backLabel, style = CrundiType.Small.copy(color = CrundiColors.TextSecondary), modifier = Modifier.padding(start = 4.dp))
-            }
+        Row(Modifier.fillMaxWidth().height(DsPlanningDimens.BarH).padding(horizontal = DsDimens.S1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+            DsButton(backLabel, onBack, variant = DsButtonVariant.Ghost, small = true, icon = "chevron-left")
             Spacer(Modifier.weight(1f))
             actions()
         }
-        CrundiDivider()
+        Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
     }
 }

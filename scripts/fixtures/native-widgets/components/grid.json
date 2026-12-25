@@ -1,0 +1,52 @@
+{
+  "$comment": "A sample of \"grid\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "grid",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Grid",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "grid",
+          "columns": {"wide":4,"medium":2,"narrow":2},
+          "children": [
+            {"type":"metric","label":"CPU","value":"demo.cpu","format":"pct"},
+            {"type":"metric","label":"Memory","value":"demo.mem","format":"pct"},
+            {"type":"metric","label":"Disk","value":"demo.disk","format":"pct","span":{"wide":2,"narrow":"full"}}
+          ]
+        },
+        {"type":"heading","text":"Auto-fit, at least 140","level":"label"},
+        {
+          "type": "grid",
+          "min": 140,
+          "gap": 12,
+          "items": "demo.hosts",
+          "key": "id",
+          "item": {
+            "type": "card",
+            "body": [
+              {"type":"text","text":"{{row.name}}"},
+              {"type":"text","text":"{{row.cpu|pct}} CPU","tone":"meta","mono":true}
+            ]
+          },
+          "empty": "No hosts"
+        }
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "cpu": 34,
+      "mem": 61,
+      "disk": 72,
+      "hosts": [
+        {"id":"web-1","name":"web-1","status":"ok","cpu":34,"mem":61,"note":"eu-west"},
+        {"id":"web-2","name":"web-2","status":"warn","cpu":82,"mem":74,"note":"eu-west"},
+        {"id":"db-1","name":"db-1","status":"bad","cpu":97,"mem":88,"note":"us-east"}
+      ]
+    }
+  }
+}

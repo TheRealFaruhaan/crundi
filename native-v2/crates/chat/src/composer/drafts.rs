@@ -54,7 +54,7 @@ fn with<R>(cx: &mut App, f: impl FnOnce(&mut Saved) -> R) -> R {
 }
 
 /// A chat's project (the event stream's list, else the open project).
-fn alias_of(cx: &App, chat: &str) -> String {
+pub(crate) fn alias_of(cx: &App, chat: &str) -> String {
     let s = crundi_shell::stores(cx);
     let p = s.projects.read(cx);
     p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(chat))
@@ -69,6 +69,21 @@ pub fn changed(c: &Composer, text: &str, cx: &mut App) {
     let chat = c.id.clone();
     with(cx, |s| { s.d.save(&chat, &alias, text, now_ms()); s.dirty = true; });
     write_soon(cx);
+}
+
+/// A box that is not a chat's (Cru's typing box, key `cru`; redesign-8-3.md C12): its text kept under its own key,
+/// with no project copy, written with the chats' drafts so it outlives a close and a restart.
+pub fn keep(cx: &mut App, key: &str, text: &str) {
+    if crundi_shell::api(cx).is_none() { return; }
+    let key = key.to_string();
+    with(cx, |s| { s.d.save(&key, "", text, now_ms()); s.dirty = true; });
+    write_soon(cx);
+}
+
+/// What `keep` kept under `key` (None: nothing, or older than the drafts' 30 days).
+pub fn kept(cx: &mut App, key: &str) -> Option<String> {
+    if crundi_shell::api(cx).is_none() { return None; }
+    with(cx, |s| s.d.own(key).map(str::to_string)).filter(|t| !t.is_empty())
 }
 
 /// A chat's held lines (2.9), kept with the drafts so they outlive the app.
@@ -98,6 +113,23 @@ pub fn restore(c: &mut Composer, window: &mut Window, cx: &mut Context<Composer>
     if let Some(t) = found.filter(|t| !t.is_empty()) {
         let n = t.len();
         c.input.update(cx, |st, cx| { st.set_value(t.clone(), window, cx); st.set_selected_range(n..n, cx); });
+        c.last_text_set(t);
+    }
+}
+
+/// The pane was parked, or is live again (9.1, `draftParked`): while
+/// parked its draft is its own, never the project's; a project draft it had
+/// adopted goes back (the box empties).
+pub fn set_parked(c: &mut Composer, on: bool, window: &mut Window, cx: &mut Context<Composer>) {
+    if crundi_shell::api(cx).is_none() { return; }
+    let chat = c.id.clone();
+    if !on { with(cx, |s| s.d.unparked(&chat)); return; }
+    let alias = alias_of(cx, &chat);
+    let text = c.input.read(cx).value().to_string();
+    let t = with(cx, |s| { s.dirty = true; s.d.parked(&chat, &alias, &text) });
+    write_soon(cx);
+    if t != text {
+        c.input.update(cx, |st, cx| st.set_value(t.clone(), window, cx));
         c.last_text_set(t);
     }
 }

@@ -19,7 +19,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, mkdtempSync, rmSync, chmodSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as browser from '../src/browser.js';
@@ -48,7 +48,11 @@ function findElectron() {
   // Electron's own download cache: unpack the newest linux-x64 zip.
   const cache = join(homedir(), '.cache', 'electron');
   if (!existsSync(cache)) return null;
-  const zips = readdirSync(cache).filter((f) => /^electron-v[\d.]+-linux-x64\.zip$/.test(f)).sort();
+  // Older Electrons keep the zip in the cache folder, newer ones in a folder of its own (named by a hash of its URL).
+  const isZip = (f) => /^electron-v[\d.]+-linux-x64\.zip$/.test(f);
+  const zips = readdirSync(cache, { withFileTypes: true }).flatMap((e) => e.isDirectory()
+    ? readdirSync(join(cache, e.name)).filter(isZip).map((f) => join(e.name, f))
+    : isZip(e.name) ? [e.name] : []).sort((a, b) => basename(a).localeCompare(basename(b), 'en', { numeric: true }));
   if (!zips.length) return null;
   const dir = mkdtempSync(join(tmpdir(), 'crundi-electron-'));
   try {
@@ -110,7 +114,10 @@ const target = http.createServer((req, res) => {
     return;
   }
   if (req.url.startsWith('/framed')) {
-    res.end(`<!doctype html><title>Framed</title><body style="margin:0">
+    // user-select none: the first drag selected the frame beside the pad, and
+    // the next press on that selection began the browser's own drag and drop
+    // (as a person's would), which swallows the moves and the release.
+    res.end(`<!doctype html><title>Framed</title><body style="margin:0;user-select:none">
       <iframe id="f" src="http://localhost:${T}/inner" style="position:absolute;left:0;top:0;width:300px;height:200px;border:0"></iframe>
       <div id="pad" style="position:absolute;left:310px;top:0;width:200px;height:250px;background:#eef"></div>
       <script>window.innerClicks=0;addEventListener('message',function(e){if(e.data==='inner-click')innerClicks++;});
@@ -171,13 +178,15 @@ const ICONS = {};
   const block = src.slice(src.indexOf('const ICON_PATHS = {'), src.indexOf('function ic(name)'));
   for (const m of block.matchAll(/^\s*'?([a-z-]+)'?: '([^']*)',?$/gm)) ICONS[m[1]] = m[2];
 }
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
-  :root{--bg-primary:#0a0a0f;--bg-secondary:#12121a;--bg-tertiary:#1a1a28;--border:#2a2a3d;--text-primary:#e8e8f0;--text-secondary:#8888a8;--text-muted:#5a5a78;--accent:#6366f1;}
+const { DS_CSS, TABS_CSS, iconsScript } = await import('../src/design-system.js');
+const SHELL_CSS = readFileSync(join(root, 'src', 'design-system', 'shell.css'), 'utf8');
+const TOKENS = (/:root\s*\{[\s\S]*?\n\s*\}/.exec(readFileSync(join(root, 'src', 'webapp-html.js'), 'utf8')) || [''])[0];
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>${TOKENS}${DS_CSS}${SHELL_CSS}${TABS_CSS}
   body{margin:0;height:100vh;display:flex;flex-direction:column;font-family:sans-serif} .top{height:40px;background:#333;flex:0 0 auto}
   .main-layout{display:flex;flex:1;overflow:hidden} #area{flex:1;background:#0a0a0f;color:#fff;min-width:0} .top{background:#12121a;border-bottom:1px solid #2a2a3d}</style></head>
-<body><div class="top"><button id="brd-toggle" class="brd-toggle" style="display:inline-flex">Browser</button></div><div class="main-layout"><div id="area"><div style="height:38px;display:flex;gap:18px;align-items:center;padding:0 14px;border-bottom:1px solid #2a2a3d;background:#12121a;color:#8888a8;font-size:13px;white-space:nowrap;overflow:hidden"><span style="color:#6366f1">Workbench</span><span>Git</span><span>Files</span><span>Kanban</span><span>Notes</span><span>Mindmap</span><span>Media</span></div><div style="display:flex;gap:8px;padding:8px;height:calc(100% - 54px)"><div style="flex:1;border:1px solid #2a2a3d;border-radius:8px;background:#0a0a0f;padding:10px;color:#8888a8;font-size:13px">Chat one<textarea id="typing" style="display:block;width:90%;margin-top:8px"></textarea></div><div style="flex:1;border:1px solid #2a2a3d;border-radius:8px;background:#0a0a0f"></div></div></div>
-<div class="brd-split brd-closed" id="brd-split"></div><aside class="brd brd-closed" id="brd"></aside></div>
-<script src="/vendor/crundi-browser-drawer.js"></script>
+<body><div class="top"><button id="brd-toggle" class="ds-tab brd-toggle">Browser</button></div><div class="main-layout"><div id="area"><div style="height:38px;display:flex;gap:18px;align-items:center;padding:0 14px;border-bottom:1px solid #2a2a3d;background:#12121a;color:#8888a8;font-size:13px;white-space:nowrap;overflow:hidden"><span style="color:#6366f1">Workbench</span><span>Git</span><span>Files</span><span>Kanban</span><span>Notes</span><span>Mindmap</span><span>Media</span></div><div style="display:flex;gap:8px;padding:8px;height:calc(100% - 54px)"><div style="flex:1;border:1px solid #2a2a3d;border-radius:8px;background:#0a0a0f;padding:10px;color:#8888a8;font-size:13px">Chat one<textarea id="typing" style="display:block;width:90%;margin-top:8px"></textarea></div><div style="flex:1;border:1px solid #2a2a3d;border-radius:8px;background:#0a0a0f"></div></div></div>
+<div class="brd-split shl-colsplit brd-closed" id="brd-split"></div><aside class="brd brd-closed" id="brd"></aside></div>
+${/^\s*</.test(iconsScript(ICONS)) ? iconsScript(ICONS) : "<script>" + iconsScript(ICONS) + "</script>"}<script src="/vendor/crundi-ds.js"></script><script src="/vendor/crundi-browser-drawer.js"></script>
 <script>var ICONS=${JSON.stringify(ICONS)};window.sent=[];
 window.drawer=CrundiBrowserDrawer.init({root:document.getElementById('brd'),split:document.getElementById('brd-split'),toggleBtn:document.getElementById('brd-toggle'),api:window.api.wbrowser.drawer,
   ic:function(n){var p=ICONS[n];return p?'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+p+'</svg>':''},toast:function(m){console.log('toast '+m)},listChats:function(){return [{id:'c1',title:'Chat one',focused:true}]},
@@ -186,7 +195,7 @@ window.drawer=CrundiBrowserDrawer.init({root:document.getElementById('brd'),spli
 drawer.setProject('proj');</script></body></html>`;
 const web = http.createServer((req, res) => {
   if (req.url === '/') { res.setHeader('Content-Type', 'text/html'); res.end(PAGE); return; }
-  if (req.url === '/vendor/crundi-browser-drawer.js') { res.setHeader('Content-Type', 'application/javascript'); res.end(readFileSync(join(root, 'app', 'vendor', 'crundi-browser-drawer.js'))); return; }
+  if (/^\/vendor\/crundi-(browser-drawer|ds)\.js$/.test(req.url)) { res.setHeader('Content-Type', 'application/javascript'); res.end(readFileSync(join(root, 'app', 'vendor', req.url.slice(8)))); return; }
   // The owner's PIN (src/webapp.js /api/lock, /api/lock/check), here 1234.
   if (req.url === '/api/lock') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, on: false, pinSet: true })); return; }
   if (req.url === '/api/lock/check' && req.method === 'POST') {
@@ -238,6 +247,14 @@ function client(op, extra) {
   });
 }
 const page = async (code) => (await client('exec', { code })).result;
+// The drawer's menus are CrundiDS's: opened by its button, an item chosen by its words (its first line, or all of it).
+const menuWords = () => page(`[].map.call(document.querySelectorAll('.ds-menu:not([hidden]) .ds-mi'), function(b){ return b.querySelector('.ds-mi__title').textContent + (b.getAttribute('aria-checked') === 'true' ? '*' : ''); }).join('|')`);
+const menuOpen = async (which) => { await page(`document.querySelector('[data-brd="${which}"]').click()`); await sleep(500); return menuWords(); };
+const menuShut = () => page('CrundiDS.closeMenu()');
+const choose = (words) => page(`(function(){ var b = [].find.call(document.querySelectorAll('.ds-menu:not([hidden]) .ds-mi'), function(x){ return x.querySelector('.ds-mi__title').textContent.indexOf(${JSON.stringify(words)}) === 0; }); if (b) b.click(); return !!b; })()`);
+// Its questions too: a field of the open dialog, and its button.
+const dlgSet = (name, v) => page(`(function(){ var i = document.querySelector('.ds-dlg [name="${name}"]'); if (typeof ${JSON.stringify(v)} === 'boolean') { i.checked = ${JSON.stringify(v)}; i.dispatchEvent(new Event('change', { bubbles: true })); } else { i.value = ${JSON.stringify(v)}; i.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+const dlgOk = () => page(`document.querySelector('.ds-dlg [data-ds-dlg="ok"]').click()`);
 const SHOTS = process.env.DRAWER_SHOTS_DIR || '';
 const shot = async (name) => { if (!SHOTS) return; await sleep(400); const sh = await client('shot', {}); (await import('node:fs')).writeFileSync(join(SHOTS, name + '.png'), Buffer.from(sh.data, 'base64')); };
 const as = (alias, fn) => browser.callerContext.run({ alias }, fn);
@@ -366,7 +383,7 @@ try {
   check('and the drawing, with its note and no selector', !!mineBox && mineBox.text === 'too much space' && !mineBox.element, JSON.stringify(mineBox));
   const pin = (info.annotations || []).find((a) => a.by === 'claude' && a.kind === 'pin');
   check('a chat\'s pin made from a selector keeps it', pin && pin.element && pin.element.selector === '#btn', JSON.stringify(pin));
-  check('browser_annotations includes the annotated screenshot', read.content[1] && read.content[1].type === 'image' && read.content[1].data.length > 1000);
+  check('browser_annotations includes the annotated screenshot', !!(read.content && read.content[1] && read.content[1].type === 'image' && read.content[1].data.length > 1000));
   await shot('2-annotate');
   await page('document.querySelector(\'[data-ann="done"]\').click()');
 
@@ -396,7 +413,10 @@ try {
   await shot('4-device');
   const box = await page('(function(){var w=document.querySelector(".brd-wv.on").getBoundingClientRect(),s=document.querySelector(".brd-stage").getBoundingClientRect();return [Math.round(w.width),Math.round(w.height),Math.round(s.height)];})()');
   check('the device is scaled to fit the drawer, in proportion', Math.abs(box[0] / box[1] - 390 / 844) < 0.02 && box[1] <= box[2], JSON.stringify(box));
-  await page('(function(){var s=document.querySelector(".brd-dev");s.value="0";s.dispatchEvent(new Event("change"));})()');
+  const devs1 = await menuOpen('devmenu');
+  check('the device menu has every size, and the one a chat set', devs1.split('|').length === 20 && /Custom\*$/.test(devs1), devs1);
+  await shot('4b-device-menu');
+  await choose('Responsive');
   await sleep(2500);
   const resp = await proj(() => browser.evalBrowser(key, 'innerWidth'));
   check('back to responsive fills the drawer', Number(resp.result) > 400, JSON.stringify(resp));
@@ -423,7 +443,7 @@ try {
   check('back on the client network it cannot (proves the switch)', !nav2.ok && /Load failed/.test(nav2.error || ''), JSON.stringify(nav2));
   check('the drawer shows which network each tab is on', await page('document.querySelectorAll(".brd-tab .brd-net-dot.server").length === 1'));
   await page(`(function(){var t=[].find.call(document.querySelectorAll(".brd-tab"),function(x){return x.querySelector(".brd-net-dot")});t.click();})()`);
-  check('and the toolbar names it', await page('document.querySelector(".brd-netsel").value === "server" && /Server/.test(document.querySelector(".brd-netsel").selectedOptions[0].textContent)'));
+  check('and the toolbar names it', await page('/Network: Server/.test(document.querySelector(".brd-netbtn").title) && document.querySelector(".brd-netbtn").classList.contains("server")'));
   await shot('5-server-network');
 
   // ── One browser per client: logins and storage shared by every tab, in every project ──
@@ -434,15 +454,16 @@ try {
   check('a login made in one project\'s tab is there in another project\'s tab (one browser)', /login=alice/.test(seen.result || '') && /\|3$/.test(seen.result || ''), JSON.stringify(seen));
   const hist = await page('window.api.wbrowser.drawer.history("Target page", 5)');
   check('history: visits are kept, and found by title or address', hist.items && hist.items.some((h) => /\/page$/.test(h.url) && h.title === 'Target page' && h.visits >= 2), JSON.stringify(hist).slice(0, 300));
-  await page('document.querySelector(\'[data-brd="menu"]\').click()');
-  await page('document.querySelector(\'[data-pan="history"]\').click()');
+  await menuOpen('menu');
+  await shot('6a-menu');
+  await choose('History');
   await sleep(500);
   check('the History view lists them', await page('document.querySelectorAll(".brd-hrow").length >= 2'));
   await shot('6-history');
-  await page('document.querySelector(\'.brd-ph [data-pan="clear"]\').click()');
-  await page('(function(){var c=document.querySelector(\'[data-clr="cookies"]\');c.checked=true;})()');
+  await page('document.querySelector(\'.brd-pf [data-pan="clear"]\').click()');
+  await dlgSet('cookies', true);
   await shot('7-clear');
-  await page('document.querySelector(\'[data-pan="do-clear"]\').click()');
+  await dlgOk();
   await sleep(1000);
   const after = await as('other', () => browser.evalBrowser(oth.key, 'document.cookie + "|" + localStorage.getItem("cart")'));
   const hist2 = await page('window.api.wbrowser.drawer.history("", 50)');
@@ -493,11 +514,10 @@ try {
   for (let i = 0; i < 50 && !homepool.engine.links.has(phone.id); i++) await sleep(100);
   check('a homepool node of Home is up', homepool.engine.links.has(phone.id));
   await page(`document.querySelector('.brd-tab[data-tab="${key.slice(7)}"]').click()`);
-  check('network and device size are icon buttons, leaving the room to the address', await page(`getComputedStyle(document.querySelector('.brd-netsel')).display === 'none' && getComputedStyle(document.querySelector('.brd-dev')).display === 'none' && !!document.querySelector('.brd-netbtn') && !!document.querySelector('.brd-devbtn')`));
-  await page(`document.querySelector('[data-brd="netmenu"]').click()`); await sleep(600);
-  const menu1 = await page(`[].map.call(document.querySelectorAll('.brd-pop .brd-pi'), function(b){ return b.dataset.v; }).join(',')`);
-  check('with no PC browser key, the network menu offers to set homepool up', /^client,server/.test(menu1) && /hp-panel/.test(menu1) && !/hp:/.test(menu1), menu1);
-  await page(`document.querySelector('.brd-pop [data-v="hp-panel"]').click()`); await sleep(800);
+  check('network and device size are icon buttons, leaving the room to the address', await page(`!root.querySelector('select') && !!document.querySelector('.brd-netbtn.ds-ib') && !!document.querySelector('.brd-devbtn.ds-ib')`.replace('root', "document.getElementById('brd')")));
+  const menu1 = await menuOpen('netmenu');
+  check('with no PC browser key, the network menu offers to set homepool up', /^[^|]+\*\|Server\|Homepool: set up/.test(menu1) && !/Homepool: Home/.test(menu1), menu1);
+  await choose('Homepool: set up'); await sleep(800);
   const setup = await page(`(function(){ var h = document.querySelector('[data-hpnet="${HOME}"]'), a = document.querySelector('[data-hpnet="${ALIS}"]'); return h && a ? [h.checked, h.disabled, a.checked, a.disabled].join(',') : 'none'; })()`);
   check('set-up lists the networks; the one this PC is a node of is not offered', setup === 'true,false,false,true', setup);
   await shot('8-homepool-setup');
@@ -505,18 +525,17 @@ try {
   const bk = homepool.store.browserKey();
   check('"Make the PC browser key" makes it, with the networks ticked (not the one this PC is a node of)', bk && bk.kind === 'browser' && bk.networks.includes(HOME) && !bk.networks.includes(ALIS), JSON.stringify(bk && bk.networks));
   await page(`document.querySelector('[data-pan="close"]').click()`);
-  await page(`document.querySelector('[data-brd="netmenu"]').click()`); await sleep(600);
-  const menu2 = await page(`[].map.call(document.querySelectorAll('.brd-pop .brd-pi'), function(b){ return b.dataset.v; }).join(',')`);
-  check('the menu now offers Home, and not the network this PC is a node of', menu2.includes('hp:' + HOME) && !menu2.includes('hp:' + ALIS), menu2);
-  await page(`document.querySelector('.brd-pop [data-v="hp:${HOME}"]').click()`); await sleep(1500);
+  const menu2 = await menuOpen('netmenu');
+  check('the menu now offers Home, and not the network this PC is a node of', /Homepool: Home\|/.test(menu2) && !/Ali/.test(menu2), menu2);
+  await choose('Homepool: Home'); await sleep(1500);
   const viaHome = await dispatchBrowserTool('browser_navigate', { key, url: `http://127.0.0.1:${T}/whoami`, _cru: true });
   const homeText = await dispatchBrowserTool('browser_eval', { key, code: 'document.body.innerText', _cru: true });
   check('a tab on Home loads through the home node, over the client\'s websocket', viaHome.ok && /via-server 127\.0\.0\.1/.test(homeText.result || '') && (homepool.store.usage().nodes[phone.id] || {}).conns > 0, JSON.stringify(homeText) + JSON.stringify(homepool.store.usage().nodes));
-  await page(`document.querySelector('[data-brd="netmenu"]').click()`); await sleep(700);
-  const exitShown = await page(`(document.querySelector('.brd-pop .brd-pn') || {}).textContent + ' | ' + document.querySelector('.brd-netbtn').title + ' | ' + document.querySelector('.brd-netbtn').className + ' | ' + !!document.querySelector('.brd-tab .brd-net-dot.hp:not(.bad)')`);
+  await menuOpen('netmenu');
+  const exitShown = await page(`(document.querySelector('.ds-menu .ds-mi[aria-checked="true"]') || {}).textContent + ' | ' + document.querySelector('.brd-netbtn').title + ' | ' + document.querySelector('.brd-netbtn').className + ' | ' + !!document.querySelector('.brd-tab .brd-net-dot.hp:not(.bad)')`);
   check('it shows the exit: the node and its IP, tab marked HP', /via phone/.test(exitShown) && /203\.0\.113\.7/.test(exitShown) && /hp/.test(exitShown) && / \| true$/.test(exitShown), exitShown);
   await shot('9-homepool-tab');
-  await page(`document.querySelector('[data-brd="netmenu"]').click()`);
+  await menuShut();
 
   // ── Chats ask first ──
   const denied = await chatCall('browser_eval', { key, code: '1' }, chat('chat-a'));
@@ -537,8 +556,9 @@ try {
   check('another chat still may not', !other2.ok, JSON.stringify(other2));
   const forged = await chatCall('browser_eval', { key: t2.key, code: '1' }, { sessionId: 'chat-a', alias: 'proj', chatToken: 'forged' });
   check('a chat cannot pass for an approved one', !forged.ok, JSON.stringify(forged));
-  await page(`document.querySelector('[data-brd="netmenu"]').click()`); await sleep(600);
-  await page(`document.querySelector('.brd-pop [data-v="hp-panel"]').click()`); await sleep(800);
+  await menuOpen('netmenu');
+  await choose('Homepool settings'); await sleep(800);
+  await shot('9b-homepool-settings');
   check('the drawer lists the approved chat', await page(`!!document.querySelector('[data-hprm-chat="chat-a"]')`));
   await page(`document.querySelector('[data-hprm-chat="chat-a"]').click()`); await sleep(800);
   const revoked = await chatCall('browser_eval', { key: t2.key, code: '1' }, chat('chat-a'));
@@ -560,21 +580,22 @@ try {
   await dispatchBrowserTool('browser_navigate', { key, url: `http://127.0.0.1:${T}/whoami?again`, _cru: true });
   const noExit = await dispatchBrowserTool('browser_eval', { key, code: 'document.body.innerText', _cru: true });
   check('with no home node up, the page says no exit is up (nothing leaves another way)', /No exit is up/.test(noExit.result || ''), JSON.stringify(noExit));
-  await page(`document.querySelector('[data-brd="netmenu"]').click()`); await sleep(700);
+  await menuOpen('netmenu');
   check('and the network icon and the tab badge turn red', await page(`document.querySelector('.brd-netbtn').classList.contains('bad') && !!document.querySelector('.brd-tab .brd-net-dot.hp.bad')`));
   await shot('10-no-exit');
-  await page(`document.querySelector('[data-brd="netmenu"]').click()`);
+  await menuShut();
 
   // ── Clear one site ──
   await dispatchBrowserTool('browser_eval', { key: cruOther.key, code: 'document.cookie = "a=1; max-age=3600"; 1', _cru: true });
   const lhTab = await as('other', () => browser.openDrawerTab({ alias: 'other', url: `http://localhost:${T}/page2` }));
   await dispatchBrowserTool('browser_eval', { key: lhTab.key, code: 'document.cookie = "b=2; max-age=3600"; 1', _cru: true });
-  await page(`document.querySelector('[data-brd="menu"]').click()`);
-  await page(`document.querySelector('[data-pan="clear"]').click()`);
-  const prefilled = await page(`document.querySelector('.brd-site').value`);
-  await page(`(function(){ document.querySelector('input[name="brd-scope"][value="site"]').checked = true; document.querySelector('[data-clr="cookies"]').checked = true; })()`);
+  await menuOpen('menu');
+  await choose('Clear browsing data');
+  await page(`[].find.call(document.querySelectorAll('.ds-dlg .ds-opt'), function(b){ return /Only this site/.test(b.textContent); }).click()`);
+  const prefilled = await page(`document.querySelector('.ds-dlg [name="site"]').value`);
+  await dlgSet('cookies', true);
   await shot('11-clear-site');
-  await page(`document.querySelector('[data-pan="do-clear"]').click()`); await sleep(1200);
+  await dlgOk(); await sleep(1200);
   const c1 = await dispatchBrowserTool('browser_eval', { key: cruOther.key, code: 'document.cookie', _cru: true });
   const c2 = await dispatchBrowserTool('browser_eval', { key: lhTab.key, code: 'document.cookie', _cru: true });
   const hist3 = await page('window.api.wbrowser.drawer.history("", 50)');
@@ -752,15 +773,15 @@ try {
   const prv = await page(`${pwApi}.reveal(${JSON.stringify(pid1)})`);
   check('Update saves the new password over the old', prv.ok && prv.password === 'hunter3-new', JSON.stringify(prv));
   // The list: showing a password asks for the PIN.
-  await page('document.querySelector(\'[data-brd="menu"]\').click()'); await sleep(200);
-  await page('document.querySelector(\'[data-pan="passwords"]\').click()'); await sleep(500);
+  await menuOpen('menu');
+  await choose('Passwords'); await sleep(500);
   await page('document.querySelector(\'[data-pwact="show"]\').click()'); await sleep(200);
-  check('Passwords, Show asks for the PIN first', await page('!document.querySelector(".brd-pinrow").hidden && /\u2022/.test(document.querySelector(".brd-pwval").textContent)') === true);
-  await page('document.querySelector(".brd-pin").value="9999"; document.querySelector(\'[data-pwact="pin"]\').click()'); await sleep(500);
-  check('...a wrong PIN shows nothing', await page('/\u2022/.test(document.querySelector(".brd-pwval").textContent)') === true);
-  await page('document.querySelector(".brd-pin").value="1234"; document.querySelector(\'[data-pwact="pin"]\').click()'); await sleep(600);
+  check('Passwords, Show asks for the PIN first', await page('!!document.querySelector(".ds-dlg [name=pin]") && /\u2022/.test(document.querySelector(".brd-pwval").textContent)') === true);
+  await dlgSet('pin', '9999'); await dlgOk(); await sleep(500);
+  check('...a wrong PIN shows nothing, and says so', await page('/not the PIN/.test(document.querySelector(".ds-dlg").textContent) && /\u2022/.test(document.querySelector(".brd-pwval").textContent)') === true);
+  await dlgSet('pin', '1234'); await dlgOk(); await sleep(600);
   check('...the PIN shows it', await page('document.querySelector(".brd-pwval").textContent') === 'hunter3-new');
-  check('...and the PIN box goes away', await page('getComputedStyle(document.querySelector(".brd-pinrow")).display') === 'none');
+  check('...and the question goes away', await page('!document.querySelector(".ds-dlg")') === true);
   await shot('13-passwords');
   await page('document.querySelector(\'[data-pan="close"]\').click()');
   const noChat = await proj(() => dispatchBrowserTool('browser_eval', { key: lk, code: 'typeof window.api' }));
@@ -773,14 +794,13 @@ try {
   await page('document.querySelector(\'[data-brd="hide"]\').click()'); await sleep(200);
   check('hidden with pages open: the button is back, with a dot', !(await tg('brd-open')) && await tg('brd-running') && await page('getComputedStyle(document.getElementById("brd-toggle"),"::after").content') !== 'none');
   await page('drawer.open()'); await sleep(300);
-  await page('document.querySelector(\'[data-brd="menu"]\').click()'); await sleep(150);
-  check('the menu offers to open it on the left', /Open on the left/.test(await page('document.querySelector(".brd-menu").textContent')));
-  await page('document.querySelector(\'[data-pan="side"]\').click()'); await sleep(400);
+  check('the menu offers to open it on the left', /Open on the left/.test(await menuOpen('menu')));
+  await choose('Open on the left'); await sleep(400);
   const sides = await page('(function(){var d=document.getElementById("brd").getBoundingClientRect(),a=document.getElementById("area").getBoundingClientRect();return [Math.round(d.left),Math.round(a.left)];})()');
   check('on the left, it sits before the project area (and stays across a reload)', sides[0] < sides[1] && /"side":"left"/.test(await page('localStorage.getItem("crundi_brd")')), JSON.stringify(sides));
   await shot('15-drawer-left');
-  await page('document.querySelector(\'[data-brd="menu"]\').click()'); await sleep(150);
-  await page('document.querySelector(\'[data-pan="side"]\').click()'); await sleep(400);
+  await menuOpen('menu');
+  await choose('Open on the right'); await sleep(400);
   const sides2 = await page('(function(){var d=document.getElementById("brd").getBoundingClientRect(),a=document.getElementById("area").getBoundingClientRect();return [Math.round(d.left),Math.round(a.left)];})()');
   check('...and back on the right', sides2[0] > sides2[1], JSON.stringify(sides2));
   await page('drawer.setProject("closing")');

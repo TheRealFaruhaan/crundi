@@ -1,32 +1,38 @@
 package mv.obitech.crundi.voice
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import mv.obitech.crundi.api.EnrolReply
 import mv.obitech.crundi.api.SpeakerStatus
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiSwitchRow
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsLoading
+import mv.obitech.crundi.ui.ds.DsMeterLine
+import mv.obitech.crundi.ui.ds.DsSettingRow
+import mv.obitech.crundi.ui.ds.DsSettingSwitch
+import mv.obitech.crundi.ui.operations.SettingsButtons
+import mv.obitech.crundi.ui.operations.SettingsCard
+import mv.obitech.crundi.ui.operations.SettingsPart
+import mv.obitech.crundi.ui.operations.SettingsQuestion
+import mv.obitech.crundi.ui.operations.SettingsWhen
+import mv.obitech.crundi.ui.operations.SettingsWords
+import mv.obitech.crundi.ui.operations.question
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 
 /** One phrase read while enrolling: kept ([accepted]) or why not. */
 data class EnrolResult(val n: Int, val accepted: Boolean, val seconds: Double, val consistency: Double?, val problem: String, val sayings: Int = 0, val likeYou: Double? = null)
@@ -52,8 +58,6 @@ data class SpeakerUi(
     val busy: Boolean = false,
     val msg: String = "",
     val bad: Boolean = false,
-    /** Forget was tapped once: tap again to forget. */
-    val confirmForget: Boolean = false,
 )
 
 /** The enrolment's rules, with no Android in it (EnrolmentTest). */
@@ -71,10 +75,10 @@ object Enrolment {
     /** Enough phrases for a profile, or short replies to save them. */
     fun canFinish(u: SpeakerUi) = kept(u) >= (if (u.words) u.status?.minWords ?: 5 else u.status?.minPhrases ?: 5)
 
-    fun start(u: SpeakerUi) = u.copy(active = true, words = false, pos = 0, results = emptyList(), recording = false, busy = false, msg = "", bad = false, confirmForget = false)
+    fun start(u: SpeakerUi) = u.copy(active = true, words = false, pos = 0, results = emptyList(), recording = false, busy = false, msg = "", bad = false)
 
     /** Teaching the short replies: after the phrases, or "Teach short replies" when already enrolled. */
-    fun startWords(u: SpeakerUi, msg: String = "") = u.copy(active = true, words = true, pos = 0, results = emptyList(), recording = false, busy = false, msg = msg, bad = false, confirmForget = false)
+    fun startWords(u: SpeakerUi, msg: String = "") = u.copy(active = true, words = true, pos = 0, results = emptyList(), recording = false, busy = false, msg = msg, bad = false)
 
     /** Offer the short replies once the phrases are saved. */
     fun offerWords(u: SpeakerUi) = u.wordsOk && u.status?.shortWords != null && u.status.wordPrompts.isNotEmpty()
@@ -107,129 +111,87 @@ class SpeakerEvents(
     val onOwnerOnly: (Boolean) -> Unit = {},
 )
 
-/** The "Your voice" fold's body, as the web's group (src/webapp-html.js, vsSpkRender). */
-@OptIn(ExperimentalLayoutApi::class)
+/** Cru › Voice assistant, "Your voice" (the web's speaker()): whether Cru knows it, teaching it, and the training itself. */
 @Composable
-fun SpeakerPart(u: SpeakerUi, ev: SpeakerEvents) {
+fun SpeakerPart(u: SpeakerUi, ev: SpeakerEvents, now: Long = System.currentTimeMillis(), onAsk: (SettingsQuestion) -> Unit = {}) = SettingsPart("Your voice") {
     val st = u.status
-    if (st == null) {
-        Text(u.error.ifEmpty { "Loading…" }, style = CrundiType.Small.copy(color = if (u.error.isNotEmpty()) CrundiColors.Yellow else CrundiColors.TextSecondary))
-        return
-    }
-    @Composable fun Say(t: String, bad: Boolean) { if (t.isNotEmpty()) Text(t, style = CrundiType.Small.copy(color = if (bad) CrundiColors.Red else CrundiColors.TextSecondary), modifier = Modifier.padding(top = 8.dp)) }
-    if (!u.active) {
-        when {
-            !st.available -> Say("The voice check is not available on this server: onnxruntime-node is not installed.", false)
-            st.enrolled -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CrundiIcon("check", size = 14.dp, tint = CrundiColors.Green)
-                Text("Enrolled" + (st.enrolledAt?.take(10)?.let { " on $it" } ?: "") + ": ${st.phrases} phrases, ${fmtSec(st.seconds)} s of speech", style = CrundiType.Small)
+    if (st == null) { if (u.error.isEmpty()) DsLoading(fill = false) else SettingsWords(u.error); return@SettingsPart }
+    if (u.active) { Training(u, st, ev); return@SettingsPart }
+    if (!st.available) { SettingsWords("The voice check needs onnxruntime-node, which is not installed on this server."); return@SettingsPart }
+    SettingsCard {
+        val day = SettingsWhen.day(SettingsWhen.ms(st.enrolledAt), now)
+        DsSettingRow(
+            if (st.enrolled) "Enrolled" + (if (day.isEmpty()) "" else " $day") else "Not enrolled",
+            desc = if (st.enrolled) "${st.phrases} phrases, ${fmtSec(st.seconds)} s of speech" else "Cru acts on any voice. Read a few short phrases so it knows yours: about a minute.",
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                DsButton(if (st.enrolled) "Enrol again" else "Enrol", ev.onStart, small = true, enabled = !u.busy)
+                if (st.enrolled) DsIconButton("trash", "Forget my voice", {
+                    onAsk(question("Forget your voice?", "Cru acts on any voice again, and admin mode no longer checks who is speaking.", "Forget it", danger = true, icon = "trash", onYes = ev.onForget))
+                }, row = true, enabled = !u.busy)
             }
-            else -> Say("Not enrolled yet: Cru acts on any voice. Read a few short phrases so it knows yours (about a minute).", false)
         }
         val sw = st.shortWords
-        if (st.enrolled && u.wordsOk && sw != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-            CrundiIcon(if (sw.trained) "check" else "info", size = 14.dp, tint = if (sw.trained) CrundiColors.Green else CrundiColors.TextSecondary)
-            Text(
-                if (sw.trained) "Short replies taught: ${sw.words} of ${st.wordPrompts.size}, so a bare yes or no is recognised" else "Short replies not taught: a bare yes or no is too short to tell",
-                style = CrundiType.Small,
-            )
+        if (st.enrolled && u.wordsOk && sw != null) DsSettingRow("Short replies", desc = if (sw.trained) "${sw.words} of ${st.wordPrompts.size} taught" else "Not taught: a bare yes or no is too short to tell") {
+            DsButton(if (sw.trained) "Teach again" else "Teach", ev.onWords, small = true, enabled = !u.busy)
         }
-        if (st.available) {
-            CrundiSwitchRow(
-                "Only act on my voice", st.ownerOnly, ev.onOwnerOnly, Modifier.padding(top = 4.dp),
-                detail = "Anyone may still ask Cru questions; only your voice, or typing, changes anything. Admin mode always needs your voice.",
-                enabled = st.enrolled && !u.busy,
-            )
-            FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CrundiButton(if (st.enrolled) "Enrol again" else "Enrol my voice", ev.onStart, kind = if (st.enrolled) ButtonKind.Secondary else ButtonKind.Primary, icon = "mic", enabled = !u.busy)
-                if (st.enrolled && u.wordsOk && sw != null) CrundiButton(if (sw.trained) "Teach short replies again" else "Teach short replies", ev.onWords, kind = ButtonKind.Secondary, icon = "mic", enabled = !u.busy)
-                if (st.enrolled) CrundiButton(if (u.confirmForget) "Forget it for good?" else "Forget my voice", ev.onForget, kind = ButtonKind.Danger, icon = "trash", enabled = !u.busy)
-            }
-            if (u.confirmForget) Say("Cru will act on any voice again, and admin mode will not check who is speaking.", false)
-        }
-        Say(u.msg, u.bad)
-        return
+        DsSettingSwitch("Only act on my voice", st.ownerOnly, ev.onOwnerOnly, desc = "Anyone may ask Cru things. Only your voice, or typing, changes anything.", enabled = st.enrolled && !u.busy)
     }
-    if (u.words) { WordsPart(u, st, ev); return }
-    val prompts = st.prompts
-    if (u.pos < prompts.size) {
-        Text("Phrase ${u.pos + 1} of ${prompts.size}: tap Record, read it as you would say it to Cru, then Stop", style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp))
-        Text(prompts[u.pos], style = CrundiType.Body.copy(fontSize = 17.sp, lineHeight = 24.sp, color = CrundiColors.TextPrimary), modifier = Modifier.padding(vertical = 10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CrundiButton(if (u.recording) "Stop" else "Record", ev.onRecord, kind = ButtonKind.Primary, icon = if (u.recording) "stop" else "mic", enabled = !u.busy)
-            Box(Modifier.width(120.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(CrundiColors.BgTertiary)) {
-                Box(Modifier.fillMaxWidth(if (u.recording) Enrolment.meter(u.level) else 0f).height(6.dp).background(CrundiColors.Accent))
-            }
-        }
-        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (Enrolment.canFinish(u) && !u.recording) CrundiButton("Finish now", ev.onFinish, enabled = !u.busy)
-            CrundiButton("Cancel", ev.onCancel, kind = ButtonKind.Ghost)
-        }
-    } else {
-        Text("All phrases read.", style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp))
-        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiButton("Finish", ev.onFinish, kind = ButtonKind.Primary, enabled = !u.busy)
-            CrundiButton("Cancel", ev.onCancel, kind = ButtonKind.Ghost)
-        }
-    }
-    Column(Modifier.padding(top = 6.dp)) {
-        for (r in u.results) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 3.dp)) {
-            val col = if (r.accepted) CrundiColors.TextSecondary else CrundiColors.Red
-            CrundiIcon(if (r.accepted) "check" else "x", size = 12.dp, tint = col)
-            Text(
-                "Phrase ${r.n + 1}: ${fmtSec(r.seconds)} s of speech" + (r.consistency?.let { ", ${Math.round(it * 100)}% like the others" } ?: "") + (if (r.problem.isNotEmpty()) ". " + r.problem else ""),
-                style = CrundiType.Meta.copy(color = col),
-            )
-        }
-    }
-    Say(if (u.recording) "Listening…" else u.msg, !u.recording && u.bad)
+    Said(u)
 }
 
-/** Teaching the short replies: each said a few times in one recording. */
-@OptIn(ExperimentalLayoutApi::class)
+/** What the last step came to, or that it listens. */
 @Composable
-private fun WordsPart(u: SpeakerUi, st: SpeakerStatus, ev: SpeakerEvents) {
-    val words = st.wordPrompts
-    val trained = st.shortWords?.trained == true
-    if (u.pos < words.size) {
-        Text("Short reply ${u.pos + 1} of ${words.size}: tap Record, say it ${st.wordRepeats} times with a short pause between, then Stop", style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp))
-        Text(words[u.pos], style = CrundiType.Body.copy(fontSize = 20.sp, lineHeight = 26.sp, color = CrundiColors.TextPrimary), modifier = Modifier.padding(vertical = 10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CrundiButton(if (u.recording) "Stop" else "Record", ev.onRecord, kind = ButtonKind.Primary, icon = if (u.recording) "stop" else "mic", enabled = !u.busy)
-            Box(Modifier.width(120.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(CrundiColors.BgTertiary)) {
-                Box(Modifier.fillMaxWidth(if (u.recording) Enrolment.meter(u.level) else 0f).height(6.dp).background(CrundiColors.Accent))
+private fun Said(u: SpeakerUi) {
+    if (u.recording) SettingsWords("Listening") else if (u.msg.isNotEmpty()) SettingsWords(u.msg, tone = if (u.bad) DsAlertTone.Bad else DsAlertTone.Info)
+}
+
+/** The phrases, or the short replies ([SpeakerUi.words]: each said a few times in one recording), one at a time. */
+@Composable
+private fun Training(u: SpeakerUi, st: SpeakerStatus, ev: SpeakerEvents) {
+    val list = if (u.words) st.wordPrompts else st.prompts
+    val min = if (u.words) st.minWords else st.minPhrases
+    Column(
+        Modifier.fillMaxWidth().background(DsColors.Bg1, DsDimens.ShapeCard).border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCard).padding(DsDimens.S4),
+        verticalArrangement = Arrangement.spacedBy(DsDimens.S3),
+    ) {
+        val asking = u.pos < list.size
+        val enough = Enrolment.canFinish(u)
+        Text(
+            when {
+                asking -> "${u.pos + 1} of ${list.size}" + (if (u.words) ", say it ${st.wordRepeats} times with a short pause between" else "")
+                enough -> if (u.words) "All short replies said" else "All phrases read"
+                else -> "At least $min are needed, ${Enrolment.kept(u)} so far"
+            },
+            style = DsType.Meta,
+        )
+        if (asking) Text(list[u.pos], style = DsType.Label.copy(fontSize = TrainText, lineHeight = TrainLine))
+        if (asking) DsMeterLine(value = if (u.recording) Enrolment.meter(u.level) else 0f, label = "Loudness")
+        SettingsButtons {
+            when {
+                asking -> {
+                    DsButton(if (u.recording) "Stop" else "Record", ev.onRecord, variant = DsButtonVariant.Primary, icon = if (u.recording) "stop" else "mic", enabled = !u.busy)
+                    if (u.words && !u.recording) DsButton("Skip", ev.onSkip, enabled = !u.busy)
+                    if (enough && !u.recording) DsButton("Finish now", ev.onFinish, enabled = !u.busy)
+                }
+                enough -> DsButton("Finish", ev.onFinish, variant = DsButtonVariant.Primary, enabled = !u.busy)
+                else -> DsButton("Start over", if (u.words) ev.onWords else ev.onStart, variant = DsButtonVariant.Primary)
             }
+            DsButton(if (u.words && st.shortWords?.trained != true) "Not now" else "Cancel", ev.onCancel)
         }
-        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!u.recording) CrundiButton("Skip", ev.onSkip, kind = ButtonKind.Ghost, enabled = !u.busy)
-            if (Enrolment.canFinish(u) && !u.recording) CrundiButton("Finish now", ev.onFinish, enabled = !u.busy)
-            CrundiButton(if (trained) "Cancel" else "Not now", ev.onCancel, kind = ButtonKind.Ghost)
-        }
-    } else if (Enrolment.canFinish(u)) {
-        Text("All short replies said.", style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp))
-        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiButton("Finish", ev.onFinish, kind = ButtonKind.Primary, enabled = !u.busy)
-            CrundiButton("Cancel", ev.onCancel, kind = ButtonKind.Ghost)
-        }
-    } else {
-        Text("At least ${st.minWords} short replies are needed (${Enrolment.kept(u)} so far).", style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp))
-        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiButton("Start over", ev.onWords, kind = ButtonKind.Primary)
-            CrundiButton("Cancel", ev.onCancel, kind = ButtonKind.Ghost)
-        }
-    }
-    Column(Modifier.padding(top = 6.dp)) {
-        for (r in u.results) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 3.dp)) {
-            val col = if (r.accepted) CrundiColors.TextSecondary else CrundiColors.Red
-            CrundiIcon(if (r.accepted) "check" else "x", size = 12.dp, tint = col)
+        Said(u)
+        for (r in u.results) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            DsIcon(if (r.accepted) "check" else "x", size = DsDimens.IconRow, tint = if (r.accepted) DsColors.Ok else DsColors.Bad)
             Text(
-                words.getOrElse(r.n) { "" } + (if (r.accepted) ": learnt from ${r.sayings} saying" + (if (r.sayings == 1) "" else "s") else "") + (if (r.problem.isNotEmpty()) ": " + r.problem else ""),
-                style = CrundiType.Meta.copy(color = col),
+                (if (u.words) list.getOrElse(r.n) { "" } + (if (r.accepted) ", learnt from ${r.sayings} saying" + (if (r.sayings == 1) "" else "s") else "")
+                else "Phrase ${r.n + 1}, ${fmtSec(r.seconds)} s" + (r.consistency?.let { ", ${Math.round(it * 100)}% like the others" } ?: "")) + (if (r.problem.isNotEmpty()) ": " + r.problem else ""),
+                style = DsType.Desc,
             )
         }
     }
-    @Composable fun Say(t: String, bad: Boolean) { if (t.isNotEmpty()) Text(t, style = CrundiType.Small.copy(color = if (bad) CrundiColors.Red else CrundiColors.TextSecondary), modifier = Modifier.padding(top = 8.dp)) }
-    Say(if (u.recording) "Listening…" else u.msg, !u.recording && u.bad)
 }
+
+private val TrainText = 18.sp
+private val TrainLine = 26.sp
 
 private fun fmtSec(s: Double) = if (s == Math.floor(s)) s.toLong().toString() else "%.1f".format(java.util.Locale.US, s)

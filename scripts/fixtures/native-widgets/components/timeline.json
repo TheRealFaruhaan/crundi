@@ -1,0 +1,28 @@
+{
+  "$comment": "A sample of \"timeline\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "timeline",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Timeline",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "timeline",
+      "items": "demo.events",
+      "time": "row.at",
+      "timeFormat": "ago",
+      "title": "{{row.title}}",
+      "sub": "{{row.by}}",
+      "tone": {"path":"row.kind","map":{"deploy":"ok","fail":"bad"}}
+    }
+  },
+  "data": {
+    "demo": {
+      "events": [
+        {"id":1,"at":"2026-12-19T11:58:30Z","title":"Deployed 1.31.0","by":"release bot","kind":"deploy"},
+        {"id":2,"at":"2026-12-19T09:10:00Z","title":"Tests failed","by":"ci","kind":"fail"},
+        {"id":3,"at":"2026-12-18T16:00:00Z","title":"Branch opened","by":"farhan","kind":"note"}
+      ]
+    }
+  }
+}

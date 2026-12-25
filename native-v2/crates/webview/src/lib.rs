@@ -1,5 +1,5 @@
 //! The browser bridge (Desktop's, AREAS.md): off-screen Chromium browsers
-//! (CEF), one per page, whose frames are drawn as GPUI images, with the
+//! (CEF), one per page, whose frames are drawn from page textures, with the
 //! mouse, wheel and keys passed back, and the marks drawn over the page.
 //!
 //! Chromium runs in a process of its own, the browser host: its own
@@ -13,6 +13,7 @@
 //!   their state, devices, input, marks, console, network log, CDP;
 //! - `frames`: live frames (a chat's embeds, Cru's screen, What's new);
 //! - `view`: `PageView`, a GPUI view of one panel;
+//! - `page`: each view's page texture, written from the frames' segment;
 //! - `net`: the drawer's networks (the server's, through the host's socket);
 //! - `shot`: a page's picture with its marks, and clearing browsing data;
 //! - `client`: the host process and its link; `ipc`, `shm`, `proc`,
@@ -25,17 +26,24 @@
 //! panel's hide falls due, so the pump sleeps until then and no longer.
 //! `later` runs a call on that thread after a while.
 
+pub mod clip;
 mod client;
 pub mod engine;
+mod hops;
+pub use hops::pump_task_ran;
 pub mod frames;
+#[cfg(target_os = "macos")]
+mod mach;
+mod measure;
 pub mod net;
+pub mod page;
 pub mod shot;
 mod view;
 pub use crundi_browser_link::{common, gpu, ipc, proc, shm};
 
 pub use engine::{Ann, Device, Hooks, DEVICES};
 pub use view::PageView;
-pub use client::{boot, idle_grace, retry as retry_host, set_keep_alive, test_delay_next_start, unload_grace, Boot};
+pub use client::{boot, idle_for, idle_grace, retry as retry_host, set_idle_floor, set_keep_alive, set_warm, test_delay_next_start, unload_grace, warm, Boot};
 
 use std::{cell::RefCell, time::{Duration, Instant}};
 
@@ -107,16 +115,19 @@ pub fn later_id(after: Duration, f: impl FnOnce() + 'static) -> u64 {
 /// A timer from `later_id` that has not run yet goes.
 pub fn cancel(id: u64) { TIMERS.with(|t| t.borrow_mut().retain(|x| x.1 != id)); }
 
-type Waker = Box<dyn Fn() + Send + Sync>;
-static WAKER: std::sync::OnceLock<Waker> = std::sync::OnceLock::new();
+static WAKER: hops::Waker = hops::Waker::new();
 
 /// Who wakes the main thread to pump (once, at start): called from any
 /// thread when there is something for the pump (the host's events and
 /// frames, a deferred call, a new timer). It must be cheap and never block.
-pub fn set_waker(f: impl Fn() + Send + Sync + 'static) { let _ = WAKER.set(Box::new(f)); }
+/// A wake asked for before it is set is given as it is set (hops.rs).
+pub fn set_waker(f: impl Fn() + Send + Sync + 'static) { WAKER.set(f); }
 
 /// Ask for a pump soon (any thread).
-pub fn wake() { if let Some(w) = WAKER.get() { w(); } }
+pub fn wake() { WAKER.wake(); }
+
+/// The pump's waker (hops.rs counts its calls).
+pub(crate) fn waker() -> &'static hops::Waker { &WAKER }
 
 /// When the pump must run next with nothing else waking it: the soonest
 /// timer, the browser host's idle stop or its stop's deadline, a panel's
@@ -154,6 +165,10 @@ pub fn pump() {
     engine::sync_hidden();
 }
 
+/// The tests that pump take turns (the inbox is the process's).
+#[cfg(test)]
+pub(crate) static PUMP_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The browser host's state for the test driver (props "browserHost").
 pub fn host_props() -> serde_json::Value { client::props() }
 
@@ -174,6 +189,7 @@ mod tests {
     /// it falls due, and runs at the pump after that (not before).
     #[test]
     fn a_timer_wakes_the_pump_and_says_when_it_is_due() {
+        let _one = super::PUMP_TEST.lock().unwrap_or_else(|e| e.into_inner());
         set_waker(|| { WOKEN.fetch_add(1, Ordering::SeqCst); });
         // No browser host, no panel, no timer: nothing falls due.
         assert_eq!(next_due(), None);

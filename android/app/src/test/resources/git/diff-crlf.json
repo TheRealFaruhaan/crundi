@@ -1,0 +1,68 @@
+{
+ "ok": true,
+ "file": "win.txt",
+ "from": null,
+ "status": "modified",
+ "binary": false,
+ "submodule": false,
+ "eol": "crlf",
+ "add": 3,
+ "del": 3,
+ "note": "Only the line endings changed: LF to CRLF",
+ "truncated": false,
+ "token": "tok-1",
+ "hunks": [
+  {
+   "id": 0,
+   "oldStart": 1,
+   "oldLines": 3,
+   "newStart": 1,
+   "newLines": 3,
+   "head": "",
+   "lines": [
+    {
+     "k": "-",
+     "o": 1,
+     "n": null,
+     "t": "one",
+     "w": []
+    },
+    {
+     "k": "-",
+     "o": 2,
+     "n": null,
+     "t": "two",
+     "w": []
+    },
+    {
+     "k": "-",
+     "o": 3,
+     "n": null,
+     "t": "three",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 1,
+     "t": "one",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 2,
+     "t": "two",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 3,
+     "t": "three",
+     "w": []
+    }
+   ]
+  }
+ ]
+}

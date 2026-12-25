@@ -1,0 +1,35 @@
+{
+  "$comment": "A sample of \"text\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "text",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Text",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"text","text":"Default 13/1.5 in --t1. Hello {{demo.user}}."},
+        {"type":"text","text":"Muted","tone":"muted"},
+        {"type":"text","text":"Meta, 12 --t3","tone":"meta"},
+        {
+          "type": "row",
+          "children": [
+            {"type":"text","text":"ok","tone":"ok"},
+            {"type":"text","text":"warn","tone":"warn"},
+            {"type":"text","text":"bad","tone":"bad"}
+          ]
+        },
+        {"type":"text","text":{"bind":"demo.bytes","format":"bytes"},"mono":true,"size":"lg"},
+        {
+          "type": "text",
+          "text": "A long paragraph clamped to two lines with an ellipsis at the end so nothing spills: lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
+          "lines": 2
+        },
+        {"type":"text","text":"Centred, small","size":"sm","align":"center"},
+        {"type":"text","text":"{{demo.hostile}}"}
+      ]
+    }
+  },
+  "data": {"demo":{"user":"Farhan","bytes":48231,"hostile":"<img src=x onerror=alert(1)>"}}
+}

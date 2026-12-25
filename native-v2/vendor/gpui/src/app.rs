@@ -963,6 +963,21 @@ pub struct App {
         FxHashMap<EntityId, FxHashMap<WindowId, WindowInvalidator>>,
     pub(crate) tracked_entities: FxHashMap<WindowId, FxHashSet<EntityId>>,
     pub(crate) current_window_by_entity: FxHashMap<EntityId, WindowId>,
+    /// crundi patch (j): the window listeners of views (`Context::on_focus`,
+    /// `on_focus_in`, `on_blur`, `on_focus_out`, `observe_window_activation`,
+    /// `observe_window_bounds`, `observe_window_visibility`), one set for all
+    /// windows: every window calls them, and each acts only in the window
+    /// that draws its view now (`crundi_hears`), so a view drawn by another
+    /// window takes its focus, blur, activation and visibility from there.
+    /// `crundi_drawn_in` is that window for each view with such a listener:
+    /// the window it was made in until a window's frame draws it as a view
+    /// (`crundi_note_drawn`), then the last window that did. Reading a view
+    /// in another window's render does not move it.
+    pub(crate) crundi_drawn_in: std::cell::RefCell<FxHashMap<EntityId, WindowId>>,
+    pub(crate) crundi_focus_listeners: SingleSubscriberSet<crate::window::AnyWindowFocusListener>,
+    pub(crate) crundi_activation_observers: SingleSubscriberSet<crate::window::AnyObserver>,
+    pub(crate) crundi_bounds_observers: SingleSubscriberSet<crate::window::AnyObserver>,
+    pub(crate) crundi_visibility_observers: SingleSubscriberSet<crate::window::AnyVisibilityObserver>,
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) inspector_renderer: Option<crate::InspectorRenderer>,
     #[cfg(any(feature = "inspector", debug_assertions))]
@@ -972,6 +987,9 @@ pub struct App {
     pub(crate) text_rendering_mode: Rc<Cell<TextRenderingMode>>,
 
     pub(crate) window_update_stack: Vec<WindowId>,
+    /// crundi patch (k): the window a deferred callback was deferred in,
+    /// while it runs (`crundi_window_now` outside any window's update).
+    crundi_deferred_in: Option<WindowId>,
     pub(crate) mode: GpuiMode,
     pub(crate) cursor_hide_mode: CursorHideMode,
     pub(crate) reduce_motion: bool,
@@ -1044,6 +1062,7 @@ impl App {
                 new_entity_observers: SubscriberSet::new(),
                 windows: SlotMap::with_key(),
                 window_update_stack: Vec::new(),
+                crundi_deferred_in: None,
                 window_handles: FxHashMap::default(),
                 focus_handles: Arc::new(RwLock::new(FocusMap::default())),
                 keymap: Rc::new(RefCell::new(Keymap::default())),
@@ -1057,6 +1076,11 @@ impl App {
                 tracked_entities: FxHashMap::default(),
                 window_invalidators_by_entity: FxHashMap::default(),
                 current_window_by_entity: FxHashMap::default(),
+                crundi_drawn_in: Default::default(),
+                crundi_focus_listeners: SingleSubscriberSet::new(),
+                crundi_activation_observers: SingleSubscriberSet::new(),
+                crundi_bounds_observers: SingleSubscriberSet::new(),
+                crundi_visibility_observers: SingleSubscriberSet::new(),
                 event_listeners: SubscriberSet::new(),
                 release_listeners: SubscriberSet::new(),
                 keystroke_observers: SingleSubscriberSet::new(),
@@ -2159,8 +2183,8 @@ impl App {
                         self.apply_notify_global_observers_effect(global_type);
                     }
 
-                    Effect::Defer { callback } => {
-                        self.apply_defer_effect(callback);
+                    Effect::Defer { callback, window } => {
+                        self.apply_defer_effect(callback, window);
                     }
                     Effect::EntityCreated {
                         entity,
@@ -2219,6 +2243,7 @@ impl App {
                 self.event_listeners.remove(&entity_id);
                 self.window_invalidators_by_entity.remove(&entity_id);
                 self.current_window_by_entity.remove(&entity_id);
+                self.crundi_drawn_in.get_mut().remove(&entity_id); // crundi patch (j)
                 for release_callback in self.release_listeners.remove(&entity_id) {
                     release_callback(entity.as_mut(), self);
                 }
@@ -2296,8 +2321,12 @@ impl App {
             .retain(&type_id, |observer| observer(self));
     }
 
-    fn apply_defer_effect(&mut self, callback: Box<dyn FnOnce(&mut Self) + 'static>) {
+    fn apply_defer_effect(&mut self, callback: Box<dyn FnOnce(&mut Self) + 'static>, window: Option<WindowId>) {
+        // crundi patch (k): it runs as of the window it was deferred in, while that is open.
+        let window = window.filter(|id| self.windows.contains_key(*id));
+        let was = std::mem::replace(&mut self.crundi_deferred_in, window);
         callback(self);
+        self.crundi_deferred_in = was;
     }
 
     fn apply_entity_created_effect(
@@ -2341,6 +2370,46 @@ impl App {
         let window_id = *self.current_window_by_entity.get(&entity_id)?;
         self.update_window_id(window_id, |_, window, cx| f(window, cx))
             .ok()
+    }
+
+    /// crundi patch (j): a view gets a window listener; until a frame draws
+    /// it, it hears `home`, the window it was made in.
+    pub(crate) fn crundi_listen(&self, view: EntityId, home: WindowId) {
+        self.crundi_drawn_in.borrow_mut().entry(view).or_insert(home);
+    }
+
+    /// crundi patch (j): the window being updated now (an event's, a frame's,
+    /// a task's that runs in a window), innermost first; None outside any.
+    /// The client's layers (menus, dialogs, toasts) go to it.
+    pub fn crundi_window_now(&self) -> Option<WindowId> {
+        self.window_update_stack.last().copied().or(self.crundi_deferred_in) // (k): a deferred callback's
+    }
+
+    /// crundi patch (k): run `f` as of `window` (one taken with
+    /// `crundi_window_now` when work began: a server call's answer comes
+    /// back to the window it was asked from), while that window is open.
+    pub fn crundi_as_of<R>(&mut self, window: Option<WindowId>, f: impl FnOnce(&mut Self) -> R) -> R {
+        let window = window.filter(|id| self.windows.contains_key(*id));
+        let was = std::mem::replace(&mut self.crundi_deferred_in, window);
+        let r = f(self);
+        self.crundi_deferred_in = was;
+        r
+    }
+
+    /// crundi patch (j): whether `window` is where a view's window listeners
+    /// act now.
+    pub(crate) fn crundi_hears(&self, view: EntityId, window: WindowId) -> bool {
+        self.crundi_drawn_in.borrow().get(&view) == Some(&window)
+    }
+
+    /// crundi patch (j): `window` has drawn a frame; the listening views it
+    /// drew as views hear it from now on.
+    pub(crate) fn crundi_note_drawn(&mut self, window: WindowId, tree: &crate::DispatchTree) {
+        for (view, at) in self.crundi_drawn_in.get_mut().iter_mut() {
+            if *at != window && tree.crundi_draws_view(*view) {
+                *at = window;
+            }
+        }
     }
 
     fn ensure_window(&mut self, entity_id: EntityId, window: WindowId) {
@@ -2478,8 +2547,10 @@ impl App {
     /// Schedules the given function to be run at the end of the current effect cycle, allowing entities
     /// that are currently on the stack to be returned to the app.
     pub fn defer(&mut self, f: impl FnOnce(&mut App) + 'static) {
+        let window = self.crundi_window_now(); // crundi patch (k)
         self.push_effect(Effect::Defer {
             callback: Box::new(f),
+            window,
         });
     }
 
@@ -3478,6 +3549,7 @@ pub(crate) enum Effect {
     },
     Defer {
         callback: Box<dyn FnOnce(&mut App) + 'static>,
+        window: Option<WindowId>, // crundi patch (k)
     },
     EntityCreated {
         entity: AnyEntity,

@@ -317,6 +317,14 @@ export function reduce(prev, ev) {
         ...(ev.type === 'worker-resync' && typeof ev.inPlace === 'boolean' ? { inPlace: ev.inPlace } : {}),
       });
       break;
+    case 'autocompact-off':
+      // Phase 7a: a Claude Code without --autocompact (where: '' this server,
+      // or a worker PC's id) refused a person's auto-compact size; their chats
+      // there start without it for the rest of the run. An older server
+      // ignores the event and simply tries the flag again.
+      r.autocompactOff = { ...(r.autocompactOff || {}), [String(ev.where || '')]: true };
+      history(rec, { type: 'autocompact-off', employeeId: ev.employeeId || '', where: String(ev.where || ''), text: ev.worker ? `${ev.name}'s PC runs a Claude Code without --autocompact; started without it` : `This server's Claude Code has no --autocompact; ${ev.name} started without it` });
+      break;
     case 'tick':
       // The Director set its check-in ticker (when the factory leaves it open).
       r.tickMinutes = ev.minutes || 0;

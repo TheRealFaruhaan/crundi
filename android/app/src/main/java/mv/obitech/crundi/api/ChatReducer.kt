@@ -12,6 +12,11 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.ChatAgent
+import mv.obitech.crundi.api.model.ChatBypass
+import mv.obitech.crundi.api.model.ChatContext
+import mv.obitech.crundi.api.model.ChatIcon
+import mv.obitech.crundi.api.model.ChatWaitingOn
+import mv.obitech.crundi.api.model.autocompactOf
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.ChatPlan
 import mv.obitech.crundi.api.model.ChatRecap
@@ -54,8 +59,46 @@ object ChatReducer {
             factory = (session["factory"] as? JsonObject)?.let { runCatching { CrundiJson.decodeFromJsonElement<FactoryRole>(it) }.getOrNull() },
             where = s("where"),
             pc = pcOf(session["pc"]),
+        ).withPhase3(session, whole = true)
+    }
+
+    /**
+     * The fields of build spec 3, section 2, from a session (the history,
+     * [whole]: each absent one is its default) or a meta event (only what it
+     * names changes). A server without them sends none, and nothing changes.
+     */
+    private fun ChatState.withPhase3(o: JsonObject, whole: Boolean): ChatState {
+        fun has(k: String) = whole || o.containsKey(k)
+        fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        fun bool(k: String) = (o[k] as? JsonPrimitive)?.booleanOrNull
+        return copy(
+            bypass = if (has("bypass")) decode<ChatBypass>(o["bypass"]) else bypass,
+            modelId = if (has("modelId")) str("modelId") else modelId,
+            effort = if (has("effort")) str("effort") else effort,
+            perTurnEffort = if (has("perTurnEffort")) bool("perTurnEffort") else perTurnEffort,
+            ultracode = if (has("ultracode")) bool("ultracode") ?: false else ultracode,
+            ultracodeAvailable = if (has("ultracodeAvailable")) bool("ultracodeAvailable") else ultracodeAvailable,
+            autocompact = if (has("autocompact")) autocompactOf(o["autocompact"]) else autocompact,
+            context = if (has("context")) decode<ChatContext>(o["context"]) else context,
+            pendingAutocompact = when {
+                o.containsKey("pendingAutocompact") -> autocompactOf(o["pendingAutocompact"])
+                whole -> ""
+                // A live change applied (build spec 4, 2.4: meta { context, autocompact } after /autocompact): nothing waits any more.
+                o.containsKey("autocompact") && o.containsKey("context") -> ""
+                else -> pendingAutocompact
+            },
+            workingSince = if (has("workingSince")) timeOf(o["workingSince"]) else workingSince,
+            waitingOn = if (has("waitingOn")) decode<ChatWaitingOn>(o["waitingOn"])?.takeIf { it.words.isNotEmpty() } else waitingOn,
+            icon = if (has("icon")) decode<ChatIcon>(o["icon"])?.takeIf { it.name.isNotEmpty() } else icon,
         )
     }
+
+    private inline fun <reified T> decode(el: kotlinx.serialization.json.JsonElement?): T? =
+        if (el == null || el is JsonNull) null else runCatching { CrundiJson.decodeFromJsonElement<T>(el) }.getOrNull()
+
+    /** A time in epoch ms (a number), or 0. */
+    private fun timeOf(el: kotlinx.serialization.json.JsonElement?): Long =
+        (el as? JsonPrimitive)?.takeIf { !it.isString }?.let { it.longOrNull ?: it.doubleOrNull?.toLong() } ?: 0L
 
     /** A session's or meta event's `pc` (claude-ui.js whereOf); null when absent or unreadable. */
     fun pcOf(el: kotlinx.serialization.json.JsonElement?): mv.obitech.crundi.api.model.ChatPc? =
@@ -73,7 +116,12 @@ object ChatReducer {
         fun str(k: String) = (ev[k] as? JsonPrimitive)?.contentOrNull
         return when (str("type")) {
             "history" -> (ev["session"] as? JsonObject)?.let { history(s.id, it) } ?: s
-            "entry" -> (ev["entry"] as? JsonObject)?.let { add(s, ChatEntry.from(it)) } ?: s
+            "entry" -> (ev["entry"] as? JsonObject)?.let {
+                val e = ChatEntry.from(it)
+                // A turn's result carries the session's cost so far: the total follows each turn, not only the history.
+                val cost = if (e.kind == "result" && e.costUsd > 0) e.costUsd else s.totalCostUsd
+                add(s, e).copy(totalCostUsd = cost)
+            } ?: s
             "patch" -> {
                 val id = str("id") ?: return s
                 val patch = ev["patch"] as? JsonObject ?: return s
@@ -84,16 +132,31 @@ object ChatReducer {
                 val add = str("text") ?: return s
                 s.copy(messages = s.messages.map { if (it.id == id) it.copy(text = it.text + add, raw = JsonObject(it.raw + ("text" to JsonPrimitive(it.text + add)))) else it })
             }
-            "state" -> s.copy(state = AgentState.of(str("state")), status = if (s.status == "exited") "running" else s.status)
-            "exit" -> s.copy(status = "exited", state = AgentState.Exited, exitCode = (ev["code"] as? JsonPrimitive)?.intOrNull ?: 0)
+            "state" -> {
+                val state = AgentState.of(str("state"))
+                // `since` (capability "chat-working-since"): when it started working. Without it, a chat that stops
+                // working has no start any more, and one still working keeps the one it had.
+                val since = when {
+                    ev.containsKey("since") -> if (state == AgentState.Working) timeOf(ev["since"]) else 0L
+                    state == AgentState.Working -> s.workingSince
+                    else -> 0L
+                }
+                s.copy(state = state, status = if (s.status == "exited") "running" else s.status, workingSince = since)
+            }
+            // A chat that exits drops an auto-compact pick held for the end of its turn (D4).
+            "exit" -> s.copy(status = "exited", state = AgentState.Exited, workingSince = 0L, exitCode = (ev["code"] as? JsonPrimitive)?.intOrNull ?: 0,
+                pendingAutocompact = "", autocompactSeq = s.autocompactSeq + 1)
             "meta" -> s.copy(
+                // The held pick applied: the command's own meta carries both the window and the context (a turn's own
+                // context reading carries the context alone), as the web's acPending clears (F25).
+                autocompactSeq = if (ev.containsKey("autocompact") && ev.containsKey("context")) s.autocompactSeq + 1 else s.autocompactSeq,
                 permissionMode = str("permissionMode") ?: s.permissionMode,
                 model = str("model") ?: s.model,
                 plan = if (ev.containsKey("plan")) plan(ev["plan"]) else s.plan,
                 // A PC came or went, or its changes landed on a branch.
                 pc = if (ev.containsKey("pc")) pcOf(ev["pc"]) else s.pc,
                 where = if (ev.containsKey("pc")) (pcOf(ev["pc"])?.where?.ifEmpty { null } ?: s.where) else s.where,
-            )
+            ).withPhase3(ev, whole = false)
             "init" -> s.copy(
                 sessionId = str("sessionId")?.takeIf { it.isNotEmpty() } ?: s.sessionId,
                 model = str("model")?.takeIf { it.isNotEmpty() } ?: s.model,
@@ -144,6 +207,8 @@ object ChatReducer {
             "recap" -> s.copy(recap = recap(ev["recap"]))
             // Claude's speak tool (capability "chat-voice"): said aloud by a screen in voice mode.
             "voice-say" -> voiceSay(s, ev)
+            // The project's scheduled messages changed (capability "chat-schedule-events"): the screen reloads them.
+            "schedule" -> s.copy(scheduleSeq = s.scheduleSeq + 1)
             else -> s
         }
     }

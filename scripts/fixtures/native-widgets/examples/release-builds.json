@@ -1,0 +1,59 @@
+{
+  "$comment": "Worked example 3 (4.2): release builds inline in the transcript, with downloads.",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Release builds",
+    "slot": "inline",
+    "sources": {"builds":{"kind":"file","path":"./builds.json"}},
+    "meta": "{{builds.version}}",
+    "view": {
+      "type": "stack",
+      "gap": 12,
+      "children": [
+        {
+          "type": "list",
+          "items": "builds.items",
+          "key": "name",
+          "title": "{{row.name}}",
+          "sub": "{{row.note}}",
+          "value": "{{row.ms|duration}}",
+          "dot": {"path":"row.status","map":{"passed":"ok","failed":"bad","running":"warn"}}
+        },
+        {
+          "type": "section",
+          "title": "Artefacts",
+          "meta": "{{builds.artefacts.length}}",
+          "children": [
+            {
+              "type": "list",
+              "items": "builds.artefacts",
+              "key": "path",
+              "dense": true,
+              "item": {
+                "type": "download",
+                "label": "{{row.name}}",
+                "from": {"path":"{{row.path}}"},
+                "name": "{{row.name}}",
+                "style": "row"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "data": {
+    "builds": {
+      "version": "1.31.0-dev.33",
+      "items": [
+        {"name":"android","status":"passed","note":"play and fdroid","ms":412000},
+        {"name":"web","status":"passed","note":"bundle 1.2 MB","ms":61000},
+        {"name":"pc","status":"running","note":"linking","ms":1840000}
+      ],
+      "artefacts": [
+        {"name":"crundi-1.31.0.apk","path":"dist/crundi-1.31.0.apk"},
+        {"name":"crundi-1.31.0.tar.gz","path":"dist/crundi-1.31.0.tar.gz"}
+      ]
+    }
+  }
+}

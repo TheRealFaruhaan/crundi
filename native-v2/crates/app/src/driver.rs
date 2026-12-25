@@ -12,6 +12,11 @@ use gpui::*;
 use serde_json::{json, Map, Value};
 use std::sync::atomic::Ordering;
 
+/// The gallery's two driver entries, set by main.rs when it opens the
+/// gallery (debug builds; the floor's binary has none).
+pub struct Gallery { pub show: fn(&str, &mut Window, &mut App) -> bool, pub state: fn(&App) -> Value }
+pub static GALLERY: std::sync::OnceLock<Gallery> = std::sync::OnceLock::new();
+
 pub fn handle(r: Request, stores: &Stores, window: &mut Window, cx: &mut App) {
     static KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if !KEYS.swap(true, Ordering::Relaxed) { give_keys(window); }
@@ -25,6 +30,70 @@ pub fn handle(r: Request, stores: &Stores, window: &mut Window, cx: &mut App) {
         other => json!({ "ok": false, "error": format!("unknown cmd {other}") }),
     };
     r.answer(answer);
+}
+
+/// The window a command is for (windows spec 3.10): `"window"` as the
+/// `windows` list names it ("main", or a panel window's id); without it the
+/// main one, never "the first". None: the main window is closed (Wayland's
+/// hide, F127) and none was named. Err: the one named is not there.
+pub fn window_for(r: &Request, cx: &App) -> Result<Option<AnyWindowHandle>, String> {
+    let want = r.str("window");
+    if want.is_empty() || want == "main" { return Ok(crundi_shell::main_window(cx)); }
+    cx.windows().into_iter().find(|w| window_name(w.window_id(), cx) == want).map(Some).ok_or_else(|| format!("no window \"{want}\""))
+}
+
+/// A window's name in the driver: "main", a panel window's
+/// "<project>/<key>", else its id.
+fn window_name(id: WindowId, cx: &App) -> String {
+    if crundi_shell::main_window(cx).is_some_and(|m| m.window_id() == id) { return "main".into(); }
+    match crundi_workbench::window::name_of(cx, id) { Some(p) => format!("{}/{}", p.project, p.key), None => id.as_u64().to_string() }
+}
+
+/// Every window of ours, the main one first (windows spec 3.10): its name,
+/// whether it is the main one, its project and panel (a panel window's;
+/// null for the main one), its title, bounds, whether it is active and
+/// visible, and how many frames it has drawn (`draws`: a still window's
+/// stands still).
+fn windows(window: &mut Window, cx: &mut App) -> Value {
+    let here = window.window_handle().window_id();
+    let toast_in = crundi_widgets::toast_window(cx);
+    let info = |w: &Window, name: String, main: bool, cx: &App| {
+        let b = w.bounds();
+        let (project, panel) = name.split_once('/').map_or((Value::Null, Value::Null), |(p, k)| (json!(p), json!(k)));
+        let toast = if toast_in == Some(w.window_handle().window_id()) { json!(crundi_widgets::toast_text(cx).to_string()) } else { json!("") };
+        json!({ "id": name, "main": main, "project": project, "panel": panel, "title": null, "maximized": w.is_maximized(),
+            "bounds": { "x": f32::from(b.origin.x) + x11_shift(w), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
+            "active": w.is_window_active(), "visible": w.is_visible(), "draws": w.crundi_frames(), "toast": toast })
+    };
+    // (This window is being updated: GPUI leaves it out of `cx.windows()`.)
+    let name = window_name(here, cx);
+    let main = name == "main";
+    let mut all = vec![info(window, name, main, cx)];
+    for h in cx.windows() {
+        if h.window_id() == here { continue; }
+        let name = window_name(h.window_id(), cx);
+        let main = name == "main";
+        if let Ok(v) = cx.update_window(h, |_, w, cx| info(w, name, main, cx)) { all.push(v); }
+    }
+    // A panel window's title, "<panel>, <project>", as the system was told it.
+    let pws = crundi_workbench::window::props(cx);
+    for v in all.iter_mut() {
+        if let Some(p) = pws["open"].as_array().and_then(|o| o.iter().find(|p| p["name"] == v["id"])) { v["title"] = p["title"].clone(); }
+    }
+    all.sort_by_key(|v| !v["main"].as_bool().unwrap_or(false));
+    Value::Array(all)
+}
+
+/// A window's x on the screen less its bounds' (the state's "window" and
+/// the windows list): on X11 gpui makes the window 2 px right of where it
+/// was asked (gpui-pre-linux x11/window.rs, create_window's
+/// `bounds.origin.x + 2`) and keeps the asked origin as its bounds while no
+/// window manager says otherwise, as under the tests' Xvfb. A capture at the
+/// asked x took 2 px of the bare screen at the left and lost 2 at the right;
+/// a pointer moved by the system landed 2 px short.
+fn x11_shift(window: &Window) -> f32 {
+    let x11 = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some();
+    if x11 && !window.is_maximized() && !window.is_fullscreen() { 2. } else { 0. }
 }
 
 /// With the window closed to hide it (Wayland, F127): the tray's state and picks.
@@ -55,12 +124,15 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     m.insert("project".into(), json!(p.open));
     m.insert("tab".into(), json!(stores.nav.read(cx).tab));
     m.insert("dialog".into(), crundi_widgets::ask_props(cx));
+    m.insert("notices".into(), crundi_shell::notices::props(cx));
     m.insert("toast".into(), json!(crundi_widgets::toast_text(cx).to_string()));
     m.insert("renders".into(), crundi_core::driver::renders());
+    if let Some(g) = GALLERY.get() { m.insert("gallery".into(), (g.state)(cx)); }
     // The window as the system has it: active (mapped, in front, with the
     // keys: on Wayland, the compositor's "activated"), its bounds.
     let b = window.bounds();
-    m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }));
+    m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x) + x11_shift(window), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }));
+    m.insert("windows".into(), windows(window, cx));
     for a in registry::list(cx) {
         // Merged one level deep: two areas each giving "areas": {<theirs>}
         // keep both (a plain extend let the last area's replace the others').
@@ -93,6 +165,8 @@ fn ui(r: &Request, stores: &Stores, window: &mut Window, cx: &mut App) -> Value 
         "dialog-answer" => { let v = r.args().get(1).cloned(); if !crundi_widgets::ask_answer(a(0) == "true", v, window, cx) { crundi_widgets::close_dialog(window, cx) } }
         "menu-pick" => { crundi_widgets::menu_pick(&a(0), window, cx); }
         "toasts-clear" => crundi_widgets::clear_toasts(window, cx),
+        // The updater's state as its status would bring it (the notices strip's pictures).
+        "notice-update" => crundi_shell::notices::set_update(cx, &serde_json::from_str(&a(0)).unwrap_or(Value::Null)),
         // The window's × (or the system's close), as a click on it.
         "window-close" => crundi_shell::close_window(window, cx),
         // Where a control is on screen, by its words or tip (a real click's target).
@@ -102,6 +176,8 @@ fn ui(r: &Request, stores: &Stores, window: &mut Window, cx: &mut App) -> Value 
         },
         // The top bar's minute tick held ("off") or let go ("on"), F122.
         "usage-clock" => stores.usage.update(cx, |u, cx| u.hold(a(0) == "off", cx)),
+        // The gallery's section (debug builds, CRUNDI_GALLERY: gallery.rs).
+        "gallery" => if !GALLERY.get().is_some_and(|g| (g.show)(&a(0), window, cx)) { return json!({ "ok": false, "error": format!("no gallery section {}", a(0)) }) },
         "toast" => { let k = match a(0).as_str() { "error" => crundi_widgets::Toast::Error, "success" => crundi_widgets::Toast::Success, _ => crundi_widgets::Toast::Info }; crundi_widgets::toast(window, cx, a(1), k); }
         _ => {
             let (area, short) = match name.split_once(':') { Some((a, n)) => (Some(a.to_string()), n.to_string()), None => (None, name.clone()) };
@@ -191,6 +267,8 @@ fn key(r: &Request, window: &mut Window, cx: &mut App) {
         "Escape" => Some("escape"), "Return" => Some("enter"), "Backspace" => Some("backspace"), "Tab" => Some("tab"),
         "Backtab" => Some("tab"), "Insert" => Some("insert"), "Up" => Some("up"), "Down" => Some("down"), "Left" => Some("left"),
         "Right" => Some("right"), "Home" => Some("home"), "End" => Some("end"), "Delete" => Some("delete"), "Space" => Some("space"),
+        // A row's menu from the keys (Shift+F10, the Menu key).
+        "F10" => Some("f10"), "Menu" => Some("menu"),
         _ => None,
     };
     // dispatch_keystroke, as the platform: the key bindings first, then the
@@ -237,6 +315,19 @@ fn give_keys(window: &Window) {
 #[cfg(not(target_os = "linux"))]
 fn give_keys(_: &Window) {}
 
+/// The window's top left on the root, as X has it.
+#[cfg(target_os = "linux")]
+fn x_place(id: u64) -> Option<(i64, i64)> {
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    use x11rb::connection::Connection as _;
+    let (c, n) = x11rb::connect(None).ok()?;
+    let root = c.setup().roots.get(n)?.root;
+    let t = c.translate_coordinates(id as u32, root, 0, 0).ok()?.reply().ok()?;
+    Some((t.dst_x.max(0) as i64, t.dst_y.max(0) as i64))
+}
+#[cfg(not(target_os = "linux"))]
+fn x_place(_: u64) -> Option<(i64, i64)> { None }
+
 /// The window as drawn: xwd of its X window, as a PNG (ImageMagick's
 /// convert; under Xvfb on the server). GPUI draws with wgpu: no snapshot of its own.
 pub fn snapshot(window: &mut Window, path: &str) -> Value {
@@ -247,9 +338,29 @@ pub fn snapshot(window: &mut Window, path: &str) -> Value {
         _ => return json!({ "ok": false, "error": "snapshots need X11 (Xvfb)" }),
     };
     let cmd = format!("xwd -silent -id {id} | convert xwd:- png:{path}");
-    match std::process::Command::new("sh").arg("-c").arg(&cmd).status() {
-        Ok(s) if s.success() => json!({ "ok": true, "path": path }),
-        Ok(s) => json!({ "ok": false, "error": format!("xwd/convert failed: {s}") }),
-        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+    let xwd = match std::process::Command::new("sh").arg("-c").arg(&cmd).stderr(std::process::Stdio::null()).status() {
+        Ok(s) if s.success() => return json!({ "ok": true, "path": path }),
+        Ok(s) => format!("xwd/convert failed: {s}"),
+        Err(e) => e.to_string(),
+    };
+    // Where xwd or ImageMagick is missing (the owner's PC): the whole
+    // virtual display grabbed by ffmpeg (no pointer drawn), cut to the
+    // window's place and size in device pixels, kept inside the display (a
+    // window reaching past its edge would make a sized grab fail).
+    let (b, k) = (window.bounds(), window.scale_factor());
+    let at = |v: Pixels| (f32::from(v) * k).round().max(0.) as i64;
+    // Where X has it (GPUI's origin was 2 px off it under Xvfb: a strip of
+    // the root at the left, and the window's right edge cut).
+    let (x, y) = x_place(id).unwrap_or((at(b.origin.x), at(b.origin.y)));
+    let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+    let grab = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-i"]).arg(&display)
+        .arg("-vf").arg(format!("crop=min(iw-{x}\\,{w}):min(ih-{y}\\,{h}):{x}:{y}", w = at(b.size.width), h = at(b.size.height)))
+        .args(["-frames:v", "1"]).arg(path)
+        .output();
+    match grab {
+        Ok(o) if o.status.success() => json!({ "ok": true, "path": path, "by": "ffmpeg" }),
+        Ok(o) => json!({ "ok": false, "error": format!("{xwd}; ffmpeg failed: {}: {}", o.status, String::from_utf8_lossy(&o.stderr).trim()) }),
+        Err(e) => json!({ "ok": false, "error": format!("{xwd}; no ffmpeg: {e}") }),
     }
 }

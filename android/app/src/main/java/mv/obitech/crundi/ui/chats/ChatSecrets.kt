@@ -1,5 +1,21 @@
 package mv.obitech.crundi.ui.chats
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.platform.testTag
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsPopover
+import mv.obitech.crundi.ui.ds.DsPopoverPanel
+import mv.obitech.crundi.ui.ds.DsRow2
+import mv.obitech.crundi.ui.ds.DsSegmented
+import mv.obitech.crundi.ui.ds.DsSheetRow
+import mv.obitech.crundi.ui.ds.DsSheetSeparator
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -8,9 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,11 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
@@ -40,15 +50,7 @@ import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.model.ChatSecretGrant
 import mv.obitech.crundi.api.model.Secret
 import mv.obitech.crundi.api.str
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.errorOrUnsupported
-import mv.obitech.crundi.ui.operations.CheckRow
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.api.errorOrUnsupported
 
 /**
  * Secrets pre-authorised for ONE chat, as the web's (app/vendor/crundi-chat-secrets.js):
@@ -63,8 +65,9 @@ object ChatSecretPreauth {
     const val CAPABILITY = "chat-secret-preauth"
     fun supported(capabilities: Set<String>): Boolean = CAPABILITY in capabilities
 
+    const val TITLE = "Secrets for this chat"
     const val HINT = "A pre-authorised secret lets this chat run commands with it without asking for the PIN or passphrase. Only to run: its value is never shown, and Claude reading a value still asks you every time. They are kept in the server's memory only, for this chat only."
-    const val ALLOW_HINT = "This chat may then run commands with this secret without asking, until then. Its value is never shown."
+    const val ALLOW_HINT = "It may then run commands with this secret without asking. The value is never shown."
 
     /** Grants the clock has not passed. */
     fun active(grants: List<ChatSecretGrant>, now: Long): List<ChatSecretGrant> = grants.filter { g -> g.expiresAt == null || (parse(g.expiresAt) ?: Long.MAX_VALUE) > now }
@@ -135,6 +138,8 @@ data class ChatSecretsForm(
     val busy: Boolean = false,
     /** A secret being revoked (or "*" for all). */
     val revoking: String? = null,
+    /** The form to pre-authorise more is open ("Pre-authorise a secret"). */
+    val adding: Boolean = false,
 )
 
 class ChatSecretsActions(
@@ -145,9 +150,76 @@ class ChatSecretsActions(
     val onRevoke: (ChatSecretGrant) -> Unit = {},
     val onRevokeAll: () -> Unit = {},
     val onClose: () -> Unit = {},
+    /** "Pre-authorise a secret": the form opens in the popover. */
+    val onAdd: () -> Unit = {},
+    val onCancelAdd: () -> Unit = {},
 )
 
-/** The dialog's body: what is pre-authorised now, then pre-authorise more. Stateless, for tests. */
+/**
+ * The popover's parts (3.7.3), stateless for tests: a row per secret
+ * pre-authorised now (key 13, the name, until when in mono --t3, Revoke x),
+ * then "Pre-authorise a secret", which opens today's form in the same
+ * popover: the secrets to tick, the PIN or passphrase box (and the
+ * fingerprint), "For how long" as a segmented control, Pre-authorise.
+ */
+@Composable
+internal fun ColumnScope.ChatSecretsBody(
+    f: ChatSecretsForm, now: Long, a: ChatSecretsActions,
+    savedPin: (String) -> Boolean = { false },
+    onFingerprint: (String) -> Unit = {},
+) {
+    val grants = ChatSecretPreauth.active(f.grants, now)
+    if (grants.isEmpty()) Text("Nothing is pre-authorised for this chat.", style = DsType.Desc, modifier = Modifier.padding(horizontal = DsDimens.S2, vertical = DsDimens.S1))
+    for (g in grants) DsRow2(
+        g.name.ifEmpty { "A secret" }, {}, Modifier.testTag("secret-grant-" + g.secretId),
+        sub = if (f.revoking == g.secretId || f.revoking == "*") "Revoking…" else ChatSecretPreauth.describe(g, now),
+        subMono = true, opens = false,
+        status = { DsIcon("key", size = DsDimens.IconRow, tint = DsColors.T2) },
+        action = { DsIconButton("x", "Revoke " + g.name.ifEmpty { "this secret" }, { a.onRevoke(g) }, row = true, enabled = f.revoking == null) },
+    )
+    if (!f.adding) {
+        f.error?.let { Text(it, style = DsType.Meta.copy(color = DsColors.Bad), modifier = Modifier.padding(horizontal = DsDimens.S2, vertical = DsDimens.S1)) }
+        Row(Modifier.fillMaxWidth().padding(DsDimens.S2), horizontalArrangement = Arrangement.Start) {
+            DsButton("Pre-authorise a secret", a.onAdd, small = true, icon = "plus", modifier = Modifier.testTag("secrets-add"))
+        }
+        return
+    }
+    DsSheetSeparator()
+    val list = f.secrets
+    // The secrets scroll in a room of their own, so the buttons under them stay in reach, even in a bubble's short window.
+    Column(Modifier.heightIn(max = DsDimens.SecretsListMaxH).verticalScroll(rememberScrollState())) {
+        when {
+            list == null -> Text("Loading the secrets…", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
+            list.isEmpty() -> Text("There are no secrets yet. Add them under Secrets.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
+            else -> for (s in list) {
+                DsSheetRow(null, s.name, { a.onToggle(s.id) }, ticked = s.id in f.chosen, monoTitle = true, padH = DsDimens.S2)
+                if (s.id in f.chosen) Row(
+                    Modifier.fillMaxWidth().padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S1),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+                ) {
+                    PinBox(f.pins[s.id].orEmpty(), { a.onPin(s.id, it) }, Modifier.weight(1f), bad = f.bad == s.id, lock = s.lock)
+                    if (mv.obitech.crundi.PinButtons.fingerprint(savedPin(s.id), f.pins[s.id].orEmpty())) DsIconButton("fingerprint", "Use your fingerprint", { onFingerprint(s.id) }, Modifier.testTag("pin-fingerprint"), enabled = !f.busy)
+                }
+            }
+        }
+    }
+    Text("For how long", style = DsType.Meta.copy(color = DsColors.T2), modifier = Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S2, bottom = DsDimens.S1))
+    val presets = ChatSecretGrant.PRESETS
+    // The last one short, as the web's: whole it is cut on a phone.
+    DsSegmented(presets.map { (key, words) -> if (key == "chat") "Until it ends" else words.replace(" minutes", " min") }, presets.indexOfFirst { it.first == f.duration }.coerceAtLeast(0), { a.onDuration(presets[it].first) }, Modifier.padding(horizontal = DsDimens.S2))
+    f.error?.let { Text(it, style = DsType.Meta.copy(color = DsColors.Bad), modifier = Modifier.padding(start = DsDimens.S2, end = DsDimens.S2, top = DsDimens.S2)) }
+    Row(Modifier.fillMaxWidth().padding(DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2, Alignment.End)) {
+        DsButton("Cancel", a.onCancelAdd, small = true, variant = DsButtonVariant.Ghost)
+        DsButton("Pre-authorise", { if (!f.busy) a.onGrant() }, small = true, variant = DsButtonVariant.Primary, busy = f.busy, modifier = Modifier.testTag("secrets-grant"))
+    }
+}
+
+/** "Revoke all", the head action when more than one is pre-authorised. */
+@Composable
+private fun RevokeAll(f: ChatSecretsForm, now: Long, a: ChatSecretsActions): (@Composable () -> Unit)? =
+    if (ChatSecretPreauth.active(f.grants, now).size > 1) ({ DsButton("Revoke all", a.onRevokeAll, small = true, variant = DsButtonVariant.Ghost, enabled = f.revoking == null) }) else null
+
+/** The popover as it stands, not floating: for previews and screenshots. */
 @Composable
 fun ChatSecretsCard(
     f: ChatSecretsForm, now: Long, a: ChatSecretsActions, modifier: Modifier = Modifier,
@@ -155,62 +227,33 @@ fun ChatSecretsCard(
     savedPin: (String) -> Boolean = { false },
     onFingerprint: (String) -> Unit = {},
 ) {
-    val grants = ChatSecretPreauth.active(f.grants, now)
-    DialogCard(
-        "Secrets for this chat", modifier, message = ChatSecretPreauth.HINT,
-        confirm = if (f.busy) "Checking…" else "Pre-authorise", onConfirm = { if (!f.busy) a.onGrant() },
-        dismiss = "Close", onDismiss = a.onClose,
-    ) {
-        // The list scrolls in whatever room is left, so the buttons below are
-        // always on screen, even in a bubble's short window.
-        Column(Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Section("Pre-authorised now")
-            if (grants.isEmpty()) Text("Nothing is pre-authorised for this chat.", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
-            for (g in grants) Row(
-                Modifier.fillMaxWidth().background(CrundiColors.BgPrimary, Dimens.ShapeSm).border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm).padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(g.name.ifEmpty { "A secret" }, style = CrundiType.Code.copy(fontSize = 13.sp, color = CrundiColors.TextPrimary))
-                    Text(ChatSecretPreauth.describe(g, now), style = CrundiType.Meta)
-                }
-                CrundiButton(if (f.revoking == g.secretId) "Revoking…" else "Revoke", { a.onRevoke(g) }, enabled = f.revoking == null)
-            }
-            if (grants.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                CrundiButton(if (f.revoking == "*") "Revoking…" else "Revoke all", a.onRevokeAll, kind = ButtonKind.Danger, enabled = f.revoking == null)
-            }
-            Section("Pre-authorise")
-            val list = f.secrets
-            when {
-                list == null -> Text("Loading the secrets…", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
-                list.isEmpty() -> Text("There are no secrets yet. Add them under Secrets.", style = CrundiType.Small.copy(color = CrundiColors.TextMuted))
-                else -> for (s in list) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CheckRow(s.name, s.id in f.chosen, Modifier.weight(1f)) { a.onToggle(s.id) }
-                    if (s.id in f.chosen) {
-                        if (mv.obitech.crundi.PinButtons.fingerprint(savedPin(s.id), f.pins[s.id].orEmpty())) mv.obitech.crundi.ui.operations.FingerprintButton({ onFingerprint(s.id) }, enabled = !f.busy)
-                        PinBox(f.pins[s.id].orEmpty(), { a.onPin(s.id, it) }, bad = f.bad == s.id, label = "PIN for ${s.name}", lock = s.lock)
-                    }
-                }
-            }
-            Text("For how long", style = CrundiType.Meta)
-            mv.obitech.crundi.ui.planning.ChipRow(ChatSecretGrant.PRESETS, f.duration) { a.onDuration(it) }
-            f.error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
+    DsTheme {
+        DsPopoverPanel(ChatSecretPreauth.TITLE, modifier, note = ChatSecretPreauth.HINT, headAction = RevokeAll(f, now, a)) {
+            ChatSecretsBody(f, now, a, savedPin, onFingerprint)
+        }
+    }
+}
+
+/** The popover where it opens: by the key button, a sheet on a phone. */
+@Composable
+fun ChatSecretsPopover(
+    f: ChatSecretsForm, now: Long, a: ChatSecretsActions,
+    savedPin: (String) -> Boolean = { false },
+    onFingerprint: (String) -> Unit = {},
+) {
+    DsTheme {
+        DsPopover(true, a.onClose, ChatSecretPreauth.TITLE, Modifier.testTag("chat-secrets"), note = ChatSecretPreauth.HINT, headAction = RevokeAll(f, now, a)) {
+            ChatSecretsBody(f, now, a, savedPin, onFingerprint)
         }
     }
 }
 
 @Composable
-private fun Section(text: String) {
-    Text(text.uppercase(), style = CrundiType.Meta.copy(fontWeight = FontWeight.SemiBold, color = CrundiColors.TextSecondary, letterSpacing = 0.5.sp), modifier = Modifier.padding(top = 4.dp))
-}
-
-@Composable
-internal fun PinBox(value: String, onValue: (String) -> Unit, bad: Boolean = false, label: String = "PIN", lock: String = "pin") {
-    val pass = mv.obitech.crundi.ui.operations.SecretLocks.passphrase(lock)
-    Column(Modifier.width(if (pass) 150.dp else 118.dp)) {
-        // A 6-digit PIN as always, or a passphrase ('secret-passphrase').
-        mv.obitech.crundi.ui.operations.LockField(value, onValue, lock)
-        if (bad) Text(mv.obitech.crundi.ui.operations.SecretLocks.wrongText(lock), style = CrundiType.Meta.copy(color = CrundiColors.Red))
+internal fun PinBox(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier, bad: Boolean = false, lock: String = "pin") {
+    Column(modifier) {
+        // A 6-digit PIN as always, or a passphrase ('secret-passphrase'), as wide as its secret's row.
+        mv.obitech.crundi.ui.operations.LockField(value, onValue, lock, Modifier.fillMaxWidth(), error = if (bad) mv.obitech.crundi.ui.operations.SecretLocks.wrongText(lock) else null)
+        if (bad) Text(mv.obitech.crundi.ui.operations.SecretLocks.wrongText(lock), style = DsType.Meta.copy(color = DsColors.Bad))
     }
 }
 
@@ -234,27 +277,28 @@ private fun chatSecretEvents(api: CrundiClient, chatId: String): Flow<List<ChatS
 @Composable
 fun ChatSecretsRoute(api: CrundiClient, chatId: String, grants: List<ChatSecretGrant>, onClose: () -> Unit) {
     var f by remember(chatId) { mutableStateOf(ChatSecretsForm(grants = grants)) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // The times shown ("42 min left") are worked out when it opens: nothing ticks while it is open (2.8).
+    val now = remember(chatId) { System.currentTimeMillis() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(grants) { f = f.copy(grants = grants) }
     LaunchedEffect(chatId) {
         f = try { f.copy(secrets = api.secrets.list().secrets) } catch (e: Exception) { f.copy(secrets = emptyList(), error = errorOrUnsupported(e)) }
     }
-    // The times shown ("12 min left") move on while it is open.
-    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     fun close() { f = f.copy(pins = emptyMap()); onClose() }
     val keeper = mv.obitech.crundi.LocalPinKeeper.current
     val serverKey = remember(api) { mv.obitech.crundi.SavedPins.serverKey(api.transport.baseUrl) }
     val shell by mv.obitech.crundi.ui.shell.LocalAppServices.current.shell.state.collectAsStateWithLifecycle()
     // Old locks just accepted, offered one at a time ('secret-upgrade'). Memory only.
     var upgrades by remember(chatId) { mutableStateOf<List<mv.obitech.crundi.ui.operations.PendingUpgrade>>(emptyList()) }
-    ChatSecretsCard(f, now, savedPin = { keeper.saved(serverKey, it) }, onFingerprint = { id ->
+    ChatSecretsPopover(f, now, savedPin = { keeper.saved(serverKey, it) }, onFingerprint = { id ->
         val name = f.secrets?.firstOrNull { it.id == id }?.name.orEmpty()
         keeper.unlock(serverKey, id, name, onPin = { pin -> f = ChatSecretPreauth.filledIn(f, id, pin) }, onFail = { why -> if (why != null) f = f.copy(error = why) })
     }, a = ChatSecretsActions(
         onToggle = { f = ChatSecretPreauth.toggle(f, it) },
         onPin = { id, v -> f = ChatSecretPreauth.pin(f, id, v) },
         onDuration = { f = f.copy(duration = it) },
+        onAdd = { f = f.copy(adding = true, error = null) },
+        onCancelAdd = { f = f.copy(adding = false, chosen = emptyList(), pins = emptyMap(), filled = emptySet(), error = null, bad = null) },
         onGrant = grant@{
             ChatSecretPreauth.problem(f)?.let { (msg, bad) -> f = f.copy(error = msg, bad = bad); return@grant }
             val pins = f.chosen.associateWith { f.pins[it].orEmpty() }
@@ -263,7 +307,7 @@ fun ChatSecretsRoute(api: CrundiClient, chatId: String, grants: List<ChatSecretG
                 f = try {
                     val g = api.secrets.grantChat(chatId, pins, f.duration)
                     if (mv.obitech.crundi.ui.operations.SecretLocks.CAP_UPGRADE in shell.capabilities) upgrades = upgrades + ChatSecretPreauth.upgrades(f, pins)
-                    f.copy(grants = g, chosen = emptyList(), pins = emptyMap(), filled = emptySet(), busy = false)
+                    f.copy(grants = g, chosen = emptyList(), pins = emptyMap(), filled = emptySet(), busy = false, adding = false)
                 } catch (e: Exception) {
                     val bad = (e as? mv.obitech.crundi.api.ApiException)?.body?.str("secretId")
                     val who = f.secrets?.firstOrNull { it.id == bad }?.name

@@ -1,0 +1,7331 @@
+{
+ "note": "Written by make-runs.mjs: the branched example run (scripts/factory-fixtures.mjs) as the web view reads it.",
+ "running": {
+  "events": [
+   {
+    "type": "start",
+    "v": 2,
+    "id": "run_mxx214ho084701",
+    "project": "p",
+    "factory": {
+     "id": "branched",
+     "name": "Branched",
+     "description": "",
+     "version": 0,
+     "createdAt": "",
+     "updatedAt": "",
+     "settings": {
+      "managerMode": "normal",
+      "mergeMode": "ask",
+      "setupCommand": "",
+      "autoRecover": false,
+      "teamMode": "ask",
+      "presets": [
+       "git-read",
+       "tests"
+      ],
+      "rules": [],
+      "managerRules": true,
+      "crTemplate": [
+       {
+        "id": "goal",
+        "label": "Goal",
+        "hint": "Why this change, and what it should achieve. One or two sentences.",
+        "required": true,
+        "list": false
+       },
+       {
+        "id": "current",
+        "label": "Current situation",
+        "hint": "What exists or happens today, and what is wrong or missing. For a new project: what there is to start from.",
+        "required": false,
+        "list": false
+       },
+       {
+        "id": "expected",
+        "label": "Expected result",
+        "hint": "What it should do when finished: behaviour, screens, data, APIs. Concrete examples help.",
+        "required": true,
+        "list": false
+       },
+       {
+        "id": "done",
+        "label": "Done when",
+        "hint": "One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass.",
+        "required": true,
+        "list": true
+       },
+       {
+        "id": "scope",
+        "label": "Out of scope",
+        "hint": "What not to do or touch, one per line.",
+        "required": false,
+        "list": true
+       },
+       {
+        "id": "notes",
+        "label": "Constraints and references",
+        "hint": "Tech to use or avoid, conventions, links, anything the team should know.",
+        "required": false,
+        "list": false
+       }
+      ],
+      "limits": {
+       "pauseAt5h": 100,
+       "pauseAtWeek": 100,
+       "maxParallel": 0,
+       "oneAtATimeAbove": 0,
+       "paceOnly": false,
+       "paceCeiling": 100,
+       "paceResumeBehind": 0
+      },
+      "tickMinutes": 0,
+      "workerOfflineMinutes": 30,
+      "secrets": [],
+      "gatekeeper": {
+       "enabled": false,
+       "model": "haiku"
+      },
+      "caps": {
+       "maxHandoffs": 200,
+       "maxMinutes": 480,
+       "tokenBudget": 0
+      }
+     },
+     "roster": [
+      {
+       "id": "manager",
+       "name": "Director",
+       "persona": "Runs it.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "lead",
+       "name": "Mobile lead",
+       "persona": "Runs mobile.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": "",
+       "role": "manager",
+       "department": "Mobile"
+      },
+      {
+       "id": "api",
+       "name": "API agent",
+       "persona": "API.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "data",
+       "name": "Data agent",
+       "persona": "Data.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "sync",
+       "name": "Sync agent",
+       "persona": "Sync.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "uia",
+       "name": "UI agent",
+       "persona": "UI.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "uir",
+       "name": "UI reviewer",
+       "persona": "Reviews UI.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "wa",
+       "name": "Web agent",
+       "persona": "Web.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "wr",
+       "name": "Web reviewer",
+       "persona": "Reviews web.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      }
+     ],
+     "nodes": [
+      {
+       "id": "start",
+       "type": "start",
+       "label": "",
+       "position": {
+        "x": 848,
+        "y": -112
+       }
+      },
+      {
+       "id": "dir",
+       "type": "manager",
+       "label": "Director",
+       "position": {
+        "x": 848,
+        "y": 0
+       },
+       "branches": [
+        {
+         "id": "mobile",
+         "name": "Mobile"
+        },
+        {
+         "id": "web",
+         "name": "Web"
+        }
+       ],
+       "runsOn": ""
+      },
+      {
+       "id": "end",
+       "type": "end",
+       "label": "",
+       "position": {
+        "x": 600,
+        "y": 0
+       }
+      },
+      {
+       "id": "lead",
+       "type": "manager",
+       "label": "Mobile lead",
+       "position": {
+        "x": 397,
+        "y": 188
+       },
+       "employeeId": "lead",
+       "branches": [
+        {
+         "id": "backend",
+         "name": "Backend"
+        },
+        {
+         "id": "ui",
+         "name": "UI"
+        }
+       ],
+       "runsOn": ""
+      },
+      {
+       "id": "dParts",
+       "type": "decision",
+       "label": "Which parts?",
+       "position": {
+        "x": 273,
+        "y": 300
+       },
+       "decision": {
+        "kind": "many",
+        "question": "Which parts are needed?",
+        "options": [
+         {
+          "id": "api",
+          "label": "API"
+         },
+         {
+          "id": "data",
+          "label": "Data"
+         },
+         {
+          "id": "sync",
+          "label": "Sync"
+         }
+        ],
+        "answeredBy": null,
+        "review": false
+       }
+      },
+      {
+       "id": "api",
+       "type": "employee",
+       "label": "API agent",
+       "position": {
+        "x": 521,
+        "y": 412
+       },
+       "employeeId": "api",
+       "runsOn": ""
+      },
+      {
+       "id": "data",
+       "type": "employee",
+       "label": "Data agent",
+       "position": {
+        "x": 273,
+        "y": 412
+       },
+       "employeeId": "data",
+       "runsOn": ""
+      },
+      {
+       "id": "sync",
+       "type": "employee",
+       "label": "Sync agent",
+       "position": {
+        "x": 25,
+        "y": 412
+       },
+       "employeeId": "sync",
+       "runsOn": ""
+      },
+      {
+       "id": "jParts",
+       "type": "join",
+       "label": "Parts done",
+       "position": {
+        "x": 300,
+        "y": 524
+       },
+       "join": {
+        "forkId": "dParts"
+       }
+      },
+      {
+       "id": "uia",
+       "type": "employee",
+       "label": "UI agent",
+       "position": {
+        "x": 769,
+        "y": 300
+       },
+       "employeeId": "uia",
+       "runsOn": ""
+      },
+      {
+       "id": "uir",
+       "type": "employee",
+       "label": "UI reviewer",
+       "position": {
+        "x": 769,
+        "y": 412
+       },
+       "employeeId": "uir",
+       "runsOn": ""
+      },
+      {
+       "id": "wa",
+       "type": "employee",
+       "label": "Web agent",
+       "position": {
+        "x": 1169,
+        "y": 128
+       },
+       "employeeId": "wa",
+       "runsOn": ""
+      },
+      {
+       "id": "wr",
+       "type": "employee",
+       "label": "Web reviewer",
+       "position": {
+        "x": 1169,
+        "y": 240
+       },
+       "employeeId": "wr",
+       "runsOn": ""
+      },
+      {
+       "id": "dOk",
+       "type": "decision",
+       "label": "Approved?",
+       "position": {
+        "x": 1180,
+        "y": 352
+       },
+       "decision": {
+        "kind": "yesno",
+        "question": "Is the web work approved?",
+        "options": [],
+        "answeredBy": null,
+        "review": false
+       }
+      }
+     ],
+     "edges": [
+      {
+       "id": "e1",
+       "kind": "flow",
+       "source": "start",
+       "sourceHandle": "out",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eFin",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "finish",
+       "target": "end",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eMobile",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "mobile",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWeb",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "web",
+       "target": "wa",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eLeadFin",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "finish",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eBackend",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "backend",
+       "target": "dParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eApi",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "api",
+       "target": "api",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eData",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "data",
+       "target": "data",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eSync",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "sync",
+       "target": "sync",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eNone",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "none",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eApiJ",
+       "kind": "flow",
+       "source": "api",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eDataJ",
+       "kind": "flow",
+       "source": "data",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eSyncJ",
+       "kind": "flow",
+       "source": "sync",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eBackendBack",
+       "kind": "flow",
+       "source": "jParts",
+       "sourceHandle": "out",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUi",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "ui",
+       "target": "uia",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUiRev",
+       "kind": "flow",
+       "source": "uia",
+       "sourceHandle": "out",
+       "target": "uir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUiBack",
+       "kind": "flow",
+       "source": "uir",
+       "sourceHandle": "out",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebRev",
+       "kind": "flow",
+       "source": "wa",
+       "sourceHandle": "out",
+       "target": "wr",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebOk",
+       "kind": "flow",
+       "source": "wr",
+       "sourceHandle": "out",
+       "target": "dOk",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebNo",
+       "kind": "flow",
+       "source": "dOk",
+       "sourceHandle": "no",
+       "target": "wa",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 2
+      },
+      {
+       "id": "eWebBack",
+       "kind": "flow",
+       "source": "dOk",
+       "sourceHandle": "yes",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      }
+     ]
+    },
+    "task": "Ship the product",
+    "cr": null,
+    "trigger": null,
+    "factoryId": "branched",
+    "factoryVersion": 0,
+    "mergeMode": "",
+    "wt": {
+     "repo": "/tmp/flow-canvas-dRE8uv/projects/p",
+     "root": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701",
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/main",
+     "branch": "factory/branched-084701",
+     "parentBranch": "dev",
+     "baseCommit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+     "dirty": false
+    },
+    "skillExcludes": [],
+    "missingSkills": [],
+    "rules": [
+     {
+      "rule": "Bash(git status:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git diff:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git log:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git show:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git branch --show-current:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run lint:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npx tsc:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(pytest:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(python -m pytest:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(cargo test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(cargo build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(go test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(go build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make lint:*)",
+      "who": "*"
+     }
+    ],
+    "at": "2026-12-21T09:10:22.769Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "manager",
+    "chatId": "c1",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.782Z"
+   },
+   {
+    "type": "begin",
+    "at": "2026-12-21T09:10:22.785Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e1",
+    "at": "2026-12-21T09:10:22.799Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t0",
+    "payload": {
+     "summary": "Two tracks",
+     "send": [
+      {
+       "branch": "Mobile",
+       "message": "Build the app"
+      },
+      {
+       "branch": "Web",
+       "message": "Build the site"
+      }
+     ]
+    },
+    "treeHash": "08585692ce06452da6f82ae66b90d98b55536fca",
+    "by": "manager",
+    "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+    "sessionUuid": "uuid-c1",
+    "at": "2026-12-21T09:10:22.834Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e2",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/mobile-w3",
+     "branch": "factory/branched-084701--w3"
+    },
+    "at": "2026-12-21T09:10:22.883Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "lead",
+    "chatId": "c2",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.886Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e3",
+    "at": "2026-12-21T09:10:22.894Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e4",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/web-w6",
+     "branch": "factory/branched-084701--w6"
+    },
+    "at": "2026-12-21T09:10:22.940Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "wa",
+    "chatId": "c3",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.946Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e5",
+    "at": "2026-12-21T09:10:22.956Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t4",
+    "payload": {
+     "summary": "Split",
+     "send": [
+      {
+       "branch": "Backend",
+       "message": "API and data"
+      },
+      {
+       "branch": "UI",
+       "message": "Screens"
+      }
+     ],
+     "answers": {
+      "dParts": [
+       "api",
+       "data"
+      ]
+     }
+    },
+    "treeHash": "08585692ce06452da6f82ae66b90d98b55536fca",
+    "by": "lead",
+    "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+    "sessionUuid": "uuid-c2",
+    "at": "2026-12-21T09:10:22.991Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e6",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/backend-w10",
+     "branch": "factory/branched-084701--w10"
+    },
+    "at": "2026-12-21T09:10:23.035Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e7",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/api-w14",
+     "branch": "factory/branched-084701--w14"
+    },
+    "at": "2026-12-21T09:10:23.080Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e8",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/data-w16",
+     "branch": "factory/branched-084701--w16"
+    },
+    "at": "2026-12-21T09:10:23.134Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "api",
+    "chatId": "c4",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.138Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e9",
+    "at": "2026-12-21T09:10:23.149Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "data",
+    "chatId": "c5",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.151Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e10",
+    "at": "2026-12-21T09:10:23.161Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e11",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/ui-w18",
+     "branch": "factory/branched-084701--w18"
+    },
+    "at": "2026-12-21T09:10:23.217Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "uia",
+    "chatId": "c6",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.220Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e12",
+    "at": "2026-12-21T09:10:23.230Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t15",
+    "payload": {
+     "summary": "api done"
+    },
+    "treeHash": "60fe271e601bd7558e91f59e9d13c6a2a11f6d4b",
+    "by": "api",
+    "commit": "da261325e147e15272810431bd3c3f6d04b929c4",
+    "sessionUuid": "uuid-c4",
+    "at": "2026-12-21T09:10:23.283Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t17",
+    "payload": {
+     "summary": "data done"
+    },
+    "treeHash": "ce30893994f88a54ba82a674dc4704a00635a92d",
+    "by": "data",
+    "commit": "4d87c084c6d4cd6fba115ac097fc95cbcf83fefe",
+    "sessionUuid": "uuid-c5",
+    "at": "2026-12-21T09:10:23.343Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e13",
+    "result": {
+     "merged": [
+      "w14",
+      "w16"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:23.550Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e14",
+    "result": {
+     "merged": [
+      "w10"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:23.670Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e15",
+    "at": "2026-12-21T09:10:23.693Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t4",
+    "payload": {
+     "summary": "Backend again",
+     "send": [
+      {
+       "branch": "Backend",
+       "message": "Now sync"
+      }
+     ],
+     "answers": {
+      "dParts": [
+       "sync"
+      ]
+     }
+    },
+    "treeHash": "48d2a7c5bb56c6b85e4558c6193873ebfc30a98b",
+    "by": "lead",
+    "commit": "ef77c13cae7c871bd67efda70e7b3cb1b19c82d8",
+    "sessionUuid": "uuid-c2",
+    "at": "2026-12-21T09:10:23.741Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e16",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/backend-w28",
+     "branch": "factory/branched-084701--w28"
+    },
+    "at": "2026-12-21T09:10:23.793Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "sync",
+    "chatId": "c7",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.796Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e17",
+    "at": "2026-12-21T09:10:23.805Z"
+   }
+  ],
+  "run": {
+   "id": "run_mxx214ho084701",
+   "project": "p",
+   "factoryId": "branched",
+   "factoryName": "Branched",
+   "factoryVersion": 0,
+   "task": "Ship the product",
+   "trigger": null,
+   "cr": null,
+   "status": "running",
+   "waitingOn": "",
+   "paused": null,
+   "capHit": null,
+   "crash": null,
+   "createdAt": "2026-12-21T09:10:22.769Z",
+   "updatedAt": "2026-12-21T09:10:23.805Z",
+   "handoffs": 5,
+   "worktree": "/tmp/run/worktrees/p/run_mxx214ho084701/main",
+   "root": "/tmp/run/worktrees/p/run_mxx214ho084701",
+   "repo": "/tmp/run/projects/p",
+   "branch": "factory/branched-084701",
+   "parentBranch": "dev",
+   "baseCommit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+   "policy": "",
+   "dirtyAtStart": false,
+   "managerChatId": "c1",
+   "branches": [
+    {
+     "nodeId": "dir",
+     "rosterId": "manager",
+     "name": "Director",
+     "status": "idle",
+     "unread": 0,
+     "list": [
+      {
+       "id": "mobile",
+       "name": "Mobile",
+       "out": true,
+       "round": 1
+      },
+      {
+       "id": "web",
+       "name": "Web",
+       "out": true,
+       "round": 1
+      }
+     ]
+    },
+    {
+     "nodeId": "lead",
+     "rosterId": "lead",
+     "name": "Mobile lead",
+     "status": "idle",
+     "unread": 0,
+     "list": [
+      {
+       "id": "backend",
+       "name": "Backend",
+       "out": true,
+       "round": 2
+      },
+      {
+       "id": "ui",
+       "name": "UI",
+       "out": true,
+       "round": 1
+      }
+     ]
+    }
+   ],
+   "tokens": [
+    {
+     "id": "t0",
+     "nodeId": "dir",
+     "label": "Director",
+     "status": "idle",
+     "employeeId": "manager",
+     "employee": "Director",
+     "ws": "main"
+    },
+    {
+     "id": "t4",
+     "nodeId": "lead",
+     "label": "Mobile lead",
+     "status": "idle",
+     "employeeId": "lead",
+     "employee": "Mobile lead",
+     "ws": "w3",
+     "branch": {
+      "home": "dir",
+      "id": "mobile",
+      "round": 1
+     }
+    },
+    {
+     "id": "t7",
+     "nodeId": "wa",
+     "label": "Web agent",
+     "status": "work",
+     "employeeId": "wa",
+     "employee": "Web agent",
+     "ws": "w6",
+     "branch": {
+      "home": "dir",
+      "id": "web",
+      "round": 1
+     }
+    },
+    {
+     "id": "t19",
+     "nodeId": "uia",
+     "label": "UI agent",
+     "status": "work",
+     "employeeId": "uia",
+     "employee": "UI agent",
+     "ws": "w18",
+     "branch": {
+      "home": "lead",
+      "id": "ui",
+      "round": 1
+     }
+    },
+    {
+     "id": "t32",
+     "nodeId": "sync",
+     "label": "Sync agent",
+     "status": "work",
+     "employeeId": "sync",
+     "employee": "Sync agent",
+     "ws": "w28",
+     "branch": {
+      "home": "lead",
+      "id": "backend",
+      "round": 2
+     }
+    }
+   ],
+   "employees": {
+    "manager": {
+     "chatId": "c1",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Director"
+    },
+    "lead": {
+     "chatId": "c2",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Mobile lead"
+    },
+    "api": {
+     "chatId": "c4",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "API agent"
+    },
+    "data": {
+     "chatId": "c5",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Data agent"
+    },
+    "sync": {
+     "chatId": "c7",
+     "busy": "t32",
+     "queued": 0,
+     "retired": false,
+     "name": "Sync agent"
+    },
+    "uia": {
+     "chatId": "c6",
+     "busy": "t19",
+     "queued": 0,
+     "retired": false,
+     "name": "UI agent"
+    },
+    "uir": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "UI reviewer"
+    },
+    "wa": {
+     "chatId": "c3",
+     "busy": "t7",
+     "queued": 0,
+     "retired": false,
+     "name": "Web agent"
+    },
+    "wr": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Web reviewer"
+    }
+   },
+   "liveSessions": 7,
+   "onPcs": [],
+   "pcsAway": [],
+   "usage": {
+    "costUsd": 0,
+    "turns": 0,
+    "chats": 0,
+    "byEmployee": {},
+    "activeMs": 1078
+   },
+   "limits": {
+    "pauseAt5h": 100,
+    "pauseAtWeek": 100,
+    "maxParallel": 0,
+    "oneAtATimeAbove": 0,
+    "paceOnly": false,
+    "paceCeiling": 100,
+    "paceResumeBehind": 0
+   },
+   "loops": [
+    {
+     "edgeId": "eWebNo",
+     "from": "Approved?",
+     "to": "Web agent",
+     "maxRounds": 2,
+     "used": 0,
+     "reopened": 0
+    }
+   ],
+   "caps": {
+    "maxMinutes": 480,
+    "usedMinutes": 0,
+    "maxHandoffs": 200,
+    "handoffs": 5
+   },
+   "waitingForSeat": [],
+   "findings": [],
+   "asks": [],
+   "managerMode": "normal",
+   "teamMode": "ask",
+   "gatekeeper": false,
+   "secrets": [],
+   "permissions": [],
+   "rules": [
+    {
+     "rule": "Bash(git status:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git diff:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git log:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git show:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git branch --show-current:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run lint:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npx tsc:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(pytest:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(python -m pytest:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(cargo test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(cargo build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(go test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(go build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make lint:*)",
+     "who": "*"
+    }
+   ],
+   "outcome": null,
+   "setup": null,
+   "missingSkills": [],
+   "timeLeftMs": 28798921,
+   "autoRecover": false,
+   "error": "",
+   "view": {
+    "line": "Mobile and Web out",
+    "lineTone": "",
+    "figures": {
+     "elapsedMs": 1079,
+     "maxMinutes": 480,
+     "handoffs": 5,
+     "maxHandoffs": 200,
+     "costUsd": 0,
+     "since": 1797844222785
+    },
+    "tree": [
+     {
+      "id": "dir",
+      "parent": "",
+      "level": 0,
+      "kind": "director",
+      "icon": "crown",
+      "name": "Director",
+      "k": "",
+      "sub": "Waiting for Mobile, Web",
+      "subTone": "",
+      "state": {
+       "dot": "idle",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c1",
+       "nodeId": "dir"
+      }
+     },
+     {
+      "id": "dept:lead",
+      "parent": "dir",
+      "level": 1,
+      "kind": "department",
+      "icon": "crown",
+      "name": "Mobile",
+      "k": "",
+      "sub": "2 of 2 out",
+      "subTone": "",
+      "state": {
+       "dot": "live",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "nodeId": "lead"
+      }
+     },
+     {
+      "id": "mgr:lead",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "manager",
+      "icon": "crown",
+      "name": "Mobile lead",
+      "k": "manager",
+      "sub": "Waiting for its branches",
+      "subTone": "",
+      "state": {
+       "dot": "idle",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c2",
+       "nodeId": "lead"
+      }
+     },
+     {
+      "id": "branch:lead/backend",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Backend",
+      "k": "round 2",
+      "sub": "Sync agent, working",
+      "subTone": "",
+      "state": {
+       "dot": "live",
+       "since": 1797844223741,
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c7",
+       "nodeId": "sync"
+      }
+     },
+     {
+      "id": "branch:lead/ui",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "UI",
+      "k": "round 1",
+      "sub": "UI agent, working",
+      "subTone": "",
+      "state": {
+       "dot": "live",
+       "since": 1797844222991,
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c6",
+       "nodeId": "uia"
+      }
+     },
+     {
+      "id": "branch:dir/web",
+      "parent": "dir",
+      "level": 1,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Web",
+      "k": "round 1",
+      "sub": "Web agent, working",
+      "subTone": "",
+      "state": {
+       "dot": "live",
+       "since": 1797844222834,
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c3",
+       "nodeId": "wa"
+      }
+     }
+    ],
+    "out": [
+     {
+      "home": "dir",
+      "branch": "mobile",
+      "name": "Mobile",
+      "dept": "",
+      "round": 1,
+      "of": 0,
+      "step": "Mobile",
+      "words": "2 of 2 out",
+      "tone": "",
+      "since": 1797844223741
+     },
+     {
+      "home": "dir",
+      "branch": "web",
+      "name": "Web",
+      "dept": "",
+      "round": 1,
+      "of": 0,
+      "step": "Web agent",
+      "words": "Web agent, working",
+      "tone": "",
+      "since": 1797844222834
+     },
+     {
+      "home": "lead",
+      "branch": "backend",
+      "name": "Backend",
+      "dept": "Mobile",
+      "round": 2,
+      "of": 0,
+      "step": "Sync agent",
+      "words": "Sync agent, working",
+      "tone": "",
+      "since": 1797844223741
+     },
+     {
+      "home": "lead",
+      "branch": "ui",
+      "name": "UI",
+      "dept": "Mobile",
+      "round": 1,
+      "of": 0,
+      "step": "UI agent",
+      "words": "UI agent, working",
+      "tone": "",
+      "since": 1797844222991
+     }
+    ],
+    "returns": [],
+    "waiting": [],
+    "departments": [
+     {
+      "nodeId": "lead",
+      "name": "Mobile",
+      "manager": "Mobile lead",
+      "state": "waiting",
+      "round": 1,
+      "finishedAt": "",
+      "after": null
+     }
+    ]
+   },
+   "history": [
+    {
+     "seq": 1,
+     "type": "start"
+    },
+    {
+     "seq": 2,
+     "type": "handoff",
+     "nodeId": "dir",
+     "by": "manager",
+     "mode": "work",
+     "summary": "Two tracks",
+     "answers": {},
+     "finish": false,
+     "send": [
+      "mobile",
+      "web"
+     ],
+     "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7"
+    },
+    {
+     "seq": 5,
+     "type": "branch-out",
+     "nodeId": "dir",
+     "branch": "mobile",
+     "name": "Mobile",
+     "round": 1,
+     "by": "manager",
+     "message": "Build the app"
+    },
+    {
+     "seq": 8,
+     "type": "branch-out",
+     "nodeId": "dir",
+     "branch": "web",
+     "name": "Web",
+     "round": 1,
+     "by": "manager",
+     "message": "Build the site"
+    },
+    {
+     "seq": 9,
+     "type": "handoff",
+     "nodeId": "lead",
+     "by": "lead",
+     "mode": "work",
+     "summary": "Split",
+     "answers": {
+      "dParts": [
+       "api",
+       "data"
+      ]
+     },
+     "finish": false,
+     "send": [
+      "backend",
+      "ui"
+     ],
+     "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7"
+    },
+    {
+     "seq": 12,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1,
+     "by": "lead",
+     "message": "API and data"
+    },
+    {
+     "seq": 20,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "ui",
+     "name": "UI",
+     "round": 1,
+     "by": "lead",
+     "message": "Screens"
+    },
+    {
+     "seq": 21,
+     "type": "handoff",
+     "nodeId": "api",
+     "by": "api",
+     "mode": "work",
+     "summary": "api done",
+     "answers": {},
+     "finish": false,
+     "commit": "da261325e147e15272810431bd3c3f6d04b929c4"
+    },
+    {
+     "seq": 22,
+     "type": "handoff",
+     "nodeId": "data",
+     "by": "data",
+     "mode": "work",
+     "summary": "data done",
+     "answers": {},
+     "finish": false,
+     "commit": "4d87c084c6d4cd6fba115ac097fc95cbcf83fefe"
+    },
+    {
+     "seq": 24,
+     "type": "join",
+     "nodeId": "jParts",
+     "group": "g13"
+    },
+    {
+     "seq": 25,
+     "type": "branch-back",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1,
+     "after": "Parts done"
+    },
+    {
+     "seq": 26,
+     "type": "branch-merged",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1
+    },
+    {
+     "seq": 27,
+     "type": "handoff",
+     "nodeId": "lead",
+     "by": "lead",
+     "mode": "work",
+     "summary": "Backend again",
+     "answers": {
+      "dParts": [
+       "sync"
+      ]
+     },
+     "finish": false,
+     "send": [
+      "backend"
+     ],
+     "commit": "ef77c13cae7c871bd67efda70e7b3cb1b19c82d8"
+    },
+    {
+     "seq": 30,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 2,
+     "by": "lead",
+     "message": "Now sync"
+    }
+   ],
+   "snapshot": {
+    "id": "branched",
+    "name": "Branched",
+    "description": "",
+    "version": 0,
+    "createdAt": "",
+    "updatedAt": "",
+    "settings": {
+     "managerMode": "normal",
+     "mergeMode": "ask",
+     "setupCommand": "",
+     "autoRecover": false,
+     "teamMode": "ask",
+     "presets": [
+      "git-read",
+      "tests"
+     ],
+     "rules": [],
+     "managerRules": true,
+     "crTemplate": [
+      {
+       "id": "goal",
+       "label": "Goal",
+       "hint": "Why this change, and what it should achieve. One or two sentences.",
+       "required": true,
+       "list": false
+      },
+      {
+       "id": "current",
+       "label": "Current situation",
+       "hint": "What exists or happens today, and what is wrong or missing. For a new project: what there is to start from.",
+       "required": false,
+       "list": false
+      },
+      {
+       "id": "expected",
+       "label": "Expected result",
+       "hint": "What it should do when finished: behaviour, screens, data, APIs. Concrete examples help.",
+       "required": true,
+       "list": false
+      },
+      {
+       "id": "done",
+       "label": "Done when",
+       "hint": "One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass.",
+       "required": true,
+       "list": true
+      },
+      {
+       "id": "scope",
+       "label": "Out of scope",
+       "hint": "What not to do or touch, one per line.",
+       "required": false,
+       "list": true
+      },
+      {
+       "id": "notes",
+       "label": "Constraints and references",
+       "hint": "Tech to use or avoid, conventions, links, anything the team should know.",
+       "required": false,
+       "list": false
+      }
+     ],
+     "limits": {
+      "pauseAt5h": 100,
+      "pauseAtWeek": 100,
+      "maxParallel": 0,
+      "oneAtATimeAbove": 0,
+      "paceOnly": false,
+      "paceCeiling": 100,
+      "paceResumeBehind": 0
+     },
+     "tickMinutes": 0,
+     "workerOfflineMinutes": 30,
+     "secrets": [],
+     "gatekeeper": {
+      "enabled": false,
+      "model": "haiku"
+     },
+     "caps": {
+      "maxHandoffs": 200,
+      "maxMinutes": 480,
+      "tokenBudget": 0
+     }
+    },
+    "roster": [
+     {
+      "id": "manager",
+      "name": "Director",
+      "persona": "Runs it.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "lead",
+      "name": "Mobile lead",
+      "persona": "Runs mobile.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": "",
+      "role": "manager",
+      "department": "Mobile"
+     },
+     {
+      "id": "api",
+      "name": "API agent",
+      "persona": "API.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "data",
+      "name": "Data agent",
+      "persona": "Data.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "sync",
+      "name": "Sync agent",
+      "persona": "Sync.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "uia",
+      "name": "UI agent",
+      "persona": "UI.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "uir",
+      "name": "UI reviewer",
+      "persona": "Reviews UI.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "wa",
+      "name": "Web agent",
+      "persona": "Web.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "wr",
+      "name": "Web reviewer",
+      "persona": "Reviews web.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     }
+    ],
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "label": "",
+      "position": {
+       "x": 848,
+       "y": -112
+      }
+     },
+     {
+      "id": "dir",
+      "type": "manager",
+      "label": "Director",
+      "position": {
+       "x": 848,
+       "y": 0
+      },
+      "branches": [
+       {
+        "id": "mobile",
+        "name": "Mobile"
+       },
+       {
+        "id": "web",
+        "name": "Web"
+       }
+      ],
+      "runsOn": ""
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "label": "",
+      "position": {
+       "x": 600,
+       "y": 0
+      }
+     },
+     {
+      "id": "lead",
+      "type": "manager",
+      "label": "Mobile lead",
+      "position": {
+       "x": 397,
+       "y": 188
+      },
+      "employeeId": "lead",
+      "branches": [
+       {
+        "id": "backend",
+        "name": "Backend"
+       },
+       {
+        "id": "ui",
+        "name": "UI"
+       }
+      ],
+      "runsOn": ""
+     },
+     {
+      "id": "dParts",
+      "type": "decision",
+      "label": "Which parts?",
+      "position": {
+       "x": 273,
+       "y": 300
+      },
+      "decision": {
+       "kind": "many",
+       "question": "Which parts are needed?",
+       "options": [
+        {
+         "id": "api",
+         "label": "API"
+        },
+        {
+         "id": "data",
+         "label": "Data"
+        },
+        {
+         "id": "sync",
+         "label": "Sync"
+        }
+       ],
+       "answeredBy": null,
+       "review": false
+      }
+     },
+     {
+      "id": "api",
+      "type": "employee",
+      "label": "API agent",
+      "position": {
+       "x": 521,
+       "y": 412
+      },
+      "employeeId": "api",
+      "runsOn": ""
+     },
+     {
+      "id": "data",
+      "type": "employee",
+      "label": "Data agent",
+      "position": {
+       "x": 273,
+       "y": 412
+      },
+      "employeeId": "data",
+      "runsOn": ""
+     },
+     {
+      "id": "sync",
+      "type": "employee",
+      "label": "Sync agent",
+      "position": {
+       "x": 25,
+       "y": 412
+      },
+      "employeeId": "sync",
+      "runsOn": ""
+     },
+     {
+      "id": "jParts",
+      "type": "join",
+      "label": "Parts done",
+      "position": {
+       "x": 300,
+       "y": 524
+      },
+      "join": {
+       "forkId": "dParts"
+      }
+     },
+     {
+      "id": "uia",
+      "type": "employee",
+      "label": "UI agent",
+      "position": {
+       "x": 769,
+       "y": 300
+      },
+      "employeeId": "uia",
+      "runsOn": ""
+     },
+     {
+      "id": "uir",
+      "type": "employee",
+      "label": "UI reviewer",
+      "position": {
+       "x": 769,
+       "y": 412
+      },
+      "employeeId": "uir",
+      "runsOn": ""
+     },
+     {
+      "id": "wa",
+      "type": "employee",
+      "label": "Web agent",
+      "position": {
+       "x": 1169,
+       "y": 128
+      },
+      "employeeId": "wa",
+      "runsOn": ""
+     },
+     {
+      "id": "wr",
+      "type": "employee",
+      "label": "Web reviewer",
+      "position": {
+       "x": 1169,
+       "y": 240
+      },
+      "employeeId": "wr",
+      "runsOn": ""
+     },
+     {
+      "id": "dOk",
+      "type": "decision",
+      "label": "Approved?",
+      "position": {
+       "x": 1180,
+       "y": 352
+      },
+      "decision": {
+       "kind": "yesno",
+       "question": "Is the web work approved?",
+       "options": [],
+       "answeredBy": null,
+       "review": false
+      }
+     }
+    ],
+    "edges": [
+     {
+      "id": "e1",
+      "kind": "flow",
+      "source": "start",
+      "sourceHandle": "out",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eFin",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "finish",
+      "target": "end",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eMobile",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "mobile",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWeb",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "web",
+      "target": "wa",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eLeadFin",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "finish",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eBackend",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "backend",
+      "target": "dParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eApi",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "api",
+      "target": "api",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eData",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "data",
+      "target": "data",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eSync",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "sync",
+      "target": "sync",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eNone",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "none",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eApiJ",
+      "kind": "flow",
+      "source": "api",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eDataJ",
+      "kind": "flow",
+      "source": "data",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eSyncJ",
+      "kind": "flow",
+      "source": "sync",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eBackendBack",
+      "kind": "flow",
+      "source": "jParts",
+      "sourceHandle": "out",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUi",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "ui",
+      "target": "uia",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUiRev",
+      "kind": "flow",
+      "source": "uia",
+      "sourceHandle": "out",
+      "target": "uir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUiBack",
+      "kind": "flow",
+      "source": "uir",
+      "sourceHandle": "out",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebRev",
+      "kind": "flow",
+      "source": "wa",
+      "sourceHandle": "out",
+      "target": "wr",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebOk",
+      "kind": "flow",
+      "source": "wr",
+      "sourceHandle": "out",
+      "target": "dOk",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebNo",
+      "kind": "flow",
+      "source": "dOk",
+      "sourceHandle": "no",
+      "target": "wa",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 2
+     },
+     {
+      "id": "eWebBack",
+      "kind": "flow",
+      "source": "dOk",
+      "sourceHandle": "yes",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     }
+    ]
+   },
+   "permissionLog": []
+  }
+ },
+ "paused": {
+  "events": [
+   {
+    "type": "start",
+    "v": 2,
+    "id": "run_mxx214ho084701",
+    "project": "p",
+    "factory": {
+     "id": "branched",
+     "name": "Branched",
+     "description": "",
+     "version": 0,
+     "createdAt": "",
+     "updatedAt": "",
+     "settings": {
+      "managerMode": "normal",
+      "mergeMode": "ask",
+      "setupCommand": "",
+      "autoRecover": false,
+      "teamMode": "ask",
+      "presets": [
+       "git-read",
+       "tests"
+      ],
+      "rules": [],
+      "managerRules": true,
+      "crTemplate": [
+       {
+        "id": "goal",
+        "label": "Goal",
+        "hint": "Why this change, and what it should achieve. One or two sentences.",
+        "required": true,
+        "list": false
+       },
+       {
+        "id": "current",
+        "label": "Current situation",
+        "hint": "What exists or happens today, and what is wrong or missing. For a new project: what there is to start from.",
+        "required": false,
+        "list": false
+       },
+       {
+        "id": "expected",
+        "label": "Expected result",
+        "hint": "What it should do when finished: behaviour, screens, data, APIs. Concrete examples help.",
+        "required": true,
+        "list": false
+       },
+       {
+        "id": "done",
+        "label": "Done when",
+        "hint": "One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass.",
+        "required": true,
+        "list": true
+       },
+       {
+        "id": "scope",
+        "label": "Out of scope",
+        "hint": "What not to do or touch, one per line.",
+        "required": false,
+        "list": true
+       },
+       {
+        "id": "notes",
+        "label": "Constraints and references",
+        "hint": "Tech to use or avoid, conventions, links, anything the team should know.",
+        "required": false,
+        "list": false
+       }
+      ],
+      "limits": {
+       "pauseAt5h": 100,
+       "pauseAtWeek": 100,
+       "maxParallel": 0,
+       "oneAtATimeAbove": 0,
+       "paceOnly": false,
+       "paceCeiling": 100,
+       "paceResumeBehind": 0
+      },
+      "tickMinutes": 0,
+      "workerOfflineMinutes": 30,
+      "secrets": [],
+      "gatekeeper": {
+       "enabled": false,
+       "model": "haiku"
+      },
+      "caps": {
+       "maxHandoffs": 200,
+       "maxMinutes": 480,
+       "tokenBudget": 0
+      }
+     },
+     "roster": [
+      {
+       "id": "manager",
+       "name": "Director",
+       "persona": "Runs it.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "lead",
+       "name": "Mobile lead",
+       "persona": "Runs mobile.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": "",
+       "role": "manager",
+       "department": "Mobile"
+      },
+      {
+       "id": "api",
+       "name": "API agent",
+       "persona": "API.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "data",
+       "name": "Data agent",
+       "persona": "Data.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "sync",
+       "name": "Sync agent",
+       "persona": "Sync.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "uia",
+       "name": "UI agent",
+       "persona": "UI.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "uir",
+       "name": "UI reviewer",
+       "persona": "Reviews UI.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "wa",
+       "name": "Web agent",
+       "persona": "Web.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "wr",
+       "name": "Web reviewer",
+       "persona": "Reviews web.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      }
+     ],
+     "nodes": [
+      {
+       "id": "start",
+       "type": "start",
+       "label": "",
+       "position": {
+        "x": 848,
+        "y": -112
+       }
+      },
+      {
+       "id": "dir",
+       "type": "manager",
+       "label": "Director",
+       "position": {
+        "x": 848,
+        "y": 0
+       },
+       "branches": [
+        {
+         "id": "mobile",
+         "name": "Mobile"
+        },
+        {
+         "id": "web",
+         "name": "Web"
+        }
+       ],
+       "runsOn": ""
+      },
+      {
+       "id": "end",
+       "type": "end",
+       "label": "",
+       "position": {
+        "x": 600,
+        "y": 0
+       }
+      },
+      {
+       "id": "lead",
+       "type": "manager",
+       "label": "Mobile lead",
+       "position": {
+        "x": 397,
+        "y": 188
+       },
+       "employeeId": "lead",
+       "branches": [
+        {
+         "id": "backend",
+         "name": "Backend"
+        },
+        {
+         "id": "ui",
+         "name": "UI"
+        }
+       ],
+       "runsOn": ""
+      },
+      {
+       "id": "dParts",
+       "type": "decision",
+       "label": "Which parts?",
+       "position": {
+        "x": 273,
+        "y": 300
+       },
+       "decision": {
+        "kind": "many",
+        "question": "Which parts are needed?",
+        "options": [
+         {
+          "id": "api",
+          "label": "API"
+         },
+         {
+          "id": "data",
+          "label": "Data"
+         },
+         {
+          "id": "sync",
+          "label": "Sync"
+         }
+        ],
+        "answeredBy": null,
+        "review": false
+       }
+      },
+      {
+       "id": "api",
+       "type": "employee",
+       "label": "API agent",
+       "position": {
+        "x": 521,
+        "y": 412
+       },
+       "employeeId": "api",
+       "runsOn": ""
+      },
+      {
+       "id": "data",
+       "type": "employee",
+       "label": "Data agent",
+       "position": {
+        "x": 273,
+        "y": 412
+       },
+       "employeeId": "data",
+       "runsOn": ""
+      },
+      {
+       "id": "sync",
+       "type": "employee",
+       "label": "Sync agent",
+       "position": {
+        "x": 25,
+        "y": 412
+       },
+       "employeeId": "sync",
+       "runsOn": ""
+      },
+      {
+       "id": "jParts",
+       "type": "join",
+       "label": "Parts done",
+       "position": {
+        "x": 300,
+        "y": 524
+       },
+       "join": {
+        "forkId": "dParts"
+       }
+      },
+      {
+       "id": "uia",
+       "type": "employee",
+       "label": "UI agent",
+       "position": {
+        "x": 769,
+        "y": 300
+       },
+       "employeeId": "uia",
+       "runsOn": ""
+      },
+      {
+       "id": "uir",
+       "type": "employee",
+       "label": "UI reviewer",
+       "position": {
+        "x": 769,
+        "y": 412
+       },
+       "employeeId": "uir",
+       "runsOn": ""
+      },
+      {
+       "id": "wa",
+       "type": "employee",
+       "label": "Web agent",
+       "position": {
+        "x": 1169,
+        "y": 128
+       },
+       "employeeId": "wa",
+       "runsOn": ""
+      },
+      {
+       "id": "wr",
+       "type": "employee",
+       "label": "Web reviewer",
+       "position": {
+        "x": 1169,
+        "y": 240
+       },
+       "employeeId": "wr",
+       "runsOn": ""
+      },
+      {
+       "id": "dOk",
+       "type": "decision",
+       "label": "Approved?",
+       "position": {
+        "x": 1180,
+        "y": 352
+       },
+       "decision": {
+        "kind": "yesno",
+        "question": "Is the web work approved?",
+        "options": [],
+        "answeredBy": null,
+        "review": false
+       }
+      }
+     ],
+     "edges": [
+      {
+       "id": "e1",
+       "kind": "flow",
+       "source": "start",
+       "sourceHandle": "out",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eFin",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "finish",
+       "target": "end",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eMobile",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "mobile",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWeb",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "web",
+       "target": "wa",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eLeadFin",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "finish",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eBackend",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "backend",
+       "target": "dParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eApi",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "api",
+       "target": "api",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eData",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "data",
+       "target": "data",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eSync",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "sync",
+       "target": "sync",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eNone",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "none",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eApiJ",
+       "kind": "flow",
+       "source": "api",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eDataJ",
+       "kind": "flow",
+       "source": "data",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eSyncJ",
+       "kind": "flow",
+       "source": "sync",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eBackendBack",
+       "kind": "flow",
+       "source": "jParts",
+       "sourceHandle": "out",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUi",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "ui",
+       "target": "uia",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUiRev",
+       "kind": "flow",
+       "source": "uia",
+       "sourceHandle": "out",
+       "target": "uir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUiBack",
+       "kind": "flow",
+       "source": "uir",
+       "sourceHandle": "out",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebRev",
+       "kind": "flow",
+       "source": "wa",
+       "sourceHandle": "out",
+       "target": "wr",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebOk",
+       "kind": "flow",
+       "source": "wr",
+       "sourceHandle": "out",
+       "target": "dOk",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebNo",
+       "kind": "flow",
+       "source": "dOk",
+       "sourceHandle": "no",
+       "target": "wa",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 2
+      },
+      {
+       "id": "eWebBack",
+       "kind": "flow",
+       "source": "dOk",
+       "sourceHandle": "yes",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      }
+     ]
+    },
+    "task": "Ship the product",
+    "cr": null,
+    "trigger": null,
+    "factoryId": "branched",
+    "factoryVersion": 0,
+    "mergeMode": "",
+    "wt": {
+     "repo": "/tmp/flow-canvas-dRE8uv/projects/p",
+     "root": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701",
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/main",
+     "branch": "factory/branched-084701",
+     "parentBranch": "dev",
+     "baseCommit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+     "dirty": false
+    },
+    "skillExcludes": [],
+    "missingSkills": [],
+    "rules": [
+     {
+      "rule": "Bash(git status:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git diff:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git log:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git show:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git branch --show-current:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run lint:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npx tsc:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(pytest:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(python -m pytest:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(cargo test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(cargo build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(go test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(go build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make lint:*)",
+      "who": "*"
+     }
+    ],
+    "at": "2026-12-21T09:10:22.769Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "manager",
+    "chatId": "c1",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.782Z"
+   },
+   {
+    "type": "begin",
+    "at": "2026-12-21T09:10:22.785Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e1",
+    "at": "2026-12-21T09:10:22.799Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t0",
+    "payload": {
+     "summary": "Two tracks",
+     "send": [
+      {
+       "branch": "Mobile",
+       "message": "Build the app"
+      },
+      {
+       "branch": "Web",
+       "message": "Build the site"
+      }
+     ]
+    },
+    "treeHash": "08585692ce06452da6f82ae66b90d98b55536fca",
+    "by": "manager",
+    "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+    "sessionUuid": "uuid-c1",
+    "at": "2026-12-21T09:10:22.834Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e2",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/mobile-w3",
+     "branch": "factory/branched-084701--w3"
+    },
+    "at": "2026-12-21T09:10:22.883Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "lead",
+    "chatId": "c2",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.886Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e3",
+    "at": "2026-12-21T09:10:22.894Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e4",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/web-w6",
+     "branch": "factory/branched-084701--w6"
+    },
+    "at": "2026-12-21T09:10:22.940Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "wa",
+    "chatId": "c3",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.946Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e5",
+    "at": "2026-12-21T09:10:22.956Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t4",
+    "payload": {
+     "summary": "Split",
+     "send": [
+      {
+       "branch": "Backend",
+       "message": "API and data"
+      },
+      {
+       "branch": "UI",
+       "message": "Screens"
+      }
+     ],
+     "answers": {
+      "dParts": [
+       "api",
+       "data"
+      ]
+     }
+    },
+    "treeHash": "08585692ce06452da6f82ae66b90d98b55536fca",
+    "by": "lead",
+    "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+    "sessionUuid": "uuid-c2",
+    "at": "2026-12-21T09:10:22.991Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e6",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/backend-w10",
+     "branch": "factory/branched-084701--w10"
+    },
+    "at": "2026-12-21T09:10:23.035Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e7",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/api-w14",
+     "branch": "factory/branched-084701--w14"
+    },
+    "at": "2026-12-21T09:10:23.080Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e8",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/data-w16",
+     "branch": "factory/branched-084701--w16"
+    },
+    "at": "2026-12-21T09:10:23.134Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "api",
+    "chatId": "c4",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.138Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e9",
+    "at": "2026-12-21T09:10:23.149Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "data",
+    "chatId": "c5",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.151Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e10",
+    "at": "2026-12-21T09:10:23.161Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e11",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/ui-w18",
+     "branch": "factory/branched-084701--w18"
+    },
+    "at": "2026-12-21T09:10:23.217Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "uia",
+    "chatId": "c6",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.220Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e12",
+    "at": "2026-12-21T09:10:23.230Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t15",
+    "payload": {
+     "summary": "api done"
+    },
+    "treeHash": "60fe271e601bd7558e91f59e9d13c6a2a11f6d4b",
+    "by": "api",
+    "commit": "da261325e147e15272810431bd3c3f6d04b929c4",
+    "sessionUuid": "uuid-c4",
+    "at": "2026-12-21T09:10:23.283Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t17",
+    "payload": {
+     "summary": "data done"
+    },
+    "treeHash": "ce30893994f88a54ba82a674dc4704a00635a92d",
+    "by": "data",
+    "commit": "4d87c084c6d4cd6fba115ac097fc95cbcf83fefe",
+    "sessionUuid": "uuid-c5",
+    "at": "2026-12-21T09:10:23.343Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e13",
+    "result": {
+     "merged": [
+      "w14",
+      "w16"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:23.550Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e14",
+    "result": {
+     "merged": [
+      "w10"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:23.670Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e15",
+    "at": "2026-12-21T09:10:23.693Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t4",
+    "payload": {
+     "summary": "Backend again",
+     "send": [
+      {
+       "branch": "Backend",
+       "message": "Now sync"
+      }
+     ],
+     "answers": {
+      "dParts": [
+       "sync"
+      ]
+     }
+    },
+    "treeHash": "48d2a7c5bb56c6b85e4558c6193873ebfc30a98b",
+    "by": "lead",
+    "commit": "ef77c13cae7c871bd67efda70e7b3cb1b19c82d8",
+    "sessionUuid": "uuid-c2",
+    "at": "2026-12-21T09:10:23.741Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e16",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/backend-w28",
+     "branch": "factory/branched-084701--w28"
+    },
+    "at": "2026-12-21T09:10:23.793Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "sync",
+    "chatId": "c7",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.796Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e17",
+    "at": "2026-12-21T09:10:23.805Z"
+   },
+   {
+    "type": "pause",
+    "by": "person",
+    "at": "2026-12-21T09:10:23.866Z"
+   }
+  ],
+  "run": {
+   "id": "run_mxx214ho084701",
+   "project": "p",
+   "factoryId": "branched",
+   "factoryName": "Branched",
+   "factoryVersion": 0,
+   "task": "Ship the product",
+   "trigger": null,
+   "cr": null,
+   "status": "paused",
+   "waitingOn": "paused",
+   "paused": {
+    "by": "person",
+    "at": "2026-12-21T09:10:23.866Z"
+   },
+   "capHit": null,
+   "crash": null,
+   "createdAt": "2026-12-21T09:10:22.769Z",
+   "updatedAt": "2026-12-21T09:10:23.866Z",
+   "handoffs": 5,
+   "worktree": "/tmp/run/worktrees/p/run_mxx214ho084701/main",
+   "root": "/tmp/run/worktrees/p/run_mxx214ho084701",
+   "repo": "/tmp/run/projects/p",
+   "branch": "factory/branched-084701",
+   "parentBranch": "dev",
+   "baseCommit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+   "policy": "",
+   "dirtyAtStart": false,
+   "managerChatId": "c1",
+   "branches": [
+    {
+     "nodeId": "dir",
+     "rosterId": "manager",
+     "name": "Director",
+     "status": "idle",
+     "unread": 0,
+     "list": [
+      {
+       "id": "mobile",
+       "name": "Mobile",
+       "out": true,
+       "round": 1
+      },
+      {
+       "id": "web",
+       "name": "Web",
+       "out": true,
+       "round": 1
+      }
+     ]
+    },
+    {
+     "nodeId": "lead",
+     "rosterId": "lead",
+     "name": "Mobile lead",
+     "status": "idle",
+     "unread": 0,
+     "list": [
+      {
+       "id": "backend",
+       "name": "Backend",
+       "out": true,
+       "round": 2
+      },
+      {
+       "id": "ui",
+       "name": "UI",
+       "out": true,
+       "round": 1
+      }
+     ]
+    }
+   ],
+   "tokens": [
+    {
+     "id": "t0",
+     "nodeId": "dir",
+     "label": "Director",
+     "status": "idle",
+     "employeeId": "manager",
+     "employee": "Director",
+     "ws": "main"
+    },
+    {
+     "id": "t4",
+     "nodeId": "lead",
+     "label": "Mobile lead",
+     "status": "idle",
+     "employeeId": "lead",
+     "employee": "Mobile lead",
+     "ws": "w3",
+     "branch": {
+      "home": "dir",
+      "id": "mobile",
+      "round": 1
+     }
+    },
+    {
+     "id": "t7",
+     "nodeId": "wa",
+     "label": "Web agent",
+     "status": "work",
+     "employeeId": "wa",
+     "employee": "Web agent",
+     "ws": "w6",
+     "branch": {
+      "home": "dir",
+      "id": "web",
+      "round": 1
+     }
+    },
+    {
+     "id": "t19",
+     "nodeId": "uia",
+     "label": "UI agent",
+     "status": "work",
+     "employeeId": "uia",
+     "employee": "UI agent",
+     "ws": "w18",
+     "branch": {
+      "home": "lead",
+      "id": "ui",
+      "round": 1
+     }
+    },
+    {
+     "id": "t32",
+     "nodeId": "sync",
+     "label": "Sync agent",
+     "status": "work",
+     "employeeId": "sync",
+     "employee": "Sync agent",
+     "ws": "w28",
+     "branch": {
+      "home": "lead",
+      "id": "backend",
+      "round": 2
+     }
+    }
+   ],
+   "employees": {
+    "manager": {
+     "chatId": "c1",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Director"
+    },
+    "lead": {
+     "chatId": "c2",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Mobile lead"
+    },
+    "api": {
+     "chatId": "c4",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "API agent"
+    },
+    "data": {
+     "chatId": "c5",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Data agent"
+    },
+    "sync": {
+     "chatId": "c7",
+     "busy": "t32",
+     "queued": 0,
+     "retired": false,
+     "name": "Sync agent"
+    },
+    "uia": {
+     "chatId": "c6",
+     "busy": "t19",
+     "queued": 0,
+     "retired": false,
+     "name": "UI agent"
+    },
+    "uir": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "UI reviewer"
+    },
+    "wa": {
+     "chatId": "c3",
+     "busy": "t7",
+     "queued": 0,
+     "retired": false,
+     "name": "Web agent"
+    },
+    "wr": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Web reviewer"
+    }
+   },
+   "liveSessions": 7,
+   "onPcs": [],
+   "pcsAway": [],
+   "usage": {
+    "costUsd": 0,
+    "turns": 0,
+    "chats": 0,
+    "byEmployee": {},
+    "activeMs": 1081
+   },
+   "limits": {
+    "pauseAt5h": 100,
+    "pauseAtWeek": 100,
+    "maxParallel": 0,
+    "oneAtATimeAbove": 0,
+    "paceOnly": false,
+    "paceCeiling": 100,
+    "paceResumeBehind": 0
+   },
+   "loops": [
+    {
+     "edgeId": "eWebNo",
+     "from": "Approved?",
+     "to": "Web agent",
+     "maxRounds": 2,
+     "used": 0,
+     "reopened": 0
+    }
+   ],
+   "caps": {
+    "maxMinutes": 480,
+    "usedMinutes": 0,
+    "maxHandoffs": 200,
+    "handoffs": 5
+   },
+   "waitingForSeat": [],
+   "findings": [],
+   "asks": [],
+   "managerMode": "normal",
+   "teamMode": "ask",
+   "gatekeeper": false,
+   "secrets": [],
+   "permissions": [],
+   "rules": [
+    {
+     "rule": "Bash(git status:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git diff:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git log:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git show:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git branch --show-current:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run lint:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npx tsc:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(pytest:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(python -m pytest:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(cargo test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(cargo build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(go test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(go build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make lint:*)",
+     "who": "*"
+    }
+   ],
+   "outcome": null,
+   "setup": null,
+   "missingSkills": [],
+   "timeLeftMs": 28798919,
+   "autoRecover": false,
+   "error": "",
+   "view": {
+    "line": "Paused",
+    "lineTone": "",
+    "figures": {
+     "elapsedMs": 1081,
+     "maxMinutes": 480,
+     "handoffs": 5,
+     "maxHandoffs": 200,
+     "costUsd": 0
+    },
+    "tree": [
+     {
+      "id": "dir",
+      "parent": "",
+      "level": 0,
+      "kind": "director",
+      "icon": "crown",
+      "name": "Director",
+      "k": "",
+      "sub": "Waiting for Mobile, Web",
+      "subTone": "",
+      "state": {
+       "dot": "idle",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c1",
+       "nodeId": "dir"
+      }
+     },
+     {
+      "id": "dept:lead",
+      "parent": "dir",
+      "level": 1,
+      "kind": "department",
+      "icon": "crown",
+      "name": "Mobile",
+      "k": "",
+      "sub": "2 of 2 out",
+      "subTone": "",
+      "state": {
+       "dot": "parked",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "nodeId": "lead"
+      }
+     },
+     {
+      "id": "mgr:lead",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "manager",
+      "icon": "crown",
+      "name": "Mobile lead",
+      "k": "manager",
+      "sub": "Waiting for its branches",
+      "subTone": "",
+      "state": {
+       "dot": "idle",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c2",
+       "nodeId": "lead"
+      }
+     },
+     {
+      "id": "branch:lead/backend",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Backend",
+      "k": "round 2",
+      "sub": "Sync agent, working",
+      "subTone": "",
+      "state": {
+       "dot": "parked",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c7",
+       "nodeId": "sync"
+      }
+     },
+     {
+      "id": "branch:lead/ui",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "UI",
+      "k": "round 1",
+      "sub": "UI agent, working",
+      "subTone": "",
+      "state": {
+       "dot": "parked",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c6",
+       "nodeId": "uia"
+      }
+     },
+     {
+      "id": "branch:dir/web",
+      "parent": "dir",
+      "level": 1,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Web",
+      "k": "round 1",
+      "sub": "Web agent, working",
+      "subTone": "",
+      "state": {
+       "dot": "parked",
+       "text": "",
+       "tick": false,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c3",
+       "nodeId": "wa"
+      }
+     }
+    ],
+    "out": [
+     {
+      "home": "dir",
+      "branch": "mobile",
+      "name": "Mobile",
+      "dept": "",
+      "round": 1,
+      "of": 0,
+      "step": "Mobile",
+      "words": "2 of 2 out",
+      "tone": ""
+     },
+     {
+      "home": "dir",
+      "branch": "web",
+      "name": "Web",
+      "dept": "",
+      "round": 1,
+      "of": 0,
+      "step": "Web agent",
+      "words": "Web agent, working",
+      "tone": ""
+     },
+     {
+      "home": "lead",
+      "branch": "backend",
+      "name": "Backend",
+      "dept": "Mobile",
+      "round": 2,
+      "of": 0,
+      "step": "Sync agent",
+      "words": "Sync agent, working",
+      "tone": ""
+     },
+     {
+      "home": "lead",
+      "branch": "ui",
+      "name": "UI",
+      "dept": "Mobile",
+      "round": 1,
+      "of": 0,
+      "step": "UI agent",
+      "words": "UI agent, working",
+      "tone": ""
+     }
+    ],
+    "returns": [],
+    "waiting": [],
+    "departments": [
+     {
+      "nodeId": "lead",
+      "name": "Mobile",
+      "manager": "Mobile lead",
+      "state": "waiting",
+      "round": 1,
+      "finishedAt": "",
+      "after": null
+     }
+    ]
+   },
+   "history": [
+    {
+     "seq": 1,
+     "type": "start"
+    },
+    {
+     "seq": 2,
+     "type": "handoff",
+     "nodeId": "dir",
+     "by": "manager",
+     "mode": "work",
+     "summary": "Two tracks",
+     "answers": {},
+     "finish": false,
+     "send": [
+      "mobile",
+      "web"
+     ],
+     "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7"
+    },
+    {
+     "seq": 5,
+     "type": "branch-out",
+     "nodeId": "dir",
+     "branch": "mobile",
+     "name": "Mobile",
+     "round": 1,
+     "by": "manager",
+     "message": "Build the app"
+    },
+    {
+     "seq": 8,
+     "type": "branch-out",
+     "nodeId": "dir",
+     "branch": "web",
+     "name": "Web",
+     "round": 1,
+     "by": "manager",
+     "message": "Build the site"
+    },
+    {
+     "seq": 9,
+     "type": "handoff",
+     "nodeId": "lead",
+     "by": "lead",
+     "mode": "work",
+     "summary": "Split",
+     "answers": {
+      "dParts": [
+       "api",
+       "data"
+      ]
+     },
+     "finish": false,
+     "send": [
+      "backend",
+      "ui"
+     ],
+     "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7"
+    },
+    {
+     "seq": 12,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1,
+     "by": "lead",
+     "message": "API and data"
+    },
+    {
+     "seq": 20,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "ui",
+     "name": "UI",
+     "round": 1,
+     "by": "lead",
+     "message": "Screens"
+    },
+    {
+     "seq": 21,
+     "type": "handoff",
+     "nodeId": "api",
+     "by": "api",
+     "mode": "work",
+     "summary": "api done",
+     "answers": {},
+     "finish": false,
+     "commit": "da261325e147e15272810431bd3c3f6d04b929c4"
+    },
+    {
+     "seq": 22,
+     "type": "handoff",
+     "nodeId": "data",
+     "by": "data",
+     "mode": "work",
+     "summary": "data done",
+     "answers": {},
+     "finish": false,
+     "commit": "4d87c084c6d4cd6fba115ac097fc95cbcf83fefe"
+    },
+    {
+     "seq": 24,
+     "type": "join",
+     "nodeId": "jParts",
+     "group": "g13"
+    },
+    {
+     "seq": 25,
+     "type": "branch-back",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1,
+     "after": "Parts done"
+    },
+    {
+     "seq": 26,
+     "type": "branch-merged",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1
+    },
+    {
+     "seq": 27,
+     "type": "handoff",
+     "nodeId": "lead",
+     "by": "lead",
+     "mode": "work",
+     "summary": "Backend again",
+     "answers": {
+      "dParts": [
+       "sync"
+      ]
+     },
+     "finish": false,
+     "send": [
+      "backend"
+     ],
+     "commit": "ef77c13cae7c871bd67efda70e7b3cb1b19c82d8"
+    },
+    {
+     "seq": 30,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 2,
+     "by": "lead",
+     "message": "Now sync"
+    }
+   ],
+   "snapshot": {
+    "id": "branched",
+    "name": "Branched",
+    "description": "",
+    "version": 0,
+    "createdAt": "",
+    "updatedAt": "",
+    "settings": {
+     "managerMode": "normal",
+     "mergeMode": "ask",
+     "setupCommand": "",
+     "autoRecover": false,
+     "teamMode": "ask",
+     "presets": [
+      "git-read",
+      "tests"
+     ],
+     "rules": [],
+     "managerRules": true,
+     "crTemplate": [
+      {
+       "id": "goal",
+       "label": "Goal",
+       "hint": "Why this change, and what it should achieve. One or two sentences.",
+       "required": true,
+       "list": false
+      },
+      {
+       "id": "current",
+       "label": "Current situation",
+       "hint": "What exists or happens today, and what is wrong or missing. For a new project: what there is to start from.",
+       "required": false,
+       "list": false
+      },
+      {
+       "id": "expected",
+       "label": "Expected result",
+       "hint": "What it should do when finished: behaviour, screens, data, APIs. Concrete examples help.",
+       "required": true,
+       "list": false
+      },
+      {
+       "id": "done",
+       "label": "Done when",
+       "hint": "One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass.",
+       "required": true,
+       "list": true
+      },
+      {
+       "id": "scope",
+       "label": "Out of scope",
+       "hint": "What not to do or touch, one per line.",
+       "required": false,
+       "list": true
+      },
+      {
+       "id": "notes",
+       "label": "Constraints and references",
+       "hint": "Tech to use or avoid, conventions, links, anything the team should know.",
+       "required": false,
+       "list": false
+      }
+     ],
+     "limits": {
+      "pauseAt5h": 100,
+      "pauseAtWeek": 100,
+      "maxParallel": 0,
+      "oneAtATimeAbove": 0,
+      "paceOnly": false,
+      "paceCeiling": 100,
+      "paceResumeBehind": 0
+     },
+     "tickMinutes": 0,
+     "workerOfflineMinutes": 30,
+     "secrets": [],
+     "gatekeeper": {
+      "enabled": false,
+      "model": "haiku"
+     },
+     "caps": {
+      "maxHandoffs": 200,
+      "maxMinutes": 480,
+      "tokenBudget": 0
+     }
+    },
+    "roster": [
+     {
+      "id": "manager",
+      "name": "Director",
+      "persona": "Runs it.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "lead",
+      "name": "Mobile lead",
+      "persona": "Runs mobile.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": "",
+      "role": "manager",
+      "department": "Mobile"
+     },
+     {
+      "id": "api",
+      "name": "API agent",
+      "persona": "API.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "data",
+      "name": "Data agent",
+      "persona": "Data.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "sync",
+      "name": "Sync agent",
+      "persona": "Sync.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "uia",
+      "name": "UI agent",
+      "persona": "UI.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "uir",
+      "name": "UI reviewer",
+      "persona": "Reviews UI.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "wa",
+      "name": "Web agent",
+      "persona": "Web.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "wr",
+      "name": "Web reviewer",
+      "persona": "Reviews web.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     }
+    ],
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "label": "",
+      "position": {
+       "x": 848,
+       "y": -112
+      }
+     },
+     {
+      "id": "dir",
+      "type": "manager",
+      "label": "Director",
+      "position": {
+       "x": 848,
+       "y": 0
+      },
+      "branches": [
+       {
+        "id": "mobile",
+        "name": "Mobile"
+       },
+       {
+        "id": "web",
+        "name": "Web"
+       }
+      ],
+      "runsOn": ""
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "label": "",
+      "position": {
+       "x": 600,
+       "y": 0
+      }
+     },
+     {
+      "id": "lead",
+      "type": "manager",
+      "label": "Mobile lead",
+      "position": {
+       "x": 397,
+       "y": 188
+      },
+      "employeeId": "lead",
+      "branches": [
+       {
+        "id": "backend",
+        "name": "Backend"
+       },
+       {
+        "id": "ui",
+        "name": "UI"
+       }
+      ],
+      "runsOn": ""
+     },
+     {
+      "id": "dParts",
+      "type": "decision",
+      "label": "Which parts?",
+      "position": {
+       "x": 273,
+       "y": 300
+      },
+      "decision": {
+       "kind": "many",
+       "question": "Which parts are needed?",
+       "options": [
+        {
+         "id": "api",
+         "label": "API"
+        },
+        {
+         "id": "data",
+         "label": "Data"
+        },
+        {
+         "id": "sync",
+         "label": "Sync"
+        }
+       ],
+       "answeredBy": null,
+       "review": false
+      }
+     },
+     {
+      "id": "api",
+      "type": "employee",
+      "label": "API agent",
+      "position": {
+       "x": 521,
+       "y": 412
+      },
+      "employeeId": "api",
+      "runsOn": ""
+     },
+     {
+      "id": "data",
+      "type": "employee",
+      "label": "Data agent",
+      "position": {
+       "x": 273,
+       "y": 412
+      },
+      "employeeId": "data",
+      "runsOn": ""
+     },
+     {
+      "id": "sync",
+      "type": "employee",
+      "label": "Sync agent",
+      "position": {
+       "x": 25,
+       "y": 412
+      },
+      "employeeId": "sync",
+      "runsOn": ""
+     },
+     {
+      "id": "jParts",
+      "type": "join",
+      "label": "Parts done",
+      "position": {
+       "x": 300,
+       "y": 524
+      },
+      "join": {
+       "forkId": "dParts"
+      }
+     },
+     {
+      "id": "uia",
+      "type": "employee",
+      "label": "UI agent",
+      "position": {
+       "x": 769,
+       "y": 300
+      },
+      "employeeId": "uia",
+      "runsOn": ""
+     },
+     {
+      "id": "uir",
+      "type": "employee",
+      "label": "UI reviewer",
+      "position": {
+       "x": 769,
+       "y": 412
+      },
+      "employeeId": "uir",
+      "runsOn": ""
+     },
+     {
+      "id": "wa",
+      "type": "employee",
+      "label": "Web agent",
+      "position": {
+       "x": 1169,
+       "y": 128
+      },
+      "employeeId": "wa",
+      "runsOn": ""
+     },
+     {
+      "id": "wr",
+      "type": "employee",
+      "label": "Web reviewer",
+      "position": {
+       "x": 1169,
+       "y": 240
+      },
+      "employeeId": "wr",
+      "runsOn": ""
+     },
+     {
+      "id": "dOk",
+      "type": "decision",
+      "label": "Approved?",
+      "position": {
+       "x": 1180,
+       "y": 352
+      },
+      "decision": {
+       "kind": "yesno",
+       "question": "Is the web work approved?",
+       "options": [],
+       "answeredBy": null,
+       "review": false
+      }
+     }
+    ],
+    "edges": [
+     {
+      "id": "e1",
+      "kind": "flow",
+      "source": "start",
+      "sourceHandle": "out",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eFin",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "finish",
+      "target": "end",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eMobile",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "mobile",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWeb",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "web",
+      "target": "wa",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eLeadFin",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "finish",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eBackend",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "backend",
+      "target": "dParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eApi",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "api",
+      "target": "api",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eData",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "data",
+      "target": "data",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eSync",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "sync",
+      "target": "sync",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eNone",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "none",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eApiJ",
+      "kind": "flow",
+      "source": "api",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eDataJ",
+      "kind": "flow",
+      "source": "data",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eSyncJ",
+      "kind": "flow",
+      "source": "sync",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eBackendBack",
+      "kind": "flow",
+      "source": "jParts",
+      "sourceHandle": "out",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUi",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "ui",
+      "target": "uia",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUiRev",
+      "kind": "flow",
+      "source": "uia",
+      "sourceHandle": "out",
+      "target": "uir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUiBack",
+      "kind": "flow",
+      "source": "uir",
+      "sourceHandle": "out",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebRev",
+      "kind": "flow",
+      "source": "wa",
+      "sourceHandle": "out",
+      "target": "wr",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebOk",
+      "kind": "flow",
+      "source": "wr",
+      "sourceHandle": "out",
+      "target": "dOk",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebNo",
+      "kind": "flow",
+      "source": "dOk",
+      "sourceHandle": "no",
+      "target": "wa",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 2
+     },
+     {
+      "id": "eWebBack",
+      "kind": "flow",
+      "source": "dOk",
+      "sourceHandle": "yes",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     }
+    ]
+   },
+   "permissionLog": []
+  }
+ },
+ "finished": {
+  "events": [
+   {
+    "type": "start",
+    "v": 2,
+    "id": "run_mxx214ho084701",
+    "project": "p",
+    "factory": {
+     "id": "branched",
+     "name": "Branched",
+     "description": "",
+     "version": 0,
+     "createdAt": "",
+     "updatedAt": "",
+     "settings": {
+      "managerMode": "normal",
+      "mergeMode": "ask",
+      "setupCommand": "",
+      "autoRecover": false,
+      "teamMode": "ask",
+      "presets": [
+       "git-read",
+       "tests"
+      ],
+      "rules": [],
+      "managerRules": true,
+      "crTemplate": [
+       {
+        "id": "goal",
+        "label": "Goal",
+        "hint": "Why this change, and what it should achieve. One or two sentences.",
+        "required": true,
+        "list": false
+       },
+       {
+        "id": "current",
+        "label": "Current situation",
+        "hint": "What exists or happens today, and what is wrong or missing. For a new project: what there is to start from.",
+        "required": false,
+        "list": false
+       },
+       {
+        "id": "expected",
+        "label": "Expected result",
+        "hint": "What it should do when finished: behaviour, screens, data, APIs. Concrete examples help.",
+        "required": true,
+        "list": false
+       },
+       {
+        "id": "done",
+        "label": "Done when",
+        "hint": "One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass.",
+        "required": true,
+        "list": true
+       },
+       {
+        "id": "scope",
+        "label": "Out of scope",
+        "hint": "What not to do or touch, one per line.",
+        "required": false,
+        "list": true
+       },
+       {
+        "id": "notes",
+        "label": "Constraints and references",
+        "hint": "Tech to use or avoid, conventions, links, anything the team should know.",
+        "required": false,
+        "list": false
+       }
+      ],
+      "limits": {
+       "pauseAt5h": 100,
+       "pauseAtWeek": 100,
+       "maxParallel": 0,
+       "oneAtATimeAbove": 0,
+       "paceOnly": false,
+       "paceCeiling": 100,
+       "paceResumeBehind": 0
+      },
+      "tickMinutes": 0,
+      "workerOfflineMinutes": 30,
+      "secrets": [],
+      "gatekeeper": {
+       "enabled": false,
+       "model": "haiku"
+      },
+      "caps": {
+       "maxHandoffs": 200,
+       "maxMinutes": 480,
+       "tokenBudget": 0
+      }
+     },
+     "roster": [
+      {
+       "id": "manager",
+       "name": "Director",
+       "persona": "Runs it.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "lead",
+       "name": "Mobile lead",
+       "persona": "Runs mobile.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": "",
+       "role": "manager",
+       "department": "Mobile"
+      },
+      {
+       "id": "api",
+       "name": "API agent",
+       "persona": "API.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "data",
+       "name": "Data agent",
+       "persona": "Data.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "sync",
+       "name": "Sync agent",
+       "persona": "Sync.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "uia",
+       "name": "UI agent",
+       "persona": "UI.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "uir",
+       "name": "UI reviewer",
+       "persona": "Reviews UI.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "wa",
+       "name": "Web agent",
+       "persona": "Web.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      },
+      {
+       "id": "wr",
+       "name": "Web reviewer",
+       "persona": "Reviews web.",
+       "model": "",
+       "effort": "",
+       "memory": "keep",
+       "tools": {
+        "allow": [],
+        "deny": []
+       },
+       "skills": [],
+       "presets": [],
+       "runsOn": ""
+      }
+     ],
+     "nodes": [
+      {
+       "id": "start",
+       "type": "start",
+       "label": "",
+       "position": {
+        "x": 848,
+        "y": -112
+       }
+      },
+      {
+       "id": "dir",
+       "type": "manager",
+       "label": "Director",
+       "position": {
+        "x": 848,
+        "y": 0
+       },
+       "branches": [
+        {
+         "id": "mobile",
+         "name": "Mobile"
+        },
+        {
+         "id": "web",
+         "name": "Web"
+        }
+       ],
+       "runsOn": ""
+      },
+      {
+       "id": "end",
+       "type": "end",
+       "label": "",
+       "position": {
+        "x": 600,
+        "y": 0
+       }
+      },
+      {
+       "id": "lead",
+       "type": "manager",
+       "label": "Mobile lead",
+       "position": {
+        "x": 397,
+        "y": 188
+       },
+       "employeeId": "lead",
+       "branches": [
+        {
+         "id": "backend",
+         "name": "Backend"
+        },
+        {
+         "id": "ui",
+         "name": "UI"
+        }
+       ],
+       "runsOn": ""
+      },
+      {
+       "id": "dParts",
+       "type": "decision",
+       "label": "Which parts?",
+       "position": {
+        "x": 273,
+        "y": 300
+       },
+       "decision": {
+        "kind": "many",
+        "question": "Which parts are needed?",
+        "options": [
+         {
+          "id": "api",
+          "label": "API"
+         },
+         {
+          "id": "data",
+          "label": "Data"
+         },
+         {
+          "id": "sync",
+          "label": "Sync"
+         }
+        ],
+        "answeredBy": null,
+        "review": false
+       }
+      },
+      {
+       "id": "api",
+       "type": "employee",
+       "label": "API agent",
+       "position": {
+        "x": 521,
+        "y": 412
+       },
+       "employeeId": "api",
+       "runsOn": ""
+      },
+      {
+       "id": "data",
+       "type": "employee",
+       "label": "Data agent",
+       "position": {
+        "x": 273,
+        "y": 412
+       },
+       "employeeId": "data",
+       "runsOn": ""
+      },
+      {
+       "id": "sync",
+       "type": "employee",
+       "label": "Sync agent",
+       "position": {
+        "x": 25,
+        "y": 412
+       },
+       "employeeId": "sync",
+       "runsOn": ""
+      },
+      {
+       "id": "jParts",
+       "type": "join",
+       "label": "Parts done",
+       "position": {
+        "x": 300,
+        "y": 524
+       },
+       "join": {
+        "forkId": "dParts"
+       }
+      },
+      {
+       "id": "uia",
+       "type": "employee",
+       "label": "UI agent",
+       "position": {
+        "x": 769,
+        "y": 300
+       },
+       "employeeId": "uia",
+       "runsOn": ""
+      },
+      {
+       "id": "uir",
+       "type": "employee",
+       "label": "UI reviewer",
+       "position": {
+        "x": 769,
+        "y": 412
+       },
+       "employeeId": "uir",
+       "runsOn": ""
+      },
+      {
+       "id": "wa",
+       "type": "employee",
+       "label": "Web agent",
+       "position": {
+        "x": 1169,
+        "y": 128
+       },
+       "employeeId": "wa",
+       "runsOn": ""
+      },
+      {
+       "id": "wr",
+       "type": "employee",
+       "label": "Web reviewer",
+       "position": {
+        "x": 1169,
+        "y": 240
+       },
+       "employeeId": "wr",
+       "runsOn": ""
+      },
+      {
+       "id": "dOk",
+       "type": "decision",
+       "label": "Approved?",
+       "position": {
+        "x": 1180,
+        "y": 352
+       },
+       "decision": {
+        "kind": "yesno",
+        "question": "Is the web work approved?",
+        "options": [],
+        "answeredBy": null,
+        "review": false
+       }
+      }
+     ],
+     "edges": [
+      {
+       "id": "e1",
+       "kind": "flow",
+       "source": "start",
+       "sourceHandle": "out",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eFin",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "finish",
+       "target": "end",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eMobile",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "mobile",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWeb",
+       "kind": "flow",
+       "source": "dir",
+       "sourceHandle": "web",
+       "target": "wa",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eLeadFin",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "finish",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eBackend",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "backend",
+       "target": "dParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eApi",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "api",
+       "target": "api",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eData",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "data",
+       "target": "data",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eSync",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "sync",
+       "target": "sync",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eNone",
+       "kind": "flow",
+       "source": "dParts",
+       "sourceHandle": "none",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eApiJ",
+       "kind": "flow",
+       "source": "api",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eDataJ",
+       "kind": "flow",
+       "source": "data",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eSyncJ",
+       "kind": "flow",
+       "source": "sync",
+       "sourceHandle": "out",
+       "target": "jParts",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eBackendBack",
+       "kind": "flow",
+       "source": "jParts",
+       "sourceHandle": "out",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUi",
+       "kind": "flow",
+       "source": "lead",
+       "sourceHandle": "ui",
+       "target": "uia",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUiRev",
+       "kind": "flow",
+       "source": "uia",
+       "sourceHandle": "out",
+       "target": "uir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eUiBack",
+       "kind": "flow",
+       "source": "uir",
+       "sourceHandle": "out",
+       "target": "lead",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebRev",
+       "kind": "flow",
+       "source": "wa",
+       "sourceHandle": "out",
+       "target": "wr",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebOk",
+       "kind": "flow",
+       "source": "wr",
+       "sourceHandle": "out",
+       "target": "dOk",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      },
+      {
+       "id": "eWebNo",
+       "kind": "flow",
+       "source": "dOk",
+       "sourceHandle": "no",
+       "target": "wa",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 2
+      },
+      {
+       "id": "eWebBack",
+       "kind": "flow",
+       "source": "dOk",
+       "sourceHandle": "yes",
+       "target": "dir",
+       "requireNote": false,
+       "noteLabel": "",
+       "maxRounds": 0
+      }
+     ]
+    },
+    "task": "Ship the product",
+    "cr": null,
+    "trigger": null,
+    "factoryId": "branched",
+    "factoryVersion": 0,
+    "mergeMode": "",
+    "wt": {
+     "repo": "/tmp/flow-canvas-dRE8uv/projects/p",
+     "root": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701",
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/main",
+     "branch": "factory/branched-084701",
+     "parentBranch": "dev",
+     "baseCommit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+     "dirty": false
+    },
+    "skillExcludes": [],
+    "missingSkills": [],
+    "rules": [
+     {
+      "rule": "Bash(git status:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git diff:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git log:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git show:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(git branch --show-current:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npm run lint:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(npx tsc:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(pytest:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(python -m pytest:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(cargo test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(cargo build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(go test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(go build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make test:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make build:*)",
+      "who": "*"
+     },
+     {
+      "rule": "Bash(make lint:*)",
+      "who": "*"
+     }
+    ],
+    "at": "2026-12-21T09:10:22.769Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "manager",
+    "chatId": "c1",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.782Z"
+   },
+   {
+    "type": "begin",
+    "at": "2026-12-21T09:10:22.785Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e1",
+    "at": "2026-12-21T09:10:22.799Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t0",
+    "payload": {
+     "summary": "Two tracks",
+     "send": [
+      {
+       "branch": "Mobile",
+       "message": "Build the app"
+      },
+      {
+       "branch": "Web",
+       "message": "Build the site"
+      }
+     ]
+    },
+    "treeHash": "08585692ce06452da6f82ae66b90d98b55536fca",
+    "by": "manager",
+    "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+    "sessionUuid": "uuid-c1",
+    "at": "2026-12-21T09:10:22.834Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e2",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/mobile-w3",
+     "branch": "factory/branched-084701--w3"
+    },
+    "at": "2026-12-21T09:10:22.883Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "lead",
+    "chatId": "c2",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.886Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e3",
+    "at": "2026-12-21T09:10:22.894Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e4",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/web-w6",
+     "branch": "factory/branched-084701--w6"
+    },
+    "at": "2026-12-21T09:10:22.940Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "wa",
+    "chatId": "c3",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:22.946Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e5",
+    "at": "2026-12-21T09:10:22.956Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t4",
+    "payload": {
+     "summary": "Split",
+     "send": [
+      {
+       "branch": "Backend",
+       "message": "API and data"
+      },
+      {
+       "branch": "UI",
+       "message": "Screens"
+      }
+     ],
+     "answers": {
+      "dParts": [
+       "api",
+       "data"
+      ]
+     }
+    },
+    "treeHash": "08585692ce06452da6f82ae66b90d98b55536fca",
+    "by": "lead",
+    "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+    "sessionUuid": "uuid-c2",
+    "at": "2026-12-21T09:10:22.991Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e6",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/backend-w10",
+     "branch": "factory/branched-084701--w10"
+    },
+    "at": "2026-12-21T09:10:23.035Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e7",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/api-w14",
+     "branch": "factory/branched-084701--w14"
+    },
+    "at": "2026-12-21T09:10:23.080Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e8",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/data-w16",
+     "branch": "factory/branched-084701--w16"
+    },
+    "at": "2026-12-21T09:10:23.134Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "api",
+    "chatId": "c4",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.138Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e9",
+    "at": "2026-12-21T09:10:23.149Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "data",
+    "chatId": "c5",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.151Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e10",
+    "at": "2026-12-21T09:10:23.161Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e11",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/ui-w18",
+     "branch": "factory/branched-084701--w18"
+    },
+    "at": "2026-12-21T09:10:23.217Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "uia",
+    "chatId": "c6",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.220Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e12",
+    "at": "2026-12-21T09:10:23.230Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t15",
+    "payload": {
+     "summary": "api done"
+    },
+    "treeHash": "60fe271e601bd7558e91f59e9d13c6a2a11f6d4b",
+    "by": "api",
+    "commit": "da261325e147e15272810431bd3c3f6d04b929c4",
+    "sessionUuid": "uuid-c4",
+    "at": "2026-12-21T09:10:23.283Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t17",
+    "payload": {
+     "summary": "data done"
+    },
+    "treeHash": "ce30893994f88a54ba82a674dc4704a00635a92d",
+    "by": "data",
+    "commit": "4d87c084c6d4cd6fba115ac097fc95cbcf83fefe",
+    "sessionUuid": "uuid-c5",
+    "at": "2026-12-21T09:10:23.343Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e13",
+    "result": {
+     "merged": [
+      "w14",
+      "w16"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:23.550Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e14",
+    "result": {
+     "merged": [
+      "w10"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:23.670Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e15",
+    "at": "2026-12-21T09:10:23.693Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t4",
+    "payload": {
+     "summary": "Backend again",
+     "send": [
+      {
+       "branch": "Backend",
+       "message": "Now sync"
+      }
+     ],
+     "answers": {
+      "dParts": [
+       "sync"
+      ]
+     }
+    },
+    "treeHash": "48d2a7c5bb56c6b85e4558c6193873ebfc30a98b",
+    "by": "lead",
+    "commit": "ef77c13cae7c871bd67efda70e7b3cb1b19c82d8",
+    "sessionUuid": "uuid-c2",
+    "at": "2026-12-21T09:10:23.741Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e16",
+    "result": {
+     "path": "/tmp/flow-canvas-dRE8uv/worktrees/p/run_mxx214ho084701/backend-w28",
+     "branch": "factory/branched-084701--w28"
+    },
+    "at": "2026-12-21T09:10:23.793Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "sync",
+    "chatId": "c7",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:23.796Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e17",
+    "at": "2026-12-21T09:10:23.805Z"
+   },
+   {
+    "type": "pause",
+    "by": "person",
+    "at": "2026-12-21T09:10:23.866Z"
+   },
+   {
+    "type": "resume",
+    "at": "2026-12-21T09:10:23.920Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t32",
+    "payload": {
+     "summary": "sync done"
+    },
+    "treeHash": "74bf5edd7b07eb1826a09b045a9ad0b85c78fcd2",
+    "by": "sync",
+    "commit": "ec41fd69a722e3ac56f52ce42a83ed263f5440d4",
+    "sessionUuid": "uuid-c7",
+    "at": "2026-12-21T09:10:24.079Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e18",
+    "result": {
+     "merged": [
+      "w28"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:24.198Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e19",
+    "at": "2026-12-21T09:10:24.215Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t19",
+    "payload": {
+     "summary": "uia done"
+    },
+    "treeHash": "bcb9c964bed3847a7cee0ef898be62121db27843",
+    "by": "uia",
+    "commit": "2f4f8d4a96eb3d0c68cd19b06e8ce05cb66ca818",
+    "sessionUuid": "uuid-c6",
+    "at": "2026-12-21T09:10:24.275Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "uir",
+    "chatId": "c8",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:24.277Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e20",
+    "at": "2026-12-21T09:10:24.284Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t7",
+    "payload": {
+     "summary": "wa done"
+    },
+    "treeHash": "50430aa001299b0e22e31a55c6e751f3fe28350e",
+    "by": "wa",
+    "commit": "678d46be057fbadec41cecf3249f4cd7c473d34c",
+    "sessionUuid": "uuid-c3",
+    "at": "2026-12-21T09:10:24.346Z"
+   },
+   {
+    "type": "session",
+    "employeeId": "wr",
+    "chatId": "c9",
+    "sessionUuid": "",
+    "where": "",
+    "at": "2026-12-21T09:10:24.349Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e21",
+    "at": "2026-12-21T09:10:24.357Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t4",
+    "payload": {
+     "summary": "Noted Backend 2"
+    },
+    "treeHash": "74bf5edd7b07eb1826a09b045a9ad0b85c78fcd2",
+    "by": "lead",
+    "commit": "3aa8e473cc8299885adb7d80e322757265dd4f79",
+    "sessionUuid": "uuid-c2",
+    "at": "2026-12-21T09:10:24.402Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t19",
+    "payload": {
+     "summary": "uir done"
+    },
+    "treeHash": "4c60ed108d79ff419a016c7bdf2bb6fe1e3ac168",
+    "by": "uir",
+    "commit": "a97493f33d8a476554b21742ba1c8891e926a31b",
+    "sessionUuid": "uuid-c8",
+    "at": "2026-12-21T09:10:24.465Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e22",
+    "result": {
+     "merged": [
+      "w18"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:24.567Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e23",
+    "at": "2026-12-21T09:10:24.584Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t7",
+    "payload": {
+     "summary": "wr done",
+     "answers": {
+      "dOk": "yes"
+     }
+    },
+    "treeHash": "8c64572711b4130f856f6dfe83ba83f44b6d4a59",
+    "by": "wr",
+    "commit": "4f76e1ab4506a2439822aacae01245cd04139665",
+    "sessionUuid": "uuid-c9",
+    "at": "2026-12-21T09:10:24.634Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e24",
+    "result": {
+     "merged": [
+      "w6"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:24.758Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e25",
+    "at": "2026-12-21T09:10:24.778Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t4",
+    "payload": {
+     "summary": "Mobile is done",
+     "finish": true
+    },
+    "treeHash": "4a08a7364e23e9041d89b77e3d014c4690e8eb3f",
+    "by": "lead",
+    "commit": "84daa51fd2c24a384ada0f6782577c97776fac50",
+    "sessionUuid": "uuid-c2",
+    "at": "2026-12-21T09:10:24.818Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e26",
+    "result": {
+     "merged": [
+      "w3"
+     ],
+     "conflicts": [],
+     "reason": ""
+    },
+    "at": "2026-12-21T09:10:24.927Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t0",
+    "payload": {
+     "summary": "Noted Web 1"
+    },
+    "treeHash": "93fbe46d3d87bc40ba98fbd35a6c392cbbb05e3f",
+    "by": "manager",
+    "commit": "0570e4309dfcd1bef5969f743f4e9103a2595403",
+    "sessionUuid": "uuid-c1",
+    "at": "2026-12-21T09:10:24.966Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e27",
+    "at": "2026-12-21T09:10:24.992Z"
+   },
+   {
+    "type": "handoff",
+    "tokenId": "t0",
+    "payload": {
+     "summary": "Shipped",
+     "finish": true
+    },
+    "treeHash": "93fbe46d3d87bc40ba98fbd35a6c392cbbb05e3f",
+    "by": "manager",
+    "commit": "0570e4309dfcd1bef5969f743f4e9103a2595403",
+    "sessionUuid": "uuid-c1",
+    "at": "2026-12-21T09:10:25.034Z"
+   },
+   {
+    "type": "card",
+    "entryId": "card1",
+    "at": "2026-12-21T09:10:25.088Z"
+   },
+   {
+    "type": "effect-done",
+    "effectId": "e28",
+    "at": "2026-12-21T09:10:25.090Z"
+   }
+  ],
+  "run": {
+   "id": "run_mxx214ho084701",
+   "project": "p",
+   "factoryId": "branched",
+   "factoryName": "Branched",
+   "factoryVersion": 0,
+   "task": "Ship the product",
+   "trigger": null,
+   "cr": null,
+   "status": "finishing",
+   "waitingOn": "",
+   "paused": null,
+   "capHit": null,
+   "crash": null,
+   "createdAt": "2026-12-21T09:10:22.769Z",
+   "updatedAt": "2026-12-21T09:10:25.090Z",
+   "handoffs": 14,
+   "worktree": "/tmp/run/worktrees/p/run_mxx214ho084701/main",
+   "root": "/tmp/run/worktrees/p/run_mxx214ho084701",
+   "repo": "/tmp/run/projects/p",
+   "branch": "factory/branched-084701",
+   "parentBranch": "dev",
+   "baseCommit": "c1285a918672c23ef24e1ec27eaab252aa721bd7",
+   "policy": "",
+   "dirtyAtStart": false,
+   "managerChatId": "c1",
+   "branches": [
+    {
+     "nodeId": "dir",
+     "rosterId": "manager",
+     "name": "Director",
+     "status": "finished",
+     "unread": 0,
+     "list": [
+      {
+       "id": "mobile",
+       "name": "Mobile",
+       "out": false,
+       "round": 1
+      },
+      {
+       "id": "web",
+       "name": "Web",
+       "out": false,
+       "round": 1
+      }
+     ]
+    }
+   ],
+   "tokens": [
+    {
+     "id": "t0",
+     "nodeId": "dir",
+     "label": "Director",
+     "status": "finished",
+     "employeeId": "manager",
+     "employee": "Director",
+     "ws": "main"
+    }
+   ],
+   "employees": {
+    "manager": {
+     "chatId": "c1",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Director"
+    },
+    "lead": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Mobile lead"
+    },
+    "api": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "API agent"
+    },
+    "data": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Data agent"
+    },
+    "sync": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Sync agent"
+    },
+    "uia": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "UI agent"
+    },
+    "uir": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "UI reviewer"
+    },
+    "wa": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Web agent"
+    },
+    "wr": {
+     "chatId": "",
+     "busy": null,
+     "queued": 0,
+     "retired": false,
+     "name": "Web reviewer"
+    }
+   },
+   "liveSessions": 1,
+   "onPcs": [],
+   "pcsAway": [],
+   "usage": {
+    "costUsd": 0,
+    "turns": 0,
+    "chats": 0,
+    "byEmployee": {},
+    "activeMs": 2251
+   },
+   "limits": {
+    "pauseAt5h": 100,
+    "pauseAtWeek": 100,
+    "maxParallel": 0,
+    "oneAtATimeAbove": 0,
+    "paceOnly": false,
+    "paceCeiling": 100,
+    "paceResumeBehind": 0
+   },
+   "loops": [
+    {
+     "edgeId": "eWebNo",
+     "from": "Approved?",
+     "to": "Web agent",
+     "maxRounds": 2,
+     "used": 0,
+     "reopened": 0
+    }
+   ],
+   "caps": {
+    "maxMinutes": 480,
+    "usedMinutes": 0,
+    "maxHandoffs": 200,
+    "handoffs": 14
+   },
+   "waitingForSeat": [],
+   "findings": [],
+   "asks": [],
+   "managerMode": "normal",
+   "teamMode": "ask",
+   "gatekeeper": false,
+   "secrets": [],
+   "permissions": [],
+   "rules": [
+    {
+     "rule": "Bash(git status:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git diff:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git log:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git show:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(git branch --show-current:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npm run lint:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(npx tsc:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(pytest:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(python -m pytest:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(cargo test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(cargo build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(go test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(go build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make test:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make build:*)",
+     "who": "*"
+    },
+    {
+     "rule": "Bash(make lint:*)",
+     "who": "*"
+    }
+   ],
+   "outcome": {
+    "summary": "Shipped"
+   },
+   "setup": null,
+   "missingSkills": [],
+   "timeLeftMs": 28797749,
+   "autoRecover": false,
+   "error": "",
+   "view": {
+    "line": "Finished, waiting for your decision",
+    "lineTone": "warn",
+    "figures": {
+     "elapsedMs": 2251,
+     "maxMinutes": 480,
+     "handoffs": 14,
+     "maxHandoffs": 200,
+     "costUsd": 0
+    },
+    "tree": [
+     {
+      "id": "dir",
+      "parent": "",
+      "level": 0,
+      "kind": "director",
+      "icon": "crown",
+      "name": "Director",
+      "k": "",
+      "sub": "Finished",
+      "subTone": "",
+      "state": {
+       "dot": "ok",
+       "text": "",
+       "tick": true,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "chatId": "c1",
+       "nodeId": "dir"
+      }
+     },
+     {
+      "id": "dept:lead",
+      "parent": "dir",
+      "level": 1,
+      "kind": "department",
+      "icon": "crown",
+      "name": "Mobile",
+      "k": "",
+      "sub": "Finished",
+      "subTone": "",
+      "state": {
+       "dot": "ok",
+       "text": "",
+       "tick": true,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "nodeId": "lead"
+      }
+     },
+     {
+      "id": "mgr:lead",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "manager",
+      "icon": "crown",
+      "name": "Mobile lead",
+      "k": "manager",
+      "sub": "Finished round 1",
+      "subTone": "",
+      "state": {
+       "dot": "ok",
+       "text": "",
+       "tick": true,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "nodeId": "lead"
+      }
+     },
+     {
+      "id": "branch:lead/backend",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Backend",
+      "k": "round 2",
+      "sub": "Back, read",
+      "subTone": "",
+      "state": {
+       "dot": "ok",
+       "text": "",
+       "tick": true,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "nodeId": "dParts"
+      }
+     },
+     {
+      "id": "branch:lead/ui",
+      "parent": "dept:lead",
+      "level": 2,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "UI",
+      "k": "round 1",
+      "sub": "Back, read",
+      "subTone": "",
+      "state": {
+       "dot": "ok",
+       "text": "",
+       "tick": true,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "nodeId": "uia"
+      }
+     },
+     {
+      "id": "branch:dir/web",
+      "parent": "dir",
+      "level": 1,
+      "kind": "branch",
+      "icon": "branch",
+      "name": "Web",
+      "k": "round 1",
+      "sub": "Back, read",
+      "subTone": "",
+      "state": {
+       "dot": "ok",
+       "text": "",
+       "tick": true,
+       "tag": ""
+      },
+      "open": true,
+      "target": {
+       "nodeId": "wa"
+      }
+     }
+    ],
+    "out": [],
+    "returns": [],
+    "waiting": [
+     {
+      "kind": "finish",
+      "title": "Merge, keep or discard the work",
+      "sub": "The run finished; it waits for your decision"
+     }
+    ],
+    "departments": [
+     {
+      "nodeId": "lead",
+      "name": "Mobile",
+      "manager": "Mobile lead",
+      "state": "finished",
+      "round": 1,
+      "finishedAt": "2026-12-21T09:10:24.818Z",
+      "after": null
+     }
+    ]
+   },
+   "history": [
+    {
+     "seq": 1,
+     "type": "start"
+    },
+    {
+     "seq": 2,
+     "type": "handoff",
+     "nodeId": "dir",
+     "by": "manager",
+     "mode": "work",
+     "summary": "Two tracks",
+     "answers": {},
+     "finish": false,
+     "send": [
+      "mobile",
+      "web"
+     ],
+     "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7"
+    },
+    {
+     "seq": 5,
+     "type": "branch-out",
+     "nodeId": "dir",
+     "branch": "mobile",
+     "name": "Mobile",
+     "round": 1,
+     "by": "manager",
+     "message": "Build the app"
+    },
+    {
+     "seq": 8,
+     "type": "branch-out",
+     "nodeId": "dir",
+     "branch": "web",
+     "name": "Web",
+     "round": 1,
+     "by": "manager",
+     "message": "Build the site"
+    },
+    {
+     "seq": 9,
+     "type": "handoff",
+     "nodeId": "lead",
+     "by": "lead",
+     "mode": "work",
+     "summary": "Split",
+     "answers": {
+      "dParts": [
+       "api",
+       "data"
+      ]
+     },
+     "finish": false,
+     "send": [
+      "backend",
+      "ui"
+     ],
+     "commit": "c1285a918672c23ef24e1ec27eaab252aa721bd7"
+    },
+    {
+     "seq": 12,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1,
+     "by": "lead",
+     "message": "API and data"
+    },
+    {
+     "seq": 20,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "ui",
+     "name": "UI",
+     "round": 1,
+     "by": "lead",
+     "message": "Screens"
+    },
+    {
+     "seq": 21,
+     "type": "handoff",
+     "nodeId": "api",
+     "by": "api",
+     "mode": "work",
+     "summary": "api done",
+     "answers": {},
+     "finish": false,
+     "commit": "da261325e147e15272810431bd3c3f6d04b929c4"
+    },
+    {
+     "seq": 22,
+     "type": "handoff",
+     "nodeId": "data",
+     "by": "data",
+     "mode": "work",
+     "summary": "data done",
+     "answers": {},
+     "finish": false,
+     "commit": "4d87c084c6d4cd6fba115ac097fc95cbcf83fefe"
+    },
+    {
+     "seq": 24,
+     "type": "join",
+     "nodeId": "jParts",
+     "group": "g13"
+    },
+    {
+     "seq": 25,
+     "type": "branch-back",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1,
+     "after": "Parts done"
+    },
+    {
+     "seq": 26,
+     "type": "branch-merged",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 1
+    },
+    {
+     "seq": 27,
+     "type": "handoff",
+     "nodeId": "lead",
+     "by": "lead",
+     "mode": "work",
+     "summary": "Backend again",
+     "answers": {
+      "dParts": [
+       "sync"
+      ]
+     },
+     "finish": false,
+     "send": [
+      "backend"
+     ],
+     "commit": "ef77c13cae7c871bd67efda70e7b3cb1b19c82d8"
+    },
+    {
+     "seq": 30,
+     "type": "branch-out",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 2,
+     "by": "lead",
+     "message": "Now sync"
+    },
+    {
+     "seq": 33,
+     "type": "handoff",
+     "nodeId": "sync",
+     "by": "sync",
+     "mode": "work",
+     "summary": "sync done",
+     "answers": {},
+     "finish": false,
+     "commit": "ec41fd69a722e3ac56f52ce42a83ed263f5440d4"
+    },
+    {
+     "seq": 35,
+     "type": "join",
+     "nodeId": "jParts",
+     "group": "g31"
+    },
+    {
+     "seq": 36,
+     "type": "branch-back",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 2,
+     "after": "Parts done"
+    },
+    {
+     "seq": 37,
+     "type": "branch-merged",
+     "nodeId": "lead",
+     "branch": "backend",
+     "name": "Backend",
+     "round": 2
+    },
+    {
+     "seq": 38,
+     "type": "handoff",
+     "nodeId": "uia",
+     "by": "uia",
+     "mode": "work",
+     "summary": "uia done",
+     "answers": {},
+     "finish": false,
+     "commit": "2f4f8d4a96eb3d0c68cd19b06e8ce05cb66ca818"
+    },
+    {
+     "seq": 39,
+     "type": "handoff",
+     "nodeId": "wa",
+     "by": "wa",
+     "mode": "work",
+     "summary": "wa done",
+     "answers": {},
+     "finish": false,
+     "commit": "678d46be057fbadec41cecf3249f4cd7c473d34c"
+    },
+    {
+     "seq": 40,
+     "type": "handoff",
+     "nodeId": "lead",
+     "by": "lead",
+     "mode": "work",
+     "summary": "Noted Backend 2",
+     "answers": {},
+     "finish": false,
+     "commit": "3aa8e473cc8299885adb7d80e322757265dd4f79"
+    },
+    {
+     "seq": 41,
+     "type": "handoff",
+     "nodeId": "uir",
+     "by": "uir",
+     "mode": "work",
+     "summary": "uir done",
+     "answers": {},
+     "finish": false,
+     "commit": "a97493f33d8a476554b21742ba1c8891e926a31b"
+    },
+    {
+     "seq": 42,
+     "type": "branch-back",
+     "nodeId": "lead",
+     "branch": "ui",
+     "name": "UI",
+     "round": 1,
+     "from": "UI reviewer"
+    },
+    {
+     "seq": 43,
+     "type": "branch-merged",
+     "nodeId": "lead",
+     "branch": "ui",
+     "name": "UI",
+     "round": 1
+    },
+    {
+     "seq": 44,
+     "type": "handoff",
+     "nodeId": "wr",
+     "by": "wr",
+     "mode": "work",
+     "summary": "wr done",
+     "answers": {
+      "dOk": "yes"
+     },
+     "finish": false,
+     "commit": "4f76e1ab4506a2439822aacae01245cd04139665"
+    },
+    {
+     "seq": 45,
+     "type": "branch-back",
+     "nodeId": "dir",
+     "branch": "web",
+     "name": "Web",
+     "round": 1,
+     "from": "Web reviewer"
+    },
+    {
+     "seq": 46,
+     "type": "branch-merged",
+     "nodeId": "dir",
+     "branch": "web",
+     "name": "Web",
+     "round": 1
+    },
+    {
+     "seq": 47,
+     "type": "handoff",
+     "nodeId": "lead",
+     "by": "lead",
+     "mode": "work",
+     "summary": "Mobile is done",
+     "answers": {},
+     "finish": true,
+     "commit": "84daa51fd2c24a384ada0f6782577c97776fac50"
+    },
+    {
+     "seq": 48,
+     "type": "branch-back",
+     "nodeId": "dir",
+     "branch": "mobile",
+     "name": "Mobile",
+     "round": 1,
+     "from": "Mobile lead"
+    },
+    {
+     "seq": 49,
+     "type": "branch-merged",
+     "nodeId": "dir",
+     "branch": "mobile",
+     "name": "Mobile",
+     "round": 1
+    },
+    {
+     "seq": 50,
+     "type": "handoff",
+     "nodeId": "dir",
+     "by": "manager",
+     "mode": "work",
+     "summary": "Noted Web 1",
+     "answers": {},
+     "finish": false,
+     "commit": "0570e4309dfcd1bef5969f743f4e9103a2595403"
+    },
+    {
+     "seq": 51,
+     "type": "handoff",
+     "nodeId": "dir",
+     "by": "manager",
+     "mode": "work",
+     "summary": "Shipped",
+     "answers": {},
+     "finish": true,
+     "commit": "0570e4309dfcd1bef5969f743f4e9103a2595403"
+    }
+   ],
+   "snapshot": {
+    "id": "branched",
+    "name": "Branched",
+    "description": "",
+    "version": 0,
+    "createdAt": "",
+    "updatedAt": "",
+    "settings": {
+     "managerMode": "normal",
+     "mergeMode": "ask",
+     "setupCommand": "",
+     "autoRecover": false,
+     "teamMode": "ask",
+     "presets": [
+      "git-read",
+      "tests"
+     ],
+     "rules": [],
+     "managerRules": true,
+     "crTemplate": [
+      {
+       "id": "goal",
+       "label": "Goal",
+       "hint": "Why this change, and what it should achieve. One or two sentences.",
+       "required": true,
+       "list": false
+      },
+      {
+       "id": "current",
+       "label": "Current situation",
+       "hint": "What exists or happens today, and what is wrong or missing. For a new project: what there is to start from.",
+       "required": false,
+       "list": false
+      },
+      {
+       "id": "expected",
+       "label": "Expected result",
+       "hint": "What it should do when finished: behaviour, screens, data, APIs. Concrete examples help.",
+       "required": true,
+       "list": false
+      },
+      {
+       "id": "done",
+       "label": "Done when",
+       "hint": "One check per line. The reviewers hold the work to these, and the Director finishes only when they all pass.",
+       "required": true,
+       "list": true
+      },
+      {
+       "id": "scope",
+       "label": "Out of scope",
+       "hint": "What not to do or touch, one per line.",
+       "required": false,
+       "list": true
+      },
+      {
+       "id": "notes",
+       "label": "Constraints and references",
+       "hint": "Tech to use or avoid, conventions, links, anything the team should know.",
+       "required": false,
+       "list": false
+      }
+     ],
+     "limits": {
+      "pauseAt5h": 100,
+      "pauseAtWeek": 100,
+      "maxParallel": 0,
+      "oneAtATimeAbove": 0,
+      "paceOnly": false,
+      "paceCeiling": 100,
+      "paceResumeBehind": 0
+     },
+     "tickMinutes": 0,
+     "workerOfflineMinutes": 30,
+     "secrets": [],
+     "gatekeeper": {
+      "enabled": false,
+      "model": "haiku"
+     },
+     "caps": {
+      "maxHandoffs": 200,
+      "maxMinutes": 480,
+      "tokenBudget": 0
+     }
+    },
+    "roster": [
+     {
+      "id": "manager",
+      "name": "Director",
+      "persona": "Runs it.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "lead",
+      "name": "Mobile lead",
+      "persona": "Runs mobile.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": "",
+      "role": "manager",
+      "department": "Mobile"
+     },
+     {
+      "id": "api",
+      "name": "API agent",
+      "persona": "API.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "data",
+      "name": "Data agent",
+      "persona": "Data.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "sync",
+      "name": "Sync agent",
+      "persona": "Sync.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "uia",
+      "name": "UI agent",
+      "persona": "UI.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "uir",
+      "name": "UI reviewer",
+      "persona": "Reviews UI.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "wa",
+      "name": "Web agent",
+      "persona": "Web.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     },
+     {
+      "id": "wr",
+      "name": "Web reviewer",
+      "persona": "Reviews web.",
+      "model": "",
+      "effort": "",
+      "memory": "keep",
+      "tools": {
+       "allow": [],
+       "deny": []
+      },
+      "skills": [],
+      "presets": [],
+      "runsOn": ""
+     }
+    ],
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "label": "",
+      "position": {
+       "x": 848,
+       "y": -112
+      }
+     },
+     {
+      "id": "dir",
+      "type": "manager",
+      "label": "Director",
+      "position": {
+       "x": 848,
+       "y": 0
+      },
+      "branches": [
+       {
+        "id": "mobile",
+        "name": "Mobile"
+       },
+       {
+        "id": "web",
+        "name": "Web"
+       }
+      ],
+      "runsOn": ""
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "label": "",
+      "position": {
+       "x": 600,
+       "y": 0
+      }
+     },
+     {
+      "id": "lead",
+      "type": "manager",
+      "label": "Mobile lead",
+      "position": {
+       "x": 397,
+       "y": 188
+      },
+      "employeeId": "lead",
+      "branches": [
+       {
+        "id": "backend",
+        "name": "Backend"
+       },
+       {
+        "id": "ui",
+        "name": "UI"
+       }
+      ],
+      "runsOn": ""
+     },
+     {
+      "id": "dParts",
+      "type": "decision",
+      "label": "Which parts?",
+      "position": {
+       "x": 273,
+       "y": 300
+      },
+      "decision": {
+       "kind": "many",
+       "question": "Which parts are needed?",
+       "options": [
+        {
+         "id": "api",
+         "label": "API"
+        },
+        {
+         "id": "data",
+         "label": "Data"
+        },
+        {
+         "id": "sync",
+         "label": "Sync"
+        }
+       ],
+       "answeredBy": null,
+       "review": false
+      }
+     },
+     {
+      "id": "api",
+      "type": "employee",
+      "label": "API agent",
+      "position": {
+       "x": 521,
+       "y": 412
+      },
+      "employeeId": "api",
+      "runsOn": ""
+     },
+     {
+      "id": "data",
+      "type": "employee",
+      "label": "Data agent",
+      "position": {
+       "x": 273,
+       "y": 412
+      },
+      "employeeId": "data",
+      "runsOn": ""
+     },
+     {
+      "id": "sync",
+      "type": "employee",
+      "label": "Sync agent",
+      "position": {
+       "x": 25,
+       "y": 412
+      },
+      "employeeId": "sync",
+      "runsOn": ""
+     },
+     {
+      "id": "jParts",
+      "type": "join",
+      "label": "Parts done",
+      "position": {
+       "x": 300,
+       "y": 524
+      },
+      "join": {
+       "forkId": "dParts"
+      }
+     },
+     {
+      "id": "uia",
+      "type": "employee",
+      "label": "UI agent",
+      "position": {
+       "x": 769,
+       "y": 300
+      },
+      "employeeId": "uia",
+      "runsOn": ""
+     },
+     {
+      "id": "uir",
+      "type": "employee",
+      "label": "UI reviewer",
+      "position": {
+       "x": 769,
+       "y": 412
+      },
+      "employeeId": "uir",
+      "runsOn": ""
+     },
+     {
+      "id": "wa",
+      "type": "employee",
+      "label": "Web agent",
+      "position": {
+       "x": 1169,
+       "y": 128
+      },
+      "employeeId": "wa",
+      "runsOn": ""
+     },
+     {
+      "id": "wr",
+      "type": "employee",
+      "label": "Web reviewer",
+      "position": {
+       "x": 1169,
+       "y": 240
+      },
+      "employeeId": "wr",
+      "runsOn": ""
+     },
+     {
+      "id": "dOk",
+      "type": "decision",
+      "label": "Approved?",
+      "position": {
+       "x": 1180,
+       "y": 352
+      },
+      "decision": {
+       "kind": "yesno",
+       "question": "Is the web work approved?",
+       "options": [],
+       "answeredBy": null,
+       "review": false
+      }
+     }
+    ],
+    "edges": [
+     {
+      "id": "e1",
+      "kind": "flow",
+      "source": "start",
+      "sourceHandle": "out",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eFin",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "finish",
+      "target": "end",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eMobile",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "mobile",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWeb",
+      "kind": "flow",
+      "source": "dir",
+      "sourceHandle": "web",
+      "target": "wa",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eLeadFin",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "finish",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eBackend",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "backend",
+      "target": "dParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eApi",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "api",
+      "target": "api",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eData",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "data",
+      "target": "data",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eSync",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "sync",
+      "target": "sync",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eNone",
+      "kind": "flow",
+      "source": "dParts",
+      "sourceHandle": "none",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eApiJ",
+      "kind": "flow",
+      "source": "api",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eDataJ",
+      "kind": "flow",
+      "source": "data",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eSyncJ",
+      "kind": "flow",
+      "source": "sync",
+      "sourceHandle": "out",
+      "target": "jParts",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eBackendBack",
+      "kind": "flow",
+      "source": "jParts",
+      "sourceHandle": "out",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUi",
+      "kind": "flow",
+      "source": "lead",
+      "sourceHandle": "ui",
+      "target": "uia",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUiRev",
+      "kind": "flow",
+      "source": "uia",
+      "sourceHandle": "out",
+      "target": "uir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eUiBack",
+      "kind": "flow",
+      "source": "uir",
+      "sourceHandle": "out",
+      "target": "lead",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebRev",
+      "kind": "flow",
+      "source": "wa",
+      "sourceHandle": "out",
+      "target": "wr",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebOk",
+      "kind": "flow",
+      "source": "wr",
+      "sourceHandle": "out",
+      "target": "dOk",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     },
+     {
+      "id": "eWebNo",
+      "kind": "flow",
+      "source": "dOk",
+      "sourceHandle": "no",
+      "target": "wa",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 2
+     },
+     {
+      "id": "eWebBack",
+      "kind": "flow",
+      "source": "dOk",
+      "sourceHandle": "yes",
+      "target": "dir",
+      "requireNote": false,
+      "noteLabel": "",
+      "maxRounds": 0
+     }
+    ]
+   },
+   "permissionLog": []
+  }
+ }
+}

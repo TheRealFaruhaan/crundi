@@ -7,7 +7,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.NewChat
 import mv.obitech.crundi.api.model.Pane
-import mv.obitech.crundi.ui.components.ErrorWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

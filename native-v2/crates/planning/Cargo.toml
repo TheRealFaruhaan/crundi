@@ -11,6 +11,8 @@ gpui.workspace = true
 gpui-component.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
+# The PC's own zone, where no file says it (Windows); chrono brings it already.
+iana-time-zone = "0.1"
 log.workspace = true
 crundi-core.workspace = true
 crundi-theme.workspace = true
@@ -25,3 +27,4 @@ rfd.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+crundi-testkit.workspace = true

@@ -3,59 +3,69 @@ package mv.obitech.crundi.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import mv.obitech.crundi.ui.components.DialogCard
+import mv.obitech.crundi.notPrivateAsk
+import mv.obitech.crundi.ui.ds.DsAsk
 import mv.obitech.crundi.ui.pair.AppSettingsScreen
+import mv.obitech.crundi.ui.pair.FrontStart
+import mv.obitech.crundi.ui.pair.NoticeScreen
 import mv.obitech.crundi.ui.pair.PairScreen
 import mv.obitech.crundi.ui.pair.PairUi
 import mv.obitech.crundi.ui.pair.ScanScreen
 import mv.obitech.crundi.ui.pair.ScanState
 import mv.obitech.crundi.ui.pair.SettingItem
 import mv.obitech.crundi.ui.pair.SettingSection
-import mv.obitech.crundi.ui.theme.CrundiColors
 import org.junit.Test
 
 /** Pairing (pair, scan) and the app's own settings on this phone. */
 class PairScreens : ScreenshotTest() {
-    @Test fun pair() = shoot("pair-start") { PairScreen(PairUi(), {}, {}, {}) }
+    @Test fun pair() { onPhone(); shoot("pair-start") { PairScreen(PairUi(), {}, {}, {}) } }
+    @Test fun pairWide() { onWide(); shoot("pair-start-1280") { PairScreen(PairUi(), {}, {}, {}) } }
 
-    @Test fun pairAgain() = shoot("pair-again") {
+    @Test fun pairAgain() { onPhone(); shoot("pair-again") {
         PairScreen(PairUi(againHost = "dev.faruhaan.com", link = "https://dev.faruhaan.com/pair#0123456789abcdef01234567"), {}, {}, {})
-    }
+    } }
 
-    @Test fun pairError() = shoot("pair-error") {
-        PairScreen(PairUi(link = "https://example.com/login", status = "That is not a Crundi pairing link. It looks like https://your-server/pair#... and comes from the server's Connect a phone screen."), {}, {}, {})
-    }
+    @Test fun pairError() { onPhone(); shoot("pair-error") {
+        PairScreen(PairUi(link = "https://example.com/login", status = "That is not a Crundi pairing link. It looks like https://your-server/pair#… and comes from the server's Connect a phone screen."), {}, {}, {})
+    } }
 
-    @Test fun pairBusy() = shoot("pair-connecting") {
-        PairScreen(PairUi(link = "https://dev.faruhaan.com/pair#0123456789abcdef01234567", status = "Connecting to dev.faruhaan.com...", busy = true), {}, {}, {})
-    }
+    @Test fun pairBusy() { onPhone(); shoot("pair-connecting") {
+        PairScreen(PairUi(link = "https://dev.faruhaan.com/pair#0123456789abcdef01234567", status = "Connecting to dev.faruhaan.com…", busy = true), {}, {}, {})
+    } }
 
-    @Test fun pairInsecure() = shoot("pair-not-private") {
+    @Test fun pairInsecure() { onPhone(); shoot("pair-not-private") {
         Box(Modifier.fillMaxSize()) {
             PairScreen(PairUi(link = "http://192.168.1.20:8888/pair#ffffffffffffffffffffffff"), {}, {}, {})
-            Box(Modifier.fillMaxSize().background(CrundiColors.Scrim), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                DialogCard(
-                    "This connection is not private",
-                    Modifier.padding(16.dp),
-                    message = "http://192.168.1.20:8888 does not use https. Anyone on the same network could read what is sent, including your login.\n\nOnly continue if this is your own server on a network you trust.",
-                    confirm = "Connect anyway", danger = true,
-                )
-            }
+            DsAsk(notPrivateAsk("http://192.168.1.20:8888"), onOk = {}, onCancel = {})
         }
-    }
+    } }
+
+    // ─── Start-up, and what the app says when a server cannot be opened ───
+
+    @Test fun starting() { onPhone(); shoot("front-start") { FrontStart("Connecting to dev.faruhaan.com") } }
+
+    @Test fun appTooOld() { onPhone(); shoot("front-update-app") {
+        NoticeScreen("Update required\n\nThis app is version 1.20.0. This server needs 1.23.0 or newer.", "Get the update", {}, {})
+    } }
+
+    @Test fun serverTooOld() { onWide(); shoot("front-update-server-1280") {
+        NoticeScreen("This server needs updating\n\ndev.faruhaan.com is version 1.18.2. This app needs 1.20.0 or newer.\n\nUpdate the server from its own Settings, on a computer. If it is not your server, ask its owner.", "Try again", {}, {})
+    } }
+
+    @Test fun noAnswer() { onPhone(); shoot("front-no-answer") {
+        NoticeScreen("Could not reach the server\n\nCheck the connection to dev.faruhaan.com and try again.", "Try again", {}, {})
+    } }
 
     private val fakeCamera: @androidx.compose.runtime.Composable () -> Unit = {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2A2A33), Color(0xFF15151C), Color(0xFF30302A)))))
     }
 
-    @Test fun scan() = shoot("pair-scan") { ScanScreen(ScanState.Looking, {}, fakeCamera) }
-    @Test fun scanFound() = shoot("pair-scan-found") { ScanScreen(ScanState.Found, {}, fakeCamera) }
-    @Test fun scanDenied() = shoot("pair-scan-denied") { ScanScreen(ScanState.Denied, {}) { Box(Modifier.fillMaxSize()) } }
+    @Test fun scan() { onPhone(); shoot("pair-scan") { ScanScreen(ScanState.Looking, {}, fakeCamera) } }
+    @Test fun scanFound() { onPhone(); shoot("pair-scan-found") { ScanScreen(ScanState.Found, {}, fakeCamera) } }
+    @Test fun scanDenied() { onPhone(); shoot("pair-scan-denied") { ScanScreen(ScanState.Denied, {}) { Box(Modifier.fillMaxSize()) } } }
 
     private val sections = listOf(
         SettingSection(
@@ -88,6 +98,6 @@ class PairScreens : ScreenshotTest() {
     )
 
     @Test fun settings() = shoot("pair-app-settings") {
-        AppSettingsScreen("Crundi 1.1.0-dev.1 (play), Android 15, Google Pixel 7", sections) {}
+        AppSettingsScreen(sections) {}
     }
 }

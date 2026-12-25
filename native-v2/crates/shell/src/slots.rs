@@ -22,6 +22,7 @@
 //! reports the width it drew (`measured`); the Shell lays the row out with
 //! them and redraws only when one changed.
 
+use crundi_theme::T;
 use gpui::*;
 use std::{collections::HashMap, rc::Rc};
 
@@ -53,6 +54,12 @@ pub fn register_top_item<E: 'static>(cx: &mut App, name: &'static str, watch: &E
 pub fn register_tab_badge<E: 'static>(cx: &mut App, tab: &'static str, watch: &Entity<E>, draw: impl Fn(&mut Window, &mut App) -> Option<AnyElement> + 'static) {
     let s = Slot { name: tab, watch: watch_of(watch), draw: Rc::new(draw) };
     cx.default_global::<Slots>().tabs.push(s);
+}
+
+/// A tab's count (the web's .shl-tab__n: Factories' waiting runs, Secrets' requests): a quiet number after the
+/// tab's name, 12 px mono, t3, 2 px from it.
+pub fn tab_number(text: impl Into<SharedString>) -> Div {
+    div().flex_none().ml(T::S_05).font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(1.)).font_weight(FontWeight::NORMAL).text_color(T::t3()).child(text.into())
 }
 
 pub fn register_login_restore<E: 'static>(cx: &mut App, watch: &Entity<E>, open: impl Fn(&mut App, &str) + 'static, draw: impl Fn(&mut Window, &mut App) -> Option<AnyElement> + 'static) {
@@ -100,3 +107,35 @@ pub(crate) fn measured(key: &'static str, content: impl IntoElement) -> Div {
                 }
             }, |_, _, _, _| {}).absolute().inset_0()))
 }
+
+// ─── Cru's docked column ───
+
+/// Cru docked (redesign-8-3.md 3.3; the web's #shl-cru-split and #shl-cru-dock): a column at the window's right edge,
+/// after the browser drawer as the web's, its splitter before it. Desktop fills it (`set_cru_column`); with none, Cru
+/// floats in her top overlay. `kept` hears the width the splitter left (a drag let go, a double-click, a key), to store.
+#[derive(Clone)]
+pub struct CruColumn { pub width: Pixels, pub view: AnyView, pub kept: Rc<dyn Fn(Pixels, &mut App)> }
+
+/// The column the Shell draws, None while Cru is not docked. An entity the Shell observes.
+#[derive(Default)]
+pub struct CruCol(pub Option<CruColumn>);
+
+struct CruColHandle(Entity<CruCol>);
+impl Global for CruColHandle {}
+
+pub(crate) fn cru_col(cx: &mut App) -> Entity<CruCol> {
+    if let Some(h) = cx.try_global::<CruColHandle>() { return h.0.clone(); }
+    let e = cx.new(|_| CruCol::default());
+    cx.set_global(CruColHandle(e.clone()));
+    e
+}
+
+/// Cru docked as `c`, or floating (None). The Shell lays out again only when the column came, went or changed width.
+pub fn set_cru_column(cx: &mut App, c: Option<CruColumn>) {
+    let e = cru_col(cx);
+    let same = match (&e.read(cx).0, &c) { (None, None) => true, (Some(a), Some(b)) => a.width == b.width && a.view.entity_id() == b.view.entity_id(), _ => false };
+    if !same { e.update(cx, |x, cx| { x.0 = c; cx.notify(); }); }
+}
+
+/// The docked column's width now (the splitter's drag included), None while Cru is not docked.
+pub fn cru_column_width(cx: &App) -> Option<Pixels> { cx.try_global::<CruColHandle>().and_then(|h| h.0.read(cx).0.as_ref().map(|c| c.width)) }

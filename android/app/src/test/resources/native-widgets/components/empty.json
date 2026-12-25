@@ -1,0 +1,24 @@
+{
+  "$comment": "A sample of \"empty\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "empty",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Empty",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"empty","icon":"list","text":"No tasks yet"},
+        {
+          "type": "empty",
+          "icon": "refresh",
+          "text": "Nothing loaded",
+          "action": {"kind":"emit","name":"reload"},
+          "actionLabel": "Load again"
+        }
+      ]
+    }
+  },
+  "data": {}
+}

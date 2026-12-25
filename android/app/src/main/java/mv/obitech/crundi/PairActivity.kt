@@ -15,10 +15,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import mv.obitech.crundi.ui.components.CrundiDialog
+import mv.obitech.crundi.ui.ds.DsAsk
+import mv.obitech.crundi.ui.ds.DsAskSpec
 import mv.obitech.crundi.ui.pair.PairScreen
 import mv.obitech.crundi.ui.pair.PairUi
-import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.CrundiTheme
 import java.util.UUID
 
@@ -46,10 +47,10 @@ class PairActivity : ComponentActivity() {
         // Pairing AGAIN: the server ended this phone's sign-in, and the app
         // has no other way back in (the server refuses a password from it).
         val again = intent.getStringExtra(EXTRA_AGAIN)?.let { Servers.byId(this, it) }
-        ui = PairUi(againHost = again?.host)
+        ui = PairUi(againHost = again?.host, link = savedInstanceState?.getString(KEPT_LINK).orEmpty())
         setContent {
             CrundiTheme {
-                Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
                     PairScreen(
                         ui,
                         onScan = { scan.launch(Intent(this@PairActivity, ScanActivity::class.java)) },
@@ -59,17 +60,17 @@ class PairActivity : ComponentActivity() {
                     insecure?.let { link ->
                         // Plain http: everything, the login included, would cross the
                         // network readable. Fine on a home network; never without being asked.
-                        CrundiDialog(
-                            title = "This connection is not private",
-                            message = "${link.baseUrl} does not use https. Anyone on the same network could read what is sent, including your login.\n\nOnly continue if this is your own server on a network you trust.",
-                            confirm = "Connect anyway", danger = true,
-                            onConfirm = { insecure = null; pair(link) },
-                            onDismiss = { insecure = null },
-                        )
+                        DsAsk(notPrivateAsk(link.baseUrl), onOk = { insecure = null; pair(link) }, onCancel = { insecure = null })
                     }
                 }
             }
         }
+    }
+
+    /** The pasted link stays while the phone is turned. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEPT_LINK, ui.link)
     }
 
     private fun say(text: String) { ui = ui.copy(status = text) }
@@ -141,5 +142,13 @@ class PairActivity : ComponentActivity() {
     companion object {
         /** The id of a server whose pairing has ended and is being made again. */
         const val EXTRA_AGAIN = "again"
+        private const val KEPT_LINK = "link"
     }
 }
+
+/** The question before pairing over plain http with the server at [url]. */
+internal fun notPrivateAsk(url: String) = DsAskSpec(
+    "This connection is not private",
+    body = "$url does not use https. Anyone on the same network could read what is sent, including your login.\n\nOnly continue if this is your own server on a network you trust.",
+    confirm = "Connect anyway", danger = true,
+)

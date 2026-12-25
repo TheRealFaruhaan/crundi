@@ -1,0 +1,55 @@
+<div class="wna a-gln">
+  <div class="df">
+    <div class="h"><span class="at">@@ -22,4 +22,7 @@</span><span class="pk"><b>2 lines chosen</b><span class="bt st">Stage</span><span class="dg">Discard</span></span></div>
+    <div class="r"><u>22</u><s></s>export async function pay(basket, card) {</div>
+    <div class="r"><u>23</u><s></s>&nbsp; const total = sum(basket.lines);</div>
+    <div class="r add l1"><u>24</u><s>+</s>&nbsp; const seats = await holdAll(basket);</div>
+    <div class="r add l2"><u>25</u><s>+</s>&nbsp; if (!seats.ok) return seats;</div>
+    <div class="r add"><u>26</u><s>+</s>&nbsp; console.log('here', total);</div>
+    <div class="r"><u>27</u><s></s>&nbsp; await gateway.charge(card, total);</div>
+    <div class="r"><u>28</u><s></s>}</div>
+  </div>
+  <div class="ls">
+    <div class="sg"><p>Staged</p><div><i>M</i>pay.js<span>src/checkout</span><em>+2</em></div></div>
+    <div class="ch"><p>Changes</p><div><i>M</i>pay.js<span>src/checkout</span><em><span class="n3">+3</span><span class="n1">+1</span></em></div></div>
+  </div>
+  <style>
+    .a-gln{position:absolute;inset:0;background:var(--bg-primary);font-family:system-ui,sans-serif;font-size:14px;color:var(--text-primary)}
+    .a-gln .df{position:absolute;left:40px;right:40px;top:44px;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+    .a-gln .h{display:flex;align-items:center;height:42px;padding:0 8px 0 14px;border-bottom:1px solid var(--border)}
+    .a-gln .at{font:12px var(--mono);color:var(--text-muted)}
+    .a-gln .pk{display:flex;align-items:center;gap:10px;margin-left:auto;font-size:13px;opacity:0;animation:aglP 6s ease both}
+    .a-gln .bt,.a-gln .dg{padding:4px 11px;border-radius:6px}
+    .a-gln .bt{border:1px solid var(--border)}
+    .a-gln .st{animation:aglS 6s ease both}
+    .a-gln .dg{color:var(--red)}
+    .a-gln .r{height:26px;font:13px/26px var(--mono);white-space:pre;color:var(--text-secondary)}
+    .a-gln .r u{display:inline-block;width:40px;padding-right:10px;box-sizing:border-box;text-align:right;text-decoration:none;color:var(--text-muted)}
+    .a-gln .r s{display:inline-block;width:18px;text-align:center;text-decoration:none;color:var(--green)}
+    .a-gln .add{background:var(--green-dim);color:var(--text-primary)}
+    .a-gln .add.l1,.a-gln .add.l2{background:transparent;color:var(--text-secondary);animation:aglC 6s ease both}
+    .a-gln .l1 s,.a-gln .l2 s{opacity:0;animation:aglO 6s ease both}
+    .a-gln .l1 u{animation:aglA 6s ease both}
+    .a-gln .l2 u{animation:aglB 6s ease both}
+    .a-gln .ls{position:absolute;left:40px;right:40px;top:288px;display:grid;grid-template-columns:1fr 1fr;gap:24px}
+    .a-gln .sg{animation:aglI 6s ease both}
+    .a-gln p{margin:0 0 4px;font-size:13px;color:var(--text-muted)}
+    .a-gln .ls>div>div{display:flex;align-items:center;gap:9px;height:36px;padding:0 12px;border-radius:6px;background:var(--bg-secondary)}
+    .a-gln .ls i{font:600 12px var(--mono);color:var(--text-muted)}
+    .a-gln .ls span{font-size:13px;color:var(--text-muted)}
+    .a-gln .ls em{position:relative;margin-left:auto;width:24px;height:18px;font:13px/18px var(--mono);color:var(--green)}
+    .a-gln .sg em{text-align:right}
+    .a-gln .ls em span{position:absolute;right:0;top:0;color:inherit}
+    .a-gln .n3{opacity:0;animation:aglO 6s ease both}
+    .a-gln .n1{animation:aglI 6s ease both}
+    @keyframes aglA{0%,16%{background:transparent;color:var(--text-muted)}20%,64%{background:var(--accent-dim);color:var(--text-primary)}70%,100%{background:transparent;color:var(--text-muted)}}
+    @keyframes aglB{0%,26%{background:transparent;color:var(--text-muted)}30%,64%{background:var(--accent-dim);color:var(--text-primary)}70%,100%{background:transparent;color:var(--text-muted)}}
+    @keyframes aglC{0%,64%{background:var(--green-dim);color:var(--text-primary)}72%,100%{background:transparent;color:var(--text-secondary)}}
+    @keyframes aglP{0%,30%{opacity:0}36%,64%{opacity:1}70%,100%{opacity:0}}
+    @keyframes aglS{0%,50%{background:transparent}56%,64%{background:var(--bg-hover)}70%,100%{background:transparent}}
+    @keyframes aglI{0%,66%{opacity:0}74%,100%{opacity:1}}
+    @keyframes aglO{0%,64%{opacity:1}70%,100%{opacity:0}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-gln .pk,.a-gln .st,.a-gln .add.l1,.a-gln .add.l2,.a-gln .l1 s,.a-gln .l2 s,.a-gln .l1 u,.a-gln .l2 u,.a-gln .sg,.a-gln .n3,.a-gln .n1{animation:none}}
+  </style>
+</div>

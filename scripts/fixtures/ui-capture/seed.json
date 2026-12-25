@@ -1,0 +1,46 @@
+{
+  "project": {
+    "folder": "Demo",
+    "files": {
+      "README.md": "# Demo\n\nA small project for screenshots.\n\n## Run it\n\n    npm start\n",
+      "package.json": "{\n  \"name\": \"demo\",\n  \"version\": \"1.0.0\",\n  \"scripts\": { \"start\": \"node src/index.js\", \"test\": \"node --test\" }\n}\n",
+      "src/index.js": "import { greet } from './greet.js';\n\nconsole.log(greet('world'));\n",
+      "src/greet.js": "export function greet(name) {\n  return 'Hello, ' + name + '.';\n}\n"
+    }
+  },
+  "kanban": [
+    { "status": "backlog", "days": 6, "title": "Add a dark print stylesheet", "description": "Invoices print with the screen colours. Give print its own sheet: white paper, black text, no navigation." },
+    { "status": "backlog", "days": 6, "title": "Rate limit the sign-in form" },
+    { "status": "todo", "days": 5, "title": "Move the settings page to tabs", "description": "The settings page is one long scroll and people miss the notification options at the bottom. Split it into Account, Notifications and Billing, keep the address in the URL so a link opens the right tab, and keep the Save button in view on a phone.\n\nCheck the keyboard order after the move: tabs first, then the fields of the open tab.", "todos": [
+      { "text": "Split the form into three sections", "done": true },
+      { "text": "Tab bar with the address in the URL", "done": true },
+      { "text": "Save stays in view on a phone", "done": false },
+      { "text": "Keyboard order", "done": false }
+    ] },
+    { "status": "in_progress", "days": 4, "title": "Greeting takes a language", "description": "greet(name, lang) with English and Dhivehi to start.", "todos": [
+      { "text": "Add the lang argument", "done": true },
+      { "text": "Tests for both languages", "done": false }
+    ] },
+    { "status": "done", "days": 8, "title": "Set up the test runner", "description": "node --test, one file per module." },
+    { "status": "done", "days": 9, "title": "Write the README" }
+  ],
+  "chat": {
+    "id": "5eed000000000001",
+    "sessionId": "5eed0000-0000-4000-8000-000000000001",
+    "title": "Greeting in two languages",
+    "days": 3,
+    "transcript": [
+      { "type": "user", "uuid": "u1", "message": { "role": "user", "content": "The greeting should take a language. English and Dhivehi to start with." } },
+      { "type": "assistant", "uuid": "a1", "message": { "id": "msg_seed_1", "role": "assistant", "model": "claude-opus-5-5", "content": [ { "type": "text", "text": "I'll read the greeting first, then add a second argument for the language." } ], "usage": { "input_tokens": 1200, "cache_read_input_tokens": 21000, "cache_creation_input_tokens": 800, "output_tokens": 40 } } },
+      { "type": "assistant", "uuid": "a2", "message": { "id": "msg_seed_2", "role": "assistant", "model": "claude-opus-5-5", "content": [ { "type": "tool_use", "id": "toolu_seed_1", "name": "Read", "input": { "file_path": "src/greet.js" } } ], "usage": { "input_tokens": 1300, "cache_read_input_tokens": 22000, "cache_creation_input_tokens": 900, "output_tokens": 30 } } },
+      { "type": "user", "uuid": "u2", "message": { "role": "user", "content": [ { "type": "tool_result", "tool_use_id": "toolu_seed_1", "content": "export function greet(name) {\n  return 'Hello, ' + name + '.';\n}\n" } ] } },
+      { "type": "assistant", "uuid": "a3", "message": { "id": "msg_seed_3", "role": "assistant", "model": "claude-opus-5-5", "content": [ { "type": "tool_use", "id": "toolu_seed_2", "name": "Edit", "input": { "file_path": "src/greet.js", "old_string": "export function greet(name) {\n  return 'Hello, ' + name + '.';\n}", "new_string": "const WORDS = { en: 'Hello', dv: 'Assalaamu alaikum' };\n\nexport function greet(name, lang = 'en') {\n  return (WORDS[lang] || WORDS.en) + ', ' + name + '.';\n}" } } ], "usage": { "input_tokens": 1400, "cache_read_input_tokens": 23000, "cache_creation_input_tokens": 1000, "output_tokens": 120 } } },
+      { "type": "user", "uuid": "u3", "message": { "role": "user", "content": [ { "type": "tool_result", "tool_use_id": "toolu_seed_2", "content": "The file src/greet.js has been updated." } ] } },
+      { "type": "assistant", "uuid": "a4", "message": { "id": "msg_seed_4", "role": "assistant", "model": "claude-opus-5-5", "content": [ { "type": "tool_use", "id": "toolu_seed_3", "name": "Bash", "input": { "command": "node --test", "description": "Run the tests" } } ], "usage": { "input_tokens": 1500, "cache_read_input_tokens": 24000, "cache_creation_input_tokens": 1100, "output_tokens": 30 } } },
+      { "type": "user", "uuid": "u4", "message": { "role": "user", "content": [ { "type": "tool_result", "tool_use_id": "toolu_seed_3", "content": "# tests 4\n# pass 4\n# fail 0\n" } ] } },
+      { "type": "assistant", "uuid": "a5", "message": { "id": "msg_seed_5", "role": "assistant", "model": "claude-opus-5-5", "content": [ { "type": "text", "text": "Done. `greet(name, lang)` now takes `en` or `dv` and falls back to English for anything else. The four tests pass.\n\n- `src/greet.js`: the words per language, and the new argument\n- Nothing else changed" } ], "usage": { "input_tokens": 1600, "cache_read_input_tokens": 25000, "cache_creation_input_tokens": 1200, "output_tokens": 80 } } },
+      { "type": "user", "uuid": "u5", "message": { "role": "user", "content": "Good. Add Arabic next week, not now." } },
+      { "type": "assistant", "uuid": "a6", "message": { "id": "msg_seed_6", "role": "assistant", "model": "claude-opus-5-5", "content": [ { "type": "text", "text": "Noted. Adding a language is one line in `WORDS` when you want it." } ], "usage": { "input_tokens": 1700, "cache_read_input_tokens": 26000, "cache_creation_input_tokens": 1300, "output_tokens": 30 } } }
+    ]
+  }
+}

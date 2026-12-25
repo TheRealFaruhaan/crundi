@@ -1,0 +1,1691 @@
+{
+ "about": "The Workers tab's example data (docs/design-system.md, Patterns, Workers): the list answer, each PC's storage status, more storage states, and what the screens make of them at `now`. The web (scripts/test-workers-ui.mjs) and Android test against the same.",
+ "now": 1798027200000,
+ "caps": [
+  "workers",
+  "worker-storage"
+ ],
+ "list": {
+  "ok": true,
+  "workers": [
+   {
+    "labels": [
+     "os:windows",
+     "arch:x86_64",
+     "ram:14g",
+     "cores:16",
+     "gpu:nvidia",
+     "tool:git",
+     "tool:node",
+     "tool:cargo",
+     "fast",
+     "studio"
+    ],
+    "customLabels": [
+     "fast",
+     "studio"
+    ],
+    "allowChats": true,
+    "allowCommands": true,
+    "onlyWhenAwayMin": 0,
+    "notOnBattery": false,
+    "paused": false,
+    "pausedBy": "",
+    "canRunJobs": true,
+    "canRunChats": true,
+    "hasClaude": true,
+    "busy": false,
+    "terminals": 0,
+    "logs": [
+     {
+      "at": "2026-12-23T11:30:00.000Z",
+      "level": "info",
+      "text": "Connected to the server"
+     },
+     {
+      "at": "2026-12-23T11:48:00.000Z",
+      "level": "warn",
+      "text": "A pull took 41 s"
+     }
+    ],
+    "revoked": false,
+    "deviceId": "",
+    "id": "w-studio",
+    "name": "Studio PC",
+    "kind": "native",
+    "version": "1.31.0",
+    "updates": "app",
+    "online": true,
+    "connectedSince": "2026-12-23T10:00:00.000Z",
+    "lastSeenAt": "2026-12-23T12:00:00.000Z",
+    "createdAt": "2026-10-24T12:00:00.000Z",
+    "info": {
+     "os": "windows",
+     "osVersion": "11 23H2",
+     "arch": "x86_64",
+     "hostname": "farhan-RP-15",
+     "cpu": {
+      "model": "Intel Core i7-10750H",
+      "cores": 6,
+      "threads": 16
+     },
+     "ramMb": 14336,
+     "ramFreeMb": 6144,
+     "load": null,
+     "gpus": [
+      {
+       "vendor": "nvidia",
+       "name": "NVIDIA GeForce RTX 2060",
+       "vramMb": 6144
+      },
+      {
+       "vendor": "amd",
+       "name": "AMD Radeon Graphics",
+       "vramMb": 512
+      }
+     ],
+     "disk": {
+      "path": "C:\\",
+      "freeMb": 122880,
+      "totalMb": 487424
+     },
+     "workDir": "C:\\Users\\farhan\\crundi-work",
+     "onBattery": false,
+     "idleSec": 12,
+     "tools": {
+      "git": "2.47.1",
+      "node": "22.12.0",
+      "cargo": "1.83.0",
+      "claude": "2.1.340",
+      "docker": "27.4.0"
+     },
+     "claudeLoggedIn": true,
+     "allow": {
+      "chats": true,
+      "commands": true
+     },
+     "paused": false
+    }
+   },
+   {
+    "labels": [
+     "os:linux",
+     "arch:x86_64",
+     "ram:16g",
+     "cores:12",
+     "tool:git"
+    ],
+    "customLabels": [],
+    "allowChats": true,
+    "allowCommands": true,
+    "onlyWhenAwayMin": 10,
+    "notOnBattery": true,
+    "paused": false,
+    "pausedBy": "",
+    "canRunJobs": true,
+    "canRunChats": true,
+    "hasClaude": true,
+    "busy": false,
+    "terminals": 0,
+    "logs": [],
+    "revoked": false,
+    "deviceId": "",
+    "id": "w-laptop",
+    "name": "Laptop",
+    "kind": "tray",
+    "version": "0.6.2",
+    "updates": "self",
+    "online": false,
+    "connectedSince": null,
+    "lastSeenAt": "2026-12-20T12:00:00.000Z",
+    "createdAt": "2026-11-23T12:00:00.000Z",
+    "info": {
+     "os": "linux",
+     "osVersion": "Ubuntu 24.04",
+     "arch": "x86_64",
+     "hostname": "laptop",
+     "cpu": {
+      "model": "AMD Ryzen 5 5600U",
+      "cores": 6,
+      "threads": 12
+     },
+     "ramMb": 16384,
+     "ramFreeMb": null,
+     "load": [
+      0.4,
+      0.6,
+      0.5
+     ],
+     "gpus": [],
+     "disk": {
+      "path": "/",
+      "freeMb": 41984,
+      "totalMb": 243712
+     },
+     "workDir": "/home/farhan/crundi-work",
+     "onBattery": true,
+     "idleSec": null,
+     "tools": {
+      "git": "2.43.0"
+     },
+     "claudeLoggedIn": false,
+     "allow": {
+      "chats": true,
+      "commands": true
+     },
+     "paused": false
+    }
+   },
+   {
+    "labels": [
+     "os:linux",
+     "arch:aarch64",
+     "ram:24g",
+     "cores:8",
+     "tool:git",
+     "tool:cargo"
+    ],
+    "customLabels": [],
+    "allowChats": false,
+    "allowCommands": true,
+    "onlyWhenAwayMin": 0,
+    "notOnBattery": false,
+    "paused": true,
+    "pausedBy": "pc",
+    "canRunJobs": true,
+    "canRunChats": false,
+    "hasClaude": true,
+    "busy": false,
+    "terminals": 0,
+    "logs": [],
+    "revoked": false,
+    "deviceId": "",
+    "id": "w-build",
+    "name": "Build box",
+    "kind": "headless",
+    "version": "0.4.0",
+    "updates": "self",
+    "online": true,
+    "connectedSince": "2026-12-22T10:00:00.000Z",
+    "lastSeenAt": "2026-12-23T12:00:00.000Z",
+    "createdAt": "2026-08-25T12:00:00.000Z",
+    "info": {
+     "os": "linux",
+     "osVersion": "Debian 12",
+     "arch": "aarch64",
+     "hostname": "buildbox",
+     "cpu": {
+      "model": "Ampere Altra",
+      "cores": 8,
+      "threads": 8
+     },
+     "ramMb": 24576,
+     "ramFreeMb": 20480,
+     "load": [
+      1.2,
+      0.9,
+      0.8
+     ],
+     "gpus": [],
+     "disk": {
+      "path": "/",
+      "freeMb": 317440,
+      "totalMb": 409600
+     },
+     "workDir": "/srv/crundi-work",
+     "onBattery": null,
+     "idleSec": 3600,
+     "tools": {
+      "git": "2.39.5",
+      "cargo": "1.83.0"
+     },
+     "claudeLoggedIn": null,
+     "allow": {
+      "chats": false,
+      "commands": true
+     },
+     "paused": true
+    }
+   },
+   {
+    "labels": [],
+    "customLabels": [],
+    "allowChats": true,
+    "allowCommands": true,
+    "onlyWhenAwayMin": 0,
+    "notOnBattery": false,
+    "paused": false,
+    "pausedBy": "",
+    "canRunJobs": false,
+    "canRunChats": false,
+    "hasClaude": false,
+    "busy": false,
+    "terminals": 0,
+    "logs": [],
+    "revoked": true,
+    "deviceId": "",
+    "id": "w-old",
+    "name": "Old desktop",
+    "kind": "headless",
+    "version": "0.3.1",
+    "updates": "self",
+    "online": false,
+    "connectedSince": null,
+    "lastSeenAt": "2026-06-06T12:00:00.000Z",
+    "createdAt": "2025-11-18T12:00:00.000Z",
+    "info": null
+   }
+  ],
+  "codes": [
+   {
+    "code": "K7Q2-M9XA",
+    "expiresAt": "2026-12-23T12:08:00.000Z"
+   }
+  ]
+ },
+ "storage": {
+  "w-studio": {
+   "ok": true,
+   "worker": "w-studio",
+   "name": "Studio PC",
+   "online": true,
+   "supported": true,
+   "report": {
+    "at": 1798026960000,
+    "tookMs": 2140,
+    "sizes": "length",
+    "workDir": "C:\\Users\\farhan\\crundi-work",
+    "partial": false,
+    "disk": {
+     "free": 128849018880,
+     "total": 511101108224
+    },
+    "total": 13888183501,
+    "copies": [
+     {
+      "id": "clone:crundi",
+      "kind": "clone",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi",
+      "bytes": 6657199309,
+      "files": 18234,
+      "cacheBytes": 3328599654,
+      "caches": [
+       "target",
+       "node_modules"
+      ],
+      "usedAt": 1797940800000,
+      "inUse": false,
+      "work": "no",
+      "chats": 4,
+      "known": true
+     },
+     {
+      "id": "chat:a1f3c2d4e5b6a7c8",
+      "kind": "chat",
+      "chat": "a1f3c2d4e5b6a7c8",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a1f3c2d4e5b6a7c8",
+      "bytes": 1503238554,
+      "files": 5321,
+      "cacheBytes": 858993459,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1796990400000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Fix the login form",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-11T12:00:00.000Z",
+       "ok": true
+      }
+     },
+     {
+      "id": "chat:a2b7d9e0f1a2b3c4",
+      "kind": "chat",
+      "chat": "a2b7d9e0f1a2b3c4",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a2b7d9e0f1a2b3c4",
+      "bytes": 943718400,
+      "files": 4100,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1798026900000,
+      "inUse": true,
+      "work": "yes",
+      "why": "Files changed since its work was last brought back.",
+      "known": true,
+      "title": "Redesign phase 7c",
+      "state": "running",
+      "lastPull": null
+     },
+     {
+      "id": "chat:a3c4d5e6f7a8b9c0",
+      "kind": "chat",
+      "chat": "a3c4d5e6f7a8b9c0",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a3c4d5e6f7a8b9c0",
+      "bytes": 314572800,
+      "files": 812,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1794571200000,
+      "inUse": false,
+      "work": "yes",
+      "why": "The last time its work was brought back, the server could not take it in.",
+      "known": true,
+      "title": "Old experiment",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-11-13T12:00:00.000Z",
+       "ok": false,
+       "error": "The patch did not apply"
+      }
+     },
+     {
+      "id": "chat:a4d5e6f7a8b9c0d1",
+      "kind": "chat",
+      "chat": "a4d5e6f7a8b9c0d1",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a4d5e6f7a8b9c0d1",
+      "bytes": 2254857830,
+      "files": 6020,
+      "cacheBytes": 1288490189,
+      "caches": [
+       "target"
+      ],
+      "usedAt": 1790251200000,
+      "inUse": false,
+      "work": "unknown",
+      "why": "The server has no record of this chat, so it cannot tell whether its work was brought back.",
+      "known": false,
+      "state": "unknown"
+     },
+     {
+      "id": "jobs:plain",
+      "kind": "jobs",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy",
+      "bytes": 838860800,
+      "files": 2200,
+      "cacheBytes": 314572800,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1797854400000,
+      "inUse": false,
+      "work": "no",
+      "known": true
+     },
+     {
+      "id": "chat:b1e2f3a4b5c6d7e8",
+      "kind": "chat",
+      "chat": "b1e2f3a4b5c6d7e8",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy-b1e2f3a4b5c6d7e8",
+      "bytes": 125829120,
+      "files": 340,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1797768000000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Tidy the readme",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-20T12:00:00.000Z",
+       "ok": true
+      }
+     },
+     {
+      "id": "chat:b2f3a4b5c6d7e8f9",
+      "kind": "chat",
+      "chat": "b2f3a4b5c6d7e8f9",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy-b2f3a4b5c6d7e8f9",
+      "bytes": 272629760,
+      "files": 410,
+      "cacheBytes": 41943040,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1798023600000,
+      "inUse": true,
+      "work": "no",
+      "known": true,
+      "title": "Nightly build: test step",
+      "state": "over",
+      "factory": {
+       "run": "run_k2l9",
+       "name": "Nightly build",
+       "alive": true
+      },
+      "lastPull": {
+       "at": "2026-12-23T11:00:00.000Z",
+       "ok": true
+      }
+     }
+    ],
+    "temp": [
+     {
+      "id": "temp:pieces",
+      "what": "bundles and tars of pulls and uploads",
+      "bytes": 734003200,
+      "files": 14
+     },
+     {
+      "id": "temp:spools",
+      "what": "output spools and tool settings of chats that have ended",
+      "bytes": 12582912,
+      "files": 40
+     },
+     {
+      "id": "temp:records",
+      "what": "records of chats whose folder is gone",
+      "bytes": 4096,
+      "files": 3
+     },
+     {
+      "id": "temp:jobs",
+      "what": "logs, results and received files of jobs that have ended",
+      "bytes": 230686720,
+      "files": 96
+     }
+    ],
+    "seenAt": "2026-12-23T11:56:00.000Z"
+   },
+   "reportAt": "2026-12-23T11:56:00.000Z",
+   "scan": {
+    "req": "s1",
+    "state": "done",
+    "startedAt": "2026-12-23T11:56:00.000Z",
+    "endedAt": "2026-12-23T11:56:00.000Z",
+    "error": ""
+   },
+   "clean": null
+  },
+  "w-laptop": {
+   "ok": true,
+   "worker": "w-laptop",
+   "name": "Laptop",
+   "online": false,
+   "supported": false,
+   "report": {
+    "at": 1797760800000,
+    "tookMs": 640,
+    "sizes": "length",
+    "workDir": "/home/farhan/crundi-work",
+    "partial": false,
+    "disk": {
+     "free": 44023414784,
+     "total": 255550554112
+    },
+    "total": 429916160,
+    "copies": [
+     {
+      "id": "clone:notes",
+      "kind": "clone",
+      "project": "notes",
+      "source": "git",
+      "folder": "notes",
+      "bytes": 356515840,
+      "files": 900,
+      "cacheBytes": 125829120,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1797595200000,
+      "inUse": false,
+      "work": "no",
+      "chats": 0,
+      "known": true
+     },
+     {
+      "id": "chat:c1a2b3c4d5e6f7a8",
+      "kind": "chat",
+      "chat": "c1a2b3c4d5e6f7a8",
+      "project": "notes",
+      "source": "git",
+      "folder": "notes@c1a2b3c4d5e6f7a8",
+      "bytes": 41943040,
+      "files": 120,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1797681600000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Add the search box",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-19T12:00:00.000Z",
+       "ok": true
+      }
+     }
+    ],
+    "temp": [
+     {
+      "id": "temp:pieces",
+      "what": "bundles and tars of pulls and uploads",
+      "bytes": 31457280,
+      "files": 2
+     }
+    ],
+    "seenAt": "2026-12-20T10:00:00.000Z"
+   },
+   "reportAt": "2026-12-20T10:00:00.000Z",
+   "scan": {
+    "req": "s1",
+    "state": "done",
+    "startedAt": "2026-12-20T10:00:00.000Z",
+    "endedAt": "2026-12-20T10:00:00.000Z",
+    "error": ""
+   },
+   "clean": null
+  },
+  "w-build": {
+   "ok": true,
+   "worker": "w-build",
+   "name": "Build box",
+   "online": true,
+   "supported": false,
+   "report": null,
+   "reportAt": null,
+   "scan": null,
+   "clean": null,
+   "needsUpdate": true,
+   "note": "The PC app on Build box needs an update to report and clean its storage."
+  }
+ },
+ "states": {
+  "studio-cleaning": {
+   "ok": true,
+   "worker": "w-studio",
+   "name": "Studio PC",
+   "online": true,
+   "supported": true,
+   "report": {
+    "at": 1798026960000,
+    "tookMs": 2140,
+    "sizes": "length",
+    "workDir": "C:\\Users\\farhan\\crundi-work",
+    "partial": false,
+    "disk": {
+     "free": 128849018880,
+     "total": 511101108224
+    },
+    "total": 13888183501,
+    "copies": [
+     {
+      "id": "clone:crundi",
+      "kind": "clone",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi",
+      "bytes": 6657199309,
+      "files": 18234,
+      "cacheBytes": 3328599654,
+      "caches": [
+       "target",
+       "node_modules"
+      ],
+      "usedAt": 1797940800000,
+      "inUse": false,
+      "work": "no",
+      "chats": 4,
+      "known": true
+     },
+     {
+      "id": "chat:a1f3c2d4e5b6a7c8",
+      "kind": "chat",
+      "chat": "a1f3c2d4e5b6a7c8",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a1f3c2d4e5b6a7c8",
+      "bytes": 1503238554,
+      "files": 5321,
+      "cacheBytes": 858993459,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1796990400000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Fix the login form",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-11T12:00:00.000Z",
+       "ok": true
+      }
+     },
+     {
+      "id": "chat:a2b7d9e0f1a2b3c4",
+      "kind": "chat",
+      "chat": "a2b7d9e0f1a2b3c4",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a2b7d9e0f1a2b3c4",
+      "bytes": 943718400,
+      "files": 4100,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1798026900000,
+      "inUse": true,
+      "work": "yes",
+      "why": "Files changed since its work was last brought back.",
+      "known": true,
+      "title": "Redesign phase 7c",
+      "state": "running",
+      "lastPull": null
+     },
+     {
+      "id": "chat:a3c4d5e6f7a8b9c0",
+      "kind": "chat",
+      "chat": "a3c4d5e6f7a8b9c0",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a3c4d5e6f7a8b9c0",
+      "bytes": 314572800,
+      "files": 812,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1794571200000,
+      "inUse": false,
+      "work": "yes",
+      "why": "The last time its work was brought back, the server could not take it in.",
+      "known": true,
+      "title": "Old experiment",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-11-13T12:00:00.000Z",
+       "ok": false,
+       "error": "The patch did not apply"
+      }
+     },
+     {
+      "id": "chat:a4d5e6f7a8b9c0d1",
+      "kind": "chat",
+      "chat": "a4d5e6f7a8b9c0d1",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a4d5e6f7a8b9c0d1",
+      "bytes": 2254857830,
+      "files": 6020,
+      "cacheBytes": 1288490189,
+      "caches": [
+       "target"
+      ],
+      "usedAt": 1790251200000,
+      "inUse": false,
+      "work": "unknown",
+      "why": "The server has no record of this chat, so it cannot tell whether its work was brought back.",
+      "known": false,
+      "state": "unknown"
+     },
+     {
+      "id": "jobs:plain",
+      "kind": "jobs",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy",
+      "bytes": 838860800,
+      "files": 2200,
+      "cacheBytes": 314572800,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1797854400000,
+      "inUse": false,
+      "work": "no",
+      "known": true
+     },
+     {
+      "id": "chat:b1e2f3a4b5c6d7e8",
+      "kind": "chat",
+      "chat": "b1e2f3a4b5c6d7e8",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy-b1e2f3a4b5c6d7e8",
+      "bytes": 125829120,
+      "files": 340,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1797768000000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Tidy the readme",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-20T12:00:00.000Z",
+       "ok": true
+      }
+     },
+     {
+      "id": "chat:b2f3a4b5c6d7e8f9",
+      "kind": "chat",
+      "chat": "b2f3a4b5c6d7e8f9",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy-b2f3a4b5c6d7e8f9",
+      "bytes": 272629760,
+      "files": 410,
+      "cacheBytes": 41943040,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1798023600000,
+      "inUse": true,
+      "work": "no",
+      "known": true,
+      "title": "Nightly build: test step",
+      "state": "over",
+      "factory": {
+       "run": "run_k2l9",
+       "name": "Nightly build",
+       "alive": true
+      },
+      "lastPull": {
+       "at": "2026-12-23T11:00:00.000Z",
+       "ok": true
+      }
+     }
+    ],
+    "temp": [
+     {
+      "id": "temp:pieces",
+      "what": "bundles and tars of pulls and uploads",
+      "bytes": 734003200,
+      "files": 14
+     },
+     {
+      "id": "temp:spools",
+      "what": "output spools and tool settings of chats that have ended",
+      "bytes": 12582912,
+      "files": 40
+     },
+     {
+      "id": "temp:records",
+      "what": "records of chats whose folder is gone",
+      "bytes": 4096,
+      "files": 3
+     },
+     {
+      "id": "temp:jobs",
+      "what": "logs, results and received files of jobs that have ended",
+      "bytes": 230686720,
+      "files": 96
+     }
+    ],
+    "seenAt": "2026-12-23T11:56:00.000Z"
+   },
+   "reportAt": "2026-12-23T11:56:00.000Z",
+   "scan": {
+    "req": "s1",
+    "state": "done",
+    "startedAt": "2026-12-23T11:56:00.000Z",
+    "endedAt": "2026-12-23T11:56:00.000Z",
+    "error": ""
+   },
+   "clean": {
+    "req": "c1",
+    "state": "running",
+    "startedAt": "2026-12-23T11:59:40.000Z",
+    "endedAt": null,
+    "error": "",
+    "results": [
+     {
+      "id": "chat:a1f3c2d4e5b6a7c8",
+      "action": "delete",
+      "ok": true,
+      "freed": 1503238554,
+      "files": 5321,
+      "title": "Fix the login form",
+      "project": "crundi"
+     }
+    ],
+    "freed": 1503238554,
+    "asked": {
+     "copies": [
+      "chat:a1f3c2d4e5b6a7c8",
+      "chat:a3c4d5e6f7a8b9c0",
+      "clone:crundi"
+     ],
+     "confirm": [
+      "chat:a3c4d5e6f7a8b9c0"
+     ]
+    }
+   }
+  },
+  "studio-cleaned": {
+   "ok": true,
+   "worker": "w-studio",
+   "name": "Studio PC",
+   "online": true,
+   "supported": true,
+   "report": {
+    "at": 1798026960000,
+    "tookMs": 2140,
+    "sizes": "length",
+    "workDir": "C:\\Users\\farhan\\crundi-work",
+    "partial": false,
+    "disk": {
+     "free": 128849018880,
+     "total": 511101108224
+    },
+    "total": 13888183501,
+    "copies": [
+     {
+      "id": "clone:crundi",
+      "kind": "clone",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi",
+      "bytes": 6657199309,
+      "files": 18234,
+      "cacheBytes": 3328599654,
+      "caches": [
+       "target",
+       "node_modules"
+      ],
+      "usedAt": 1797940800000,
+      "inUse": false,
+      "work": "no",
+      "chats": 4,
+      "known": true
+     },
+     {
+      "id": "chat:a1f3c2d4e5b6a7c8",
+      "kind": "chat",
+      "chat": "a1f3c2d4e5b6a7c8",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a1f3c2d4e5b6a7c8",
+      "bytes": 1503238554,
+      "files": 5321,
+      "cacheBytes": 858993459,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1796990400000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Fix the login form",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-11T12:00:00.000Z",
+       "ok": true
+      }
+     },
+     {
+      "id": "chat:a2b7d9e0f1a2b3c4",
+      "kind": "chat",
+      "chat": "a2b7d9e0f1a2b3c4",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a2b7d9e0f1a2b3c4",
+      "bytes": 943718400,
+      "files": 4100,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1798026900000,
+      "inUse": true,
+      "work": "yes",
+      "why": "Files changed since its work was last brought back.",
+      "known": true,
+      "title": "Redesign phase 7c",
+      "state": "running",
+      "lastPull": null
+     },
+     {
+      "id": "chat:a3c4d5e6f7a8b9c0",
+      "kind": "chat",
+      "chat": "a3c4d5e6f7a8b9c0",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a3c4d5e6f7a8b9c0",
+      "bytes": 314572800,
+      "files": 812,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1794571200000,
+      "inUse": false,
+      "work": "yes",
+      "why": "The last time its work was brought back, the server could not take it in.",
+      "known": true,
+      "title": "Old experiment",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-11-13T12:00:00.000Z",
+       "ok": false,
+       "error": "The patch did not apply"
+      }
+     },
+     {
+      "id": "chat:a4d5e6f7a8b9c0d1",
+      "kind": "chat",
+      "chat": "a4d5e6f7a8b9c0d1",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a4d5e6f7a8b9c0d1",
+      "bytes": 2254857830,
+      "files": 6020,
+      "cacheBytes": 1288490189,
+      "caches": [
+       "target"
+      ],
+      "usedAt": 1790251200000,
+      "inUse": false,
+      "work": "unknown",
+      "why": "The server has no record of this chat, so it cannot tell whether its work was brought back.",
+      "known": false,
+      "state": "unknown"
+     },
+     {
+      "id": "jobs:plain",
+      "kind": "jobs",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy",
+      "bytes": 838860800,
+      "files": 2200,
+      "cacheBytes": 314572800,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1797854400000,
+      "inUse": false,
+      "work": "no",
+      "known": true
+     },
+     {
+      "id": "chat:b1e2f3a4b5c6d7e8",
+      "kind": "chat",
+      "chat": "b1e2f3a4b5c6d7e8",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy-b1e2f3a4b5c6d7e8",
+      "bytes": 125829120,
+      "files": 340,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1797768000000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Tidy the readme",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-20T12:00:00.000Z",
+       "ok": true
+      }
+     },
+     {
+      "id": "chat:b2f3a4b5c6d7e8f9",
+      "kind": "chat",
+      "chat": "b2f3a4b5c6d7e8f9",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy-b2f3a4b5c6d7e8f9",
+      "bytes": 272629760,
+      "files": 410,
+      "cacheBytes": 41943040,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1798023600000,
+      "inUse": true,
+      "work": "no",
+      "known": true,
+      "title": "Nightly build: test step",
+      "state": "over",
+      "factory": {
+       "run": "run_k2l9",
+       "name": "Nightly build",
+       "alive": true
+      },
+      "lastPull": {
+       "at": "2026-12-23T11:00:00.000Z",
+       "ok": true
+      }
+     }
+    ],
+    "temp": [
+     {
+      "id": "temp:pieces",
+      "what": "bundles and tars of pulls and uploads",
+      "bytes": 734003200,
+      "files": 14
+     },
+     {
+      "id": "temp:spools",
+      "what": "output spools and tool settings of chats that have ended",
+      "bytes": 12582912,
+      "files": 40
+     },
+     {
+      "id": "temp:records",
+      "what": "records of chats whose folder is gone",
+      "bytes": 4096,
+      "files": 3
+     },
+     {
+      "id": "temp:jobs",
+      "what": "logs, results and received files of jobs that have ended",
+      "bytes": 230686720,
+      "files": 96
+     }
+    ],
+    "seenAt": "2026-12-23T11:56:00.000Z"
+   },
+   "reportAt": "2026-12-23T11:56:00.000Z",
+   "scan": {
+    "req": "s1",
+    "state": "done",
+    "startedAt": "2026-12-23T11:56:00.000Z",
+    "endedAt": "2026-12-23T11:56:00.000Z",
+    "error": ""
+   },
+   "clean": {
+    "req": "c1",
+    "state": "done",
+    "startedAt": "2026-12-23T11:59:40.000Z",
+    "endedAt": "2026-12-23T11:59:58.000Z",
+    "error": "",
+    "results": [
+     {
+      "id": "chat:a1f3c2d4e5b6a7c8",
+      "action": "delete",
+      "ok": true,
+      "freed": 1503238554,
+      "files": 5321,
+      "title": "Fix the login form",
+      "project": "crundi"
+     },
+     {
+      "id": "chat:a3c4d5e6f7a8b9c0",
+      "action": "delete",
+      "ok": true,
+      "freed": 314568704,
+      "files": 810,
+      "failed": 2,
+      "errors": [
+       "crundi@a3c4d5e6f7a8b9c0/build/out.lock: held open by another program",
+       "crundi@a3c4d5e6f7a8b9c0/.git/index.lock: held open by another program"
+      ],
+      "title": "Old experiment",
+      "project": "crundi"
+     },
+     {
+      "id": "clone:crundi",
+      "action": "delete",
+      "ok": false,
+      "freed": 0,
+      "files": 0,
+      "refused": "has-chats",
+      "error": "chat worktrees made from it still exist"
+     }
+    ],
+    "freed": 1817807258,
+    "asked": {
+     "copies": [
+      "chat:a1f3c2d4e5b6a7c8",
+      "chat:a3c4d5e6f7a8b9c0",
+      "clone:crundi"
+     ],
+     "confirm": [
+      "chat:a3c4d5e6f7a8b9c0"
+     ]
+    },
+    "disk": {
+     "free": 130674379980.8,
+     "total": 511101108224
+    }
+   }
+  },
+  "studio-partial": {
+   "ok": true,
+   "worker": "w-studio",
+   "name": "Studio PC",
+   "online": true,
+   "supported": true,
+   "report": {
+    "at": 1798026960000,
+    "tookMs": 2140,
+    "sizes": "length",
+    "workDir": "C:\\Users\\farhan\\crundi-work",
+    "partial": true,
+    "disk": {
+     "free": 128849018880,
+     "total": 511101108224
+    },
+    "total": 13888183501,
+    "copies": [
+     {
+      "id": "clone:crundi",
+      "kind": "clone",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi",
+      "bytes": 6657199309,
+      "files": 18234,
+      "cacheBytes": 3328599654,
+      "caches": [
+       "target",
+       "node_modules"
+      ],
+      "usedAt": 1797940800000,
+      "inUse": false,
+      "work": "unknown",
+      "chats": 4,
+      "known": true,
+      "partial": true
+     },
+     {
+      "id": "chat:a1f3c2d4e5b6a7c8",
+      "kind": "chat",
+      "chat": "a1f3c2d4e5b6a7c8",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a1f3c2d4e5b6a7c8",
+      "bytes": 1503238554,
+      "files": 5321,
+      "cacheBytes": 858993459,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1796990400000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Fix the login form",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-11T12:00:00.000Z",
+       "ok": true
+      }
+     },
+     {
+      "id": "chat:a2b7d9e0f1a2b3c4",
+      "kind": "chat",
+      "chat": "a2b7d9e0f1a2b3c4",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a2b7d9e0f1a2b3c4",
+      "bytes": 943718400,
+      "files": 4100,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1798026900000,
+      "inUse": true,
+      "work": "yes",
+      "why": "Files changed since its work was last brought back.",
+      "known": true,
+      "title": "Redesign phase 7c",
+      "state": "running",
+      "lastPull": null
+     },
+     {
+      "id": "chat:a3c4d5e6f7a8b9c0",
+      "kind": "chat",
+      "chat": "a3c4d5e6f7a8b9c0",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a3c4d5e6f7a8b9c0",
+      "bytes": 314572800,
+      "files": 812,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1794571200000,
+      "inUse": false,
+      "work": "yes",
+      "why": "The last time its work was brought back, the server could not take it in.",
+      "known": true,
+      "title": "Old experiment",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-11-13T12:00:00.000Z",
+       "ok": false,
+       "error": "The patch did not apply"
+      }
+     },
+     {
+      "id": "chat:a4d5e6f7a8b9c0d1",
+      "kind": "chat",
+      "chat": "a4d5e6f7a8b9c0d1",
+      "project": "crundi",
+      "source": "git",
+      "folder": "crundi@a4d5e6f7a8b9c0d1",
+      "bytes": 2254857830,
+      "files": 6020,
+      "cacheBytes": 1288490189,
+      "caches": [
+       "target"
+      ],
+      "usedAt": 1790251200000,
+      "inUse": false,
+      "work": "unknown",
+      "why": "The server has no record of this chat, so it cannot tell whether its work was brought back.",
+      "known": false,
+      "state": "unknown"
+     },
+     {
+      "id": "jobs:plain",
+      "kind": "jobs",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy",
+      "bytes": 838860800,
+      "files": 2200,
+      "cacheBytes": 314572800,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1797854400000,
+      "inUse": false,
+      "work": "no",
+      "known": true
+     },
+     {
+      "id": "chat:b1e2f3a4b5c6d7e8",
+      "kind": "chat",
+      "chat": "b1e2f3a4b5c6d7e8",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy-b1e2f3a4b5c6d7e8",
+      "bytes": 125829120,
+      "files": 340,
+      "cacheBytes": 0,
+      "caches": [],
+      "usedAt": 1797768000000,
+      "inUse": false,
+      "work": "no",
+      "known": true,
+      "title": "Tidy the readme",
+      "state": "over",
+      "lastPull": {
+       "at": "2026-12-20T12:00:00.000Z",
+       "ok": true
+      }
+     },
+     {
+      "id": "chat:b2f3a4b5c6d7e8f9",
+      "kind": "chat",
+      "chat": "b2f3a4b5c6d7e8f9",
+      "project": "plain",
+      "source": "copy",
+      "folder": "plain@copy-b2f3a4b5c6d7e8f9",
+      "bytes": 272629760,
+      "files": 410,
+      "cacheBytes": 41943040,
+      "caches": [
+       "node_modules"
+      ],
+      "usedAt": 1798023600000,
+      "inUse": true,
+      "work": "no",
+      "known": true,
+      "title": "Nightly build: test step",
+      "state": "over",
+      "factory": {
+       "run": "run_k2l9",
+       "name": "Nightly build",
+       "alive": true
+      },
+      "lastPull": {
+       "at": "2026-12-23T11:00:00.000Z",
+       "ok": true
+      }
+     }
+    ],
+    "temp": [
+     {
+      "id": "temp:pieces",
+      "what": "bundles and tars of pulls and uploads",
+      "bytes": 734003200,
+      "files": 14
+     },
+     {
+      "id": "temp:spools",
+      "what": "output spools and tool settings of chats that have ended",
+      "bytes": 12582912,
+      "files": 40
+     },
+     {
+      "id": "temp:records",
+      "what": "records of chats whose folder is gone",
+      "bytes": 4096,
+      "files": 3
+     },
+     {
+      "id": "temp:jobs",
+      "what": "logs, results and received files of jobs that have ended",
+      "bytes": 230686720,
+      "files": 96
+     }
+    ],
+    "seenAt": "2026-12-23T11:56:00.000Z"
+   },
+   "reportAt": "2026-12-23T11:56:00.000Z",
+   "scan": {
+    "req": "s1",
+    "state": "done",
+    "startedAt": "2026-12-23T11:56:00.000Z",
+    "endedAt": "2026-12-23T11:56:00.000Z",
+    "error": ""
+   },
+   "clean": null
+  },
+  "studio-measuring": {
+   "ok": true,
+   "worker": "w-studio",
+   "name": "Studio PC",
+   "online": true,
+   "supported": true,
+   "report": null,
+   "reportAt": null,
+   "scan": {
+    "req": "s2",
+    "state": "running",
+    "startedAt": "2026-12-23T11:59:57.000Z",
+    "endedAt": null,
+    "error": ""
+   },
+   "clean": null
+  }
+ },
+ "expect": {
+  "rows": [
+   {
+    "id": "w-studio",
+    "dot": "ok",
+    "name": "Studio PC",
+    "sub": "Online · Windows x86_64 · 16 threads · 14 GB RAM · NVIDIA GeForce RTX 2060 · AMD Radeon Graphics",
+    "rt": [
+     "120 GB free",
+     "Crundi 12.9 GB"
+    ]
+   },
+   {
+    "id": "w-laptop",
+    "dot": "idle",
+    "name": "Laptop",
+    "sub": "Offline, last seen 3 d ago · Linux x86_64 · 12 threads · 16 GB RAM",
+    "rt": [
+     "41 GB free",
+     "Crundi 410 MB"
+    ]
+   },
+   {
+    "id": "w-build",
+    "dot": "warn",
+    "name": "Build box",
+    "sub": "Paused on the PC · Linux aarch64 · 8 threads · 24 GB RAM",
+    "rt": [
+     "310 GB free",
+     ""
+    ]
+   },
+   {
+    "id": "w-old",
+    "dot": "bad",
+    "name": "Old desktop",
+    "sub": "Revoked",
+    "rt": [
+     "",
+     ""
+    ]
+   }
+  ],
+  "storageState": {
+   "w-studio": "report",
+   "w-laptop": "offline",
+   "w-build": "needs-update",
+   "w-old": "revoked"
+  },
+  "storageStateOldServer": "no-server",
+  "groups": [
+   {
+    "project": "crundi",
+    "bytes": 11673586893,
+    "ids": [
+     "clone:crundi",
+     "chat:a2b7d9e0f1a2b3c4",
+     "chat:a1f3c2d4e5b6a7c8",
+     "chat:a3c4d5e6f7a8b9c0",
+     "chat:a4d5e6f7a8b9c0d1"
+    ]
+   },
+   {
+    "project": "plain",
+    "bytes": 1237319680,
+    "ids": [
+     "jobs:plain",
+     "chat:b2f3a4b5c6d7e8f9",
+     "chat:b1e2f3a4b5c6d7e8"
+    ]
+   }
+  ],
+  "copies": [
+   {
+    "id": "clone:crundi",
+    "name": "Shared clone",
+    "sub": "Git clone, jobs run in it · used 1 d ago · 4 chat folders made from it",
+    "work": "No work left here",
+    "use": "",
+    "remove": {
+     "how": "blocked",
+     "why": "Chat folders made from this clone are still on the PC. Remove those first."
+    }
+   },
+   {
+    "id": "chat:a1f3c2d4e5b6a7c8",
+    "name": "Fix the login form",
+    "sub": "Chat worktree · chat over · used 12 d ago",
+    "work": "No work left here",
+    "use": "",
+    "remove": {
+     "how": "safe",
+     "why": ""
+    }
+   },
+   {
+    "id": "chat:a2b7d9e0f1a2b3c4",
+    "name": "Redesign phase 7c",
+    "sub": "Chat worktree · used 5 min ago · Its chat is running",
+    "work": "Work not brought back",
+    "use": "Its chat is running",
+    "remove": {
+     "how": "confirm",
+     "why": "Files changed since its work was last brought back. Its chat is ended first."
+    }
+   },
+   {
+    "id": "chat:a3c4d5e6f7a8b9c0",
+    "name": "Old experiment",
+    "sub": "Chat worktree · chat over · used 40 d ago",
+    "work": "Work not brought back",
+    "use": "",
+    "remove": {
+     "how": "confirm",
+     "why": "The last time its work was brought back, the server could not take it in."
+    }
+   },
+   {
+    "id": "chat:a4d5e6f7a8b9c0d1",
+    "name": "Chat a4d5e6f7",
+    "sub": "Chat worktree · not on the server’s record · used 90 d ago",
+    "work": "May hold work",
+    "use": "",
+    "remove": {
+     "how": "confirm",
+     "why": "The server has no record of this chat (it keeps the newest 200), so nobody can tell whether its work was brought back."
+    }
+   },
+   {
+    "id": "jobs:plain",
+    "name": "Jobs’ copy",
+    "sub": "Copy for jobs · used 2 d ago",
+    "work": "No work left here",
+    "use": "",
+    "remove": {
+     "how": "safe",
+     "why": ""
+    }
+   },
+   {
+    "id": "chat:b1e2f3a4b5c6d7e8",
+    "name": "Tidy the readme",
+    "sub": "Chat copy · chat over · used 3 d ago",
+    "work": "No work left here",
+    "use": "",
+    "remove": {
+     "how": "safe",
+     "why": ""
+    }
+   },
+   {
+    "id": "chat:b2f3a4b5c6d7e8f9",
+    "name": "Nightly build: test step",
+    "sub": "Chat copy · chat over · used 1 h ago · Held by factory run Nightly build",
+    "work": "No work left here",
+    "use": "Held by factory run Nightly build",
+    "remove": {
+     "how": "blocked",
+     "why": "A factory run holds this chat: its folder stays until the run is over."
+    }
+   }
+  ],
+  "removeCloneWithItsChats": {
+   "how": "safe",
+   "why": ""
+  },
+  "freeSpace": {
+   "0": {
+    "bytes": 1629067674,
+    "n": 2,
+    "kept": 2,
+    "ids": [
+     "chat:a1f3c2d4e5b6a7c8",
+     "chat:b1e2f3a4b5c6d7e8"
+    ]
+   },
+   "7": {
+    "bytes": 1503238554,
+    "n": 1,
+    "kept": 1,
+    "ids": [
+     "chat:a1f3c2d4e5b6a7c8"
+    ]
+   },
+   "30": {
+    "bytes": 0,
+    "n": 0,
+    "kept": 1,
+    "ids": []
+   }
+  },
+  "cachesAll": {
+   "bytes": 5790656102,
+   "n": 4,
+   "skipped": 1,
+   "ids": [
+    "clone:crundi",
+    "chat:a1f3c2d4e5b6a7c8",
+    "chat:a4d5e6f7a8b9c0d1",
+    "jobs:plain"
+   ]
+  },
+  "totals": {
+   "copies": 12910906573,
+   "caches": 5832599142,
+   "own": 977276928,
+   "n": 8
+  },
+  "results": [
+   {
+    "id": "chat:a1f3c2d4e5b6a7c8",
+    "words": {
+     "ok": true,
+     "tone": "",
+     "text": "Removed",
+     "freed": 1503238554
+    }
+   },
+   {
+    "id": "chat:a3c4d5e6f7a8b9c0",
+    "words": {
+     "ok": false,
+     "tone": "bad",
+     "text": "Partly removed: 2 files could not be removed (held open?). Close what uses them and try again.",
+     "freed": 314568704,
+     "errors": [
+      "crundi@a3c4d5e6f7a8b9c0/build/out.lock: held open by another program",
+      "crundi@a3c4d5e6f7a8b9c0/.git/index.lock: held open by another program"
+     ]
+    }
+   },
+   {
+    "id": "clone:crundi",
+    "words": {
+     "ok": false,
+     "tone": "warn",
+     "text": "Chat folders made from this clone are still on the PC. Remove those first.",
+     "freed": 0
+    }
+   }
+  ],
+  "refusals": {
+   "in-use": "It is in use: a chat, a pull, a terminal or a job has it open. End that first, then try again.",
+   "work": "It holds work that was not brought back to the server. Bring the chat’s changes back first, or remove it confirming its folder’s name.",
+   "work-unknown": "It may hold work nobody can vouch for. Remove it confirming its folder’s name if you do not need it.",
+   "has-chats": "Chat folders made from this clone are still on the PC. Remove those first.",
+   "not-found": "It is no longer on the PC. Measure again to see what is there now.",
+   "busy": "The PC is busy with another scan or cleanup. Try again in a moment."
+  },
+  "sizes": [
+   [
+    0,
+    "0 B"
+   ],
+   [
+    412,
+    "412 B"
+   ],
+   [
+    3200,
+    "3.1 KB"
+   ],
+   [
+    125829120,
+    "120 MB"
+   ],
+   [
+    1503238554,
+    "1.4 GB"
+   ],
+   [
+    15032385536,
+    "14 GB"
+   ],
+   [
+    511101108224,
+    "476 GB"
+   ]
+  ]
+ }
+}

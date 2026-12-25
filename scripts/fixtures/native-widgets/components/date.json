@@ -1,0 +1,20 @@
+{
+  "$comment": "A sample of \"date\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "date",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Date",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"date","id":"due","label":"Due","min":"2026-12-01","max":"2027-06-30"},
+        {"type":"date","id":"at","kind":"time","label":"At"},
+        {"type":"date","id":"when","kind":"datetime","label":"When","required":true}
+      ]
+    }
+  },
+  "data": {},
+  "store": {"due":"2026-12-24"}
+}

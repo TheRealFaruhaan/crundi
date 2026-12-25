@@ -53,7 +53,7 @@ impl Rows {
 }
 
 fn row(t: &SharedString) -> AnyElement {
-    div().w_full().px(T::SP_16).py(px(2.)).text_size(T::TEXT_13).line_height(relative(T::LH_CHAT)).text_color(T::text()).child(t.clone()).into_any_element()
+    div().w_full().px(T::S_4).py(px(2.)).text_size(T::TX).line_height(relative(T::LH_DESC)).text_color(T::t1()).child(t.clone()).into_any_element()
 }
 
 impl Render for Rows {
@@ -65,7 +65,7 @@ impl Render for Rows {
         } else {
             list(self.list.clone(), cx.processor(|this, i: usize, _, _| row(&this.text[i]))).size_full().into_any_element()
         };
-        div().size_full().bg(T::bg()).child(body)
+        div().size_full().bg(T::bg0()).child(body)
     }
 }
 
@@ -74,7 +74,7 @@ struct Empty;
 impl Render for Empty {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("empty");
-        div().id("empty").size_full().bg(T::bg()).text_color(T::text()).p(T::SP_16).child("The frame floor")
+        div().id("empty").size_full().bg(T::bg0()).text_color(T::t1()).p(T::S_4).child("The frame floor")
             .on_scroll(cx.listener(|_, _: &ScrollEvent, _, cx| cx.notify()))
     }
 }
@@ -145,7 +145,7 @@ fn main() {
             crundi_workbench::register_kind(cx, crundi_workbench::PaneKind {
                 prefix: "floor:",
                 chat: false,
-                make: std::rc::Rc::new(|key, _, _, cx| {
+                make: std::rc::Rc::new(|pid, _, _, cx| { let key = pid.key.as_str();
                     let v = cx.new(|_| Rows::new(false));
                     let title: SharedString = key.to_string().into();
                     crundi_workbench::PaneParts {
@@ -174,6 +174,9 @@ fn main() {
                 "list" => cx.new(|_| Rows::new(false)).into(),
                 "uniform" => cx.new(|_| Rows::new(true)).into(),
                 _ => {
+                    // A project open (with none the Workbench draws its empty
+                    // "Select a project", N2): the floor's own, never a server's.
+                    s.projects.update(cx, |p, _| p.open = "floor".into());
                     let wb = cx.new(|cx| crundi_workbench::Workbench::new(s.clone(), cx));
                     let keys: Vec<String> = match m.as_str() {
                         "workbench" => (1..=5).map(|i| format!("floor:{i}")).collect(),

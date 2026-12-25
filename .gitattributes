@@ -7,3 +7,7 @@
 Dockerfile  text eol=lf
 *.yml       text eol=lf
 *.yaml      text eol=lf
+
+# Fonts are bytes: no checkout may touch them.
+*.woff2     binary
+*.ttf       binary

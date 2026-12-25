@@ -97,6 +97,8 @@ data class HpKey(
     val kind: String = "software",
     val name: String = "",
     val chatId: String = "",
+    /** The chat's title while the server knows it (capability "homepool-chat-title"); "" otherwise. */
+    val chatTitle: String = "",
     val project: String = "",
     val networks: List<String> = emptyList(),
     val fallbackToServer: Boolean = false,
@@ -126,6 +128,8 @@ data class HpRequest(
     val id: String,
     val status: String = "pending",
     val chatId: String = "",
+    /** The chat's title while the server knows it (capability "homepool-chat-title"); "" otherwise. */
+    val chatTitle: String = "",
     val project: String = "",
     val kind: String = "chat",
     val name: String = "",
@@ -134,6 +138,8 @@ data class HpRequest(
     val createdAt: Long = 0,
     val decidedAt: Long = 0,
     val keyId: String = "",
+    /** Where it was answered (capability "homepool-in-chat"): chat, settings or approvals; "" while pending or from an older server. */
+    val decidedBy: String = "",
 ) {
     val pending: Boolean get() = status == "pending"
 }
@@ -166,14 +172,14 @@ data class HomepoolOverview(
 
     fun networkName(id: String): String = when {
         id.isEmpty() -> "Unassigned"
-        else -> networks.firstOrNull { it.id == id }?.name ?: id
+        else -> networks.firstOrNull { it.id == id }?.name?.ifEmpty { null } ?: id
     }
 
-    fun nodeName(id: String): String = nodes.firstOrNull { it.id == id }?.name ?: id
+    fun nodeName(id: String): String = nodes.firstOrNull { it.id == id }?.name?.ifEmpty { null } ?: id
     fun keyName(id: String): String = keys.firstOrNull { it.id == id }?.name?.ifEmpty { null } ?: id
 
     val entries: List<HpLogEntry> get() = log.map { o ->
-        val fields = o.filterKeys { it != "at" && it != "what" }.mapValues { (_, v) ->
+        val fields = o.filter { (k, v) -> k != "at" && k != "what" && v !is JsonObject }.mapValues { (_, v) ->
             when (v) {
                 is JsonPrimitive -> v.contentOrNull ?: ""
                 is kotlinx.serialization.json.JsonArray -> v.joinToString(", ") { (it as? JsonPrimitive)?.contentOrNull ?: it.toString() }

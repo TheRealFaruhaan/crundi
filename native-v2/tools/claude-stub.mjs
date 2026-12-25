@@ -22,6 +22,12 @@
 // (can_use_tool, waiting for the answer); "plan please" proposes a plan
 // (ExitPlanMode); "suggest next" ends with a prompt_suggestion. A side
 // question (side_question that is not the retitle's) is answered in markdown.
+//
+// For the pictures of a factory's run (test/tools/shots-seed-4a.mjs): "keep at
+// it" reads and edits the first file the message names, then leaves a command
+// running and stays in its turn, for as long as nobody stops it (interrupt);
+// "lose the connection" ends its turn with an error and works on from the next
+// message; a factory's word to its Director is answered in one line.
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
@@ -36,7 +42,10 @@ const titleFor = (text) => {
   const p = String(text || '').toLowerCase();
   return p.includes('three hundred') || p.includes('one to forty') ? 'Number list in words' : p.includes('hash map') ? 'How hash maps work' : p.includes('cities') ? 'Largest cities' : p.includes('printing press') ? 'History of the printing press' : p.includes('single word') ? 'One word reply' : 'Test chat';
 };
-if (args.includes('-p')) {
+// `-p` with stream-json input is the streaming protocol (Cru's brain, src/voice/agent-cli.js): below.
+const streamIn = args.includes('--input-format') && args[args.indexOf('--input-format') + 1] === 'stream-json';
+const cruBrain = args.includes('-p') && streamIn;
+if (args.includes('-p') && !streamIn) {
   // The auto-titler: a title for the first message it is given.
   let input = '';
   process.stdin.on('data', (d) => { input += d; });
@@ -68,6 +77,8 @@ if (args.includes('-p')) {
     if (t.includes('cities')) return Array.from({ length: 120 }, (_, i) => `- **City ${i + 1}**: one of the largest cities in the world, with a long history and a busy centre.`).join('\n');
     return `Reply ${n}\n\n- one\n- two\n- three`;
   };
+  // "take your time": a reply streamed over about 45 s (a turn that outlasts a reconnect).
+  const slow = (p) => /take your time/i.test(p);
   // can_use_tool requests waiting for the host's answer, by request id.
   const asked = new Map();
   const ask = (request) => new Promise((done) => { const id = randomUUID(); asked.set(id, done); out({ type: 'control_request', request_id: id, request }); });
@@ -82,10 +93,39 @@ if (args.includes('-p')) {
     out({ type: 'stream_event', session_id: session, event: { type: 'content_block_stop', index: 0 } });
     out({ type: 'assistant', session_id: session, message: { id, type: 'message', role: 'assistant', model: 'claude-stub', content: [{ type: 'text', text: full }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } } });
   };
-  const done = (started, text) => out({ type: 'result', subtype: 'success', is_error: false, duration_ms: Date.now() - started, duration_api_ms: 1, num_turns: 1, result: text, session_id: session, total_cost_usd: 0.0123, usage: { input_tokens: 10, output_tokens: 10 } });
+  const done = (started, text) => (drain(), out({ type: 'result', subtype: 'success', is_error: false, duration_ms: Date.now() - started, duration_api_ms: 1, num_turns: 1, result: text, session_id: session, total_cost_usd: 0.0123, usage: { input_tokens: 10, output_tokens: 10 } }));
+  // A turn that goes on until it is stopped: resolved by an interrupt.
+  let stop = null, lost = '';
+  const DIRECTS = ['I have read what came back. The rest is still out, so I wait for it.', 'Noted. Nothing for you to decide yet.', 'That is one less out. I carry on when the next comes back.'];
   const special = async (text) => {
     const t = text.toLowerCase();
     const started = Date.now();
+    const factory = process.env.CRUNDI_FACTORY_RUN && /^\[?(factory|crundi)/i.test(text.trim());
+    if (t.includes('lose the connection') && !lost) {
+      lost = text;
+      await say('I will start with the list.');
+      drain();
+      const why = 'API Error: the connection was closed before the answer was complete';
+      out({ type: 'result', subtype: 'success', is_error: true, duration_ms: Date.now() - started, duration_api_ms: 1, num_turns: 1, result: why, session_id: session, total_cost_usd: 0.0123 });
+      return true;
+    }
+    if (t.includes('keep at it') || lost) {
+      const file = (/[\w./-]+\.(?:js|css|kt|md|html)\b/.exec(text) || /[\w./-]+\.(?:js|css|kt|md|html)\b/.exec(lost) || ['src/index.js'])[0];
+      const call = (name, input) => { const id = 'toolu_' + randomUUID().slice(0, 8); out({ type: 'assistant', session_id: session, message: { id: 'msg_' + randomUUID().replace(/-/g, '').slice(0, 20), type: 'message', role: 'assistant', model: 'claude-stub', content: [{ type: 'tool_use', id, name, input }], usage: { input_tokens: 10, output_tokens: 10 } } }); return id; };
+      const back = (id, content) => out({ type: 'user', session_id: session, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+      await say(`I start with \`${file}\`.`);
+      back(call('Read', { file_path: file }), '1\t// ' + file);
+      await new Promise((r) => setTimeout(r, 150));
+      back(call('Edit', { file_path: file, old_string: '// ' + file, new_string: '// ' + file + ', the first pass' }), 'The file ' + file + ' has been updated.');
+      await new Promise((r) => setTimeout(r, 150));
+      const id = call('Bash', { command: 'npm test', description: 'Run the tests' });
+      await new Promise((r) => { stop = r; });
+      stop = null;
+      back(id, 'Stopped');
+      done(started, 'Stopped');
+      return true;
+    }
+    if (factory && !t.includes('need permission')) { const words = DIRECTS[n % DIRECTS.length]; await say(words); done(started, words); return true; }
     if (t.includes('use tools')) {
       // A thought, streamed.
       const mid = 'msg_' + randomUUID().replace(/-/g, '').slice(0, 20);
@@ -135,7 +175,8 @@ if (args.includes('-p')) {
     return false;
   };
   const turn = async (text) => {
-    if (await special(text)) { n++; return; }
+    // (Cru's brain sends her instructions with his words, whose phrases would set off these rules: none for her.)
+    if (!cruBrain && await special(text)) { n++; return; }
     n++;
     const full = replyTo(text);
     const id = 'msg_' + randomUUID().replace(/-/g, '').slice(0, 20);
@@ -144,11 +185,24 @@ if (args.includes('-p')) {
     out({ type: 'stream_event', session_id: session, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } });
     for (let at = 0; at < full.length; at += 24) {
       out({ type: 'stream_event', session_id: session, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: full.slice(at, at + 24) } } });
-      await new Promise((r) => setTimeout(r, 40));
+      await new Promise((r) => setTimeout(r, slow(text) ? Math.max(40, 45000 / Math.ceil(full.length / 24)) : 40));
     }
     out({ type: 'stream_event', session_id: session, event: { type: 'content_block_stop', index: 0 } });
     out({ type: 'assistant', session_id: session, message: { id, type: 'message', role: 'assistant', model: 'claude-stub', content: [{ type: 'text', text: full }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: Math.ceil(full.length / 4) } } });
+    drain();
     out({ type: 'result', subtype: 'success', is_error: false, duration_ms: Date.now() - started, duration_api_ms: Date.now() - started, num_turns: 1, result: full, session_id: session, total_cost_usd: 0, usage: { input_tokens: 10, output_tokens: Math.ceil(full.length / 4) } });
+  };
+  // Messages written while a turn runs, as Claude Code holds them (its command
+  // queue): 'queued' at once (they can be taken back: cancel_async_message),
+  // read ('started', echoed as --replay-user-messages does) as the turn ends.
+  const waiting = [];
+  const drain = () => {
+    while (waiting.length) {
+      const w = waiting.shift();
+      out({ type: 'command_lifecycle', command_uuid: w.m.uuid, state: 'started' });
+      out({ ...w.m, session_id: session });
+      queue.push(w.text);
+    }
   };
   const next = async () => {
     if (busy) return;
@@ -163,6 +217,13 @@ if (args.includes('-p')) {
     if (m.type === 'control_request') {
       const sub = m.request?.subtype;
       // generate_session_title: Claude Code's own title for the chat (the server's first naming).
+      if (sub === 'cancel_async_message') {
+        const i = waiting.findIndex((w) => w.m.uuid === m.request.message_uuid);
+        if (i >= 0) { waiting.splice(i, 1); out({ type: 'command_lifecycle', command_uuid: m.request.message_uuid, state: 'cancelled' }); }
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i >= 0 } } });
+        return;
+      }
+      if (sub === 'interrupt' && stop) stop();
       const response = sub === 'initialize' ? { commands: [], models: [], account: {} } : sub === 'generate_session_title' ? { title: titleFor(m.request.description) }
         // side_question: the retitle's "a different job?" (a placeholder title is).
         : sub === 'side_question' ? { response: /titled "chat( \(new\))?"/i.test(m.request.question || '') ? 'DIFFERENT' : /titled "/i.test(m.request.question || '') ? 'SAME' : 'Writing **design.md** now, then the tests.' } : {};
@@ -170,9 +231,10 @@ if (args.includes('-p')) {
       return;
     }
     if (m.type === 'user') {
-      out({ ...m, session_id: session });
       const c = m.message?.content;
       const text = typeof c === 'string' ? c : (Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : '');
+      if (busy && m.uuid) { waiting.push({ m, text }); out({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'queued' }); return; }
+      out({ ...m, session_id: session });
       queue.push(text);
       next();
     }

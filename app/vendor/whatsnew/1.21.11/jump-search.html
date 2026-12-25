@@ -1,0 +1,36 @@
+<div class="wna a-jmp">
+  <div class="bg"></div>
+  <div class="dlg">
+    <div class="fd"><span class="mg"></span><span class="tx">fix lo</span><span class="ca"></span><span class="kb">Esc</span></div>
+    <div class="gr">Chats</div>
+    <div class="it i1"><span class="ic"></span>Fix login redirect<span class="mt">Atlas · Working</span></div>
+    <div class="gr">Cards</div>
+    <div class="it i2"><span class="ic sq"></span>Fix login on Safari<span class="mt">To Do</span></div>
+    <div class="gr">Tabs</div>
+    <div class="it i3"><span class="ic"></span>Logs<span class="mt">This server</span></div>
+  </div>
+  <div class="keys"><span>Ctrl</span><span>K</span></div>
+  <style>
+    .a-jmp{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px}
+    .a-jmp .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-jmp .dlg{position:absolute;left:110px;top:60px;width:420px;padding:8px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);opacity:1;animation:ajmD 6s ease both}
+    .a-jmp .fd{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary)}
+    .a-jmp .mg{width:10px;height:10px;border:1.5px solid var(--text-muted);border-radius:50%}
+    .a-jmp .tx{display:inline-block;overflow:hidden;white-space:nowrap;font-family:var(--mono);width:6ch;animation:ajmT 6s steps(6,end) both}
+    .a-jmp .ca{width:1.5px;height:15px;margin-left:-7px;background:var(--text-primary)}
+    .a-jmp .kb{margin-left:auto;padding:1px 6px;border:1px solid var(--border);border-radius:4px;font-family:var(--mono);font-size:11px;color:var(--text-muted)}
+    .a-jmp .gr{padding:10px 8px 4px;color:var(--text-muted);font-size:12px}
+    .a-jmp .it{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:6px}
+    .a-jmp .ic{width:10px;height:10px;border-radius:3px;border:1.5px solid var(--text-muted)}
+    .a-jmp .mt{margin-left:auto;color:var(--text-muted);font-size:12px}
+    .a-jmp .i1{background:var(--accent-dim);animation:ajmS 6s both}
+    .a-jmp .keys{position:absolute;left:50%;top:300px;transform:translateX(-50%);display:flex;gap:6px;opacity:0;animation:ajmK 6s both}
+    .a-jmp .keys span{padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-secondary);font-family:var(--mono)}
+    @keyframes ajmD{0%,18%{opacity:0;transform:translateY(6px)}28%,100%{opacity:1;transform:none}}
+    @keyframes ajmT{0%,32%{width:0}60%,100%{width:6ch}}
+    @keyframes ajmS{0%,72%{background:transparent}82%,100%{background:var(--accent-dim)}}
+    @keyframes ajmK{0%,14%{opacity:1}24%,100%{opacity:0}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-jmp .dlg,.a-jmp .tx,.a-jmp .i1,.a-jmp .keys{animation:none}}
+  </style>
+</div>

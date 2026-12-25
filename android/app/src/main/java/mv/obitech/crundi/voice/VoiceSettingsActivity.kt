@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -16,65 +15,50 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import mv.obitech.crundi.AppGraph
-import mv.obitech.crundi.ServerCaps
 import mv.obitech.crundi.Servers
 import mv.obitech.crundi.UrgentAlerts
 import mv.obitech.crundi.api.CrundiClient
-import mv.obitech.crundi.api.DeepgramVoice
-import mv.obitech.crundi.api.MemoryHit
-import mv.obitech.crundi.api.VoiceMemory
 import mv.obitech.crundi.api.VoiceApi
-import mv.obitech.crundi.api.VoiceSettings
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiCard
-import mv.obitech.crundi.ui.components.CrundiChip
-import mv.obitech.crundi.ui.components.CrundiSwitchRow
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.StatusBadge
-import mv.obitech.crundi.ui.components.TopBar
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
+import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsSettingRow
+import mv.obitech.crundi.ui.ds.DsSettingSwitch
+import mv.obitech.crundi.ui.operations.Actions
+import mv.obitech.crundi.ui.operations.SettingsAsk
+import mv.obitech.crundi.ui.operations.SettingsButtons
+import mv.obitech.crundi.ui.operations.SettingsCard
+import mv.obitech.crundi.ui.operations.SettingsColumn
+import mv.obitech.crundi.ui.operations.SettingsPage
+import mv.obitech.crundi.ui.operations.SettingsPageFrame
+import mv.obitech.crundi.ui.operations.SettingsPart
+import mv.obitech.crundi.ui.operations.SettingsPickRow
+import mv.obitech.crundi.ui.operations.SettingsQuestion
+import mv.obitech.crundi.ui.operations.SettingsWords
+import mv.obitech.crundi.ui.operations.question
+import mv.obitech.crundi.ui.operations.withNow
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.CrundiTheme
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
-import java.io.File
 import java.util.Locale
 
 /** Everything the voice settings screen shows. */
@@ -90,7 +74,9 @@ data class VoiceSettingsUi(
     val sharedVoice: String? = null,
     val device: List<DeviceVoice> = emptyList(),
     val deviceChosen: String = "",
+    /** What was just done, or ([noteBad]) could not be. */
     val note: String = "",
+    val noteBad: Boolean = false,
     /** "Hey Cru" (Phase 6): this build has the keyword spotter for this phone. */
     val wake: WakeUi = WakeUi(),
 )
@@ -117,8 +103,6 @@ data class WakeUi(
     val trainedOn: String = "",
     /** Only the owner's voice wakes Cru (the profile has his voice, WakeVoice). */
     val ownerOnly: Boolean = false,
-    /** Forget was tapped once: tap again to forget. */
-    val confirmForget: Boolean = false,
 )
 
 class VoiceSettingsEvents(
@@ -138,6 +122,7 @@ class VoiceSettingsEvents(
     val onMicSeconds: (Int) -> Unit = {},
     val onScreenMinutes: (Int) -> Unit = {},
     val onFullScreen: () -> Unit = {},
+    val onNoteShown: () -> Unit = {},
 )
 
 /**
@@ -156,7 +141,7 @@ class VoiceSettingsActivity : ComponentActivity() {
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         HeyCrundi.refresh()
         if (r[Manifest.permission.RECORD_AUDIO] == true || micGranted()) afterGrant?.invoke()
-        else ui = ui.copy(note = "Hey Cru needs the microphone. Allow it in Android's settings for Crundi.")
+        else ui = ui.copy(note = "Hey Cru needs the microphone. Allow it in Android's settings for Crundi.", noteBad = true)
         afterGrant = null
         wakeRefresh()
     }
@@ -169,7 +154,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         ui = ui.copy(host = server?.host.orEmpty(), enabled = VoicePrefs.enabled(this), deviceChosen = VoicePrefs.deviceVoice(this))
         setContent {
             CrundiTheme {
-                Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
                     VoiceSettingsScreen(ui, events())
                 }
             }
@@ -179,8 +164,8 @@ class VoiceSettingsActivity : ComponentActivity() {
         // "Hey Cru stopped, tap to resume": the tap is in front, so the microphone may start again.
         if (intent?.getBooleanExtra(HeyCrundiService.EXTRA_RESUME, false) == true && micGranted()) HeyCrundiService.resume(this)
         lifecycleScope.launch { HeyCrundi.listening.collect { wakeRefresh() } }
-        // The time left, while the screen is open.
-        lifecycleScope.launch { while (isActive) { wakeRefresh(); delay(15_000) } }
+        // The time left in words, while the screen is in front and background listening counts down: the same words draw nothing.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) { while (isActive) { delay(15_000); if (ui.wake.background) wakeRefresh() } } }
     }
 
     override fun onResume() {
@@ -205,7 +190,6 @@ class VoiceSettingsActivity : ComponentActivity() {
             screenMinutes = VoicePrefs.screenAwakeMinutes(this),
             ownerOnly = WakeProfiles.get(this)?.hasVoice() == true,
             trainedOn = WakeProfiles.get(this)?.let { p -> runCatching { java.time.format.DateTimeFormatter.ofPattern("d MMM").format(java.time.Instant.parse(p.trainedAt).atZone(java.time.ZoneId.systemDefault())) }.getOrDefault("yes").ifEmpty { "yes" } }.orEmpty(),
-            confirmForget = ui.wake.confirmForget,
         ))
     }
 
@@ -247,7 +231,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         onCruSettings = { openCruSettings() },
         onPickDevice = { name ->
             VoicePrefs.setDeviceVoice(this, name)
-            ui = ui.copy(deviceChosen = name, note = if (ui.sharedVoice.isNullOrEmpty()) "Cru will speak with this voice on this phone" else "Saved. Cru speaks with this voice once its settings say each device's own voice.")
+            ui = ui.copy(deviceChosen = name, noteBad = false, note = if (ui.sharedVoice.isNullOrEmpty()) "Cru will speak with this voice on this phone" else "Saved. Cru speaks with this voice once its settings say each device's own voice.")
         },
         onPreviewDevice = { previewDevice(it) },
         onTry = { startActivity(Intent(this, VoiceActivity::class.java)) },
@@ -255,22 +239,20 @@ class VoiceSettingsActivity : ComponentActivity() {
         onScreenMinutes = { v -> VoicePrefs.setScreenAwakeMinutes(this, v); wakeRefresh() },
         onTrain = { startActivity(Intent(this, WakeTrainActivity::class.java)) },
         onForget = {
-            if (!ui.wake.confirmForget) { ui = ui.copy(wake = ui.wake.copy(confirmForget = true)); lifecycleScope.launch { delay(4000); ui = ui.copy(wake = ui.wake.copy(confirmForget = false)) } }
-            else {
-                WakeProfiles.forget(this); HeyCrundiService.stop(this); HeyCrundi.setInApp(false); HeyCrundi.profileChanged()
-                ui = ui.copy(wake = ui.wake.copy(confirmForget = false), note = "Hey Cru forgot your voice. Train it again to use it.")
-                wakeRefresh()
-            }
+            WakeProfiles.forget(this); HeyCrundiService.stop(this); HeyCrundi.setInApp(false); HeyCrundi.profileChanged()
+            ui = ui.copy(noteBad = false, note = "Hey Cru forgot your voice. Train it again to use it.")
+            wakeRefresh()
         },
+        onNoteShown = { ui = ui.copy(note = "", noteBad = false) },
         onWakeInApp = { on ->
-            if (on) withMic { HeyCrundi.setInApp(true); ui = ui.copy(note = "Say \"Hey Cru\" while Crundi is open"); wakeRefresh() }
+            if (on) withMic { HeyCrundi.setInApp(true); ui = ui.copy(noteBad = false, note = "Say \"Hey Cru\" while Crundi is open"); wakeRefresh() }
             else { HeyCrundi.setInApp(false); wakeRefresh() }
         },
         onWakeBackground = { on ->
             if (on) withMic {
                 val m = VoicePrefs.wakeMinutes(this)
                 HeyCrundiService.start(this, m)
-                ui = ui.copy(note = if (m == HeyCrundiPlan.UNTIL_OFF) "Listening for \"Hey Cru\" until you turn it off" else "Listening for \"Hey Cru\" for ${HeyCrundiPlan.label(m)}")
+                ui = ui.copy(noteBad = false, note = if (m == HeyCrundiPlan.UNTIL_OFF) "Listening for \"Hey Cru\" until you turn it off" else "Listening for \"Hey Cru\" for ${HeyCrundiPlan.label(m)}")
                 wakeRefresh()
             } else { HeyCrundiService.stop(this); wakeRefresh() }
         },
@@ -323,177 +305,129 @@ class VoiceSettingsActivity : ComponentActivity() {
 /** Dollars as shown: "50", "12.50". */
 fun fmtUsd(v: Double): String = if (v >= 100 || v == Math.floor(v)) "%.0f".format(Locale.US, v) else "%.2f".format(Locale.US, v)
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * What belongs to this phone, on the settings' own page: Cru's settings on the server, how to open Cru, the voice
+ * screen's times, "Hey Cru" and the phone's own voice.
+ */
 @Composable
 fun VoiceSettingsScreen(ui: VoiceSettingsUi, ev: VoiceSettingsEvents) {
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Voice assistant", onBack = ev.onBack, subtitle = ui.host.takeIf { it.isNotEmpty() }?.let { "Crundi on $it" })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.ScreenPad), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CrundiCard(Modifier.fillMaxWidth(), padding = 4.dp) {
-                CrundiSwitchRow("Voice assistant", ui.enabled, ev.onEnabled, detail = if (ui.enabled) "On. Ask Cru anything about your projects, by voice." else "Off. The side key and Cru do nothing.")
-            }
-            if (ui.note.isNotEmpty()) StatusBadge(ui.note, BadgeKind.Info)
-            Text("These settings are for this phone only.", style = CrundiType.Small, modifier = Modifier.padding(horizontal = 2.dp))
-
-            // ─── Cru's own settings: on the server, the same on every device ───
-            CrundiCard(Modifier.fillMaxWidth(), onClick = ev.onCruSettings, padding = 14.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CrundiIcon("sliders", size = Dimens.Icon, tint = CrundiColors.AccentHover)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text("Cru's settings (shared by every device)", style = CrundiType.Heading)
-                        Text("Brain, model, voice, talking speed, spending, keys and notebook. In Settings > Voice assistant.", style = CrundiType.Small, modifier = Modifier.padding(top = 2.dp))
-                    }
-                    CrundiIcon("chevron-right", size = Dimens.IconSm, tint = CrundiColors.TextMuted)
+    var asking by remember { mutableStateOf<SettingsQuestion?>(null) }
+    SettingsPageFrame(
+        SettingsPage.Voice, note = if (ui.note.isEmpty()) null else Actions.Note(ui.note, ui.noteBad), onCloseNote = ev.onNoteShown, onBack = ev.onBack, title = "Voice assistant on this phone", up = true,
+    ) {
+        SettingsColumn {
+            SettingsPart {
+                SettingsCard {
+                    DsSettingSwitch("Voice assistant", ui.enabled, ev.onEnabled, desc = if (ui.enabled) "Ask Cru anything about your projects, by voice." else "The side key and Cru do nothing.")
+                    // On the server, the same on every device: the Settings tab's Voice assistant page.
+                    DsSettingRow(
+                        "Cru's settings", onClick = ev.onCruSettings,
+                        desc = (if (ui.host.isEmpty()) "Shared by every device" else "On ${ui.host}, shared by every device") + ": brain, model, voice, talking speed, spending, keys and notebook.",
+                    )
                 }
             }
-
-            // ─── How to open it (D33) ───
-            Section("How to open it")
-            Mode(
-                "A. Hold the side key",
-                "Make Crundi the phone's digital assistant app, then hold the side key. Works on the lock screen. While Crundi is the assistant, \"Hey Google\" does not work.",
-                if (ui.isAssistant) "Crundi is the digital assistant" else "Not set up",
-                ui.isAssistant,
-                steps = "Settings > Apps > Choose default apps > Digital assistant app > Crundi. On Samsung, also Advanced features > Side button > Press and hold > Digital assistant.",
-            ) { CrundiButton("Choose the digital assistant", ev.onAssistantSettings, icon = "settings") }
-            Mode(
-                "B. From Crundi, or as a bubble",
-                "Keep Gemini as the phone's assistant and open Cru from Crundi's top bar, by saying \"Hey Cru\", or float it as a bubble over any app (the voice screen's menu).",
-                "Available",
-                null,
-                steps = "Open Crundi, then tap Cru on the top bar. For the bubble: on the voice screen, the menu, Float as a bubble.",
-            ) { CrundiButton("Try Cru", ev.onTry, icon = "mic") }
-
-            // ─── Winding down: the microphone, then "Hey Cru", then sleep ───
-            Section("On the voice screen")
-            ScreenTimes(ui.wake, ev)
-
-            // ─── "Hey Cru" (Phase 6, D3–D7) ───
-            Section("Hey Cru")
-            HeyCrundiPart(ui.wake, ui.isAssistant, ev)
-
-            // ─── The phone's own voice (D34): used when Cru's settings say each device's own ───
-            Section("This phone's voice")
-            PhoneVoices(ui, ev)
+            OpeningPart(ui.isAssistant, ev)
+            TimesPart(ui.wake, ev)
+            HeyCruPart(ui.wake, ui.isAssistant, ev) { asking = it }
+            PhoneVoicesPart(ui, ev)
         }
     }
+    SettingsAsk(asking) { asking = null }
 }
 
+/** The two ways to open Cru (D33). */
 @Composable
-private fun Section(text: String) {
-    Text(text.uppercase(), style = CrundiType.Section, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
-}
-
-@Composable
-private fun Mode(title: String, body: String, state: String, good: Boolean?, steps: String, action: @Composable () -> Unit) {
-    CrundiCard(Modifier.fillMaxWidth(), padding = 14.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = CrundiType.Heading, modifier = Modifier.weight(1f))
-            StatusBadge(state, when (good) { true -> BadgeKind.Good; false -> BadgeKind.Warn; null -> BadgeKind.Neutral })
-        }
-        Text(body, style = CrundiType.Body, modifier = Modifier.padding(top = 6.dp))
-        Text(steps, style = CrundiType.Small, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
-        action()
+private fun OpeningPart(isAssistant: Boolean, ev: VoiceSettingsEvents) = SettingsPart("How to open it") {
+    SettingsCard {
+        DsSettingRow(
+            "Hold the side key",
+            desc = (if (isAssistant) "Crundi is the digital assistant. " else "Not set up: make Crundi the phone's digital assistant app. ") + "Works on the lock screen. While Crundi is the assistant, \"Hey Google\" does not work.",
+        ) { DsButton("Choose", ev.onAssistantSettings, small = true, hint = "Choose the digital assistant") }
+        DsSettingRow(
+            "From Crundi, or as a bubble",
+            desc = "The phone keeps its own assistant. Tap Cru on the top bar, say \"Hey Cru\", or float it over any app: on the voice screen, the menu, Float as a bubble.",
+        ) { DsButton("Try Cru", ev.onTry, small = true, icon = "mic") }
     }
+    SettingsWords("For the side key: Settings > Apps > Choose default apps > Digital assistant app > Crundi. On Samsung, also Advanced features > Side button > Press and hold > Digital assistant.")
 }
 
+/** Winding down: the microphone, then "Hey Cru", then sleep. */
 @Composable
-private fun PhoneVoices(ui: VoiceSettingsUi, ev: VoiceSettingsEvents) {
-    CrundiCard(Modifier.fillMaxWidth(), padding = 6.dp) {
-        Text(
-            if (ui.sharedVoice.isNullOrEmpty()) "Cru speaks with the phone's own text-to-speech, in the voice you pick here."
-            else "Cru speaks with a Deepgram voice now. The voice picked here is used when Cru's settings say each device's own voice, or when Deepgram is not available.",
-            style = CrundiType.Small, modifier = Modifier.padding(8.dp),
+private fun TimesPart(w: WakeUi, ev: VoiceSettingsEvents) = SettingsPart("On the voice screen") {
+    SettingsCard {
+        SettingsPickRow(
+            "Microphone stays on", "${w.micSeconds}", withNow(listOf(15, 30, 60, 120, 300), w.micSeconds).map { "$it" to if (it < 60) "$it s" else "${it / 60} min" }, { ev.onMicSeconds(it.toInt()) },
+            desc = "After the last thing you said or Cru answered, then it stops recording. Noise in the room does not keep it on.",
         )
-        val gb = ui.device.filter { it.locale.equals("en-GB", true) }
-        val picked = DeviceVoices.pick(ui.device, ui.deviceChosen)?.name
-        if (gb.isEmpty()) Text("The phone's text-to-speech has no British English voice.", style = CrundiType.Small, modifier = Modifier.padding(8.dp))
-        for (v in gb) {
-            VoiceRow(
-                v.name + if (v.name == DeviceVoices.PREFERRED) "  ·  default" else "",
-                listOf(v.locale, if (v.needsNetwork) "needs the network" else "on the phone", if (!v.installed) "not downloaded" else "").filter { it.isNotEmpty() }.joinToString(" · "),
-                v.name == picked,
-                onPick = { ev.onPickDevice(v.name) }, onPreview = { ev.onPreviewDevice(v.name) },
-            )
-        }
+        SettingsPickRow(
+            "Then the screen stays on", "${w.screenMinutes}", withNow(listOf(1, 2, 5, 10), w.screenMinutes).map { "$it" to "$it min" }, { ev.onScreenMinutes(it.toInt()) },
+            desc = if (w.supported && w.trainedOn.isNotEmpty()) "Listening for \"Hey Cru\" alone, which starts again where you left off." else if (w.supported) "Listening for \"Hey Cru\" meanwhile, once it is trained." else null,
+        )
     }
+    SettingsWords(
+        (if (w.supported && w.trainedOn.isNotEmpty()) "Listening for \"Hey Cru\" here is done on the phone: nothing is sent meanwhile, and the Hey Cru switches below need not be on. " else "") +
+            "After that the phone may sleep as usual. When the voice screen closes is one of Cru's settings.",
+    )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** "Hey Cru" (D3 to D7): trained first (the owner's own voice, five times), then the switches. */
 @Composable
-private fun ScreenTimes(w: WakeUi, ev: VoiceSettingsEvents) {
-    CrundiCard(Modifier.fillMaxWidth(), padding = 14.dp) {
-        Text("Microphone stays on", style = CrundiType.Heading)
-        Text("After the last thing you said or Cru answered, then it stops recording. Noise in the room doesn't keep it on.", style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (v in listOf(15, 30, 60, 120, 300)) CrundiChip(if (v < 60) "$v s" else "${v / 60} min", w.micSeconds == v, { if (w.micSeconds != v) ev.onMicSeconds(v) })
-        }
-        Text("Then the screen stays on", style = CrundiType.Heading, modifier = Modifier.padding(top = 16.dp))
-        Text(
-            (if (w.supported && w.trainedOn.isNotEmpty()) "Listening on the phone only for \"Hey Cru\", which starts again where you left off. Nothing is sent meanwhile, and the Hey Cru switches below needn't be on. " else if (w.supported) "Once Hey Cru is trained (below), it listens for it meanwhile. " else "") +
-                "After this the phone may sleep as usual. When the voice screen closes is one of Cru's settings, the same on every device.",
-            style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (v in listOf(1, 2, 5, 10)) CrundiChip("$v min", w.screenMinutes == v, { if (w.screenMinutes != v) ev.onScreenMinutes(v) })
-        }
+private fun HeyCruPart(w: WakeUi, isAssistant: Boolean, ev: VoiceSettingsEvents, onAsk: (SettingsQuestion) -> Unit) = SettingsPart("Hey Cru") {
+    if (!w.supported) {
+        SettingsWords("This build of Crundi has no wake word for this phone's processor.", tone = DsAlertTone.Warn)
+        return@SettingsPart
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HeyCrundiPart(w: WakeUi, isAssistant: Boolean, ev: VoiceSettingsEvents) {
-    CrundiCard(Modifier.fillMaxWidth(), padding = 4.dp) {
-        if (!w.supported) {
-            Text("This build of Crundi has no wake word for this phone's processor.", style = CrundiType.Small.copy(color = CrundiColors.Yellow), modifier = Modifier.padding(14.dp))
-            return@CrundiCard
-        }
-        // Trained first (the owner's own voice, five times), then the switches.
-        if (w.trainedOn.isEmpty()) {
-            Column(Modifier.padding(14.dp)) {
-                Text("Train it first", style = CrundiType.Heading)
-                Text("Say \"Hey Cru\" five times so it learns your voice: it wakes for you, and not for \"crew\" on the television. Takes a minute; the recordings stay on this phone.", style = CrundiType.Small, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                CrundiButton("Train Hey Cru", ev.onTrain, kind = ButtonKind.Primary, icon = "mic")
-            }
-            return@CrundiCard
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            CrundiIcon("check", size = 14.dp, tint = CrundiColors.Green)
-            Text("Trained on your voice, ${w.trainedOn}", style = CrundiType.Small.copy(color = CrundiColors.Green), modifier = Modifier.weight(1f).padding(start = 6.dp))
-            CrundiButton("Train again", ev.onTrain, kind = ButtonKind.Ghost)
-            CrundiButton(if (w.confirmForget) "Tap to forget" else "Forget", ev.onForget, kind = if (w.confirmForget) ButtonKind.Danger else ButtonKind.Ghost)
-        }
-        // The owner's voice check on each Hey Cru (WakeVoice): on, or a training from before it (or without the model).
-        Text(
-            if (w.ownerOnly) "Only your voice wakes Cru." else "Train again so that only your voice wakes Cru: the voice check is not set up for this training.",
-            style = CrundiType.Small.copy(color = if (w.ownerOnly) CrundiColors.TextSecondary else CrundiColors.Yellow),
-            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
-        )
-        CrundiSwitchRow(
-            "In the app", w.inApp, ev.onWakeInApp,
-            detail = "While Crundi is open, say \"Hey Cru\" to open the voice screen. Heard on the phone; nothing is sent until it opens.",
-        )
-        CrundiSwitchRow(
+    if (w.trainedOn.isEmpty()) {
+        SettingsWords("Say \"Hey Cru\" five times so it learns your voice: it wakes for you, and not for \"crew\" on the television. Takes a minute; the recordings stay on this phone.")
+        SettingsButtons { DsButton("Train Hey Cru", ev.onTrain, variant = DsButtonVariant.Primary, icon = "mic") }
+        return@SettingsPart
+    }
+    SettingsCard {
+        DsSettingSwitch("In the app", w.inApp, ev.onWakeInApp, desc = "While Crundi is open, say \"Hey Cru\" to open the voice screen. Heard on the phone; nothing is sent until it opens.")
+        DsSettingSwitch(
             "In the background", w.background, ev.onWakeBackground,
-            detail = if (w.background) "Listening with the screen off. " + w.left + "." else "Listens with the screen off and the app closed, for as long as you choose.",
+            desc = if (w.background) "Listening with the screen off. " + w.left + "." else "Listens with the screen off and the app closed, for as long as you choose.",
         )
-        Column(Modifier.padding(start = Dimens.ScreenPad, end = Dimens.ScreenPad, bottom = 12.dp)) {
-            Text("How long", style = CrundiType.Small, modifier = Modifier.padding(bottom = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (m in HeyCrundiPlan.CHOICES) CrundiChip(HeyCrundiPlan.label(m), w.minutes == m, { if (w.minutes != m) ev.onWakeMinutes(m) })
-            }
-            if (w.listening != HeyCrundiPlan.Listener.None) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                CrundiIcon("mic", size = 14.dp, tint = CrundiColors.Green)
-                Text(when (w.listening) { HeyCrundiPlan.Listener.Background -> "Listening now, in the background"; HeyCrundiPlan.Listener.Screen -> "Listening now, on the voice screen"; else -> "Listening now, while Crundi is open" }, style = CrundiType.Small.copy(color = CrundiColors.Green), modifier = Modifier.padding(start = 6.dp))
-            }
-            Text(
-                "Listening uses some battery, and Android shows the green microphone dot while it does. On Samsung, add Crundi to Settings > Battery > Background usage limits > Never sleeping apps, or the phone may stop it; if it does, a notification offers to resume. \"Hey Cru\" can also turn it on for a while: \"keep listening for an hour\".",
-                style = CrundiType.Small, modifier = Modifier.padding(top = 10.dp),
-            )
-            if (!isAssistant && !w.fullScreen) {
-                Text("Heard with the phone locked, the voice screen opens over the lock screen only with full-screen notifications allowed; otherwise it shows a notification to tap.", style = CrundiType.Small, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
-                CrundiButton("Allow full-screen notifications", ev.onFullScreen, icon = "bell")
+        SettingsPickRow("How long", "${w.minutes}", withNow(HeyCrundiPlan.CHOICES, w.minutes).map { "$it" to HeyCrundiPlan.label(it) }, { ev.onWakeMinutes(it.toInt()) }, inset = true)
+        // The owner's voice check on each Hey Cru (WakeVoice): on, or a training from before it (or without the model).
+        DsSettingRow(
+            "Trained on your voice", value = w.trainedOn,
+            desc = if (w.ownerOnly) "Only your voice wakes Cru." else "Any voice wakes Cru: the voice check is not set up for this training. Train again to add it.",
+        )
+    }
+    if (w.listening != HeyCrundiPlan.Listener.None) DsAlertLine(
+        DsAlertTone.Done, icon = "mic",
+        text = when (w.listening) { HeyCrundiPlan.Listener.Background -> "Listening now, in the background"; HeyCrundiPlan.Listener.Screen -> "Listening now, on the voice screen"; else -> "Listening now, while Crundi is open" },
+    )
+    SettingsButtons {
+        DsButton("Train again", ev.onTrain, icon = "mic")
+        DsButton("Forget", { onAsk(question("Forget your voice?", "Hey Cru stops listening until it is trained again.", "Forget", danger = true, onYes = ev.onForget)) }, variant = DsButtonVariant.Danger)
+    }
+    SettingsWords("Listening uses some battery, and Android shows the green microphone dot while it does. On Samsung, add Crundi to Settings > Battery > Background usage limits > Never sleeping apps, or the phone may stop it; if it does, a notification offers to resume. \"Hey Cru\" can also turn it on for a while: \"keep listening for an hour\".")
+    if (!isAssistant && !w.fullScreen) {
+        SettingsWords("Heard with the phone locked, the voice screen opens over the lock screen only with full-screen notifications allowed; otherwise it shows a notification to tap.")
+        SettingsButtons { DsButton("Allow full-screen notifications", ev.onFullScreen, icon = "bell") }
+    }
+}
+
+/** The phone's own voice (D34): used when Cru's settings say each device's own. */
+@Composable
+private fun PhoneVoicesPart(ui: VoiceSettingsUi, ev: VoiceSettingsEvents) = SettingsPart("This phone's voice") {
+    val gb = ui.device.filter { it.locale.equals("en-GB", true) }
+    val picked = DeviceVoices.pick(ui.device, ui.deviceChosen)?.name
+    if (gb.isNotEmpty()) SettingsCard {
+        for (v in gb) DsSettingRow(
+            v.name,
+            desc = listOf(v.locale, if (v.needsNetwork) "needs the network" else "on the phone", if (!v.installed) "not downloaded" else "", if (v.name == DeviceVoices.PREFERRED) "the default" else "").filter { it.isNotEmpty() }.joinToString(", "),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                DsButton("Hear", { ev.onPreviewDevice(v.name) }, small = true, icon = "play")
+                DsButton(if (v.name == picked) "In use" else "Use", { ev.onPickDevice(v.name) }, small = true, enabled = v.name != picked)
             }
         }
-    }
+    } else SettingsWords("The phone's text-to-speech has no British English voice.")
+    SettingsWords(
+        if (ui.sharedVoice.isNullOrEmpty()) "Cru speaks with the phone's own text-to-speech, in the voice you pick here."
+        else "Cru speaks with a Deepgram voice now. The voice picked here is used when Cru's settings say each device's own voice, or when Deepgram is not available.",
+    )
 }

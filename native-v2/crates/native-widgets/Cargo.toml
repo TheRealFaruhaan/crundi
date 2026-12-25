@@ -1,0 +1,27 @@
+[package]
+name = "crundi-native-widgets"
+description = "Native widgets drawn by the client: a widget's view of components, its data, its inputs (redesign-8-3.md 9)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+gpui-component.workspace = true
+crundi-core.workspace = true
+crundi-theme.workspace = true
+crundi-widgets.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+log.workspace = true
+# A log's level patterns and an input's own pattern (the lint compiles them; already in the tree through gpui).
+regex = "1"
+# A line's round ends and corners (the version GPUI draws its paths with), and an svg component's elements (GPUI's svg reader has it).
+lyon = "1.0"
+roxmltree = "0.21"
+# A chart's picture as PNG.
+image.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

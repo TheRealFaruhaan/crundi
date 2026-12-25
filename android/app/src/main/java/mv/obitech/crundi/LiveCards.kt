@@ -55,10 +55,10 @@ object LiveCards {
         })
     }
 
-    private class Entry(val serverId: String, val chatId: String, val title: String, val project: String, val initials: String, val color: String, val colorDeep: String, val state: String, val since: Long, val at: Long, val icon: String = "") {
+    private class Entry(val serverId: String, val chatId: String, val title: String, val project: String, val initials: String, val color: String, val colorDeep: String, val state: String, val since: Long, val at: Long, val icon: String = "", val words: String = "", val chatIcon: String = "") {
         val active get() = state == "working" || state == "waiting" || state == "needs-input"
         val needs get() = state == "needs-input"
-        fun json() = JSONObject().put("serverId", serverId).put("chatId", chatId).put("title", title).put("project", project).put("initials", initials).put("color", color).put("colorDeep", colorDeep).put("state", state).put("since", since).put("at", at).put("icon", icon)
+        fun json() = JSONObject().put("serverId", serverId).put("chatId", chatId).put("title", title).put("project", project).put("initials", initials).put("color", color).put("colorDeep", colorDeep).put("state", state).put("since", since).put("at", at).put("icon", icon).put("words", words).put("chatIcon", chatIcon)
     }
 
     private fun load(ctx: Context): MutableMap<String, Entry> {
@@ -68,7 +68,7 @@ object LiveCards {
             val o = JSONObject(raw)
             for (k in o.keys()) {
                 val e = o.getJSONObject(k)
-                out[k] = Entry(e.getString("serverId"), e.getString("chatId"), e.optString("title", "Chat"), e.optString("project"), e.optString("initials", "C"), e.optString("color", "#6366f1"), e.optString("colorDeep", "#4f46e5"), e.optString("state"), e.optLong("since"), e.optLong("at"), e.optString("icon"))
+                out[k] = Entry(e.getString("serverId"), e.getString("chatId"), e.optString("title", "Chat"), e.optString("project"), e.optString("initials", "C"), e.optString("color", "#6366f1"), e.optString("colorDeep", "#4f46e5"), e.optString("state"), e.optLong("since"), e.optLong("at"), e.optString("icon"), e.optString("words"), e.optString("chatIcon"))
             }
         }
         return out
@@ -86,6 +86,24 @@ object LiveCards {
 
     private fun cardId(serverId: String, project: String) = "live:$serverId:$project".hashCode()
 
+    /**
+     * What a chat waits on, in the words the chat itself shows (D14, the
+     * server's `waitingOn`), when the message carries them: on the chat
+     * (`chat.waitingOn`) or beside it. An older server sends none.
+     */
+    internal fun waitingWords(payload: JSONObject): String {
+        val w = payload.optJSONObject("chat")?.optJSONObject("waitingOn") ?: payload.optJSONObject("waitingOn")
+        return w?.optString("words").orEmpty().trim()
+    }
+
+    /** A card line's ending: the server's words for what it waits on, else today's "needs you" / "waiting". */
+    internal fun cardWords(state: String, words: String): String = when {
+        state != "working" && words.isNotEmpty() -> "  · " + words
+        state == "needs-input" -> "  · needs you"
+        state == "waiting" -> "  · waiting"
+        else -> ""
+    }
+
     /** A silent message from the server: one chat's state has changed. */
     @Synchronized
     fun onState(ctx: Context, server: Server, payload: JSONObject) {
@@ -97,7 +115,7 @@ object LiveCards {
         val now = System.currentTimeMillis()
         map.entries.removeAll { now - it.value.at > STALE_MS }
         val state = payload.optString("state")
-        val entry = Entry(server.id, id, ref.title, ref.project, ref.initials, ref.color, ref.colorDeep, state, payload.optLong("since", now).takeIf { it > 0 } ?: now, now, ref.icon)
+        val entry = Entry(server.id, id, ref.title, ref.project, ref.initials, ref.color, ref.colorDeep, state, payload.optLong("since", now).takeIf { it > 0 } ?: now, now, ref.icon, waitingWords(payload), ref.chatIcon)
         val wasActive = map[ref.key]?.active == true
         if (entry.active) map[ref.key] = entry else map.remove(ref.key)
         save(ctx, map)
@@ -122,10 +140,11 @@ object LiveCards {
             val id = one.optJSONObject("chat")?.optString("id").orEmpty()
             if (id.isEmpty()) continue
             listed.add(id)
-            // Already shown as it is: drawing it again would only make the
-            // card blink each time the app is opened.
+            // Already shown as it is (its state, what it waits on, its icon):
+            // drawing it again would only make the card blink each time the app is opened.
             val known = synchronized(this) { load(ctx).values.firstOrNull { it.serverId == server.id && it.chatId == id } }
-            if (known != null && known.state == one.optString("state")) continue
+            val chat = one.optJSONObject("chat")
+            if (known != null && known.state == one.optString("state") && known.words == waitingWords(one) && known.chatIcon == (chat?.let(ChatRef::chatIconOf) ?: "")) continue
             one.optJSONObject("chat")?.optJSONObject("mark")?.optString("icon")?.takeIf { it.isNotEmpty() }?.let { runCatching { Icons.ensure(ctx, server.id, it) } }
             onState(ctx, server, one)
         }
@@ -156,7 +175,7 @@ object LiveCards {
     fun active(ctx: Context, serverId: String): List<ChatRef> {
         val now = System.currentTimeMillis()
         return load(ctx).values.filter { it.serverId == serverId && it.active && now - it.at <= STALE_MS }
-            .map { ChatRef(it.serverId, it.chatId, it.title, it.project, it.initials, it.color, it.colorDeep, it.icon) }
+            .map { ChatRef(it.serverId, it.chatId, it.title, it.project, it.initials, it.color, it.colorDeep, it.icon, it.chatIcon, if (it.state != "working") it.words else "") }
     }
 
     /** Forget everything about a server: it was removed from this phone. */
@@ -204,7 +223,7 @@ object LiveCards {
             else -> "${working.size} chats working"
         }
         val lines = ordered.joinToString("\n") { e ->
-            (if (e.needs) "!  " else "") + clock(e.since) + "   " + e.title + (if (e.needs) "  · needs you" else if (e.state == "waiting") "  · waiting" else "")
+            (if (e.needs) "!  " else "") + clock(e.since) + "   " + e.title + cardWords(e.state, e.words)
         }
         val b = base(ctx, first, project)
             // Some phones set the timer straight after the title, with no gap.

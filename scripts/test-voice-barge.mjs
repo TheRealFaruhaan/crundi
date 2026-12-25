@@ -381,7 +381,7 @@ const R = (text, f = {}) => ({ type: 'Results', start: 0, duration: 1, is_final:
     ok(drawn(noisy) > 0.3, 'also over a fan');
     ok(T.shownLevel(null, true, 0.4, 0, {}) === 0.4 && T.shownLevel(null, false, 0.4, 0, {}) === 0, 'no detector to be had: the level as it is; still loading: still');
     // 10 Nov: the volume node was taken for the level meter; every frame threw while Cru talked and the mic froze.
-    ok(!/S\.outAnalyser = an;/.test(src) && /S\.outAnalyser = S\.out && S\.out\.getByteTimeDomainData \? S\.out : null/.test(src) && /try \{ drawMic\(/.test(src), 'Cru\'s level is read from the meter itself, and a bad frame never stops the mic being drawn');
+    ok(!/S\.outAnalyser = an;/.test(src) && /S\.outAnalyser = S\.out && S\.out\.getByteTimeDomainData \? S\.out : null/.test(src) && /try \{ drawField\(\); \} catch \(e\)[^\n]*\n\s*micRings\(\);/.test(src), 'Cru\'s level is read from the meter itself, and a bad frame never stops the mic being drawn');
     const cold = T.createVad(W);
     ok(T.shownLevel(cold, false, 0.4, 0, {}) === 0, 'still until the detector has warmed up');
   }

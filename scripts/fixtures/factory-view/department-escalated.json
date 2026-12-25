@@ -1,0 +1,195 @@
+{
+  "about": "Web lead escalated instead of finishing round 1: the department reads escalated, round 1 (never \"Not started\"); the Director reads the escalation now.",
+  "now": 1797806730000,
+  "status": "running",
+  "view": {
+    "short": "r7",
+    "line": "Director, working",
+    "lineTone": "",
+    "working": true,
+    "figures": {
+      "elapsedMs": 2460000,
+      "maxMinutes": 240,
+      "handoffs": 2,
+      "maxHandoffs": 100,
+      "costUsd": 3.12,
+      "since": 1797804270000
+    },
+    "tree": [
+      {
+        "id": "dir",
+        "parent": "",
+        "level": 0,
+        "kind": "director",
+        "icon": "crown",
+        "name": "Director",
+        "k": "",
+        "sub": "Reading Web shell's escalation",
+        "subTone": "",
+        "state": {
+          "dot": "live",
+          "since": 1797806590000,
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_dir",
+          "nodeId": "dir"
+        }
+      },
+      {
+        "id": "dept:weblead",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Web shell",
+        "k": "",
+        "sub": "Escalated, not back with its work done",
+        "subTone": "warn",
+        "state": {
+          "dot": "warn",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "mgr:weblead",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "manager",
+        "icon": "crown",
+        "name": "Web lead",
+        "k": "manager",
+        "sub": "Escalated in round 1",
+        "subTone": "",
+        "state": {
+          "dot": "warn",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_weblead",
+          "nodeId": "weblead"
+        }
+      },
+      {
+        "id": "branch:weblead/shell",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Shell",
+        "k": "",
+        "sub": "Not sent yet",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "shelldev"
+        }
+      },
+      {
+        "id": "branch:weblead/panels",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Panels",
+        "k": "",
+        "sub": "Not sent yet",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "paneldev"
+        }
+      },
+      {
+        "id": "after:weblead",
+        "parent": "dept:weblead",
+        "level": 2,
+        "kind": "after",
+        "icon": "flask",
+        "name": "After Finish: Web tester",
+        "k": "",
+        "sub": "Then Approved?, a no sends a new round",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": "max 2"
+        },
+        "open": true,
+        "target": {
+          "nodeId": "webtester"
+        }
+      },
+      {
+        "id": "branch:dir/design",
+        "parent": "dir",
+        "level": 1,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Design",
+        "k": "",
+        "sub": "Not sent yet",
+        "subTone": "",
+        "state": {
+          "dot": "parked",
+          "text": "",
+          "tick": false,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "designer"
+        }
+      }
+    ],
+    "out": [],
+    "returns": [
+      {
+        "home": "dir",
+        "branch": "web",
+        "name": "Web",
+        "what": "Escalation",
+        "words": "read by the Director now",
+        "at": "2026-12-13T20:07:00Z",
+        "reading": true
+      }
+    ],
+    "waiting": [],
+    "departments": [
+      {
+        "nodeId": "weblead",
+        "name": "Web shell",
+        "manager": "Web lead",
+        "state": "escalated",
+        "round": 1,
+        "finishedAt": "",
+        "after": null
+      }
+    ]
+  }
+}

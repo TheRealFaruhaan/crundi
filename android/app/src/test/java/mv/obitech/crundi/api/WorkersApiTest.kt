@@ -5,14 +5,14 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mv.obitech.crundi.api.model.parseWorkerLabels
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.operations.countdown
 import mv.obitech.crundi.ui.operations.jobChip
 import mv.obitech.crundi.ui.operations.jobDuration
 import mv.obitech.crundi.ui.operations.jobMeta
 import mv.obitech.crundi.ui.operations.workerEventWords
-import mv.obitech.crundi.ui.operations.workerMachine
-import mv.obitech.crundi.ui.operations.workerState
+import mv.obitech.crundi.ui.operations.wkWhat
+import mv.obitech.crundi.ui.operations.wkStateWord
+import mv.obitech.crundi.ui.operations.wkDot
+import mv.obitech.crundi.ui.ds.DsDotKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,13 +40,14 @@ class WorkersApiTest {
         assertEquals(true, i.tools["claudeLoggedIn"]?.jsonPrimitive?.content?.toBoolean())
         // Versions only: the claudeLoggedIn flag beside them is not a tool.
         assertEquals(listOf("cargo", "claude", "ffmpeg", "git", "node"), i.toolVersions.map { it.first })
-        assertEquals("windows 11 23H2 · x86_64 · 32 threads · 64 GB RAM", workerMachine(pc))
+        assertTrue(wkWhat(pc), wkWhat(pc).startsWith("Windows x86_64 · 32 threads · ") && wkWhat(pc).endsWith(" RAM · NVIDIA GeForce RTX 4090"))
         assertEquals(listOf("render"), pc.customLabels)
         assertFalse("render" in pc.derivedLabels)
         assertTrue("gpu:nvidia" in pc.derivedLabels)
         assertEquals(2, pc.logLines.size)
         assertEquals("warn", pc.logLines[1].level)
-        assertEquals("online" to BadgeKind.Good, workerState(pc))
+        assertEquals("Online", wkStateWord(pc, 0))
+        assertEquals(DsDotKind.Ok, wkDot(pc))
 
         val box = ov.workers[1]
         assertFalse(box.online)
@@ -54,19 +55,18 @@ class WorkersApiTest {
         assertEquals(0L, box.connectedMs)
         assertEquals(java.time.Instant.parse("2026-11-17T09:30:00Z").toEpochMilli(), box.lastSeenMs)
         assertEquals("pc", box.pausedBy)
-        assertEquals("paused", workerState(box).first)
-        assertEquals("", workerMachine(box))
+        assertEquals(DsDotKind.Idle, wkDot(box))
+        assertTrue(wkStateWord(box, box.lastSeenMs + 3_600_000).startsWith("Offline, last seen 1 h ago"))
+        assertEquals("", wkWhat(box))
 
         assertEquals("K7MPQ2XZ", ov.codes[0].code)
-        assertEquals("4:59 left", countdown(ov.codes[0].expiresMs, ov.codes[0].expiresMs - 299_500))
-        assertEquals("expired", countdown(ov.codes[0].expiresMs, ov.codes[0].expiresMs + 1))
     }
 
     @Test fun aSparseOrNewerListStillReads() = runBlocking {
         val ov = CrundiClient(FakeTransport().on("GET /api/workers", """{"workers":[{"id":"w1","future":[1,2],"info":{"tools":{}}}]}""")).workers.list()
         assertEquals("w1", ov.workers[0].title)
         assertTrue(ov.codes.isEmpty())
-        assertEquals("offline", workerState(ov.workers[0]).first)
+        assertEquals("Never connected", wkStateWord(ov.workers[0], 0))
     }
 
     @Test fun actionsSendWhatTheServerReads() = runBlocking {
@@ -123,11 +123,11 @@ class WorkersApiTest {
         assertNull(run.exitCode)
         assertNull(run.artifacts)
         assertEquals(java.time.Instant.parse("2026-11-18T10:00:00Z").toEpochMilli(), run.createdMs)
-        assertEquals("PC away" to BadgeKind.Warn, jobChip(run))
+        assertEquals("PC away" to DsDotKind.Warn, jobChip(run))
         assertEquals("crundi · main 1a2b3c4 · just now", jobMeta(run, run.createdMs + 30_000))
 
         val failed = jobs[1]
-        assertEquals("failed (exit 2)" to BadgeKind.Bad, jobChip(failed))
+        assertEquals("failed (exit 2)" to DsDotKind.Bad, jobChip(failed))
         assertEquals(2, failed.artifacts!!.count)
         assertEquals(3, failed.copy!!.sent)
         assertEquals(listOf("dist/ was empty"), failed.notes)
@@ -135,7 +135,7 @@ class WorkersApiTest {
         assertEquals("site · files · 3 min 5 s · 1h ago · 2 files back (8.1 MB)", jobMeta(failed, failed.createdMs + 3_600_000))
 
         val bare = jobs[2]
-        assertEquals("done" to BadgeKind.Good, jobChip(bare))
+        assertEquals("done" to DsDotKind.Ok, jobChip(bare))
         assertEquals("", bare.error)
         assertEquals(0L, bare.createdMs)
     }

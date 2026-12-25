@@ -1,0 +1,43 @@
+{
+ "ok": true,
+ "rev": "rev-1",
+ "truncated": false,
+ "repos": [
+  {
+   "repo": "",
+   "name": "busy",
+   "dir": "/home/me/busy",
+   "kind": "root",
+   "above": false,
+   "linkedTo": null,
+   "rev": "rev-2",
+   "head": {
+    "branch": null,
+    "detached": true,
+    "hash": "0bb817ec36c35f9c898f4917f30abdc6b055c65f",
+    "short": "0bb817e",
+    "unborn": false
+   },
+   "upstream": null,
+   "ahead": 0,
+   "behind": 0,
+   "counts": {
+    "files": 1,
+    "staged": 0,
+    "unstaged": 0,
+    "untracked": 0,
+    "conflicted": 1
+   },
+   "stashes": 0,
+   "doing": {
+    "kind": "rebase",
+    "step": 1,
+    "of": 2,
+    "label": "Rebasing feature/x onto dev",
+    "canSkip": true
+   },
+   "worktrees": [],
+   "op": null
+  }
+ ]
+}

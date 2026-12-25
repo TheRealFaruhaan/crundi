@@ -1,14 +1,22 @@
 package mv.obitech.crundi.ui.workbench
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import mv.obitech.crundi.ui.browser.BrowserPane
 import mv.obitech.crundi.ui.chats.ChatRoute
+import mv.obitech.crundi.ui.chats.ParkedChatPreview
+import mv.obitech.crundi.ui.panels.PanelPane
 import mv.obitech.crundi.ui.planning.PlanningPane
 import mv.obitech.crundi.ui.workspace.files.FilesRoute
 import mv.obitech.crundi.ui.workspace.git.GitRoute
 import mv.obitech.crundi.ui.workspace.media.MediaRoute
+import mv.obitech.crundi.ui.workspace.terminal.TerminalPreview
 import mv.obitech.crundi.ui.workspace.terminal.TerminalRoute
 
 /**
@@ -21,55 +29,62 @@ import mv.obitech.crundi.ui.workspace.terminal.TerminalRoute
 @Composable
 fun PaneBody(v: PaneView, wb: WorkbenchController) {
     key(wb.refreshes[v.key] ?: 0) {
-      // A browser, a panel or a terminal is an Android view inside the pane:
-      // it gets the touch but does not mark it used, so the row of columns
-      // took every sideways drag and you could not pan or select in it.
-      // Here those drags are marked used once the view has had them, and the
-      // columns are swiped from the pane's header or another pane instead.
-      // The browser and panels hold their own touches at the view (ClaimTouchesFrame);
-      // marking them used here as well reached those views as cancelled.
-      val owns = v.kind == PaneKind.Terminal
-      androidx.compose.foundation.layout.Box(if (owns) androidx.compose.ui.Modifier.keepTouches() else androidx.compose.ui.Modifier) {
-        when (v.kind) {
-            PaneKind.Chat -> ChatRoute(v.paneId!!)                                          // ui.chats
+      PaneBodyBox {
+        // A chat, and a parked chat with a conversation, are the chat screen at one place in the composition: the
+        // parked one draws its card there (SleepingChat), Peek shows its composer, and a send from Peek that wakes
+        // it carries on as the pane turns back into a live chat. Its resume goes through the workbench (resumeNow),
+        // which keeps the slot if it comes back under another id.
+        val chatId = v.paneId?.takeIf { v.kind == PaneKind.Chat || (v.kind == PaneKind.Parked && v.parkedAs == PaneKind.Chat && v.pane?.hasSession == true) }
+        if (chatId != null) {
+            val resumeIn = remember(wb, v) { PaneResume({ _, mode, carry -> wb.resumeNow(v, mode, carry) }, wb::takeCarry) }
+            CompositionLocalProvider(LocalPaneResume provides resumeIn) { ChatRoute(chatId) }                // ui.chats
+        } else when (v.kind) {
+            PaneKind.Chat -> {}
             PaneKind.Terminal -> TerminalRoute(v.paneId!!)                                  // ui.workspace
-            PaneKind.Parked -> ParkedBody(v, { mode -> wb.resume(v, mode) }, busy = wb.resuming[v.key] == true, busyMode = wb.resumingMode[v.key] ?: "resume", preview = {
-                val id = v.paneId
-                when {
-                    id == null -> GhostLines()
-                    v.parkedAs == PaneKind.Chat -> mv.obitech.crundi.ui.chats.ParkedChatPreview(id, peek = it) { wb.resume(v, "resume") }   // ui.chats
-                    else -> mv.obitech.crundi.ui.workspace.terminal.TerminalPreview(id)                          // ui.workspace
-                }
-            }) // Lead
+            // A parked pane runs nothing: a drop there is refused with "Resume this pane first" (DropKind.Parked).
+            PaneKind.Parked -> Box(Modifier.fillMaxSize().paneDropTarget("parked:" + v.key, DropKind.Parked)) {
+              ParkedBody(
+                v.pane, { mode -> wb.resume(v, mode) }, busy = wb.resumingMode[v.key], error = wb.resumeErrors[v.key],
+                onDismissError = { wb.resumeErrors.remove(v.key) },
+                preview = {
+                  val id = v.paneId
+                  when {
+                      id == null -> GhostLines()
+                      v.parkedAs == PaneKind.Chat -> ParkedChatPreview(id)   // ui.chats
+                      else -> TerminalPreview(id)                          // ui.workspace
+                  }
+                },
+              )
+            } // Lead
             PaneKind.Pending -> {
-                androidx.compose.runtime.LaunchedEffect(v.key) { wb.watchChatPlaces() }
+                LaunchedEffect(v.key) { wb.watchChatPlaces() }
                 TerminalLauncher(
                     { wb.pick(v.key, it) }, busy = wb.launching[v.key] == true, error = wb.launchErrors[v.key],
                     places = wb.chatPlaces, where = wb.chatWhere[v.key].orEmpty(), onWhere = { wb.chooseWhere(v.key, it) },
+                    last = wb.lastMode, collaborator = wb.collaborator,
                 )
             } // Lead
             PaneKind.Files -> FilesRoute()                                                  // ui.workspace
             PaneKind.Git -> GitRoute()                                                      // ui.workspace
             PaneKind.Media -> MediaRoute()                                                  // ui.workspace
-            PaneKind.Browser -> mv.obitech.crundi.ui.browser.BrowserPane(v.cell)            // ui.workspace (WebView exception)
+            PaneKind.Browser -> BrowserPane(v.cell)            // ui.workspace (WebView exception)
             PaneKind.Kanban -> PlanningPane(v)                                              // ui.planning
             PaneKind.Notes -> PlanningPane(v)                                               // ui.planning (picker, then one page: data pageId)
             PaneKind.MindMap -> PlanningPane(v)                                             // ui.planning
             PaneKind.Factory -> PlanningPane(v)                                             // ui.planning (the project's factory: its live graph during a run)
-            PaneKind.Panel -> mv.obitech.crundi.ui.panels.PanelPane(v.cell)                  // ui.operations (WebView exception)
+            PaneKind.Panel -> PanelPane(v.cell)                  // ui.operations (WebView exception)
         }
       }
     }
 }
 
-/** Mark every move inside as used after the children have seen it, so a parent's swipe never starts here. */
-private fun androidx.compose.ui.Modifier.keepTouches(): androidx.compose.ui.Modifier = this.then(
-    androidx.compose.ui.Modifier.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Main)
-                for (c in e.changes) if (c.positionChanged()) c.consume()
-            }
-        }
-    },
-)
+/**
+ * What every pane's body sits in (PaneBody's, and the tests' through it). Nothing here takes a touch from the
+ * pane's content (Issue 10): a wrapper that marked every move used, even a finger's tremble, cancelled the taps
+ * inside a terminal (its input, Select, the key tray, Send), for a tap is dropped when anything marks its pointer
+ * used. Sideways swiping between panels is gone (Issue 5c), so nothing above needs keeping out.
+ */
+@Composable
+fun PaneBodyBox(content: @Composable () -> Unit) {
+    Box { content() }
+}

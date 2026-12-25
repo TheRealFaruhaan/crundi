@@ -1,0 +1,143 @@
+/* Media tab: md-... classes only (docs/build/redesign-7c.md). Reads only the new tokens, has no colour and no keyframes
+   of its own; a component two tabs need goes into ds.css instead. Held by scripts/test-tabs-css.mjs. */
+
+/* ─── The tab: ds-view > the bar, then one page of tiles (app/vendor/crundi-media.js) ─── */
+.md-panel { padding: 0; overflow: hidden; }
+.md-view { overflow: hidden; }
+.md-bar > .ds-bar__t { flex: none; }
+.md-kseg, .md-scope, .md-more, .md-up { flex: none; }
+.md-ksel { display: none; flex: 0 1 132px; min-width: 0; }
+.md-btn__t { white-space: nowrap; }
+.md-ic { display: inline-flex; flex: none; }
+.md-ic > .ic { width: 14px; height: 14px; }
+
+/* The page: what is said over the tiles (an upload, a failure), the empty or loading state, the tiles. */
+.md-col { gap: var(--s-3); }
+.md-notice { display: flex; flex-direction: column; gap: var(--s-2); }
+.md-notice:empty, .md-state:empty, .md-grid:empty { display: none; }
+.md-state { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 240px; }
+
+/* Tiles: 160 at least; a square picture on --bg0, radius 8; the name 12.5, its size 12 mono under it, "…" at the right. */
+.md-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--s-4) var(--s-3); align-content: start; }
+.md-tile { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.md-tile__pic {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1 / 1;
+  margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); color: var(--t3);
+  font: inherit; cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+  transition: border-color var(--t-fast) var(--ease);
+}
+@media (hover: hover) { .md-tile__pic:hover { border-color: var(--line-2); } }
+.md-tile__pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-tile__pic:active { border-color: var(--line-2); }
+.md-tile__img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.md-face { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); min-width: 0; color: var(--t3); }
+.md-face > .md-ic > .ic { width: 20px; height: 20px; }
+.md-face__x { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; line-height: 1; }
+.md-tile__m { display: flex; align-items: flex-start; gap: var(--s-1); min-width: 0; }
+.md-tile__w { flex: 1 1 auto; min-width: 0; }
+.md-tile__n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 1.5; color: var(--t1); }
+.md-tile__s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.5; color: var(--t3); }
+.md-tile__s > .ds-mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.md-tile__more { flex: none; margin: -2px calc(-1 * var(--s-1)) 0 0; }
+
+/* Files dragged over the tab: where they will go, over the page. */
+.md-drop {
+  position: absolute; inset: var(--s-2); z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2);
+  border: 1px dashed var(--line-2); border-radius: var(--r-card); background: var(--bg1); color: var(--t2); font-size: 13px; line-height: 1.5; text-align: center; pointer-events: none;
+}
+.md-drop > .md-ic { color: var(--t3); }
+.md-drop > .md-ic > .ic { width: 20px; height: 20px; }
+
+/* Under 760 This project and All go into "…" (the bar keeps the kinds and the search); under 560 (the phone, a narrow
+   pane) the kinds are a select, and the tiles three across, 8 apart. */
+@container ds-view (max-width: 759px) { .md-scope { display: none; } }
+@container ds-view (max-width: 559px) {
+  .md-kseg { display: none; }
+  .md-ksel { display: inline-flex; }
+  .md-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
+  .md-tile { gap: var(--s-1); }
+}
+@container ds-view (max-width: 400px) {
+  .md-up > .md-btn__t { display: none; }
+  .md-up { width: var(--h-sm); padding: 0; justify-content: center; }
+}
+@media (max-width: 640px) {
+  .md-ksel { height: var(--h-ctl); }
+  .md-tile__more { width: 28px; height: 28px; }
+}
+
+/* ─── The media viewer, over everything (CrundiMedia.view): its bar, then the stage ─── */
+.md-v { position: fixed; inset: 0; z-index: 1004; display: flex; flex-direction: column; background: var(--bg0); color: var(--t1); }
+/* A picture of Cru's own, over floating Cru (1900). */
+.md-v.is-over-cru { z-index: 1904; }
+.md-v[hidden] { display: none; }
+.md-v__bar { gap: var(--s-2); padding-right: var(--s-2); }
+.md-v__w { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.md-v__n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.4; font-weight: 500; color: var(--t1); }
+.md-v__s { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: 12px; line-height: 1.4; color: var(--t3); white-space: nowrap; }
+.md-v__z { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.md-v__sep { flex: none; }
+.md-v__l {
+  display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none;
+  color: var(--t2); font: inherit; cursor: pointer; -webkit-appearance: none; appearance: none; transition: color var(--t-fast) var(--ease);
+}
+.md-v__l > .md-ic > .ic { width: 12px; height: 12px; }
+.md-v__lt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .md-v__l:hover { color: var(--t1); } }
+.md-v__l:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-v__l:disabled { color: var(--t3); cursor: default; }
+.md-v__nav { display: flex; align-items: center; flex: none; gap: var(--s-05); }
+.md-v__c { min-width: 52px; font-family: var(--mono); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--t3); text-align: center; white-space: nowrap; }
+.md-v__dl, .md-v__x { flex: none; }
+.md-v__stage { position: relative; display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; }
+.md-v__stage:focus { outline: 0; }
+.md-v__stage > .ds-empty { padding: var(--s-6); }
+/* A picture: fitted, zoomed and moved, its zoom at the bottom right (as Files has it). */
+.md-v__pic { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: var(--s-6); overflow: hidden; touch-action: none; cursor: zoom-in; }
+.md-v__pic:focus { outline: 0; }
+.md-v__pic:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.md-v__pic.is-quiet:focus-visible { outline: 0; }
+.md-v__pic.is-zoomed { cursor: grab; }
+.md-v__pic.is-zoomed:active { cursor: grabbing; }
+.md-v__img { display: block; flex: none; max-width: 100%; max-height: 100%; transform-origin: center; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.md-v__zoom { position: absolute; right: var(--s-3); bottom: var(--s-3); display: flex; align-items: center; padding: var(--s-05); border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); }
+.md-v__pct { min-width: 56px; justify-content: center; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* A video, a song and a PDF play in it. */
+.md-v__vid { display: block; max-width: calc(100% - 48px); max-height: calc(100% - 48px); border-radius: var(--r-ctl); background: var(--bg1); }
+.md-v__aud { display: flex; flex-direction: column; align-items: center; gap: var(--s-4); width: min(480px, calc(100% - 32px)); color: var(--t3); }
+.md-v__aud > .cc-snd { width: 100%; }
+.md-v__aud .cc-snd__side > [aria-label="Download"] { visibility: hidden; }   /* the viewer's bar has it */
+.md-v__au { display: block; width: 100%; }
+.md-v__pdf { display: block; width: 100%; height: 100%; border: 0; background: var(--bg1); }
+@media (max-width: 640px) {
+  .md-v__bar { padding: 0 var(--s-1) 0 var(--s-3); }
+  .md-v__n { font-size: 15px; }
+  .md-v__go, .md-v__x { width: 44px; height: 44px; }
+  .md-v__go > .ic, .md-v__x > .ic { width: 18px; height: 18px; }
+  .md-v__c { display: none; }
+  .md-v__dl { width: 44px; height: 44px; padding: 0; justify-content: center; border-color: transparent; background: none; }
+  .md-v__dl > .md-btn__t { display: none; }
+  .md-v__pic { padding: var(--s-3); }
+  .md-v__zoom .ds-ib, .md-v__zoom .ds-btn { height: 36px; min-width: 36px; }
+  .md-v__vid { max-width: 100%; max-height: 100%; border-radius: 0; }
+}
+
+/* ─── One card's or idea's media in a dialog (CrundiMedia.dialog) ─── */
+.md-dlg__b { display: flex; flex-direction: column; flex: 1 1 auto; height: min(560px, calc(100vh - 200px)); min-height: 0; margin: var(--s-2) calc(-1 * var(--s-2)) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.md-dlg__b > .md-view { background: none; }
+@media (max-width: 640px) { .md-dlg__b { height: 64vh; margin: var(--s-2) calc(-1 * var(--s-2)) 0; } }
+
+/* ─── An idea's strip (CrundiMedia.strip): 56 squares that wrap, Attach at the end ─── */
+.md-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-width: 0; }
+.md-strip__t {
+  box-sizing: border-box; display: flex; flex: none; align-items: center; justify-content: center; width: 56px; height: 56px; margin: 0; padding: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg0); color: var(--t3); font: inherit; cursor: pointer;
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; transition: border-color var(--t-fast) var(--ease);
+}
+@media (hover: hover) { .md-strip__t:hover { border-color: var(--line-2); } }
+.md-strip__t:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-strip__i { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
+.md-strip__t .md-face { gap: var(--s-1); }
+.md-strip__t .md-face > .md-ic > .ic { width: 16px; height: 16px; }
+.md-strip__t .md-face__x { font-size: 11px; }
+.md-strip__add { flex: none; }

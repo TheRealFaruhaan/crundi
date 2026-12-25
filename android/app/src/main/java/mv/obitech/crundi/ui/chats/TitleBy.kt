@@ -11,10 +11,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.model.AutoTitle
 import mv.obitech.crundi.api.model.Pane
-import mv.obitech.crundi.ui.components.CrundiButton
+import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 
 /**
  * Who gave a chat or a terminal its title (server capability "title-by",
@@ -66,15 +67,19 @@ object TitleBy {
 
 /** The small pencil after a title the person typed. */
 @Composable
-fun TitleMark(modifier: Modifier = Modifier, size: Dp = 11.dp) {
-    CrundiIcon("pencil", modifier.semantics { contentDescription = TitleBy.MARK }, size = size, tint = CrundiColors.TextMuted)
+fun TitleMark(modifier: Modifier = Modifier, size: Dp = MarkSize) {
+    CrundiIcon("pencil", modifier.semantics { contentDescription = TitleBy.MARK }, size = size, tint = DsColors.T3)
 }
 
 /** "Let Claude name it", under the box of a rename dialog. */
 @Composable
 fun LetClaudeName(onClick: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        CrundiButton(TitleBy.OFFER, onClick, icon = "zap")
-        Text(TitleBy.OFFER_DETAIL, style = CrundiType.Small)
+    Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+        DsButton(TitleBy.OFFER, onClick, icon = "zap")
+        Text(TitleBy.OFFER_DETAIL, style = DsType.Desc)
     }
 }
+
+// ─── Its own sizes ───
+
+private val MarkSize = 11.dp

@@ -106,8 +106,9 @@ pub fn act(id: &str) {
         "stop" if !locked => crate::local::stop(),
         "update" => crate::updater::tray_pick(),
         "wake" => { let on = crate::wake::status()["enabled"].as_bool().unwrap_or(false); crate::wake::set(!on); }
-        // Not while the kid screen is locked: only the PIN ends it.
-        "quit" if !locked => ctx::on_app(|_, cx| cx.quit()),
+        // Not while the kid screen is locked: only the PIN ends it. What is
+        // typed goes first (B12, the shell's one way out).
+        "quit" if !locked => ctx::on_app(|_, cx| crundi_shell::session::quit(cx)),
         _ => {}
     }
     refresh();

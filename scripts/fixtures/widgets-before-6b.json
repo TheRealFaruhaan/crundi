@@ -1,0 +1,1313 @@
+{
+ "guide.length>0": true,
+ "open board": {
+  "approval": {
+   "items": [
+    {
+     "detail": "Look at {{what}}",
+     "name": "ask",
+     "what": "action: message to the chat"
+    },
+    {
+     "detail": "echo hi",
+     "name": "run",
+     "what": "action: command"
+    },
+    {
+     "detail": "",
+     "name": "prompt",
+     "what": "send any message to the chat"
+    }
+   ],
+   "status": "waiting for the owner"
+  },
+  "created": true,
+  "faults": [],
+  "fixtures": [
+   "empty",
+   "full"
+  ],
+  "id": "board",
+  "lifecycle": "task",
+  "next": [
+   "Edit the files in sourceDir; the widget reloads on save. Call widget_render to see it before you say it is done.",
+   "It asks for things the owner must approve; they see the request on the widget. Sources that need it stay empty until then."
+  ],
+  "ok": true,
+  "problems": "<undefined>",
+  "requestedSlot": "cell",
+  "scope": "project",
+  "slot": "cell",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/board",
+  "sources": {
+   "notes": {
+    "bytes": 7,
+    "kind": "file",
+    "rev": 1,
+    "updated": "<time>"
+   },
+   "task": {
+    "bytes": 10,
+    "kind": "push",
+    "rev": 1,
+    "updated": "<time>"
+   }
+  },
+  "state": "open",
+  "title": "Board",
+  "version": 1
+ },
+ "open plain": {
+  "created": true,
+  "faults": [],
+  "fixtures": [],
+  "id": "plain",
+  "lifecycle": "task",
+  "next": [
+   "Edit the files in sourceDir; the widget reloads on save. Call widget_render to see it before you say it is done."
+  ],
+  "ok": true,
+  "problems": "<undefined>",
+  "requestedSlot": "chip",
+  "scope": "project",
+  "slot": "chip",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/plain",
+  "sources": {},
+  "state": "open",
+  "title": "Plain",
+  "version": 1
+ },
+ "open bare": {
+  "created": true,
+  "faults": [],
+  "fixtures": [],
+  "id": "bare",
+  "lifecycle": "task",
+  "next": [
+   "Write <tmp>/projects/demo/.crundi/widgets/bare/index.html (a body fragment: markup, <style>, <script>). It hot-reloads on save."
+  ],
+  "ok": true,
+  "problems": [
+   "No index.html in <tmp>/projects/demo/.crundi/widgets/bare"
+  ],
+  "requestedSlot": "cell",
+  "scope": "project",
+  "slot": "cell",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/bare",
+  "sources": {},
+  "state": "open",
+  "title": "bare",
+  "version": 1
+ },
+ "open complex view": {
+  "created": true,
+  "faults": [],
+  "fixtures": [],
+  "id": "cx",
+  "lifecycle": "task",
+  "next": [
+   "Edit the files in sourceDir; the widget reloads on save. Call widget_render to see it before you say it is done."
+  ],
+  "ok": true,
+  "problems": "<undefined>",
+  "requestedSlot": "cell",
+  "scope": "project",
+  "slot": "cell",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/cx",
+  "sources": {},
+  "state": "open",
+  "title": "Cx",
+  "version": 1
+ },
+ "open bad id": {
+  "error": "Give the widget an id: lowercase letters, digits and dashes, e.g. \"task-progress\"",
+  "ok": false
+ },
+ "list": {
+  "ok": true,
+  "widgets": [
+   {
+    "faults": "<undefined>",
+    "global": "<undefined>",
+    "id": "board",
+    "lifecycle": "task",
+    "needsApproval": true,
+    "slot": "cell",
+    "state": "open",
+    "title": "Board"
+   },
+   {
+    "faults": "<undefined>",
+    "global": "<undefined>",
+    "id": "plain",
+    "lifecycle": "task",
+    "needsApproval": "<undefined>",
+    "slot": "chip",
+    "state": "open",
+    "title": "Plain"
+   },
+   {
+    "faults": "<undefined>",
+    "global": "<undefined>",
+    "id": "bare",
+    "lifecycle": "task",
+    "needsApproval": "<undefined>",
+    "slot": "cell",
+    "state": "open",
+    "title": "bare"
+   },
+   {
+    "faults": "<undefined>",
+    "global": "<undefined>",
+    "id": "cx",
+    "lifecycle": "task",
+    "needsApproval": "<undefined>",
+    "slot": "cell",
+    "state": "open",
+    "title": "Cx"
+   }
+  ]
+ },
+ "set value": {
+  "ok": true,
+  "rev": 2
+ },
+ "set merge": {
+  "ok": true,
+  "rev": 3
+ },
+ "set append": {
+  "ok": true,
+  "rev": 1
+ },
+ "set store only": {
+  "error": "Give one of: value (replace), merge (deep-merge an object; null deletes a key), append (add to an array)",
+  "ok": false
+ },
+ "set store and value": {
+  "ok": true,
+  "rev": 4
+ },
+ "set nothing": {
+  "error": "Give one of: value (replace), merge (deep-merge an object; null deletes a key), append (add to an array)",
+  "ok": false
+ },
+ "get board": {
+  "approval": {
+   "items": [
+    {
+     "detail": "Look at {{what}}",
+     "name": "ask",
+     "what": "action: message to the chat"
+    },
+    {
+     "detail": "echo hi",
+     "name": "run",
+     "what": "action: command"
+    },
+    {
+     "detail": "",
+     "name": "prompt",
+     "what": "send any message to the chat"
+    }
+   ],
+   "status": "waiting for the owner"
+  },
+  "faults": [],
+  "fixtures": [
+   "empty",
+   "full"
+  ],
+  "id": "board",
+  "lifecycle": "task",
+  "ok": true,
+  "requestedSlot": "cell",
+  "scope": "project",
+  "slot": "cell",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/board",
+  "sources": {
+   "log": {
+    "bytes": 5,
+    "kind": "push",
+    "rev": 1,
+    "updated": "<time>"
+   },
+   "notes": {
+    "bytes": 7,
+    "kind": "file",
+    "rev": 1,
+    "updated": "<time>"
+   },
+   "task": {
+    "bytes": 10,
+    "kind": "push",
+    "rev": 4,
+    "updated": "<time>"
+   }
+  },
+  "state": "open",
+  "title": "Board",
+  "version": 1,
+  "versions": [
+   {
+    "at": "<time>",
+    "version": 1
+   }
+  ]
+ },
+ "get plain": {
+  "faults": [],
+  "fixtures": [],
+  "id": "plain",
+  "lifecycle": "task",
+  "ok": true,
+  "requestedSlot": "chip",
+  "scope": "project",
+  "slot": "chip",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/plain",
+  "sources": {},
+  "state": "open",
+  "title": "Plain",
+  "version": 1,
+  "versions": [
+   {
+    "at": "<time>",
+    "version": 1
+   }
+  ]
+ },
+ "get missing": {
+  "error": "No widget \"nope\" in this project. widget_list shows what exists.",
+  "ok": false
+ },
+ "GET /api/widgets": {
+  "body": {
+   "ok": true,
+   "slots": [
+    "dock",
+    "cell",
+    "tab",
+    "inline",
+    "chip"
+   ],
+   "widgets": [
+    {
+     "beside": "",
+     "chat": "chat-1",
+     "chatLive": true,
+     "chip": {
+      "label": "Done",
+      "path": "done",
+      "source": "task",
+      "tone": {
+       "else": "warn",
+       "map": {
+        "passed": "ok"
+       },
+       "path": "state"
+      }
+     },
+     "chipLive": true,
+     "collapsed": false,
+     "createdAt": "<num>",
+     "faults": 0,
+     "global": false,
+     "home": "",
+     "icon": "grid",
+     "id": "board",
+     "lifecycle": "task",
+     "meta": {
+      "path": "done",
+      "source": "task"
+     },
+     "needsGrant": true,
+     "project": "demo",
+     "requestedSlot": "cell",
+     "rev": 1,
+     "size": null,
+     "slot": "cell",
+     "state": "open",
+     "title": "Board",
+     "updatedAt": "<num>",
+     "version": 1
+    },
+    {
+     "beside": "",
+     "chat": "",
+     "chatLive": false,
+     "chip": null,
+     "chipLive": false,
+     "collapsed": false,
+     "createdAt": "<num>",
+     "faults": 0,
+     "global": false,
+     "home": "",
+     "icon": "",
+     "id": "plain",
+     "lifecycle": "task",
+     "meta": null,
+     "needsGrant": false,
+     "project": "demo",
+     "requestedSlot": "chip",
+     "rev": 1,
+     "size": null,
+     "slot": "chip",
+     "state": "open",
+     "title": "Plain",
+     "updatedAt": "<num>",
+     "version": 1
+    },
+    {
+     "beside": "",
+     "chat": "",
+     "chatLive": false,
+     "chip": null,
+     "chipLive": false,
+     "collapsed": false,
+     "createdAt": "<num>",
+     "faults": 0,
+     "global": false,
+     "home": "",
+     "icon": "",
+     "id": "bare",
+     "lifecycle": "task",
+     "meta": null,
+     "needsGrant": false,
+     "project": "demo",
+     "requestedSlot": "cell",
+     "rev": 1,
+     "size": null,
+     "slot": "cell",
+     "state": "open",
+     "title": "bare",
+     "updatedAt": "<num>",
+     "version": 1
+    },
+    {
+     "beside": "",
+     "chat": "",
+     "chatLive": false,
+     "chip": null,
+     "chipLive": false,
+     "collapsed": false,
+     "createdAt": "<num>",
+     "faults": 0,
+     "global": false,
+     "home": "",
+     "icon": "",
+     "id": "cx",
+     "lifecycle": "task",
+     "meta": null,
+     "needsGrant": false,
+     "project": "demo",
+     "requestedSlot": "cell",
+     "rev": 1,
+     "size": null,
+     "slot": "cell",
+     "state": "open",
+     "title": "Cx",
+     "updatedAt": "<num>",
+     "version": 1
+    }
+   ]
+  },
+  "headers": {},
+  "status": 200
+ },
+ "GET doc board": {
+  "body": {
+   "actions": [
+    "run",
+    "ask",
+    "note",
+    "save",
+    "insert"
+   ],
+   "grant": {
+    "granted": false,
+    "hash": "ae4c3c9e074caf32a7af0ad3",
+    "items": [
+     {
+      "detail": "Look at {{what}}",
+      "name": "ask",
+      "what": "action: message to the chat"
+     },
+     {
+      "detail": "echo hi",
+      "name": "run",
+      "what": "action: command"
+     },
+     {
+      "detail": "",
+      "name": "prompt",
+      "what": "send any message to the chat"
+     }
+    ],
+    "needed": true
+   },
+   "html": "<html>",
+   "ok": true,
+   "problems": [],
+   "rev": 1,
+   "widget": {
+    "beside": "",
+    "chat": "chat-1",
+    "chatLive": true,
+    "chip": {
+     "label": "Done",
+     "path": "done",
+     "source": "task",
+     "tone": {
+      "else": "warn",
+      "map": {
+       "passed": "ok"
+      },
+      "path": "state"
+     }
+    },
+    "chipLive": true,
+    "collapsed": false,
+    "createdAt": "<num>",
+    "faults": 0,
+    "global": false,
+    "home": "",
+    "icon": "grid",
+    "id": "board",
+    "lifecycle": "task",
+    "meta": {
+     "path": "done",
+     "source": "task"
+    },
+    "needsGrant": true,
+    "project": "demo",
+    "requestedSlot": "cell",
+    "rev": 1,
+    "size": null,
+    "slot": "cell",
+    "state": "open",
+    "title": "Board",
+    "updatedAt": "<num>",
+    "version": 1
+   }
+  },
+  "headers": {},
+  "status": 200
+ },
+ "GET doc board chip": {
+  "body": {
+   "actions": [
+    "run",
+    "ask",
+    "note",
+    "save",
+    "insert"
+   ],
+   "grant": {
+    "granted": false,
+    "hash": "ae4c3c9e074caf32a7af0ad3",
+    "items": [
+     {
+      "detail": "Look at {{what}}",
+      "name": "ask",
+      "what": "action: message to the chat"
+     },
+     {
+      "detail": "echo hi",
+      "name": "run",
+      "what": "action: command"
+     },
+     {
+      "detail": "",
+      "name": "prompt",
+      "what": "send any message to the chat"
+     }
+    ],
+    "needed": true
+   },
+   "html": "<html>",
+   "ok": true,
+   "problems": [],
+   "rev": 1,
+   "widget": {
+    "beside": "",
+    "chat": "chat-1",
+    "chatLive": true,
+    "chip": {
+     "label": "Done",
+     "path": "done",
+     "source": "task",
+     "tone": {
+      "else": "warn",
+      "map": {
+       "passed": "ok"
+      },
+      "path": "state"
+     }
+    },
+    "chipLive": true,
+    "collapsed": false,
+    "createdAt": "<num>",
+    "faults": 0,
+    "global": false,
+    "home": "",
+    "icon": "grid",
+    "id": "board",
+    "lifecycle": "task",
+    "meta": {
+     "path": "done",
+     "source": "task"
+    },
+    "needsGrant": true,
+    "project": "demo",
+    "requestedSlot": "cell",
+    "rev": 1,
+    "size": null,
+    "slot": "cell",
+    "state": "open",
+    "title": "Board",
+    "updatedAt": "<num>",
+    "version": 1
+   }
+  },
+  "headers": {},
+  "status": 200
+ },
+ "GET doc cx": {
+  "body": {
+   "actions": [],
+   "grant": {
+    "granted": true,
+    "hash": "",
+    "items": [],
+    "needed": false
+   },
+   "html": "<html>",
+   "ok": true,
+   "problems": [],
+   "rev": 1,
+   "widget": {
+    "beside": "",
+    "chat": "",
+    "chatLive": false,
+    "chip": null,
+    "chipLive": false,
+    "collapsed": false,
+    "createdAt": "<num>",
+    "faults": 0,
+    "global": false,
+    "home": "",
+    "icon": "",
+    "id": "cx",
+    "lifecycle": "task",
+    "meta": null,
+    "needsGrant": false,
+    "project": "demo",
+    "requestedSlot": "cell",
+    "rev": 1,
+    "size": null,
+    "slot": "cell",
+    "state": "open",
+    "title": "Cx",
+    "updatedAt": "<num>",
+    "version": 1
+   }
+  },
+  "headers": {},
+  "status": 200
+ },
+ "GET doc missing": {
+  "body": {
+   "error": "No such widget",
+   "ok": false
+  },
+  "headers": {},
+  "status": 404
+ },
+ "GET data": {
+  "body": {
+   "data": {
+    "log": {
+     "at": "<num>",
+     "kind": "push",
+     "rev": 1,
+     "value": [
+      1,
+      2
+     ]
+    },
+    "notes": {
+     "at": "<num>",
+     "kind": "file",
+     "rev": 1,
+     "value": {
+      "n": 1
+     }
+    },
+    "task": {
+     "at": "<num>",
+     "kind": "push",
+     "rev": 4,
+     "value": {
+      "done": 4
+     }
+    }
+   },
+   "ok": true,
+   "store": {}
+  },
+  "headers": {},
+  "status": 200
+ },
+ "POST watch": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "POST grant": {
+  "body": {
+   "error": "The widget changed since this was shown. Review it again.",
+   "ok": false,
+   "stale": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "get board after grant try": {
+  "approval": {
+   "items": [
+    {
+     "detail": "Look at {{what}}",
+     "name": "ask",
+     "what": "action: message to the chat"
+    },
+    {
+     "detail": "echo hi",
+     "name": "run",
+     "what": "action: command"
+    },
+    {
+     "detail": "",
+     "name": "prompt",
+     "what": "send any message to the chat"
+    }
+   ],
+   "status": "waiting for the owner"
+  },
+  "faults": [],
+  "fixtures": [
+   "empty",
+   "full"
+  ],
+  "id": "board",
+  "lifecycle": "task",
+  "ok": true,
+  "requestedSlot": "cell",
+  "scope": "project",
+  "slot": "cell",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/board",
+  "sources": {
+   "log": {
+    "bytes": 5,
+    "kind": "push",
+    "rev": 1,
+    "updated": "<time>"
+   },
+   "notes": {
+    "bytes": 7,
+    "kind": "file",
+    "rev": 1,
+    "updated": "<time>"
+   },
+   "task": {
+    "bytes": 10,
+    "kind": "push",
+    "rev": 4,
+    "updated": "<time>"
+   }
+  },
+  "state": "open",
+  "title": "Board",
+  "version": 1,
+  "versions": [
+   {
+    "at": "<time>",
+    "version": 1
+   }
+  ]
+ },
+ "call action note": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "call action save": {
+  "body": {
+   "error": "This widget is waiting for approval. Approve it from the widget's header first.",
+   "needsGrant": true,
+   "ok": false
+  },
+  "headers": {},
+  "status": 200
+ },
+ "call action insert": {
+  "body": {
+   "error": "This widget is waiting for approval. Approve it from the widget's header first.",
+   "needsGrant": true,
+   "ok": false
+  },
+  "headers": {},
+  "status": 200
+ },
+ "call prompt attach": {
+  "body": {
+   "error": "This widget is waiting for approval. Approve it from the widget's header first.",
+   "needsGrant": true,
+   "ok": false
+  },
+  "headers": {},
+  "status": 200
+ },
+ "call store set": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "call emit": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "POST grant ok": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "granted action run": {
+  "body": {
+   "code": 0,
+   "ok": true,
+   "stderr": "",
+   "stdout": "hi\n"
+  },
+  "headers": {},
+  "status": 200
+ },
+ "granted action save": {
+  "body": {
+   "error": "Unknown action kind \"file\". Use command, tool, prompt or event.",
+   "ok": false
+  },
+  "headers": {},
+  "status": 200
+ },
+ "granted action insert": {
+  "body": {
+   "error": "Unknown action kind \"sqlite\". Use command, tool, prompt or event.",
+   "ok": false
+  },
+  "headers": {},
+  "status": 200
+ },
+ "granted prompt attach": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "granted action ask": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "notes.jsonl written": false,
+ "POST user": {
+  "body": {
+   "ok": true,
+   "widget": {
+    "beside": "",
+    "chat": "chat-1",
+    "chatLive": true,
+    "chip": {
+     "label": "Done",
+     "path": "done",
+     "source": "task",
+     "tone": {
+      "else": "warn",
+      "map": {
+       "passed": "ok"
+      },
+      "path": "state"
+     }
+    },
+    "chipLive": true,
+    "collapsed": false,
+    "createdAt": "<num>",
+    "faults": 0,
+    "global": false,
+    "home": "",
+    "icon": "grid",
+    "id": "board",
+    "lifecycle": "task",
+    "meta": {
+     "path": "done",
+     "source": "task"
+    },
+    "needsGrant": false,
+    "project": "demo",
+    "requestedSlot": "cell",
+    "rev": 1,
+    "size": null,
+    "slot": "cell",
+    "state": "open",
+    "title": "Board",
+    "updatedAt": "<num>",
+    "version": 1
+   }
+  },
+  "headers": {},
+  "status": 200
+ },
+ "POST fault": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "GET versions": {
+  "body": {
+   "ok": true,
+   "versions": [
+    {
+     "at": "<num>",
+     "bytes": 153,
+     "version": 1
+    }
+   ]
+  },
+  "headers": {},
+  "status": 200
+ },
+ "GET renders": {
+  "body": {
+   "ok": true,
+   "renders": null
+  },
+  "headers": {},
+  "status": 200
+ },
+ "GET render-image": {
+  "body": {
+   "error": "Bad name",
+   "ok": false
+  },
+  "headers": {},
+  "status": 400
+ },
+ "POST upload": {
+  "body": {
+   "error": "Not found",
+   "ok": false
+  },
+  "headers": {},
+  "status": 404
+ },
+ "GET file": {
+  "body": {
+   "error": "Not found",
+   "ok": false
+  },
+  "headers": {},
+  "status": 404
+ },
+ "HEAD file": {
+  "body": {
+   "error": "Not found",
+   "ok": false
+  },
+  "headers": {},
+  "status": 404
+ },
+ "get board events": {
+  "approval": "granted",
+  "events": [
+   {
+    "at": "<time>",
+    "name": "note",
+    "payload": {
+     "a": 1
+    }
+   },
+   {
+    "at": "<time>",
+    "name": "clicked",
+    "payload": {
+     "n": 1
+    }
+   }
+  ],
+  "faults": [
+   {
+    "at": "<time>",
+    "message": "boom",
+    "where": "<undefined>"
+   }
+  ],
+  "fixtures": [
+   "empty",
+   "full"
+  ],
+  "id": "board",
+  "lifecycle": "task",
+  "ok": true,
+  "requestedSlot": "cell",
+  "scope": "project",
+  "slot": "cell",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/board",
+  "sources": {
+   "log": {
+    "bytes": 5,
+    "kind": "push",
+    "rev": 1,
+    "updated": "<time>"
+   },
+   "notes": {
+    "bytes": 7,
+    "kind": "file",
+    "rev": 2,
+    "updated": "<time>"
+   },
+   "task": {
+    "bytes": 10,
+    "kind": "push",
+    "rev": 4,
+    "updated": "<time>"
+   }
+  },
+  "state": "open",
+  "title": "Board",
+  "version": 1,
+  "versions": [
+   {
+    "at": "<time>",
+    "version": 1
+   }
+  ]
+ },
+ "get board after edit": {
+  "approval": "granted",
+  "faults": [],
+  "fixtures": [
+   "empty",
+   "full"
+  ],
+  "id": "board",
+  "lifecycle": "task",
+  "ok": true,
+  "requestedSlot": "cell",
+  "scope": "project",
+  "slot": "cell",
+  "sourceDir": "<tmp>/projects/demo/.crundi/widgets/board",
+  "sources": {
+   "log": {
+    "bytes": 5,
+    "kind": "push",
+    "rev": 1,
+    "updated": "<time>"
+   },
+   "notes": {
+    "bytes": 7,
+    "kind": "file",
+    "rev": 3,
+    "updated": "<time>"
+   },
+   "task": {
+    "bytes": 10,
+    "kind": "push",
+    "rev": 4,
+    "updated": "<time>"
+   }
+  },
+  "state": "open",
+  "title": "Board",
+  "version": 2,
+  "versions": [
+   {
+    "at": "<time>",
+    "version": 2
+   },
+   {
+    "at": "<time>",
+    "version": 1
+   }
+  ]
+ },
+ "rollback": {
+  "ok": true,
+  "restored": 1
+ },
+ "POST rollback": {
+  "body": {
+   "ok": true,
+   "restored": 1
+  },
+  "headers": {},
+  "status": 200
+ },
+ "scope": {
+  "id": "plain",
+  "leftInProject": "<tmp>/projects/demo/.crundi/widgets/plain",
+  "note": "Now global: it shows in every project and is pinned; slot \"chip\" keeps it in the top bar everywhere. Its own folder was COPIED to sourceDir, with any data it keeps there, and it is built and fed from that copy from now on. That copy is in Crundi's backup. The folder it came from (leftInProject) was left in place but is no longer read: edit files in sourceDir, and repoint anything that writes the widget's data (a script, a schedule, a background process) to sourceDir, or the widget will quietly show old values. Tell the person this. Its commands still run in the project it came from.",
+  "ok": true,
+  "scope": "global",
+  "sourceDir": "<tmp>/data/widgets/_global/plain/src"
+ },
+ "POST scope": {
+  "body": {
+   "global": false,
+   "inPlace": [],
+   "left": "",
+   "ok": true,
+   "widget": {
+    "beside": "",
+    "chat": "",
+    "chatLive": false,
+    "chip": null,
+    "chipLive": false,
+    "collapsed": false,
+    "createdAt": "<num>",
+    "faults": 0,
+    "global": false,
+    "home": "",
+    "icon": "",
+    "id": "plain",
+    "lifecycle": "pinned",
+    "meta": null,
+    "needsGrant": false,
+    "project": "demo",
+    "requestedSlot": "chip",
+    "rev": 1,
+    "size": null,
+    "slot": "chip",
+    "state": "open",
+    "title": "Plain",
+    "updatedAt": "<num>",
+    "version": 1
+   }
+  },
+  "headers": {},
+  "status": 200
+ },
+ "close": {
+  "closed": "bare",
+  "note": "Closed, not deleted: widget_open brings it back. Pass remove:true to delete it and its files.",
+  "ok": true
+ },
+ "POST delete": {
+  "body": {
+   "ok": true
+  },
+  "headers": {},
+  "status": 200
+ },
+ "close remove": {
+  "ok": true
+ },
+ "list end": {
+  "ok": true,
+  "widgets": [
+   {
+    "faults": "<undefined>",
+    "global": "<undefined>",
+    "id": "board",
+    "lifecycle": "task",
+    "needsApproval": "<undefined>",
+    "slot": "cell",
+    "state": "open",
+    "title": "Board"
+   },
+   {
+    "faults": "<undefined>",
+    "global": "<undefined>",
+    "id": "plain",
+    "lifecycle": "pinned",
+    "needsApproval": "<undefined>",
+    "slot": "chip",
+    "state": "open",
+    "title": "Plain"
+   }
+  ]
+ },
+ "privileged": [
+  {
+   "detail": "Look at {{what}}",
+   "name": "ask",
+   "what": "action: message to the chat"
+  },
+  {
+   "detail": "echo hi",
+   "name": "run",
+   "what": "action: command"
+  },
+  {
+   "detail": "",
+   "name": "prompt",
+   "what": "send any message to the chat"
+  }
+ ],
+ "describeRender": {
+  "errors": 0,
+  "text": "No errors or warnings. Look at each screenshot before calling it done: lint cannot judge whether it looks good.\n\n## cell — 480×320, A pane\nframe undefined×undefinedpx, content undefined×undefinedpx, undefined visible elements\nclean: no script errors, no lint findings\n\n## Source problems\n- p1",
+  "warns": 0
+ },
+ "prompts sent": [
+  {
+   "chat": "chat-1",
+   "text": "see"
+  },
+  {
+   "chat": "chat-1",
+   "text": "Look at it"
+  }
+ ],
+ "tools called": [],
+ "capabilities": [
+  "widget-meta"
+ ],
+ "handshake caps": [
+  "widget-meta"
+ ],
+ "widget tools told": [
+  {
+   "description": "How to build a Crundi widget: the file layout, the `crundi` API inside the frame, the design tokens and kit classes, data source kinds, slots, and when a widget is worth opening at all. Read this once before your first widget in a session.",
+   "manifestText": null,
+   "name": "widget_guide",
+   "properties": []
+  },
+  {
+   "description": "Create, update or re-open a widget: a small live UI you design, shown inside Crundi next to this chat. Use it when something is better seen than read: progress on a long task, a table from a database, a build or test board, a log tail, anything the person will glance at repeatedly. You decide whether one is worth it; do not open one for a quick answer. Source lives in <project>/.crundi/widgets/<id>/ (index.html, widget.json, fixtures/) and hot-reloads when you edit it with your normal file tools. Passing html/manifest here writes those files for you. Returns the source folder and any problems. Always widget_render before telling the person it is done.",
+   "manifestText": "Optional: contents for widget.json, e.g. { \"sources\": { \"orders\": { \"kind\": \"sqlite\", \"path\": \"data/app.db\", \"query\": \"select ...\" } } }. See widget_guide.",
+   "name": "widget_open",
+   "properties": [
+    "id",
+    "title",
+    "slot",
+    "beside",
+    "lifecycle",
+    "html",
+    "manifest",
+    "fixtures",
+    "data",
+    "chip",
+    "meta",
+    "icon"
+   ]
+  },
+  {
+   "description": "Push a value to a widget; it redraws at once. This is how a live task dashboard is driven: call it as you finish each step. Give exactly one of value (replace), merge (deep-merge into an object; null deletes a key) or append (add to an array, keeping the last `max`). Sources bound to a file, database, command or the chat session update themselves and need no pushing.",
+   "manifestText": null,
+   "name": "widget_set_data",
+   "properties": [
+    "id",
+    "source",
+    "value",
+    "merge",
+    "append",
+    "max"
+   ]
+  },
+  {
+   "description": "Render a widget inside Crundi's real chrome in a headless browser and return screenshots plus a report: script errors, sideways overflow, clipped or tiny text, tap targets too small for a finger, low contrast, hard-coded colours, failed sources. This is how you check your own work: call it after building or changing a widget, read the report, LOOK at every screenshot, fix, and render again. Defaults to the widget's own slot on desktop and on a phone.",
+   "manifestText": null,
+   "name": "widget_render",
+   "properties": [
+    "id",
+    "frames",
+    "states",
+    "allStates"
+   ]
+  },
+  {
+   "description": "A widget's status: where it actually sits (the person may have moved, collapsed or closed it), each source's state and errors, script faults reported from the live page, whether it is waiting for the owner's approval, and anything the person did in it since you last looked (events from crundi.emit and \"event\" actions; reading them clears them).",
+   "manifestText": null,
+   "name": "widget_get",
+   "properties": [
+    "id"
+   ]
+  },
+  {
+   "description": "List this project's widgets, open and closed.",
+   "manifestText": null,
+   "name": "widget_list",
+   "properties": []
+  },
+  {
+   "description": "Close a widget when its job is done (a task dashboard after the task). Closed is not deleted: widget_open brings it back. remove:true deletes it and its source files.",
+   "manifestText": null,
+   "name": "widget_close",
+   "properties": [
+    "id",
+    "remove"
+   ]
+  },
+  {
+   "description": "Make a widget global, or put a global one back in its project. A global widget shows in every project, not only the one it was built in, and is pinned; with slot \"chip\" it stays in the top bar across projects and chats. Only the widget's own folder goes with it: it is copied into Crundi's store (new sourceDir in the result, covered by the backup) along with any data kept inside it, and the original folder is left in the project, unread. Project data its sources read is NOT copied and is still read in place. Read the note in the result: anything that writes the widget's own data must be repointed to the new sourceDir. Do this when the person asks for a widget to be available everywhere.",
+   "manifestText": null,
+   "name": "widget_scope",
+   "properties": [
+    "id",
+    "global"
+   ]
+  },
+  {
+   "description": "Put a widget's source back to an earlier version (widget_get lists them). The current source is kept as a version first.",
+   "manifestText": null,
+   "name": "widget_rollback",
+   "properties": [
+    "id",
+    "version"
+   ]
+  }
+ ],
+ "told kinds, sorted (timed ones out)": [
+  "data",
+  "data",
+  "data",
+  "data",
+  "data",
+  "doc",
+  "doc",
+  "doc",
+  "doc",
+  "doc",
+  "doc",
+  "doc",
+  "doc",
+  "list",
+  "list",
+  "list",
+  "list",
+  "list",
+  "list",
+  "list",
+  "list",
+  "list",
+  "list",
+  "list",
+  "list",
+  "store"
+ ]
+}

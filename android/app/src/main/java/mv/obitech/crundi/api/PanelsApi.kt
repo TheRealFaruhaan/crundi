@@ -4,6 +4,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import mv.obitech.crundi.api.model.CollabCreated
 import mv.obitech.crundi.api.model.Collaborators
+import mv.obitech.crundi.api.model.NativeDoc
+import mv.obitech.crundi.api.model.NativeFile
 import mv.obitech.crundi.api.model.SandboxStatus
 import mv.obitech.crundi.api.model.ServerBrowsers
 import mv.obitech.crundi.api.model.Tunnels
@@ -15,19 +17,61 @@ import java.net.URLEncoder
 import java.util.Base64
 
 /**
- * Panels (widgets). Owner only. Refetch the list on the `widget` event
+ * Widgets. Owner only. Refetch the list on the `widget` event
  * (data {project, id, kind}: kind list or doc means the list or a document
- * changed, data means a source has a new value, store means a panel saved
+ * changed, data means a source has a new value, store means a widget saved
  * something). `project` is the project the page shows ("" for none: the
- * global panels only); a global panel is found from any project.
+ * global widgets only); a global widget is found from any project. With
+ * "widgets-native", a native widget's files go up by [upload] and come down
+ * by [file] (GET /api/widgets/file, [fileUrl]).
  */
 class WidgetsApi internal constructor(private val rpc: Rpc) {
     /** The project's panels, then the global ones. */
     suspend fun list(project: String): List<Widget> = rpc.read(rpc.get("/api/widgets", mapOf("project" to project)), "widgets", emptyList())
 
-    /** The document for a frame. [chip] gives the chip build (only the element marked data-chip). */
-    suspend fun doc(project: String, id: String, chip: Boolean = false): WidgetDoc =
-        rpc.read(rpc.get("/api/widgets/doc", mapOf("project" to project, "id" to id, "chip" to if (chip) "1" else null)), null)
+    /**
+     * The document for a frame. [chip] gives the chip build (only the element marked data-chip). A native widget's
+     * view (widgets-native) comes in the same answer: [WidgetDoc.native].
+     */
+    suspend fun doc(project: String, id: String, chip: Boolean = false): WidgetDoc {
+        val raw = rpc.get("/api/widgets/doc", mapOf("project" to project, "id" to id, "chip" to if (chip) "1" else null))
+        return rpc.read<WidgetDoc>(raw, null).copy(native = NativeDoc.fromDoc(raw))
+    }
+
+    /**
+     * A capture or a picked file kept in a native widget's files (widgets-native): POST /api/widgets/upload
+     * { project, id, name, mime, data: base64 }, streamed, [progress] 0 to 1 as it goes. Answers the file the
+     * widget keeps ({ ref, name, size, mime, at, path }). Fails with ApiException in the server's words.
+     */
+    suspend fun upload(project: String, id: String, name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit = {}): NativeFile {
+        val body = Uploads.base64Json(mapOf("project" to project, "id" to id, "name" to name, "mime" to mime), bytes.size.toLong()) { bytes.inputStream() }
+        val total = bytes.size.coerceAtLeast(1).toFloat()
+        val r = rpc.call("POST", "/api/widgets/upload", upload = body, slow = true, progress = { done, _ -> progress((done / total).coerceIn(0f, 1f)) })
+        return NativeFile.from(r["file"]) ?: throw ApiException(200, "The server kept no file.", r)
+    }
+
+    /** The file's bytes (GET /api/widgets/file). Fails with ApiException in the server's words (refused, missing). */
+    suspend fun file(project: String, id: String, path: String): ByteArray {
+        val r = rpc.transport.exchange(ApiRequest("GET", "/api/widgets/file", fileQuery(project, id, path), headers = mapOf("Accept" to "*/*"), slow = true))
+        if (r.status !in 200..299) throw ApiException(r.status, fileError(r))
+        // A text file comes back as text (the transport reads text/* and JSON as words).
+        return r.bytes ?: r.text.toByteArray(Charsets.UTF_8)
+    }
+
+    /** The file streamed into [sink] (GET /api/widgets/file), never held whole in memory. Fails with ApiException. */
+    suspend fun fileTo(project: String, id: String, path: String, sink: java.io.OutputStream) {
+        rpc.transport.download(ApiRequest("GET", "/api/widgets/file", fileQuery(project, id, path), headers = mapOf("Accept" to "*/*"), slow = true), sink)
+    }
+
+    /** The file's size (HEAD /api/widgets/file), or null when the server does not say. */
+    suspend fun fileSize(project: String, id: String, path: String): Long? {
+        val r = rpc.transport.exchange(ApiRequest("HEAD", "/api/widgets/file", fileQuery(project, id, path), headers = mapOf("Accept" to "*/*")))
+        if (r.status !in 200..299) throw ApiException(r.status, fileError(r))
+        return r.headers.entries.firstOrNull { it.key.equals("Content-Length", true) }?.value?.toLongOrNull()
+    }
+
+    private fun fileError(r: ApiResponse): String =
+        runCatching { (CrundiJson.parseToJsonElement(r.text) as? JsonObject)?.errorText() }.getOrNull() ?: OkHttpTransport.defaultMessage(r.status, r.text)
 
     /** Current values: all sources, or one [source]. The first call starts the sources (it may wait up to 1.5 s). */
     suspend fun data(project: String, id: String, source: String? = null): WidgetData =
@@ -65,8 +109,14 @@ class WidgetsApi internal constructor(private val rpc: Rpc) {
         rpc.post("/api/widgets/fault", mapOf("project" to project, "id" to id, "message" to message.take(500), "where" to where.take(120)))
     }
 
-    /** Show it in every project, or back in its own. */
-    suspend fun setGlobal(project: String, id: String, global: Boolean): Widget = rpc.read(rpc.post("/api/widgets/scope", mapOf("project" to project, "id" to id, "global" to global)), "widget")
+    /**
+     * Show it in every project, or back in its own. The answer's in-place count is how many files of the project
+     * it still reads (inPlace; none from an older server, which does not send it).
+     */
+    suspend fun setGlobal(project: String, id: String, global: Boolean): WidgetScoped {
+        val o = rpc.post("/api/widgets/scope", mapOf("project" to project, "id" to id, "global" to global))
+        return WidgetScoped(rpc.read(o, "widget"), (o["inPlace"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0)
+    }
 
     /** Delete it (its source folder too unless [keepSource]). */
     suspend fun delete(project: String, id: String, keepSource: Boolean = false) { rpc.post("/api/widgets/delete", mapOf("project" to project, "id" to id, "keepSource" to keepSource)) }
@@ -78,7 +128,21 @@ class WidgetsApi internal constructor(private val rpc: Rpc) {
     suspend fun renders(project: String, id: String): JsonObject? = rpc.get("/api/widgets/renders", mapOf("project" to project, "id" to id)).obj("renders")
     fun renderImagePath(project: String, id: String, name: String) =
         "/api/widgets/render-image?project=${URLEncoder.encode(project, "UTF-8")}&id=${URLEncoder.encode(id, "UTF-8")}&name=${URLEncoder.encode(name, "UTF-8")}"
+    /** One check render saved (the viewer's Download). */
+    suspend fun downloadRender(project: String, id: String, name: String, sink: java.io.OutputStream): DownloadInfo =
+        rpc.transport.download(ApiRequest("GET", "/api/widgets/render-image", mapOf("project" to project, "id" to id, "name" to name), headers = mapOf("Accept" to "*/*")), sink)
 }
+
+/** A widget moved in or out of every project, and how many project files it still reads where they are. */
+data class WidgetScoped(val widget: Widget, val inPlace: Int = 0)
+
+/** The query of GET /api/widgets/file: the widget, and the path it names (./x, files/x or project-relative). */
+internal fun fileQuery(project: String, id: String, path: String, download: Boolean = false): Map<String, String?> =
+    mapOf("project" to project, "id" to id, "path" to path, "download" to if (download) "1" else null)
+
+/** GET /api/widgets/file's path and query, widget-scoped (the native renderer's fileUrl, 4.11). */
+fun fileUrl(project: String, id: String, path: String, download: Boolean = false): String =
+    "/api/widgets/file?" + fileQuery(project, id, path, download).filterValues { it != null }.entries.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8").replace("+", "%20") }
 
 /**
  * The server's own browsers (the ones Claude opens with browser_open), for
@@ -103,6 +167,9 @@ class BrowsersApi internal constructor(private val rpc: Rpc) {
 /** Outside collaborators (Info tab). Owner only. The state push changes when these do. */
 class CollaboratorsApi internal constructor(private val rpc: Rpc) {
     suspend fun list(): Collaborators = rpc.read(rpc.get("/api/collaborators"), null)
+
+    /** A collaborator takes back an approval they are waiting on ("Carry on without this"): POST /api/collab/cancel. */
+    suspend fun cancelApproval(approvalId: String) { rpc.post("/api/collab/cancel", mapOf("id" to approvalId)) }
 
     private suspend fun act(action: String, vararg f: Pair<String, Any?>) = rpc.post("/api/collaborators", mapOf("action" to action, *f), slow = true)
 

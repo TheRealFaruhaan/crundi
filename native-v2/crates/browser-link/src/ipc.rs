@@ -6,10 +6,18 @@
 //! with its `Shm` event as SCM_RIGHTS). On Windows the host's stdin carries
 //! the commands and its stdout the events (anonymous pipes).
 //!
-//! A message: [u32 LE length][JSON]. Pixels never go through the link: the
-//! host writes a view's frame into the view's shared-memory segment
-//! (shm.rs) and sends `Paint`; the app copies it out and answers `Ack`, and
-//! only then may the host write the next one.
+//! A message: [u32 LE length][JSON]. Pixels never go through the link: a
+//! view's shared-memory segment (shm.rs) has two halves, each a whole frame.
+//! The host writes the parts a free half is behind by into it and sends
+//! `Paint` with those rectangles; the app copies them straight into the
+//! page's texture and answers `Release`, and only then is that half the
+//! host's again. Meanwhile the host writes the other one
+//! (docs/build/redesign-8-gpu.md section 4).
+//!
+//! On the GPU path (Linux, gpu.rs) a view has three slots, images of the
+//! host's whose fds came once with `Slot`; `Frame` says which holds the
+//! newest picture and the rectangle to copy, and `Release` gives the slot
+//! back once the app's GPU copy of it is done (section 3).
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -24,9 +32,19 @@ pub struct Proxy { pub port: u16, pub user: String, pub pass: String }
 #[serde(tag = "c")]
 pub enum Cmd {
     /// The first command: the host may start CEF (on Windows only once it
-    /// is in the app's job object). `textures`: the app takes GPU textures
-    /// too (gpu.rs `Mode::Texture`: `Ev::Texture`).
-    Hello { #[serde(default)] textures: bool },
+    /// is in the app's job object). `gpu`: the app's window's GPU, for the
+    /// GPU path's check (3.6: the host answers `Ev::Probe`); None: the CPU
+    /// path, `why` says why. `port`: macOS's mach service for the slots'
+    /// surfaces (3.4); `pid`: the app's process (Windows duplicates the
+    /// slots' handles into it).
+    Hello { #[serde(default)] gpu: Option<crate::gpu::GpuIdentity>, #[serde(default)] port: String, #[serde(default)] why: String, #[serde(default)] pid: u32 },
+    /// The check's answer (3.6): shared slots work, or why not. Sent again
+    /// later with `shared: false` when the app's side gives up (its device
+    /// lost twice within a minute): the host reads frames back from then on.
+    Frames { shared: bool, why: String },
+    /// The app could not import or copy slot `slot` of the view's `epoch`th
+    /// set: the host makes new slots once, then reads frames back.
+    SlotFailed { id: u64, epoch: u32, slot: u32, why: String },
     /// A view at `url`, `w` x `h` CSS px at `dpr`. `frame`: a chat's or a
     /// panel's live frame (transparent, no menus or dialogs, new windows to
     /// the system's browser, the referrer `origin` on its first request);
@@ -57,13 +75,32 @@ pub enum Cmd {
     Js { id: u64, code: String },
     /// DevTools for the view, in a window of its own (or closed when open).
     DevTools { id: u64 },
-    /// The app has taken the view's last frame out of its segment.
-    Ack { id: u64 },
+    /// The app has taken a frame out of half `slot` of the view's `epoch`th
+    /// segment (the GPU path: its GPU copy of slot `slot` of the `epoch`th
+    /// set is done): the host may write it again.
+    Release { id: u64, epoch: u32, slot: u32 },
+    /// One whole frame, please (the page's texture was made again: another
+    /// window, a lost device).
+    Repaint { id: u64 },
     /// Cookies in every profile (one site and its subdomains, or all).
     ClearCookies { site: Option<String> },
     /// Where a download the host told of (`Ev::Download`) is saved: the
     /// whole path the person picked, or "" to cancel it.
     DownloadTo { id: u64, dl: u32, path: String },
+    /// An edit command on the view's focused frame (the drawer's right-click
+    /// menu): "selectAll", "undo", "redo", "delete". (Copy, cut and paste go
+    /// through the page with the app's clipboard: webview's clip.rs.)
+    Edit { id: u64, op: String },
+    /// The view is the camera's page of a widget's `camera` field (D13): it
+    /// may have the camera and the microphone, for its life only. Every other
+    /// view is answered as before.
+    Camera { id: u64 },
+    /// The view's file dialogs (an <input type=file>) are the app's: the
+    /// host tells of each (`Ev::Files`) and waits for `Cmd::FilesChosen`.
+    /// Every other view keeps CEF's own dialog.
+    AskFiles { id: u64 },
+    /// The app's answer to `Ev::Files` `req`: the files picked, none to cancel.
+    FilesChosen { id: u64, req: u32, paths: Vec<String> },
     /// Close every view and leave.
     Quit,
 }
@@ -76,11 +113,15 @@ pub enum Ev {
     Ready { pid: u32 },
     /// CEF did not start: the host leaves.
     Failed { why: String },
-    /// The view's frames are now in a new segment of `cap` bytes: on Linux
-    /// its memfd came with this message; elsewhere `name` opens it.
-    Shm { id: u64, cap: usize, name: String },
-    /// A frame is in the segment: BGRA, `w` x `h` device px.
-    Paint { id: u64, w: u32, h: u32 },
+    /// The view's frames are now in a new segment of `cap` bytes, its
+    /// `epoch`th: on Linux its memfd came with this message; elsewhere
+    /// `name` opens it.
+    Shm { id: u64, cap: usize, name: String, #[serde(default)] epoch: u32 },
+    /// A frame is in half `half` of the view's `epoch`th segment: BGRA, `w` x
+    /// `h` device px, rows of 4 x `w` bytes, the half at `half` x 4 x `w` x
+    /// `h` (`frame_at`). `rects` (x, y, width, height) changed since that half
+    /// was last written: the app copies those (all of it into a new texture).
+    Paint { id: u64, #[serde(default)] epoch: u32, #[serde(default)] half: u32, w: u32, h: u32, #[serde(default)] rects: Vec<[u32; 4]> },
     Loading { id: u64, loading: bool, back: bool, fwd: bool },
     /// A main-frame load failed (not ERR_ABORTED).
     LoadError { id: u64, code: i32, text: String },
@@ -105,14 +146,75 @@ pub enum Ev {
     Download { id: u64, dl: u32, name: String, url: String },
     /// A download ended: saved at `path` (ok) or cancelled or failed.
     Downloaded { id: u64, dl: u32, path: String, ok: bool },
-    /// A GPU frame's texture (gpu.rs `Mode::Texture`, Windows): CEF's NT
-    /// handle duplicated into the app's process, `w` x `h`. The app closes it.
-    Texture { id: u64, handle: u64, w: u32, h: u32 },
+    /// A page of a view that asks (`Cmd::AskFiles`) wants files picked:
+    /// `mode` 0 one file, 1 several, 2 a folder, 3 a file to save; the
+    /// title, the suggested path and the accepted types (".png", "image/*").
+    /// Held until `Cmd::FilesChosen` with this `req`.
+    Files { id: u64, req: u32, mode: i32, title: String, path: String, accept: Vec<String> },
+    /// The check's slot (3.6), its fd with this message: `PROBE_SIDE`
+    /// square, `probe_pixels` on it. `cef`: CEF's version (browser-gpu.json).
+    Probe { slot: crate::gpu::SlotDesc, cef: String },
+    /// Slot `slot` of the view's `epoch`th set (three, of one size), its fd
+    /// with this message (Linux). The older sets' are let go.
+    Slot { id: u64, epoch: u32, slot: u32, desc: crate::gpu::SlotDesc },
+    /// The view's slots of `epoch` are gone (hidden for 10 s): its imports go too.
+    Unslot { id: u64, epoch: u32 },
+    /// A GPU frame: slot `slot` of the `epoch`th set holds the newest
+    /// picture, `w` x `h` of it; `rect` (x, y, width, height) is what the
+    /// page's texture is behind by (all of it into a new texture).
+    Frame { id: u64, epoch: u32, slot: u32, w: u32, h: u32, rect: [u32; 4] },
+    /// The host's mode now (gpu.rs `Mode`'s name) and, in words, why: once
+    /// CEF starts, and at every fallback.
+    Mode { mode: String, why: String },
+    /// A right click the page let through (a drawer page): where (view px),
+    /// what may be done there (CEF's edit flags: 4 cut, 8 copy, 16 paste,
+    /// 64 select all), whether it is a field, and the link and image under it.
+    Menu { id: u64, x: i32, y: i32, edit: u32, editable: bool, link: String, image: String, selection: String },
     /// The host's frame counters (every 2 s while they move): frames sent,
     /// frames not sent because nothing in them changed, frames of hidden
-    /// views not sent, bytes copied into segments, GPU frames read back,
-    /// and the GPU path's mode and last error.
-    Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, mode: String, error: String },
+    /// views not sent, bytes copied into segments, GPU frames (through
+    /// slots or read back), slots made, frames that found no slot free,
+    /// frames a resize scaled (dropped), the longest time in CEF's callback
+    /// (ms), and the GPU path's mode, why, and last error. Then the link's
+    /// own counts (webview hops.rs): messages the host made (`events`, not
+    /// counting these), written to the link (`written`), and the longest
+    /// single write (ms: a write the app's side never reads stays there).
+    Stats {
+        sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64,
+        #[serde(default)] slots: u64, #[serde(default)] no_free: u64, #[serde(default)] scaled: u64, #[serde(default)] longest_ms: f64,
+        mode: String, #[serde(default)] why: String, error: String,
+        #[serde(default)] events: u64, #[serde(default)] written: u64, #[serde(default)] write_ms: u64,
+    },
+}
+
+/// Most rectangles a `Paint` carries; more are sent as their union.
+pub const MAX_RECTS: usize = 8;
+
+/// The largest side of a frame either side accepts.
+pub const MAX_SIDE: u32 = 16384;
+
+/// Where half `half` of a `w` x `h` frame starts in its segment, and its length.
+pub fn frame_at(w: u32, h: u32, half: u32) -> (usize, usize) {
+    let n = w as usize * h as usize * 4;
+    (half as usize * n, n)
+}
+
+/// What the app checks of a `Paint` before it reads the segment (the host
+/// runs web pages' browser process, so it is trusted less than the app):
+/// sizes 1 to MAX_SIDE, one of two halves, inside the segment's `cap` bytes,
+/// at most MAX_RECTS rectangles, each non-empty and inside the frame.
+pub fn check_paint(cap: usize, half: u32, w: u32, h: u32, rects: &[[u32; 4]]) -> Result<(), String> {
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE { return Err(format!("a frame of {w}x{h}")); }
+    if half > 1 { return Err(format!("half {half}")); }
+    let (at, n) = frame_at(w, h, half);
+    if at + n > cap { return Err(format!("half {half} of {w}x{h} is past the segment's {cap} bytes")); }
+    if rects.is_empty() || rects.len() > MAX_RECTS { return Err(format!("{} rectangles", rects.len())); }
+    for &[x, y, rw, rh] in rects {
+        if rw == 0 || rh == 0 || x.checked_add(rw).is_none_or(|r| r > w) || y.checked_add(rh).is_none_or(|b| b > h) {
+            return Err(format!("the rectangle {x},{y} {rw}x{rh} is outside {w}x{h}"));
+        }
+    }
+    Ok(())
 }
 
 /// Most a message may be (a CDP answer with a PDF or a screenshot in it).
@@ -267,16 +369,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_paint_is_checked_before_it_is_read() {
+        let cap = 2 * 100 * 50 * 4;
+        assert!(check_paint(cap, 0, 100, 50, &[[0, 0, 100, 50]]).is_ok());
+        assert!(check_paint(cap, 1, 100, 50, &[[10, 10, 5, 5], [90, 40, 10, 10]]).is_ok());
+        assert_eq!(frame_at(100, 50, 1), (100 * 50 * 4, 100 * 50 * 4));
+        // Sizes, halves, the segment's end.
+        assert!(check_paint(cap, 0, 0, 50, &[[0, 0, 1, 1]]).is_err());
+        assert!(check_paint(usize::MAX, 0, MAX_SIDE + 1, 1, &[[0, 0, 1, 1]]).is_err());
+        assert!(check_paint(cap, 2, 100, 50, &[[0, 0, 1, 1]]).is_err());
+        assert!(check_paint(cap - 1, 1, 100, 50, &[[0, 0, 1, 1]]).is_err());
+        // Rectangles: none, too many, empty, outside, overflowing.
+        assert!(check_paint(cap, 0, 100, 50, &[]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[0, 0, 1, 1]; MAX_RECTS + 1]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[0, 0, 0, 5]]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[95, 0, 6, 5]]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[0, 49, 5, 2]]).is_err());
+        assert!(check_paint(cap, 0, 100, 50, &[[u32::MAX, 0, 2, 2]]).is_err());
+    }
+
+    #[test]
+    fn the_gpu_messages_round_trip() {
+        let id = crate::gpu::GpuIdentity { render_node: "/dev/dri/renderD128".into(), driver: "radv Mesa 26.2.4".into(), modifiers: vec![0x0200_0000_0040_1a01, 0], adapter: 0 };
+        let desc = crate::gpu::SlotDesc { w: 64, h: 64, format: "bgra".into(), stride: 256, offset: 0, modifier: 0x0200_0000_0040_1a01, handle: 0 };
+        let mut d = Decoder::default();
+        d.push(&encode(&Cmd::Hello { gpu: Some(id.clone()), port: String::new(), why: String::new(), pid: 7 }));
+        d.push(&encode(&Ev::Slot { id: 3, epoch: 2, slot: 1, desc: desc.clone() }));
+        d.push(&encode(&Ev::Frame { id: 3, epoch: 2, slot: 1, w: 60, h: 50, rect: [0, 0, 60, 50] }));
+        match d.next::<Cmd>() { Some(Ok(Cmd::Hello { gpu: Some(g), .. })) => assert_eq!(g, id), x => panic!("{x:?}") }
+        match d.next::<Ev>() { Some(Ok(Ev::Slot { id: 3, epoch: 2, slot: 1, desc: s })) => assert_eq!(s, desc), x => panic!("{x:?}") }
+        assert!(matches!(d.next::<Ev>(), Some(Ok(Ev::Frame { id: 3, epoch: 2, slot: 1, w: 60, h: 50, rect: [0, 0, 60, 50] }))));
+        // An older Hello (no GPU fields) still reads: the CPU path.
+        let mut d = Decoder::default();
+        let old = br#"{"c":"Hello","textures":false}"#;
+        d.push(&(old.len() as u32).to_le_bytes());
+        d.push(old);
+        assert!(matches!(d.next::<Cmd>(), Some(Ok(Cmd::Hello { gpu: None, .. }))));
+    }
+
+    #[test]
     fn messages_round_trip_in_pieces() {
         let a = encode(&Cmd::Navigate { id: 7, url: "https://example.com/".into() });
-        let b = encode(&Ev::Paint { id: 7, w: 10, h: 20 });
+        let b = encode(&Ev::Paint { id: 7, epoch: 2, half: 1, w: 10, h: 20, rects: vec![[0, 0, 10, 20]] });
         let mut d = Decoder::default();
         d.push(&a[..3]);
         assert!(d.next::<Cmd>().is_none());
         d.push(&a[3..]);
         match d.next::<Cmd>() { Some(Ok(Cmd::Navigate { id: 7, url })) => assert_eq!(url, "https://example.com/"), x => panic!("{x:?}") }
         d.push(&b);
-        match d.next::<Ev>() { Some(Ok(Ev::Paint { id: 7, w: 10, h: 20 })) => {} x => panic!("{x:?}") }
+        match d.next::<Ev>() { Some(Ok(Ev::Paint { id: 7, epoch: 2, half: 1, w: 10, h: 20, rects })) => assert_eq!(rects, vec![[0, 0, 10, 20]]), x => panic!("{x:?}") }
         assert!(d.next::<Ev>().is_none());
     }
 
@@ -292,7 +433,7 @@ mod tests {
         let mut seg = seg;
         seg.bytes_mut()[..3].copy_from_slice(b"abc");
         tx(&encode(&Ev::Title { id: 1, title: "first".into() }), None).unwrap();
-        tx(&encode(&Ev::Shm { id: 1, cap: 4096, name: String::new() }), fd).unwrap();
+        tx(&encode(&Ev::Shm { id: 1, cap: 4096, name: String::new(), epoch: 1 }), fd).unwrap();
         let mut fds = VecDeque::new();
         let mut d = Decoder::default();
         let mut buf = vec![0u8; 65536];

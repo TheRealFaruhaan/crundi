@@ -115,6 +115,17 @@ class WorkerTerminal internal constructor(private val socket: LiveSocket, val wo
 internal fun workerChanges(socket: LiveSocket): Flow<Unit> =
     socket.messages(null, null, null) { it.type() == "workers" }.map { }
 
+/** `{type:"worker-storage", id, storage}` pushes on the UI websocket. */
+internal fun workerStorage(socket: LiveSocket): Flow<JsonObject> =
+    socket.messages(null, null, null) { it.type() == "worker-storage" }
+
+/** The PC's id and its storage status from a `worker-storage` message or event; null when either is missing. */
+internal fun workerStorageOf(m: JsonObject): Pair<String, mv.obitech.crundi.api.model.WorkerStorage>? {
+    val id = (m["id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return null
+    val s = m["storage"] as? JsonObject ?: return null
+    return runCatching { id to CrundiJson.decodeFromJsonElement(mv.obitech.crundi.api.model.WorkerStorage.serializer(), s) }.getOrNull()
+}
+
 /** Live server log lines (after [SystemApi.logs] for the backlog). */
 internal fun serverLogs(socket: LiveSocket): Flow<ServerLog> =
     socket.messages("logs", msg("type" to "subscribe-logs"), null) { it.type() == "server-log" }

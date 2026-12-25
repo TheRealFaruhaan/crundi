@@ -20,7 +20,7 @@ pub fn enc(v: &str) -> String {
 
 /// Run with the window (a server call's answer comes with the App only).
 pub fn in_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
-    if let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) { let _ = cx.update_window(h, |_, window, cx| f(window, cx)); }
+    if let Some(h) = crundi_widgets::win::here(cx) { let _ = cx.update_window(h, |_, window, cx| f(window, cx)); }
 }
 
 /// Later, on the UI thread, with the window.

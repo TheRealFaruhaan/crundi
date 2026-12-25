@@ -5,24 +5,50 @@
 //! tab's body and the drawer's place side by side as cached views, and the
 //! SignIn view while signed out.
 
+// What the server can do (3.2), read at sign-in and on every reconnect.
+pub mod caps;
+pub mod downloads;
+pub mod gate;
+pub use gate::{gate, Gate};
 pub mod conn;
 pub mod lifecycle;
+// The jump list's data (Ctrl K).
+pub mod jump;
+// Projects kept live, and let go (3.3).
+pub mod keep;
 pub mod live_hub;
 // Local mode (the all-in-one's own server): its state, client.json, its screens.
 pub mod local;
 pub mod local_ui;
 pub mod nav;
+// Somebody is there (the web's reportPresence).
+pub mod presence;
+// The project menu and the switcher.
+pub mod project_menu;
 pub mod projects;
+// The projects sidebar (the rail).
+mod rail;
 // Cru's push-to-talk shortcut (ptt.json), ported for the Desktop area (additive).
 pub mod ptt;
 pub mod registry;
 pub mod session;
 mod signin;
+mod signin_marks;
 pub mod slots;
-// Where things are on screen, for Mini (the chat area's), and the logo's place while it is out.
-pub mod spots;
+// The tabs (the project bar).
+pub(crate) mod tabs;
+// The top bar's leaves.
+mod top;
+// The top bar's fold by fit, for the pieces that fold (the chips, the meters, the connection).
+pub use top::{flash_name, fold_saves, top_fit, top_fold, TopFit};
 pub mod usage;
+// Filled by P1b (docs/build/redesign-8.md section 10): the usage history,
+// the project's icon, the notices.
+pub mod icon_dlg;
+pub mod notices;
+pub mod usage_dlg;
 mod usage_rows;
+pub mod viewer;
 mod views;
 pub mod winctl;
 
@@ -30,17 +56,27 @@ pub use nav::Nav;
 pub use projects::{Project, ProjectPicked, Projects};
 pub use registry::{register, run_action, Area, TABS};
 pub use session::{Session, SessionEvent, Step};
-pub use slots::{register_login_restore, register_tab_badge, register_top_item};
+pub use slots::{cru_column_width, register_login_restore, register_tab_badge, register_top_item, set_cru_column, CruColumn};
 pub use usage::Usage;
-pub use views::{shell, Drawer, Shell};
+pub use views::{cru_room, shell, Drawer, Shell};
 
-/// A toast from code that has no window at hand (a server call's answer).
+/// A toast from code that has no window at hand (a server call's answer):
+/// in the window the act came from (`win::here`: `run` hands its answer back
+/// as of it), else in the main window (windows spec 3.2, 3.10).
 pub fn toast(cx: &mut App, text: impl Into<SharedString>, kind: crundi_widgets::Toast) {
     let text: SharedString = text.into();
     cx.defer(move |cx| {
-        let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+        let Some(h) = crundi_widgets::win::here(cx) else { return };
         let _ = h.update(cx, move |_, window, cx| crundi_widgets::toast(window, cx, text, kind));
     });
+}
+
+/// The main window (windows spec 3.10): the one the app named when it opened
+/// it (`crundi_widgets::set_main_window`), never "the first" or "the active"
+/// one; with none named (the gallery, a test), the only window there is.
+/// None while it is closed (× on Wayland, until Open).
+pub fn main_window(cx: &App) -> Option<AnyWindowHandle> {
+    crundi_widgets::win::window_of(crundi_widgets::win::Slot::Main, cx)
 }
 
 use crundi_core::api::{Api, ApiError, ApiResult};
@@ -66,6 +102,15 @@ impl Global for StoresHandle {}
 /// opens it in the file viewer, as the web's openPathFromChat).
 pub struct OpenPath(pub String);
 impl Global for OpenPath {}
+/// The chat that path was clicked in: it opens in that chat's project, not
+/// the one open now (W-C).
+pub struct OpenPathChat(pub String);
+impl Global for OpenPathChat {}
+/// The project of a chat (the event stream's list), if it is there.
+pub fn project_of_chat(chat: &str, cx: &App) -> Option<String> {
+    stores(cx).projects.read(cx).terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(chat))
+        .and_then(|t| t.get("project").and_then(|p| p.as_str()).map(String::from))
+}
 
 /// Layers an area draws over the whole window (the Files area's file
 /// windows), registered at init, before the window opens. Each is a cached
@@ -82,12 +127,20 @@ pub fn register_overlay(cx: &mut App, v: AnyView) { cx.default_global::<Overlays
 pub struct TopOverlays(pub Vec<AnyView>);
 impl Global for TopOverlays {}
 pub fn register_top_overlay(cx: &mut App, v: AnyView) { cx.default_global::<TopOverlays>().0.push(v); }
+/// Layers a panel window of its own draws over its own layers too (windows
+/// spec 3.10: Cru's ring and flash where the panel is). Each draws nothing
+/// in a window it has nothing for.
+#[derive(Default)]
+pub struct WindowOverlays(pub Vec<AnyView>);
+impl Global for WindowOverlays {}
+pub fn register_window_overlay(cx: &mut App, v: AnyView) { cx.default_global::<WindowOverlays>().0.push(v); }
+pub fn window_overlays(cx: &App) -> Vec<AnyView> { cx.try_global::<WindowOverlays>().map(|o| o.0.clone()).unwrap_or_default() }
 
 /// What Cru's mark in the top bar shows (Desktop sets it, `set_cru_mark`):
 /// Cru live (listening, thinking, talking) and its unread reports. An
 /// entity the TopBar observes: it redraws only when this changed.
 #[derive(Clone, Default, PartialEq)]
-pub struct CruMark { pub live: bool, pub unread: i64 }
+pub struct CruMark { pub live: bool, pub unread: i64, pub float: bool }
 struct CruMarkHandle(Entity<CruMark>);
 impl Global for CruMarkHandle {}
 pub fn cru_mark(cx: &mut App) -> Entity<CruMark> {
@@ -96,9 +149,14 @@ pub fn cru_mark(cx: &mut App) -> Entity<CruMark> {
     cx.set_global(CruMarkHandle(e.clone()));
     e
 }
-pub fn set_cru_mark(cx: &mut App, live: bool, unread: i64) {
-    let m = CruMark { live, unread };
+/// Cru floating from the mark (the web's is-float: a 1 px ring on it).
+pub fn set_cru_float(cx: &mut App, float: bool) {
     let e = cru_mark(cx);
+    if e.read(cx).float != float { e.update(cx, |x, cx| { x.float = float; cx.notify(); }); }
+}
+pub fn set_cru_mark(cx: &mut App, live: bool, unread: i64) {
+    let e = cru_mark(cx);
+    let m = CruMark { live, unread, float: e.read(cx).float };
     if *e.read(cx) != m { e.update(cx, |x, cx| { *x = m; cx.notify(); }); }
 }
 
@@ -122,6 +180,17 @@ pub fn set_inbox_badge(cx: &mut App, supported: bool, unread: i64) {
     if *e.read(cx) != b { e.update(cx, |x, cx| { *x = b; cx.notify(); }); }
 }
 
+/// Escape that nothing else took, from anywhere in the window (the web's
+/// escAnywhere): what closes on it says so (Desktop's floating Cru). Not
+/// while a field is being typed in or a menu or dialog is open (views.rs).
+struct EscAnywhere(std::rc::Rc<dyn Fn(&mut Window, &mut App) -> bool>);
+impl Global for EscAnywhere {}
+pub fn set_esc_anywhere(cx: &mut App, f: impl Fn(&mut Window, &mut App) -> bool + 'static) { cx.set_global(EscAnywhere(std::rc::Rc::new(f))); }
+pub(crate) fn esc_anywhere(window: &mut Window, cx: &mut App) -> bool {
+    let Some(f) = cx.try_global::<EscAnywhere>().map(|e| e.0.clone()) else { return false };
+    f(window, cx)
+}
+
 /// Where Cru's mark was last painted (Cru's screen opens under it, at its
 /// right, as the web's anchor). Set in the top bar's paint; read in handlers.
 #[derive(Clone, Copy)]
@@ -142,24 +211,45 @@ pub fn show_server_screen(on: bool, window: &mut Window, cx: &mut App) {
 /// The stores (after `init`).
 pub fn stores(cx: &App) -> Stores { cx.global::<StoresHandle>().0.clone() }
 
+/// The stores, if `init` ran (a hook that may run in a headless test).
+pub fn try_stores(cx: &App) -> Option<Stores> { cx.try_global::<StoresHandle>().map(|h| h.0.clone()) }
+
 /// The window's ×, and the system's close (Alt+F4, the taskbar's Close): an
 /// area's "window-close" action decides (the Desktop area's tray: hide to it,
 /// as Electron's mainWindow 'close'; kept while the kid screen is locked);
 /// with nobody to decide, the app quits (F113).
 pub fn close_window(window: &mut Window, cx: &mut App) {
     let s = stores(cx);
-    if !registry::run_action(&s, "window-close", window, cx) { cx.quit() }
+    if !registry::run_action(&s, "window-close", window, cx) { session::quit(cx) }
 }
 
 /// The API of the signed-in server (None when signed out).
 pub fn api(cx: &App) -> Option<Api> { cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).api.clone()) }
 
+/// A tab a collaborator has no route to (the shell's one list, tabs.rs
+/// COLLAB_HIDDEN_TABS): the workbench hides the panels of those tabs too.
+pub fn collab_hidden(tab: &str) -> bool { tabs::COLLAB_HIDDEN_TABS.contains(&tab) }
+
+/// Whether the one signed in is a collaborator.
+pub fn collaborator(cx: &App) -> bool { cx.try_global::<StoresHandle>().is_some_and(|h| h.0.projects.read(cx).collaborator()) }
+
 /// The open project's alias ("" for none).
 pub fn project(cx: &App) -> String { cx.try_global::<StoresHandle>().map(|h| h.0.projects.read(cx).open.clone()).unwrap_or_default() }
 
-/// Watch a chat on /ws (its history now, then its events), and stop.
-pub fn subscribe(cx: &App, id: &str) { if let Some(l) = cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.subscribe(id); } }
-pub fn unsubscribe(cx: &App, id: &str) { if let Some(l) = cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.unsubscribe(id); } }
+/// Hold a chat's stream on /ws (its history now, then its events): every
+/// holder keeps its guard, and the last one dropped unsubscribes (3.3). The
+/// chat's project (from the event stream's list) puts it first after a
+/// reconnect when that project is open.
+pub fn subscribe(cx: &App, id: &str) -> crundi_core::live::Held {
+    let Some(h) = cx.try_global::<StoresHandle>() else { return crundi_core::live::Held::none() };
+    let Some(l) = h.0.session.read(cx).live() else { return crundi_core::live::Held::none() };
+    let p = h.0.projects.read(cx);
+    let project = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).and_then(|t| t.get("project")).and_then(|x| x.as_str()).unwrap_or("");
+    l.hold(id, project)
+}
+/// Ask for a held chat's history again (a chat resumed elsewhere: the
+/// server replaces the subscription it has).
+pub fn resubscribe(cx: &App, id: &str) { if let Some(l) = cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.resend(id); } }
 /// Send a message on /ws (subscribe-style; not resent after a reconnect).
 pub fn ws_send(cx: &App, msg: &Value) { if let Some(l) = cx.try_global::<StoresHandle>().and_then(|h| h.0.session.read(cx).live()) { l.send(msg); } }
 
@@ -177,10 +267,13 @@ pub fn call(cx: &mut App, work: impl FnOnce(&Api) -> ApiResult + Send + 'static,
 
 /// Blocking work off the UI thread, then `done` on it.
 pub fn run<T: Send + 'static>(cx: &mut App, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T, &mut App) + 'static) {
+    // (The answer comes back as of the window the work was started from, GPUI
+    // patch (k): a toast or a dialog it brings goes there, a panel window too.)
+    let from = cx.crundi_window_now();
     let task = cx.background_spawn(async move { work() });
     cx.spawn(async move |cx: &mut AsyncApp| {
         let r = task.await;
-        let _ = cx.update(|cx| done(r, cx));
+        let _ = cx.update(|cx| cx.crundi_as_of(from, |cx| done(r, cx)));
     }).detach();
 }
 
@@ -193,7 +286,7 @@ pub fn init(cx: &mut App) -> Stores {
         session: cx.new(|_| Session::default()),
         projects: cx.new(|_| Projects::default()),
         usage: cx.new(|_| Usage::default()),
-        nav: cx.new(|_| Nav::default()),
+        nav: cx.new(|_| Nav { folded: !nav::kept_names(), ..Nav::default() }),
     };
     cx.set_global(StoresHandle(stores.clone()));
     let s = stores.clone();
@@ -205,6 +298,8 @@ pub fn init(cx: &mut App) -> Stores {
                 cx.set_global(Hub(Some(hub)));
             }
             for a in registry::list(cx) { if let Some(f) = &a.on_signed_in { f(&s, cx); } }
+            // This device's network as it is now (then P2a's signal, live_hub).
+            if let Some(off) = s.session.read(cx).live().map(|l| l.offline()) { conn::conn(cx).update(cx, |c, cx| c.set_offline(off, cx)); }
             load_projects(&s, cx);
             // The project mode: in "single" a project cannot be removed (it is a folder).
             call(cx, |api| api.get("/api/projects/config"), {
@@ -216,6 +311,8 @@ pub fn init(cx: &mut App) -> Stores {
                 move |r, cx| if let Ok(u) = r { s.usage.update(cx, |x, cx| x.set_usage(u, cx)); }
             });
             load_status(s.clone(), cx);
+            // What the server can do (3.2).
+            caps::load(cx);
             // The Docker tab only where Docker is installed (the web's
             // checkDockerPresence: one call per sign-in; shown until it answers).
             call(cx, |api| api.get("/api/docker/status"), {
@@ -225,6 +322,8 @@ pub fn init(cx: &mut App) -> Stores {
         }
         SessionEvent::SignedOut => {
             cx.set_global(Hub(None));
+            caps::clear(cx);
+            keep::release_all(cx);
             let c = conn::conn(cx);
             c.update(cx, |c, cx| c.reset(cx));
             s.projects.update(cx, |p, cx| p.clear(cx));
@@ -235,7 +334,9 @@ pub fn init(cx: &mut App) -> Stores {
     }).detach();
     // The connection badge and line follow the live link.
     let c = conn::conn(cx);
-    cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); }).detach();
+    cx.observe(&stores.session, move |s, cx| { let on = s.read(cx).online; c.update(cx, |c, cx| c.link(on, cx)); presence::set_online(on, cx); caps::link(cx, on); }).detach();
+    // The meters' usage history ("open-usage"), and its driver hooks.
+    usage_dlg::init(cx);
     // The driver's look at the shell's own parts, and its sign-in actions.
     register(cx, Area::new("shell")
         .state(|stores, _, cx| views::driver_state(stores, cx))
@@ -253,6 +354,8 @@ pub fn init(cx: &mut App) -> Stores {
                 "server-screen-save" => session.update(cx, |s, cx| s.save_server_over(&a(0), cx)),
                 // The server screen's choice in the all-in-one (a press on its radio).
                 "server-mode" => { let si = views::shell(cx)?.read(cx).sign_in.clone(); si.update(cx, |v, cx| v.set_srv_remote(a(0) == "remote", cx)) }
+                // The pages before the app, as a person types and presses (signin.rs, test/around.mjs).
+                n if n.starts_with("ar-") => { let si = views::shell(cx)?.read(cx).sign_in.clone(); return Some(si.update(cx, |v, cx| v.driver(n, &args, window, cx))); }
                 // Local mode's screens: a press on their buttons and links (index.html).
                 n if n.starts_with("setup-") || n.starts_with("local-") => {
                     let si = views::shell(cx)?.read(cx).sign_in.clone();
@@ -275,10 +378,31 @@ pub fn init(cx: &mut App) -> Stores {
                     }
                 }
                 "conn-link" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.link(a(0) == "true", cx)) }
-                "remove-project" => {
-                    let n = stores.projects.read(cx).list.iter().find(|p| p.alias == a(0)).map(|p| p.name.clone()).unwrap_or_else(|| a(0));
-                    views::remove_project(stores, a(0), n, window, cx)
-                }
+                // This device's network, as P2a's signal would say it.
+                // Usage asked again, as a sign-in asks it (the shots' scenes).
+                "usage-refresh" => { let s = stores.clone(); call(cx, |api| api.get("/api/usage/latest").or_else(|_| api.get("/api/usage")), move |r, cx| if let Ok(u) = r { s.usage.update(cx, |x, cx| x.set_usage(u, cx)); }); }
+                // A usage sample, as the server's `usage` event brings it.
+                "usage-sample" => { let v: Value = serde_json::from_str(&a(0)).unwrap_or(Value::Null); stores.usage.update(cx, |u, cx| u.set_usage(v, cx)) }
+                "conn-pop" => conn::open_pop_at_badge(point(px(1200.), T_TOP), cx),
+                "conn-offline" => { let c = conn::conn(cx); c.update(cx, |c, cx| c.set_offline(a(0) == "true", cx)) }
+                // The jump list's model (its view draws it): open or close, type, Up/Down, Enter.
+                "rail-names" => stores.nav.update(cx, |n, cx| n.set_names(a(0) == "true", cx)),
+                "jump" => jump::toggle(stores, cx),
+                "jump-query" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.set_query(&a(0), cx)) }
+                "jump-step" => { let d = a(0).parse().unwrap_or(1); let j = jump::jump(cx); j.update(cx, |j, cx| j.step(d, cx)) }
+                "jump-enter" => { let j = jump::jump(cx); if let Some(it) = j.update(cx, |j, cx| j.choose(cx)) { jump::go(stores, &it, window, cx); } }
+                "jump-close" => { let j = jump::jump(cx); j.update(cx, |j, cx| j.close(cx)) }
+                "remove-project" => project_menu::remove(stores, &a(0), window, cx),
+                // The project's menu as a right-click on its rail item opens it, and the switcher (Project ▾).
+                "project-menu" => project_menu::open_for(stores, &a(0), crundi_widgets::Placement::At(point(px(240.), px(120.))), cx),
+                // The switcher as a press on Project ▾ opens it.
+                "switcher" => views::open_switcher(cx),
+                "tab-more" => views::open_more(cx),
+                // The handshake asked again, as a reconnect asks it (the shots' scenes).
+                "caps-refresh" => caps::load(cx),
+                // Icon…: open it for a project, and its presses.
+                n if n.starts_with("icon-") => return icon_dlg::driver(n, &args, window, cx),
+                "name-flash" => top::flash_name(a(0), cx),
                 _ => return None,
             }
             Some(serde_json::json!({ "ok": true }))
@@ -293,10 +417,15 @@ pub fn init(cx: &mut App) -> Stores {
     let s = stores.clone();
     cx.subscribe(&stores.projects, move |_, e: &ProjectPicked, cx| {
         let (alias, s) = (e.0.clone(), s.clone());
+        presence::set_project(&alias, cx);
+        keep::set_open(cx, if alias.is_empty() { vec![] } else { vec![alias.clone()] });
         cx.defer(move |cx| for a in registry::list(cx) { if let Some(f) = &a.on_project { f(&s, &alias, cx); } });
     }).detach();
     stores
 }
+
+/// Under the top bar (the switcher opens there).
+const T_TOP: Pixels = crundi_theme::T::TOPBAR_H;
 
 /// The live hub's task (dropped on sign-out: the hub stops).
 struct Hub(#[allow(dead_code)] Option<Task<()>>);

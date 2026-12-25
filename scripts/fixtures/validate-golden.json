@@ -1,0 +1,256 @@
+{
+ "note": "validateFactory() of every case in scripts/factory-vold-cases.mjs as the base commit 47bac06d (before phase 7a) gave it. scripts/test-factory-branches.mjs (V-old) compares today's results byte for byte.",
+ "base": "47bac06d07f1",
+ "results": {
+  "standard": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "branched": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "branched-with-notes": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "template:tpl_pair": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "template:tpl_squad": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "template:tpl_kickoff": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "template:tpl_studio": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "template:tpl_platform": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "journal-v1-factory": {
+   "ok": true,
+   "errors": [],
+   "warnings": []
+  },
+  "branched-loop-no-limit": {
+   "ok": false,
+   "errors": [
+    {
+     "code": "loop-no-limit",
+     "message": "The loop through \"Approved?\", \"Web reviewer\", \"Web agent\" has no round limit.",
+     "fix": "Set a round limit on the connection that goes back round this loop.",
+     "nodeIds": [
+      "dOk",
+      "wr",
+      "wa"
+     ]
+    }
+   ],
+   "warnings": []
+  },
+  "branched-branch-shared": {
+   "ok": false,
+   "errors": [
+    {
+     "code": "node-unreachable",
+     "message": "\"Web reviewer\" can never be reached from Start.",
+     "fix": "Connect a step into it, or delete it.",
+     "nodeId": "wr"
+    },
+    {
+     "code": "node-unreachable",
+     "message": "\"Approved?\" can never be reached from Start.",
+     "fix": "Connect a step into it, or delete it.",
+     "nodeId": "dOk"
+    },
+    {
+     "code": "branch-escapes",
+     "message": "The branch \"Web\" of \"Director\" reaches \"Mobile lead\" instead of coming back to \"Director\".",
+     "fix": "A branch ends back at the node it started from. Route it to \"Director\".",
+     "nodeId": "dir",
+     "handle": "web"
+    },
+    {
+     "code": "branch-shared",
+     "message": "\"UI reviewer\" is in two branches: \"Web\" and \"UI\".",
+     "fix": "A step belongs to one branch. Give each branch its own steps.",
+     "nodeId": "uir"
+    },
+    {
+     "code": "branch-open",
+     "message": "The branch \"Web\" of \"Director\" never comes back to it.",
+     "fix": "Connect the branch's last step back to \"Director\".",
+     "nodeId": "dir",
+     "handle": "web"
+    },
+    {
+     "code": "branch-open",
+     "message": "The branch \"UI\" of \"Mobile lead\" never comes back to it.",
+     "fix": "Connect the branch's last step back to \"Mobile lead\".",
+     "nodeId": "lead",
+     "handle": "ui"
+    }
+   ],
+   "warnings": [
+    {
+     "code": "limit-not-in-loop",
+     "message": "A round limit is set on a connection that is not part of a loop.",
+     "fix": "It has no effect; you can remove it.",
+     "edgeId": "eWebNo"
+    }
+   ]
+  },
+  "branched-branch-open": {
+   "ok": false,
+   "errors": [
+    {
+     "code": "output-unwired",
+     "message": "\"UI reviewer\" has nowhere to go for its output.",
+     "fix": "Connect it to the next step.",
+     "nodeId": "uir",
+     "handle": "out"
+    },
+    {
+     "code": "cannot-finish",
+     "message": "There is no way to finish from \"UI agent\".",
+     "fix": "Connect it onward so the flow can get back to the Director.",
+     "nodeId": "uia"
+    },
+    {
+     "code": "cannot-finish",
+     "message": "There is no way to finish from \"UI reviewer\".",
+     "fix": "Connect it onward so the flow can get back to the Director.",
+     "nodeId": "uir"
+    },
+    {
+     "code": "branch-open",
+     "message": "The branch \"UI\" of \"Mobile lead\" never comes back to it.",
+     "fix": "Connect the branch's last step back to \"Mobile lead\".",
+     "nodeId": "lead",
+     "handle": "ui"
+    }
+   ],
+   "warnings": []
+  },
+  "branched-output-unwired": {
+   "ok": false,
+   "errors": [
+    {
+     "code": "output-unwired",
+     "message": "\"Web reviewer\" has nowhere to go for its output.",
+     "fix": "Connect it to the next step.",
+     "nodeId": "wr",
+     "handle": "out"
+    },
+    {
+     "code": "node-unreachable",
+     "message": "\"Approved?\" can never be reached from Start.",
+     "fix": "Connect a step into it, or delete it.",
+     "nodeId": "dOk"
+    },
+    {
+     "code": "cannot-finish",
+     "message": "There is no way to finish from \"Web agent\".",
+     "fix": "Connect it onward so the flow can get back to the Director.",
+     "nodeId": "wa"
+    },
+    {
+     "code": "cannot-finish",
+     "message": "There is no way to finish from \"Web reviewer\".",
+     "fix": "Connect it onward so the flow can get back to the Director.",
+     "nodeId": "wr"
+    },
+    {
+     "code": "branch-open",
+     "message": "The branch \"Web\" of \"Director\" never comes back to it.",
+     "fix": "Connect the branch's last step back to \"Director\".",
+     "nodeId": "dir",
+     "handle": "web"
+    }
+   ],
+   "warnings": [
+    {
+     "code": "limit-not-in-loop",
+     "message": "A round limit is set on a connection that is not part of a loop.",
+     "fix": "It has no effect; you can remove it.",
+     "edgeId": "eWebNo"
+    }
+   ]
+  },
+  "branched-branch-escapes": {
+   "ok": false,
+   "errors": [
+    {
+     "code": "branch-escapes",
+     "message": "The branch \"Web\" of \"Director\" reaches \"Mobile lead\" instead of coming back to \"Director\".",
+     "fix": "A branch ends back at the node it started from. Route it to \"Director\".",
+     "nodeId": "dir",
+     "handle": "web"
+    },
+    {
+     "code": "branch-open",
+     "message": "The branch \"Web\" of \"Director\" never comes back to it.",
+     "fix": "Connect the branch's last step back to \"Director\".",
+     "nodeId": "dir",
+     "handle": "web"
+    }
+   ],
+   "warnings": []
+  },
+  "standard-output-unwired": {
+   "ok": false,
+   "errors": [
+    {
+     "code": "output-unwired",
+     "message": "\"Approved?\" has nowhere to go for the answer \"no\".",
+     "fix": "Connect it to the next step.",
+     "nodeId": "dOk",
+     "handle": "no"
+    }
+   ],
+   "warnings": []
+  },
+  "standard-loops": {
+   "ok": false,
+   "errors": [
+    {
+     "code": "loop-no-limit",
+     "message": "The loop through \"Backend dev\", \"Backend reviewer\", \"Approved?\", \"Reviews done\", \"UI reviewer\", \"Which reviewers?\", \"Security dev\", \"Security?\", \"Devs done\", \"Frontend dev\", \"Which workers?\", \"Planner\", \"Needs plan?\", \"Director\" has no round limit.",
+     "fix": "Set a round limit on the connection that goes back round this loop.",
+     "nodeIds": [
+      "be",
+      "ber",
+      "dOk",
+      "jRev",
+      "uir",
+      "dRev",
+      "sec",
+      "dSec",
+      "jDev",
+      "fe",
+      "dWho",
+      "planner",
+      "dPlan",
+      "mgr"
+     ]
+    }
+   ],
+   "warnings": []
+  }
+ }
+}

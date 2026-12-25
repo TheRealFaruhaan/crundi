@@ -1,0 +1,323 @@
+{
+  "about": "POST /api/factories/dry-run, step by step over the Finish onward example (src/factory-dryrun.js): each action, the log lines it added (dryRunWords, the web Dry run's words) and who acts next. The first Approved? no comes without its note and is refused, as a real handoff would be.",
+  "definition": "scripts/fixtures/factory-finish-onward.json",
+  "steps": [
+    {
+      "action": {
+        "type": "start"
+      },
+      "ok": true,
+      "lines": [
+        "Started",
+        "  → Director gets the work"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "work"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "Both",
+          "send": [
+            "web",
+            "design"
+          ]
+        },
+        "by": "manager"
+      },
+      "ok": true,
+      "lines": [
+        "Director handed off",
+        "  → a separate worktree is made for \"Web\"",
+        "  → Web lead gets the work",
+        "  → a separate worktree is made for \"Design\"",
+        "  → Designer gets the work"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web lead",
+          "status": "work",
+          "finishTo": "Web tester"
+        },
+        {
+          "name": "Designer",
+          "status": "work"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "tokens"
+        },
+        "by": "designer"
+      },
+      "ok": true,
+      "lines": [
+        "Designer handed off",
+        "  → the branch's work is merged into its manager's folder",
+        "  → Director is woken: \"Design\" has come back (round 1)"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "work"
+        },
+        {
+          "name": "Web lead",
+          "status": "work",
+          "finishTo": "Web tester"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "read"
+        },
+        "by": "manager"
+      },
+      "ok": true,
+      "lines": [
+        "Director handed off"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web lead",
+          "status": "work",
+          "finishTo": "Web tester"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "Shell first",
+          "send": [
+            "shell"
+          ]
+        },
+        "by": "weblead"
+      },
+      "ok": true,
+      "lines": [
+        "Web lead handed off",
+        "  → a separate worktree is made for \"Shell\"",
+        "  → Shell dev gets the work"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web lead",
+          "status": "idle",
+          "finishTo": "Web tester"
+        },
+        {
+          "name": "Shell dev",
+          "status": "work"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "built"
+        },
+        "by": "shelldev"
+      },
+      "ok": true,
+      "lines": [
+        "Shell dev handed off",
+        "  → Web reviewer gets the work"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web lead",
+          "status": "idle",
+          "finishTo": "Web tester"
+        },
+        {
+          "name": "Web reviewer",
+          "status": "work"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "reviewed"
+        },
+        "by": "webreviewer"
+      },
+      "ok": true,
+      "lines": [
+        "Web reviewer handed off",
+        "  → the branch's work is merged into its manager's folder",
+        "  → Web lead is woken: \"Shell\" has come back (round 1)"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web lead",
+          "status": "work",
+          "finishTo": "Web tester"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "done",
+          "finish": true
+        },
+        "by": "weblead"
+      },
+      "ok": true,
+      "lines": [
+        "Web lead handed off (finish)",
+        "  → Web tester gets the work"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web tester",
+          "status": "work"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "broken",
+          "answers": {
+            "dOk": "no"
+          }
+        },
+        "by": "webtester"
+      },
+      "ok": false,
+      "error": "This route needs a note: \"What to fix\". Put it in notes.eOkNo."
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "broken",
+          "answers": {
+            "dOk": "no"
+          },
+          "notes": {
+            "eOkNo": "The header overlaps"
+          }
+        },
+        "by": "webtester"
+      },
+      "ok": true,
+      "lines": [
+        "Web tester handed off",
+        "  → Web lead gets the work"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web lead",
+          "status": "work",
+          "finishTo": "Web tester"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "handoff",
+        "payload": {
+          "summary": "Fix it",
+          "send": [
+            "shell"
+          ]
+        },
+        "by": "weblead"
+      },
+      "ok": true,
+      "lines": [
+        "Web lead handed off",
+        "  → a separate worktree is made for \"Shell\"",
+        "  → Shell dev gets the work"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web lead",
+          "status": "idle",
+          "finishTo": "Web tester"
+        },
+        {
+          "name": "Shell dev",
+          "status": "work"
+        }
+      ]
+    },
+    {
+      "action": {
+        "type": "escalate",
+        "reason": "Cannot run the browser",
+        "by": "shelldev"
+      },
+      "ok": true,
+      "lines": [
+        "Shell dev escalated",
+        "  → the branch's work is merged into its manager's folder",
+        "  → Web lead is woken: \"Shell\" has come back (round 2)"
+      ],
+      "needs": [
+        {
+          "name": "Director",
+          "status": "idle"
+        },
+        {
+          "name": "Web lead",
+          "status": "work",
+          "finishTo": "Web tester"
+        }
+      ]
+    }
+  ]
+}

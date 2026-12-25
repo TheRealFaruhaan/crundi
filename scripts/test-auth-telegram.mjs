@@ -36,18 +36,20 @@ const check = (label, ok, detail) => {
 
 // ─── Static: the page ───
 const html = readFileSync(join(root, 'src', 'webapp-html.js'), 'utf8');
-const saveFn = html.slice(html.indexOf('async function saveSettings()'), html.indexOf('async function saveSystemPrompts()'));
-check('Configuration has no Telegram fields any more', !/id="set-bot-token"|id="set-username"|id="set-chat-id"/.test(html));
-check('Configuration no longer says Telegram is for login and notifications', !/Used for login and notifications|Only this Telegram user can access Crundi/.test(html));
-check('the Configuration save sends no Telegram keys', saveFn.length > 0 && !/TELEGRAM_BOT_TOKEN|ALLOWED_USERNAME/.test(saveFn));
-check('the Configuration save sends no chat ID (it would blank it)', !/chatId/.test(saveFn));
-check('Sign-in has a Telegram block with a write-only token', /id="auth-telegram-token" type="password"/.test(html) && /telegram-save/.test(html));
-check('Channels > Telegram has the chat ID and the bot state', /id="tg-chat-id"/.test(html) && /telegramChannelExtra/.test(html));
-check('the login page has a Sign in with Telegram button', /id="oauth-btn-telegram"/.test(html) && /Sign in with Telegram/.test(html));
-check('the Telegram button uses the official widget API (Telegram.Login.auth)', /window\.Telegram\.Login\.auth\(\{ bot_id: botId, request_access: 'write' \}/.test(html));
-check('it posts the user to /api/auth as the widget did', /JSON\.stringify\(\{ telegramLogin: user \}\)/.test(html));
-check('no hand-built oauth.telegram.org redirect is left', !/location\.href = 'https:\/\/oauth\.telegram\.org/.test(html));
-check('the embedded widget stays the fallback (no bot id, desktop app, popup failed)', /telegramFallback\(/.test(html) && /!isDesktopApp\(\)/.test(html));
+const signinJs = readFileSync(join(root, 'app', 'vendor', 'crundi-signin.js'), 'utf8');
+const settingsJs = readFileSync(join(root, 'app', 'vendor', 'crundi-settings.js'), 'utf8').replace(/\r\n/g, '\n');
+const envRows = settingsJs.slice(settingsJs.indexOf('var ENV = ['), settingsJs.indexOf('var ENV_TELEGRAM = ['));
+const configPage = settingsJs.slice(settingsJs.indexOf("id: 'config',"), settingsJs.indexOf("id: 'chats',"));
+check('Configuration has no Telegram fields any more', envRows.length > 0 && !/TELEGRAM_BOT_TOKEN|ALLOWED_USERNAME|chatId/.test(envRows));
+check('only a server that does not keep the bot under Sign-in gets them there', /if \(!\(got\[1\] && got\[1\]\.telegramBot\)\) list = ENV_TELEGRAM\.concat\(list\);/.test(configPage));
+check('the Configuration save sends only the fields it shows, so no Telegram keys and no chat ID to blank', /Object\.keys\(fields\)\.forEach\(function \(k\) \{ if \(k === 'chatId'\)/.test(configPage));
+check('Sign-in has a Telegram block with a write-only token', /name: 'botToken', kind: 'secret'/.test(settingsJs));
+check('Channels > Telegram has the chat ID and the bot state', /label: 'Telegram chat'/.test(settingsJs) && /label: 'Telegram bot', value: botWords\(t\)/.test(settingsJs));
+check('the login page has a Sign in with Telegram button', /telegram: \{ label: 'Telegram'/.test(signinJs) && /button\('Sign in with ' \+ P\.label, \{ id: 'oauth-btn-' \+ k/.test(signinJs));
+check('the Telegram button uses the official widget API (Telegram.Login.auth)', /window\.Telegram\.Login\.auth\(\{ bot_id: botId, request_access: 'write' \}/.test(signinJs));
+check('it posts the user to /api/auth as the widget did', /post\(v, '\/api\/auth', \{ telegramLogin: user \}/.test(signinJs));
+check('no hand-built oauth.telegram.org redirect is left', !/location\.href = 'https:\/\/oauth\.telegram\.org/.test(html + signinJs));
+check('the embedded widget stays the fallback (no bot id, desktop app, popup failed)', /if \(m\.telegram && !tgButton\) \{ v\.embed\(\)/.test(signinJs) && /!ctx\.desktop\(\)/.test(signinJs) && /v\.embed\('Telegram sign-in did not finish/.test(signinJs));
 
 // ─── A real, isolated server ───
 const tmp = mkdtempSync(join(tmpdir(), 'crundi-tg-'));

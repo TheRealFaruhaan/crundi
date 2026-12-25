@@ -9,35 +9,46 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.Approvals
+import mv.obitech.crundi.api.model.CollabInfo
 import mv.obitech.crundi.api.model.ServerState
 import mv.obitech.crundi.api.model.Usage
-import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.api.model.Widget
+import mv.obitech.crundi.api.model.WidgetChip
+import mv.obitech.crundi.ui.shell.AccessGlance
+import mv.obitech.crundi.ui.shell.DotState
+import mv.obitech.crundi.ui.panels.chipText
+import mv.obitech.crundi.ui.panels.chipTone
 import mv.obitech.crundi.ui.shell.Connection
+import mv.obitech.crundi.ui.shell.FactoryMark
 import mv.obitech.crundi.ui.shell.Host
 import mv.obitech.crundi.ui.shell.ProjectSummary
+import mv.obitech.crundi.ui.shell.ShellChip
 import mv.obitech.crundi.ui.shell.ShellData
 import mv.obitech.crundi.ui.shell.ShellSource
+import mv.obitech.crundi.ui.shell.TelegramState
 import mv.obitech.crundi.ui.shell.UsageGlance
 
 /**
@@ -47,7 +58,7 @@ import mv.obitech.crundi.ui.shell.UsageGlance
  * (factories waiting, secret requests, settings = -1 for an update). The current project is remembered per server in
  * [prefs] under [key].
  */
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class LiveShellSource(
     private val client: CrundiClient,
     private val serverHost: String,
@@ -60,6 +71,12 @@ class LiveShellSource(
 ) : ShellSource {
     private val chosen = MutableStateFlow(prefs?.getString(key, null))
 
+    /** Who was signed in here last, kept with the project: null when never seen. */
+    private val roleKey = "$key.collab"
+    private fun remembered(): Boolean? = prefs?.takeIf { it.contains(roleKey) }?.getBoolean(roleKey, false)
+
+    override fun signedInCollaborator(): Boolean = client.events.lastState?.let { it.role == "collaborator" } ?: (remembered() == true)
+
     private val base = combine(
         combine(client.events.state, client.events.approvals, client.events.usage, client.status, chosen) { st, ap, us, status, pick -> build(st, ap, us, status, pick) },
         client.events.secretRequests,
@@ -67,16 +84,33 @@ class LiveShellSource(
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     /**
-     * The top bar's Panels count: open panels placed as top-bar chips in the
-     * current project (and global ones), fetched again when the panel list
-     * or a panel's document changes (`widget` events of kind list or doc).
+     * The top bar's widget chips: open panels placed as top-bar chips in the
+     * current project (and global ones), each with its live value. Fetched
+     * again when the widget list or a widget's document changes (`widget` events
+     * of kind list or doc), and a chip's value when its data changes (kind data).
      */
-    private val panels: Flow<Int> = base.map { it.currentProject ?: "" }.distinctUntilChanged().flatMapLatest { p ->
+    private val panels: Flow<List<ShellChip>> = base.map { it.currentProject ?: "" }.distinctUntilChanged().flatMapLatest { p ->
         channelFlow {
-            send(chipCount(p))
-            client.events.changes("widget").collect { e -> if (e.data.str("kind") in setOf("list", "doc")) send(chipCount(p)) }
+            // The chips and what each reads its value from, as the last list said.
+            var specs = chipSpecs(p)
+            var now = chips(p, specs)
+            send(now)
+            client.events.changes("widget").collect { e ->
+                when (e.data.str("kind")) {
+                    "list", "doc" -> { specs = chipSpecs(p); now = chips(p, specs); send(now) }
+                    // One chip's data changed: fetch that chip's value alone (a widget may push often).
+                    "data" -> now.indexOfFirst { it.id == e.id }.takeIf { it >= 0 }?.let { i ->
+                        val src = e.data.str("source")
+                        val spec = specs.firstOrNull { it.id == e.id }?.chip
+                        if (spec == null || spec.source.isEmpty() || (src != null && src != spec.source)) return@let
+                        val raw = chipSource(p, now[i].id, spec) ?: return@let
+                        val next = now[i].copy(value = chipText(raw, spec.path), tone = chipTone(spec.tone, spec.source, raw))
+                        if (next != now[i]) { now = now.toMutableList().also { it[i] = next }; send(now) }
+                    }
+                }
+            }
         }
-    }.onStart { emit(0) }
+    }.distinctUntilChanged().onStart { emit(emptyList()) }
 
     /** A Crundi update is available: the Settings tab's dot. Asked on start and every 30 minutes (owner only; anyone else gets false). */
     private val updateAvailable: Flow<Boolean> = flow {
@@ -91,18 +125,59 @@ class LiveShellSource(
      * stream (re)connects, which coming back to the app does, then followed
      * from its `inbox` events. 0 from a server without an inbox.
      */
-    private val inboxUnread: Flow<Int> = base.map { InboxApi.supported(it.capabilities) }.distinctUntilChanged().flatMapLatest { has ->
-        if (!has) flowOf(0) else channelFlow {
-            launch { client.events.changes(InboxEvent.NAME).collect { e -> InboxEvent.parse(e.data)?.let { send(it.unread) } } }
-            client.events.status.collect { st -> if (st == LiveStatus.Connected) runCatching { client.inbox.unread() }.getOrNull()?.let { send(it) } }
+    private val inboxUnread: Flow<Pair<Int, String?>> = base.map { InboxApi.supported(it.capabilities) }.distinctUntilChanged().flatMapLatest { has ->
+        if (!has) flowOf<Pair<Int, String?>>(0 to null) else channelFlow<Pair<Int, String?>> {
+            // With each event, the newest message's first line: the project name's flash says it (3.1).
+            var latest: String? = null
+            launch { client.events.changes(InboxEvent.NAME).collect { e -> InboxEvent.parse(e.data)?.let { ev -> ev.item?.let { latest = it.headline }; send(ev.unread to latest) } } }
+            client.events.status.collect { st -> if (st == LiveStatus.Connected) runCatching { client.inbox.unread() }.getOrNull()?.let { send(it to latest) } }
         }
-    }.onStart { emit(0) }
+    }.onStart { emit(0 to (null as String?)) }
 
-    override val state: StateFlow<ShellData> = combine(base, panels, updateAvailable, inboxUnread) { d, n, upd, inbox ->
-        d.copy(panels = n, tabBadges = if (upd) d.tabBadges + ("settings" to -1) else d.tabBadges, inboxUnread = inbox)
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), ShellData(serverHost = serverHost, username = username, connection = Connection.Reconnecting))
+    /**
+     * The Telegram bot (Q8): GET /api/status now and every 15 s while the shell is shown, as the web's
+     * updateTgBadge. A poll, not a redraw: the value only changes the screen when the answer changes
+     * (distinctUntilChanged). A collaborator, or a failed call, leaves it unknown (null).
+     */
+    private val telegram: Flow<TelegramState?> = flow<TelegramState?> {
+        while (true) {
+            runCatching { client.system.status() }.getOrNull()?.let { s ->
+                emit(TelegramState(s.telegramConfigured, s.botConnected, s.botUsername))
+            }
+            delay(TELEGRAM_EVERY_MS)
+        }
+    }.distinctUntilChanged().onStart { emit(null) }
 
-    private suspend fun chipCount(project: String): Int = runCatching { client.widgets.list(project).count { it.isChip } }.getOrDefault(0)
+    /** The projects' mode (GET /api/projects/config), asked once: Remove project is offered in multi mode only. */
+    private val multi: Flow<Boolean> = flow { emit(runCatching { client.projects.config().mode != "single" }.getOrDefault(true)) }.onStart { emit(true) }
+
+    override val state: StateFlow<ShellData> = combine(
+        combine(base, panels, updateAvailable, inboxUnread) { d, n, upd, inbox ->
+            d.copy(chips = n, tabBadges = if (upd) d.tabBadges + ("settings" to -1) else d.tabBadges, inboxUnread = inbox.first, inboxLatest = inbox.second)
+        },
+        telegram, multi,
+    ) { d, tg, m -> d.copy(telegram = tg, multiProject = m) }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), ShellData(serverHost = serverHost, username = username, connection = Connection.Reconnecting, collaborator = remembered() == true, roleKnown = remembered() != null))
+
+    /** The open panels of [project] placed as top-bar chips. */
+    private suspend fun chipSpecs(project: String): List<Widget> =
+        runCatching { client.widgets.list(project).filter { it.isChip } }.getOrDefault(emptyList())
+
+    /** One chip's source value, null when it names none or it cannot be read now. */
+    private suspend fun chipSource(project: String, id: String, c: WidgetChip?): kotlinx.serialization.json.JsonElement? =
+        if (c == null || c.source.isEmpty()) null else runCatching { client.widgets.data(project, id, c.source).data[c.source]?.value }.getOrNull()
+
+    /** The chips, each with its value as the chip shows it ("" while it has none) and its dot's tone when it names one. */
+    private suspend fun chips(project: String, specs: List<Widget>): List<ShellChip> = specs.map { w ->
+        val c = w.chip
+        val v = chipSource(project, w.id, c)
+        ShellChip(
+            w.id, w.title, c?.label?.ifEmpty { null } ?: w.title,
+            if (c == null || c.source.isEmpty()) "" else chipText(v, c.path), w.needsGrant,
+            tone = c?.let { chipTone(it.tone, it.source, v) },
+            live = w.chipLive && !w.needsGrant,
+            native = w.isNative && w.chipLive && !w.needsGrant,
+        )
+    }
 
     override fun selectProject(alias: String) {
         chosen.value = alias
@@ -115,30 +190,50 @@ class LiveShellSource(
         val projects = st?.projects.orEmpty().map { p ->
             val svcs = st?.servicesOf(p.alias).orEmpty()
             val runs = st?.factoryRuns.orEmpty().filter { it.project.equals(p.alias, true) }
+            val mine = st?.terminals.orEmpty().filter { it.project.equals(p.alias, true) }
             ProjectSummary(
                 p.alias, p.label, p.path, dotOf(st?.projectState(p.alias)), p.icon.ifEmpty { null },
                 liveService = svcs.any { it.running }, hasService = svcs.isNotEmpty(),
+                servicesRunning = svcs.count { it.running }, servicesTotal = svcs.size,
+                iconSource = p.iconSource, iconFoundAt = p.iconFoundAt, registered = p.registered,
+                parkedOnly = mine.isNotEmpty() && mine.all { it.isParked } && svcs.none { it.running },
                 scheduled = st?.scheduled.orEmpty().any { it.equals(p.alias, true) },
                 factory = when {
-                    runs.any { needsYou(it.status, it.waitingOn) } -> mv.obitech.crundi.ui.shell.FactoryMark.Needs
-                    runs.isNotEmpty() -> mv.obitech.crundi.ui.shell.FactoryMark.Running
+                    runs.any { needsYou(it.status, it.waitingOn) } -> FactoryMark.Needs
+                    runs.isNotEmpty() -> FactoryMark.Running
                     else -> null
                 },
             )
         }
         val server = runCatching(about).getOrDefault("" to emptySet())
         val waiting = st?.factoryRuns.orEmpty().count { needsYou(it.status, it.waitingOn) }
+        // Until the live state says who is signed in, the one who was last (so an owner sees what they always have, and
+        // a collaborator is not shown, for a moment, what then goes); never seen, the shell offers only what both have.
+        val collab = if (st != null) st.role == "collaborator" else remembered()
+        if (st != null && remembered() != collab) prefs?.edit()?.putBoolean(roleKey, collab == true)?.apply()
         val current = pick?.takeIf { a -> projects.isEmpty() || projects.any { it.alias == a } } ?: projects.firstOrNull()?.alias
         return ShellData(
             serverHost = serverHost, username = username, connection = connectionOf(status),
-            projects = projects, currentProject = current, approvals = ap.count, usage = glance(us),
+            projects = projects, currentProject = current, approvals = ap.count, usage = glanceOnce(us),
             tabBadges = if (waiting > 0) mapOf("factories" to waiting) else emptyMap(),
-            working = st?.terminals.orEmpty().any { !it.isParked && it.state == mv.obitech.crundi.api.model.AgentState.Working },
-            serverVersion = server.first, capabilities = server.second,
+            serverVersion = server.first, capabilities = server.second, collaborator = collab == true, roleKnown = collab != null, access = st?.collab?.takeIf { st.role == "collaborator" }?.let(::accessOf),
         )
     }
 
+    /**
+     * The usage glance, with the instant this sample arrived. The state is built again on every push, but
+     * the meters' pace is worked out at the sample's arrival, so an unrelated push never moves the tick (rule 2).
+     */
+    private var lastUsage: Usage? = null
+    private var lastUsageAt = 0L
+    private fun glanceOnce(u: Usage?): UsageGlance? {
+        if (u !== lastUsage) { lastUsage = u; lastUsageAt = System.currentTimeMillis() }
+        return glance(u, lastUsageAt)
+    }
+
     companion object {
+        private const val TELEGRAM_EVERY_MS = 15_000L
+
         /** A factory run waiting on the person (the Factories tab's badge, the sidebar's yellow mark). */
         fun needsYou(status: String, waitingOn: String) = status == "waiting" || status == "finishing" || waitingOn == "ask" || waitingOn == "manager"
 
@@ -161,6 +256,12 @@ class LiveShellSource(
         private const val WEEK_MS = 7 * 24 * 3600_000L
         private const val FIVE_H_MS = 5 * 3600_000L
 
+        /** A collaborator's access as the web reads it: the invitation that ends soonest counts. */
+        fun accessOf(c: CollabInfo): AccessGlance {
+            val first = c.invitations.minByOrNull { it.expiresAt ?: 0 }
+            return AccessGlance(first?.expiresAt?.takeIf { it > 0 } ?: c.expiresAt, first?.createdAt ?: 0, c.usage?.used ?: 0, c.usage?.limit ?: 0)
+        }
+
         /** The top bar's two rows: how much is used, and how much of each window has gone by. */
         fun glance(u: Usage?, now: Long = System.currentTimeMillis()): UsageGlance? {
             if (u == null || (u.week == null && u.fiveHour == null)) return null
@@ -169,7 +270,10 @@ class LiveShellSource(
                 weekUsed = (u.week?.utilization ?: 0) / 100f, weekElapsed = elapsed(u.week?.resetsAtMs ?: 0, WEEK_MS),
                 fiveHourUsed = (u.fiveHour?.utilization ?: 0) / 100f, fiveHourElapsed = elapsed(u.fiveHour?.resetsAtMs ?: 0, FIVE_H_MS),
                 weekResetsAt = u.week?.resetsAtMs ?: 0, fiveHourResetsAt = u.fiveHour?.resetsAtMs ?: 0,
-                fetchedAt = runCatching { java.time.Instant.parse(u.fetchedAt).toEpochMilli() }.getOrDefault(0L),
+                fetchedAt = runCatching { Instant.parse(u.fetchedAt).toEpochMilli() }.getOrDefault(0L),
+                arrivedAt = now,
+                stale = !u.ok, error = u.error,
+                hasWeek = u.week != null, hasFiveHour = u.fiveHour != null,
             )
         }
     }

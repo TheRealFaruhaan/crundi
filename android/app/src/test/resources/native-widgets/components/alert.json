@@ -1,0 +1,26 @@
+{
+  "$comment": "A sample of \"alert\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "alert",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Alert",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "actions": {"retry":{"kind":"command","run":"npm run build"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "alert",
+          "tone": "bad",
+          "text": "The build failed: {{error.demo}}",
+          "action": {"kind":"run","name":"retry"},
+          "actionLabel": "Retry"
+        },
+        {"type":"alert","tone":"warn","text":"Disk is 91% full"},
+        {"type":"alert","tone":"info","text":"Data refreshes every 2 s"}
+      ]
+    }
+  },
+  "data": {}
+}

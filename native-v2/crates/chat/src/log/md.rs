@@ -34,7 +34,7 @@ impl Memo {
     }
 }
 
-fn base(c: Hsla) -> Look { Look { color: c, mono: false, bold: false, link: Some(T::accent_hover()) } }
+fn base(c: Hsla) -> Look { Look { color: c, mono: false, bold: false, head: false, link: Some(T::accent()) } }
 
 fn styled(inl: &webmd::Inline, look: Look) -> StyledText { StyledText::new(inl.text.clone()).with_runs(runs(inl, look, None)) }
 
@@ -42,8 +42,8 @@ fn styled(inl: &webmd::Inline, look: Look) -> StyledText { StyledText::new(inl.t
 /// last one's bottom margin dropped), at text scale `fs` in colour `color`.
 pub fn draw(blocks: &[Block], fs: f32, color: Hsla) -> Vec<AnyElement> {
     let n = blocks.len();
-    let body = T::TEXT_13 * fs;
-    let lh = relative(T::LH_CHAT);
+    let body = T::TX * fs;
+    let lh = relative(T::LH);
     blocks.iter().enumerate().map(|(i, b)| {
         let (top, _) = margins(&b.kind, fs);
         let above = if i == 0 { 0. } else { margins(&blocks[i - 1].kind, fs).1.max(top) };
@@ -51,23 +51,23 @@ pub fn draw(blocks: &[Block], fs: f32, color: Hsla) -> Vec<AnyElement> {
         let el = match &b.kind {
             Kind::Para => div().text_size(body).line_height(lh).child(p0(base(color))),
             Kind::Heading(lv) => div().text_size(heading_size(*lv, fs)).line_height(lh).child(p0(Look { bold: true, ..base(color) })),
-            Kind::Quote => div().text_size(body).line_height(lh).child(div().pl(T::SP_10).border_l_2().border_color(T::border()).child(p0(base(T::text_secondary())))),
+            Kind::Quote => div().text_size(body).line_height(lh).child(div().pl(T::S_3).border_l_1().border_color(T::line_2()).child(p0(base(T::t2())))),
             Kind::Item { ordered, n, .. } => div().flex().text_size(body).line_height(lh)
                 .child(div().flex_none().w(T::MD_LIST_INDENT).flex().justify_end().pr(T::MD_MARKER_GAP * fs).text_color(color)
                     .child(if *ordered { SharedString::from(format!("{n}.")) } else { SharedString::from("\u{2022}") }))
                 .child(div().flex_1().min_w_0().child(p0(base(color)))),
-            Kind::Code => div().child(div().id(SharedString::from(format!("mdc-{i}-{}", b.parts.first().map_or(0, |p| p.text.len())))).w_full().flex().rounded(T::R_CONTROL).bg(T::bg_secondary()).border_1().border_color(T::border_subtle())
-                .px(T::MD_CODE_PX).py(T::MD_CODE_PY).overflow_x_scroll()
-                .child(div().flex_none().text_size(T::TEXT_12 * fs).line_height(relative(T::LH_CODE)).whitespace_nowrap().child(p0(Look { mono: true, ..base(color) })))),
-            Kind::Rule => div().child(div().w_full().h(px(2.)).border_t_1().border_color(T::md_rule_dark()).bg(T::md_rule())),
+            Kind::Code => div().child(div().id(SharedString::from(format!("mdc-{i}-{}", b.parts.first().map_or(0, |p| p.text.len())))).w_full().flex().rounded(T::R_CTL).bg(T::bg0())
+                .px(T::S_3).py(T::S_2).overflow_x_scroll()
+                .child(div().flex_none().text_size(T::TX_META * fs).line_height(relative(T::LH)).whitespace_nowrap().child(p0(Look { mono: true, ..base(color) })))),
+            Kind::Rule => div().child(div().w_full().h(px(1.)).bg(T::line())),
             Kind::Table { cols, rows } => {
-                let mut t = div().w_full().flex().flex_col().rounded(T::R_CHIP).border_1().border_color(T::border()).overflow_hidden().text_size(body).line_height(lh);
+                let mut t = div().w_full().flex().flex_col().border_1().border_color(T::line()).overflow_hidden().text_size(T::TX_DESC * fs).line_height(lh);
                 for y in 0..*rows {
-                    let mut line = div().w_full().flex().when(y > 0, |d| d.border_t_1().border_color(T::border())).when(y == 0, |d| d.bg(T::bg_secondary()));
+                    let mut line = div().w_full().flex().when(y > 0, |d| d.border_t_1().border_color(T::line()));
                     for x in 0..*cols {
                         let k = y * cols + x;
-                        let cell = b.parts.get(k).map(|i| styled(i, Look { bold: y == 0, ..base(color) }).into_any_element()).unwrap_or_else(|| div().into_any_element());
-                        line = line.child(div().flex_1().min_w_0().px(T::SP_8).py(T::SP_4).when(x > 0, |d| d.border_l_1().border_color(T::border())).child(cell));
+                        let cell = b.parts.get(k).map(|i| styled(i, Look { head: y == 0, ..base(color) }).into_any_element()).unwrap_or_else(|| div().into_any_element());
+                        line = line.child(div().flex_1().min_w_0().px(T::S_2).py(T::S_1).when(x > 0, |d| d.border_l_1().border_color(T::line())).child(cell));
                     }
                     t = t.child(line);
                 }

@@ -5,25 +5,22 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 
 /**
  * Just enough of ANSI for logs and a container shell: SGR colours (30-37,
- * 90-97, bold, dim, reset) become spans with the desktop's palette, and every
+ * 90-97, bold, dim, reset) become spans in the design system's colours, and every
  * other escape (cursor moves, titles) is dropped.
  */
 object Ansi {
-    // The desktop's dk-log palette for 30..37 (and 90..97).
-    private val palette = listOf(
-        Color(0xFF5A5A78), Color(0xFFF87171), Color(0xFF34D399), Color(0xFFFBBF24),
-        Color(0xFF818CF8), Color(0xFFC084FC), Color(0xFF22D3EE), Color(0xFFE8E8F0),
-    )
+    // The web's dk-a-30 to 37 (and 90 to 97): the design system's colours, blue, magenta and cyan all the accent.
+    private val palette = listOf(DsColors.T3, DsColors.Bad, DsColors.Ok, DsColors.Warn, DsColors.Accent, DsColors.Accent, DsColors.Accent, DsColors.T1)
     private val esc = Regex("\u001B(\\[[0-9;?]*[ -/]*[@-~]|\\][^\u0007\u001B]*(\u0007|\u001B\\\\)|[()][0-9A-Za-z]|[@-Z\\\\-_])")
 
     fun strip(s: String): String = esc.replace(s, "")
 
-    /** [base] is the line's own colour (stderr is light red). */
-    fun render(s: String, base: Color = CrundiColors.TextSecondary): AnnotatedString = buildAnnotatedString {
+    /** [base] is the line's own colour (stderr is --bad). */
+    fun render(s: String, base: Color = DsColors.T1): AnnotatedString = buildAnnotatedString {
         var color: Color? = null
         var bold = false
         var dim = false

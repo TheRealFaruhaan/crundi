@@ -1,19 +1,10 @@
 package mv.obitech.crundi.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.model.Container
 import mv.obitech.crundi.api.model.ContainerDetail
 import mv.obitech.crundi.api.model.DockerDisk
 import mv.obitech.crundi.api.model.DockerEngine
 import mv.obitech.crundi.api.model.DockerForward
-import mv.obitech.crundi.api.model.DockerForwardContainer
 import mv.obitech.crundi.api.model.DockerImage
 import mv.obitech.crundi.api.model.DockerJob
 import mv.obitech.crundi.api.model.DockerNetwork
@@ -22,68 +13,33 @@ import mv.obitech.crundi.api.model.DockerStats
 import mv.obitech.crundi.api.model.DockerStatus
 import mv.obitech.crundi.api.model.DockerVolume
 import mv.obitech.crundi.api.model.Forwards
-import mv.obitech.crundi.api.model.LoginSession
-import mv.obitech.crundi.api.model.MaintenanceTask
-import mv.obitech.crundi.api.model.NotifyChannel
-import mv.obitech.crundi.api.model.Secrets
-import mv.obitech.crundi.api.model.ServerLog
-import mv.obitech.crundi.api.model.ServerSettings
 import mv.obitech.crundi.api.model.Service
 import mv.obitech.crundi.api.model.ServiceStats
 import mv.obitech.crundi.api.model.Stats
-import mv.obitech.crundi.api.model.UpdateStatus
 import mv.obitech.crundi.api.model.Usage
-import mv.obitech.crundi.api.model.UsagePoint
-import mv.obitech.crundi.api.model.ClaudeUpdate
-import mv.obitech.crundi.ui.components.DialogCard
+import mv.obitech.crundi.ui.operations.ADD_FORWARD_WORDS
 import mv.obitech.crundi.ui.operations.AddForwardForm
-import mv.obitech.crundi.ui.operations.AddSecretForm
-import mv.obitech.crundi.ui.operations.ConfigScreen
-import mv.obitech.crundi.ui.operations.ConfigState
 import mv.obitech.crundi.ui.operations.ContainerScreen
 import mv.obitech.crundi.ui.operations.ContainerState
 import mv.obitech.crundi.ui.operations.ContainerTab
 import mv.obitech.crundi.ui.operations.DockerScreen
 import mv.obitech.crundi.ui.operations.DockerState
 import mv.obitech.crundi.ui.operations.DockerView
-import mv.obitech.crundi.ui.operations.ForwardsScreen
-import mv.obitech.crundi.ui.operations.ForwardsState
-import mv.obitech.crundi.ui.operations.GeneralScreen
-import mv.obitech.crundi.ui.operations.GeneralState
-import mv.obitech.crundi.ui.operations.JobCard
+import mv.obitech.crundi.ui.operations.ForwardForm
+import mv.obitech.crundi.ui.operations.InfoJump
+import mv.obitech.crundi.ui.operations.InfoScreen
 import mv.obitech.crundi.ui.operations.JobView
 import mv.obitech.crundi.ui.operations.Load
 import mv.obitech.crundi.ui.operations.LogLine
-import mv.obitech.crundi.ui.operations.LogsScreen
-import mv.obitech.crundi.ui.operations.LogsState
-import mv.obitech.crundi.ui.operations.MachineScreen
-import mv.obitech.crundi.ui.operations.MachineState
-import mv.obitech.crundi.ui.operations.NotificationsScreen
-import mv.obitech.crundi.ui.operations.NotificationsState
-import mv.obitech.crundi.ui.operations.PinAsk
-import mv.obitech.crundi.ui.operations.PinCard
-import mv.obitech.crundi.ui.operations.PromptScreen
-import mv.obitech.crundi.ui.operations.PromptState
 import mv.obitech.crundi.ui.operations.RegisterServiceForm
-import mv.obitech.crundi.ui.operations.SecretsScreen
-import mv.obitech.crundi.ui.operations.SecretsState
-import mv.obitech.crundi.ui.operations.ServerPageScreen
-import mv.obitech.crundi.ui.operations.ServerPageState
 import mv.obitech.crundi.ui.operations.ServicesScreen
 import mv.obitech.crundi.ui.operations.ServicesState
-import mv.obitech.crundi.ui.operations.SessionsScreen
-import mv.obitech.crundi.ui.operations.SessionsState
-import mv.obitech.crundi.ui.operations.SettingsHome
-import mv.obitech.crundi.ui.operations.SettingsScreen
 import mv.obitech.crundi.ui.operations.ShellView
 import mv.obitech.crundi.ui.operations.StatSample
-import mv.obitech.crundi.ui.operations.UsageScreen
-import mv.obitech.crundi.ui.operations.UsageState
-import mv.obitech.crundi.ui.theme.CrundiColors
 import org.junit.Test
 
 /**
- * Operations: Services, Forwards, Docker, Secrets, Usage, Settings. Every
+ * Operations: Services, Forwards, Docker, Usage, Settings. Every
  * screen at phone size with the fixtures' data (src/test/resources/api).
  * The clock is fixed so "ago" and "resets in" read the same every run.
  */
@@ -103,12 +59,6 @@ class OperationsScreens : ScreenshotTest() {
         status = "stopped", tunnelPort = 0,
     )
 
-    /** A dialog drawn in place (Dialog windows are not part of a screenshot). */
-    @Composable
-    private fun InDialog(content: @Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(CrundiColors.Scrim).padding(16.dp), contentAlignment = Alignment.Center) { content() }
-    }
-
     // ─── Services ───
 
     @Test fun servicesList() = shoot("services-list") {
@@ -125,34 +75,29 @@ class OperationsScreens : ScreenshotTest() {
     }
 
     @Test fun servicesRegister() = shoot("services-register") {
-        InDialog { DialogCard("Register a service", dismiss = null) { RegisterServiceForm("crundi", {}, {}) } }
+        InfoPanel("Register a service") { RegisterServiceForm("crundi", {}, {}) }
     }
 
     @Test fun servicesError() = shoot("services-error") {
         ServicesScreen(ServicesState(Load.Failed("The server could not be reached. Check the connection and try again.")))
     }
 
-    // ─── Forwards ───
+    // ─── Forwards: a section of Info now (spec 7c 3.12), opened there from the old links ───
 
-    private val behind = mapOf(
-        "docs" to DockerForward("docs", 4811, "subdomain", false, "https://docs.dev.faruhaan.com", "crundi", null, listening = true),
-        "ledger-api" to DockerForward("ledger-api", 4815, "path", true, "", "ledger", DockerForwardContainer("8f7e", "ledger-api-1", "running", true, "healthy", "ledger"), true),
-        "old-demo" to DockerForward("old-demo", 4900, "path", false, "", "", null, false),
-    )
+    private fun info(list: List<mv.obitech.crundi.api.model.Forward>, behind: Map<String, DockerForward>) =
+        InfoFixture.info().copy(forwards = Load.Ready(list), behind = behind)
 
     @Test fun forwardsList() = shoot("forwards-list") {
-        val list = forwards.forwards + mv.obitech.crundi.api.model.Forward("old-demo", 4900, "path", description = "Demo for the client", url = "https://dev.faruhaan.com/tunnel/old-demo/")
-        ForwardsScreen(ForwardsState(Load.Ready(list), behind, forwards.domain, true, FakeServices.projects.map { it.alias }))
+        InfoScreen(info(InfoFixture.forwards, InfoFixture.behind), jump = InfoJump.Forwards)
     }
 
-    @Test fun forwardsPlain() = shoot("forwards-plain") {
-        ForwardsScreen(ForwardsState(Load.Ready(forwards.forwards), emptyMap(), forwards.domain, true))
-    }
+    /** Without Docker's word on what is behind them: one plain list. */
+    @Test fun forwardsPlain() = shoot("forwards-plain") { InfoScreen(info(forwards.forwards, emptyMap()), jump = InfoJump.Forwards) }
 
-    @Test fun forwardsEmpty() = shoot("forwards-empty") { ForwardsScreen(ForwardsState(Load.Ready(emptyList()), domain = "dev.faruhaan.com")) }
+    @Test fun forwardsEmpty() = shoot("forwards-empty") { InfoScreen(info(emptyList(), emptyMap()), jump = InfoJump.Forwards) }
 
     @Test fun forwardsAdd() = shoot("forwards-add") {
-        InDialog { DialogCard("Add forward", dismiss = null) { AddForwardForm("dev.faruhaan.com", true, {}, { _, _ -> }, initialPort = 5173, initialName = "vite") } }
+        InfoPanel("Add a forward to port 5173", ADD_FORWARD_WORDS) { AddForwardForm(ForwardForm("dev.faruhaan.com", true, port = 5173, name = "vite"), {}, { _, _ -> }) }
     }
 
     // ─── Docker ───
@@ -189,9 +134,7 @@ class OperationsScreens : ScreenshotTest() {
     }
 
     @Test fun dockerJob() = shoot("docker-job") {
-        InDialog {
-            JobCard(JobView("j1", "ledger: compose pull", DockerJob("ledger: compose pull", " db Pulling \n api Pulling \n db Pulled \n api Pulled \n", 4, done = false)), {})
-        }
+        DockerScreen(docker(DockerView.Stacks).copy(job = JobView("j1", "ledger: compose pull", DockerJob("ledger: compose pull", " db Pulling \n api Pulling \n db Pulled \n api Pulled \n", 4, done = false))))
     }
 
     private val detail: ContainerDetail = FakeApi.model("docker-detail")
@@ -228,88 +171,4 @@ class OperationsScreens : ScreenshotTest() {
     @Test fun dockerContainerStats() = shoot("docker-container-stats") { ContainerScreen(container(ContainerTab.Stats)) }
     @Test fun dockerContainerShell() = shoot("docker-container-shell") { ContainerScreen(container(ContainerTab.Shell)) }
     @Test fun dockerContainerInspect() = shoot("docker-container-inspect") { ContainerScreen(container(ContainerTab.Inspect)) }
-
-    // ─── Secrets ───
-
-    private val secrets: Secrets = FakeApi.model("secrets")
-
-    @Test fun secretsList() = shoot("secrets-list") {
-        SecretsScreen(SecretsState(Load.Ready(secrets.secrets + mv.obitech.crundi.api.model.Secret("2b3c", "CLOUDFLARE_API_TOKEN", "DNS edits for faruhaan.com", "2026-06-01T12:00:00Z")),
-            secrets.requests + mv.obitech.crundi.api.model.SecretRequest("8d9e", "1a2b3c4d5e6f7081", "OPENAI_KEY", "dhivo-socials", "Generate captions for the October posts"),
-            revealed = mapOf("1a2b3c4d5e6f7081" to "sk-proj-7Hq2kT9vLm3XwPz")))
-    }
-
-    @Test fun secretsEmpty() = shoot("secrets-empty") { SecretsScreen(SecretsState(Load.Ready(emptyList()))) }
-
-    @Test fun secretsPin() = shoot("secrets-pin") {
-        InDialog { PinCard(PinAsk("Approve access", "Enter the PIN for \"GITHUB_TOKEN\" to release it to Claude.", "Approve") {}, "1234", {}, null, false, {}, {}) }
-    }
-
-    @Test fun secretsPinWrong() = shoot("secrets-pin-wrong") {
-        InDialog { PinCard(PinAsk("Reveal secret", "Enter the PIN for \"OPENAI_KEY\".", "Reveal") {}, "", {}, "Incorrect PIN", false, {}, {}) }
-    }
-
-    @Test fun secretsAdd() = shoot("secrets-add") { InDialog { DialogCard("Add a secret", dismiss = null) { AddSecretForm({}, { _, _, _, _ -> }) } } }
-
-    // ─── Usage ───
-
-    private val usage: Usage = FakeApi.model("usage")
-    private val history: List<UsagePoint> = run {
-        // A week of samples every 2 hours, climbing through the window, the 5-hour one resetting.
-        val weekReset = "2026-10-24T08:00:00.000Z"
-        val start = now - 4 * 24 * 3_600_000L
-        (0..48).map { i ->
-            val at = start + i * 7_200_000L
-            val fiveStart = at - at % 18_000_000L
-            UsagePoint(at, five = ((at - fiveStart) / 180_000L).toInt().coerceAtMost(95), week = 4 + i * 42 / 48, fiveReset = java.time.Instant.ofEpochMilli(fiveStart + 18_000_000L).toString(), weekReset = weekReset)
-        }
-    }
-
-    @Test fun usageWeek() = shoot("usage-week") { UsageScreen(UsageState(Load.Ready(usage), Load.Ready(history), now = now)) }
-    @Test fun usageBoth() = shoot("usage-both") { UsageScreen(UsageState(Load.Ready(usage.copy(fiveHour = usage.fiveHour?.copy(utilization = 88))), Load.Ready(history), showFive = true, now = now)) }
-    @Test fun usageCollaborator() = shoot("usage-collaborator") { UsageScreen(UsageState(Load.Ready(null), Load.Ready(emptyList()), now = now)) }
-
-    // ─── Settings ───
-
-    private val settings: ServerSettings = FakeApi.model("settings")
-
-    @Test fun settingsHome() = shoot("settings-home") { SettingsScreen(SettingsHome(FakeApi.model<UpdateStatus>("update"), "dev.faruhaan.com", "1.1.0-dev.1")) }
-
-    @Test fun settingsServer() = shoot("settings-server") {
-        ServerPageScreen(ServerPageState(Load.Ready(FakeApi.model<UpdateStatus>("update")), Load.Ready(ClaudeUpdate("2.1.40", "2.1.45", "2.1.42", available = true, beyondTested = true, canUpdate = true, needsSudo = true))))
-    }
-
-    @Test fun settingsNotifications() = shoot("settings-notifications") {
-        NotificationsScreen(NotificationsState(Load.Ready(FakeApi.model<List<NotifyChannel>>("notify-channels", "channels")), Load.Ready(settings.notifyPrefs)))
-    }
-
-    @Test fun settingsPrompt() = shoot("settings-prompt") {
-        PromptScreen(PromptState(Load.Ready(settings), "crundi", "This repo deploys on merge to main. Work on dev; never push to main."))
-    }
-
-    @Test fun settingsGeneral() = shoot("settings-general") { GeneralScreen(GeneralState(Load.Ready(settings))) }
-
-    @Test fun settingsConfig() = shoot("settings-config") { ConfigScreen(ConfigState(Load.Ready(settings), restartRequired = true)) }
-
-    @Test fun settingsMachine() = shoot("settings-machine") {
-        val s = stats.copy(system = stats.system!!.copy(history = mv.obitech.crundi.api.model.StatsHistory(cpu = listOf(9.0, 10.2, 14.1, 12.0, 30.5, 22.0, 12.4, 11.0, 13.2, 12.4))))
-        MachineScreen(MachineState(Load.Ready(s), Load.Ready(listOf(
-            MaintenanceTask("npm-cache", "npm cache", "Downloaded packages npm keeps for later installs", bytes = 1_288_490_188),
-            MaintenanceTask("journal", "System journal", "Old systemd logs beyond the last two weeks", elevated = true, bytes = 402_653_184),
-            MaintenanceTask("docker-stopped", "Stopped containers", "Containers that have exited", danger = true, bytes = 800_000),
-        ))))
-    }
-
-    @Test fun settingsLogs() = shoot("settings-logs") {
-        LogsScreen(LogsState(Load.Ready(FakeApi.model<List<ServerLog>>("server-logs", "logs") + listOf(
-            ServerLog(1792322005000, "info", "[claude] Chat a1b2c3d4 started in crundi"),
-            ServerLog(1792322011000, "info", "[services] crundi:docs running (pid 48121)"),
-            ServerLog(1792322030000, "error", "[forwards] old-demo: nothing answers on 4900"),
-            ServerLog(1792322042000, "info", "[push] Sent to Pixel 7"),
-        ))))
-    }
-
-    @Test fun settingsSessions() = shoot("settings-sessions") {
-        SessionsScreen(SessionsState(Load.Ready(FakeApi.model<List<LoginSession>>("sessions", "sessions")), now = now))
-    }
 }

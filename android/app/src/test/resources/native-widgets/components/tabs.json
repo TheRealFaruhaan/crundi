@@ -1,0 +1,47 @@
+{
+  "$comment": "A sample of \"tabs\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "tabs",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Tabs",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "state": {"tab":0},
+    "view": {
+      "type": "tabs",
+      "selected": "state.tab",
+      "items": [
+        {
+          "label": "CPU",
+          "icon": "cpu",
+          "view": [
+            {
+              "type": "chart",
+              "kind": "line",
+              "items": "demo.days",
+              "x": "day",
+              "xType": "time",
+              "series": [{"name":"CPU","y":"cpu"}],
+              "format": "pct"
+            }
+          ]
+        },
+        {"label":"Memory","icon":"layers","count":2,"view":[{"type":"text","text":"Memory tab"}]},
+        {"label":"Disk","icon":"hard-drive","view":[{"type":"text","text":"Disk tab"}]}
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "days": [
+        {"day":"2026-12-13","cpu":12},
+        {"day":"2026-12-14","cpu":18},
+        {"day":"2026-12-15","cpu":15},
+        {"day":"2026-12-16","cpu":22},
+        {"day":"2026-12-17","cpu":30},
+        {"day":"2026-12-18","cpu":26},
+        {"day":"2026-12-19","cpu":34}
+      ]
+    }
+  }
+}

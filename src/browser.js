@@ -404,7 +404,10 @@ if (typeof process.on === 'function') {
 
 function resetIdleTimer(key) {
   const inst = instFor(key);
-  if (!inst) return;
+  // Drawer tabs are the person's, never idle-closed (see the drawer section
+  // below). instFor gives them a throwaway record each call, so a timer here
+  // could never be cleared and closed the tab 10 minutes after any tool call.
+  if (!inst || inst.drawer) return;
   inst.lastActivityAt = Date.now();
   if (inst.idleTimer) clearTimeout(inst.idleTimer);
   inst.idleTimer = setTimeout(() => {
@@ -428,7 +431,8 @@ function clampDimensions(width, height) {
 
 // ─── Public API ───
 
-export async function openBrowser({ alias, name, url, width, height, on, network, show, device }) {
+/** [by]: the collaborator it is opened for (by them or their Claude), so that nobody else's is theirs; '' for the owner. */
+export async function openBrowser({ alias, name, url, width, height, on, network, show, device, by = '' }) {
   const onLc = String(on || '').toLowerCase();
   if (onLc === 'drawer') return openDrawerTab({ alias, url, network, show, device });
   if (onLc.startsWith('drawer:')) return openDrawerTab({ alias, url, network, show, device: String(on).trim().slice(7) });
@@ -436,6 +440,8 @@ export async function openBrowser({ alias, name, url, width, height, on, network
   const chosen = chooseBackend(on);
   if (chosen.error) return { ok: false, error: chosen.error };
 
+  // A name somebody else has is not said to a collaborator, who does not see it: theirs gets the next free one.
+  if (by) for (let n = 2, base = name || 'default'; browsers.has(makeKey(alias, name || 'default')) && browsers.get(makeKey(alias, name || 'default')).by !== by; n++) name = `${base}-${n}`;
   const key = makeKey(alias, name || 'default');
   const dims = clampDimensions(width, height);
 
@@ -451,33 +457,45 @@ export async function openBrowser({ alias, name, url, width, height, on, network
     return { ok: false, error: `Max ${MAX_TOTAL} total browsers reached. Close one first.` };
   }
 
+  // The name is taken before the page is asked for: two opened under one name at the same moment would else both be
+  // told ok, with one page behind the name and the other's owner written on it.
+  const inst = {
+    key,
+    alias,
+    name: name || 'default',
+    by,
+    url,
+    width: dims.width,
+    height: dims.height,
+    consoleLogs: [],
+    status: 'opening',
+    createdAt: Date.now(),
+    lastActivityAt: Date.now(),
+    idleTimer: null,
+    opened: null,   // while it opens: settles when it has, or has not
+  };
+  browsers.set(key, inst);
   keyBackend.set(key, chosen.backend);
+  const mine = () => browsers.get(key) === inst;
+  let done;
+  inst.opened = new Promise((r) => { done = r; });
   try {
     const result = await sendIpc('browserOpen', {
       key, url, width: dims.width, height: dims.height,
     });
-    if (!result.ok) { keyBackend.delete(key); return { ok: false, error: result.error }; }
-
-    // Track locally
-    browsers.set(key, {
-      key,
-      alias,
-      name: name || 'default',
-      url,
-      width: dims.width,
-      height: dims.height,
-      consoleLogs: [],
-      status: 'ready',
-      createdAt: Date.now(),
-      lastActivityAt: Date.now(),
-      idleTimer: null,
-    });
+    if (!result.ok) throw new Error(result.error);
+    if (!mine()) return { ok: false, error: 'It was closed while it was opening.' };
+    inst.status = 'ready';
+    inst.lastActivityAt = Date.now();
     resetIdleTimer(key);
     emitBrowserUpdate();
     return { ok: true, key, on: placeOf(chosen.backend), ...hostField(chosen.backend) };
   } catch (err) {
-    keyBackend.delete(key);
+    if (mine()) { browsers.delete(key); keyBackend.delete(key); }
     return { ok: false, error: err.message };
+  } finally {
+    inst.opened = null;
+    done();
   }
 }
 
@@ -487,6 +505,11 @@ export async function closeBrowser(key) {
   const inst = instFor(key);
   if (!inst) return { ok: false, error: `No browser found with key '${key}'.` };
 
+  // One still opening is closed once it has opened: before that there is no page to close, and it would stay.
+  if (inst.opened) {
+    await inst.opened;
+    if (browsers.get(key) !== inst) return { ok: true };
+  }
   try {
     await sendIpc('browserClose', { key });
   } catch { /* ignore — window may already be gone */ }
@@ -504,6 +527,17 @@ function placeOf(backend) {
   if (backend === 'headless') return 'server';
   return hasParentIpc() ? 'server' : 'desktop';   // all-in-one: one machine
 }
+
+/** Was this page opened for this collaborator (by them or their Claude)? */
+export function openedBy(key, by) { return !!by && browsers.get(key)?.by === by; }
+
+/** The collaborators' pages whose access has ended are closed: [may](by, alias) says who still has theirs. */
+export function closeLapsed(may) {
+  return Promise.all([...browsers.values()].filter((b) => b.by && !may(b.by, b.alias)).map((b) => closeBrowser(b.key)));
+}
+
+/** Does this page run on the server itself (not on a PC the owner connected)? A collaborator's must: see webapp.js. */
+export function isOnServer(key) { return keyBackend.has(key) && placeOf(keyBackend.get(key)) === 'server'; }
 
 export async function navigateBrowser(key, url) {
   if (!browserBackendReady()) return { ok: false, error: backendUnavailableReason() };
@@ -849,7 +883,7 @@ export async function browserNetwork(key, action, { start, end, countOnly } = {}
 }
 
 export function listBrowsers(alias) {
-  const all = [...browsers.values()];
+  const all = [...browsers.values()].filter(b => b.status !== 'opening');
   const filtered = alias ? all.filter(b => b.alias === alias) : all;
   return filtered.map(b => ({
     key: b.key,

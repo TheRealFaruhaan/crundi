@@ -151,7 +151,7 @@ export function artFile(dir, version, file) {
 }
 
 // The web UI's palette (src/webapp-html.js :root), what the fragments may use.
-const PALETTE = {
+export const PALETTE = {
   'bg-primary': '#0a0a0f', 'bg-secondary': '#12121a', 'bg-tertiary': '#1a1a28', 'bg-hover': '#22223a', 'bg-card': '#14141f',
   border: '#2a2a3d', 'border-subtle': '#1e1e30', 'text-primary': '#e8e8f0', 'text-secondary': '#8888a8', 'text-muted': '#5a5a78',
   accent: '#6366f1', 'accent-hover': '#818cf8', 'accent-deep': '#4f46e5', amber: '#fbbf24', 'accent-dim': 'rgba(99, 102, 241, 0.15)',

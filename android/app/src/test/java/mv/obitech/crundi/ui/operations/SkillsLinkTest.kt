@@ -9,9 +9,8 @@ import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.CrundiJson
 import mv.obitech.crundi.api.FakeTransport
 import mv.obitech.crundi.api.model.Skill
-import mv.obitech.crundi.api.model.SkillSource
 import mv.obitech.crundi.screens.FakeApi
-import mv.obitech.crundi.ui.components.ErrorWords
+import mv.obitech.crundi.api.ErrorWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -119,7 +118,7 @@ class SkillsLinkTest {
         assertEquals("project:crundi", b.s("scope"))
         assertEquals("npx skills add https://github.com/latent-spaces/brag --skill brag-slim", b.s("url"))
         assertEquals(false, b.b("overwrite"))
-        assertEquals(Actions.Note("Installed android-release. New chats will have it.", false), c.ui.note)
+        assertEquals(Actions.Note("Installed android-release. New chats have it.", false), c.ui.note)
         assertEquals(SkillRef("project:crundi", "android-release"), c.ui.open)
         assertEquals("", c.ui.link)
         assertNull(c.ui.busy)
@@ -159,7 +158,7 @@ class SkillsLinkTest {
         c.installFromLink("https://github.com/latent-spaces/brag")
         c.pickFromLink(null)
         assertEquals(true, body(t, "POST /api/skills/install-from-link").b("all"))
-        assertEquals(Actions.Note("Installed 2 skills. New chats will have them.", false), c.ui.note)
+        assertEquals(Actions.Note("Installed 2 skills. New chats have them.", false), c.ui.note)
         assertNull(c.ui.open)
     }
 
@@ -194,11 +193,9 @@ class SkillsLinkTest {
     @Test fun theSourceIsReadFromTheList() {
         val s = CrundiJson.decodeFromString(Skill.serializer(), """{"scope":"global","name":"brag-slim","origin":"user","source":{"host":"github","repo":"latent-spaces/brag","ref":"main","path":"skills/brag-slim","commit":"3f2a9c1d0b8e7f6a5c4d3e2f1a0b9c8d7e6f5a4b","installedAt":"2026-10-24T10:00:00.000Z","url":"https://github.com/latent-spaces/brag/tree/main/skills/brag-slim"}}""")
         assertEquals("latent-spaces/brag", s.source!!.repo)
-        assertTrue(Skills.tags(s).any { it.first == "GitHub" })
-        assertEquals("From latent-spaces/brag, main, skills/brag-slim at 3f2a9c1. Update installs it again from there.", SkillLinks.sourceLine(s.source!!))
+        assertEquals("from GitHub", Skills.value(s))
         // An older server sends no source: nothing changes.
         assertNull(CrundiJson.decodeFromString(Skill.serializer(), """{"scope":"global","name":"x"}""").source)
-        assertEquals("From o/r. Update installs it again from there.", SkillLinks.sourceLine(SkillSource("o/r")))
     }
 
     @Test fun updateSaysUpToDateOrInstallsTheNewCommit() = runTest {
@@ -216,7 +213,7 @@ class SkillsLinkTest {
         assertEquals(Actions.Note("frontend-design is up to date", false), c.ui.note)
         fresh = true
         c.update()
-        assertEquals(Actions.Note("Updated frontend-design to abcdef0. New chats will have it.", false), c.ui.note)
+        assertEquals(Actions.Note("Updated frontend-design to abcdef0. New chats have it.", false), c.ui.note)
         assertNull(c.ui.busy)
     }
 

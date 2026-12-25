@@ -230,8 +230,8 @@
         "type": "start",
         "label": "",
         "position": {
-          "x": 399,
-          "y": 0
+          "x": 848,
+          "y": -112
         }
       },
       {
@@ -239,8 +239,8 @@
         "type": "manager",
         "label": "Director",
         "position": {
-          "x": 399,
-          "y": 170
+          "x": 848,
+          "y": 0
         },
         "branches": [
           {
@@ -259,8 +259,8 @@
         "type": "end",
         "label": "",
         "position": {
-          "x": 399,
-          "y": 1148
+          "x": 600,
+          "y": 0
         }
       },
       {
@@ -268,8 +268,8 @@
         "type": "manager",
         "label": "Mobile lead",
         "position": {
-          "x": -479,
-          "y": 410
+          "x": 397,
+          "y": 188
         },
         "employeeId": "lead",
         "branches": [
@@ -289,8 +289,8 @@
         "type": "decision",
         "label": "Which parts?",
         "position": {
-          "x": -639,
-          "y": 580
+          "x": 273,
+          "y": 300
         },
         "decision": {
           "kind": "many",
@@ -318,8 +318,8 @@
         "type": "employee",
         "label": "API agent",
         "position": {
-          "x": -919,
-          "y": 750
+          "x": 521,
+          "y": 412
         },
         "employeeId": "api",
         "runsOn": ""
@@ -329,8 +329,8 @@
         "type": "employee",
         "label": "Data agent",
         "position": {
-          "x": -639,
-          "y": 750
+          "x": 273,
+          "y": 412
         },
         "employeeId": "data",
         "runsOn": ""
@@ -340,8 +340,8 @@
         "type": "employee",
         "label": "Sync agent",
         "position": {
-          "x": -359,
-          "y": 750
+          "x": 25,
+          "y": 412
         },
         "employeeId": "sync",
         "runsOn": ""
@@ -351,8 +351,8 @@
         "type": "join",
         "label": "Parts done",
         "position": {
-          "x": -639,
-          "y": 920
+          "x": 300,
+          "y": 524
         },
         "join": {
           "forkId": "dParts"
@@ -363,8 +363,8 @@
         "type": "employee",
         "label": "UI agent",
         "position": {
-          "x": -39,
-          "y": 580
+          "x": 769,
+          "y": 300
         },
         "employeeId": "uia",
         "runsOn": ""
@@ -374,8 +374,8 @@
         "type": "employee",
         "label": "UI reviewer",
         "position": {
-          "x": -39,
-          "y": 750
+          "x": 769,
+          "y": 412
         },
         "employeeId": "uir",
         "runsOn": ""
@@ -385,8 +385,8 @@
         "type": "employee",
         "label": "Web agent",
         "position": {
-          "x": 719,
-          "y": 410
+          "x": 1169,
+          "y": 128
         },
         "employeeId": "wa",
         "runsOn": ""
@@ -396,8 +396,8 @@
         "type": "employee",
         "label": "Web reviewer",
         "position": {
-          "x": 719,
-          "y": 580
+          "x": 1169,
+          "y": 240
         },
         "employeeId": "wr",
         "runsOn": ""
@@ -407,8 +407,8 @@
         "type": "decision",
         "label": "Approved?",
         "position": {
-          "x": 719,
-          "y": 750
+          "x": 1180,
+          "y": 352
         },
         "decision": {
           "kind": "yesno",

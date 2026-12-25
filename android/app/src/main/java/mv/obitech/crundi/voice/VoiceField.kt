@@ -1,37 +1,50 @@
 package mv.obitech.crundi.voice
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import mv.obitech.crundi.R
-import mv.obitech.crundi.ui.components.DotState
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import mv.obitech.crundi.ui.shell.DotState
 import mv.obitech.crundi.ui.shell.FactoryMark
 import mv.obitech.crundi.ui.shell.ProjectSummary
-import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.shell.RobotHead
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -40,12 +53,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** A project as a cell: its state's colour, and its service as a dot inside. */
-data class Cell(val name: String, val kind: CellKind, val service: Boolean? = null)
+/** A project as a cell of Cru's field: its two letters and its status dot (phase 2 Q4). */
+data class Cell(val name: String, val kind: CellKind, val service: Boolean? = null) {
+    /** Two letters: the first of each of its first two words ("auto-trader" AT), else its first two ("crundi" CR). */
+    val letters: String get() = CruCells.letters(name)
+}
 
-enum class CellKind(val color: Color) {
-    Working(CrundiColors.Yellow), Waiting(CrundiColors.Sky), Needs(CrundiColors.AccentHover),
-    Error(CrundiColors.Red), Running(CrundiColors.Green), Idle(CrundiColors.TextMuted);
+/** A cell's state, and its dot's colour (phase 2 Q4): needs input and waiting --warn, working and running --ok, failed --bad, idle none. */
+enum class CellKind(val dot: Color?) {
+    Working(DsColors.Ok), Waiting(DsColors.Warn), Needs(DsColors.Warn),
+    Error(DsColors.Bad), Running(DsColors.Ok), Idle(null);
 
     val active: Boolean get() = this == Working || this == Waiting || this == Needs
 }
@@ -69,243 +86,307 @@ fun cellsOf(projects: List<ProjectSummary>, max: Int = 12): List<Cell> {
     return cells.filterIndexed { i, _ -> i in keep }
 }
 
-/** What the usage arcs show, 0..1 each; null leaves an arc out. */
-data class UsageArcs(val week: Float?, val fiveHour: Float?, val api: Float?, val apiLabel: String = "", val deepgram: Float? = null, val deepgramLabel: String = "")
+/** The cells' pure rules (CruAtRestTest). */
+object CruCells {
+    fun letters(name: String): String {
+        val words = name.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        val two = when {
+            words.size >= 2 -> "" + words[0][0] + words[1][0]
+            words.size == 1 -> words[0].take(2)
+            else -> name.take(2)
+        }
+        return two.uppercase()
+    }
+
+    /**
+     * Where cell [i] of [n] sits. A field tall enough for the orbit (the voice view): as the web's layoutCells,
+     * on a circle just outside the contour rings (about 150 out), half a step on from 12 o'clock, clockwise. A
+     * short field (the chat view's 160, F32): on the left and right arcs only, out at the field's sides, so no
+     * cell sits over or under the disc and every cell and its dot stays inside the field. Still. [w], [h] and
+     * [unit] (a dp) in pixels.
+     */
+    fun place(i: Int, n: Int, w: Float, h: Float, unit: Float): Offset {
+        val disc = DISC_R * unit
+        val outer = disc + 6f * unit + (CONTOURS - 1) * ringGap(w, h, unit) + 16f * unit
+        val ry = h / 2f - 16f * unit
+        if (ry < outer) {
+            // Right side first (ceil half), top to bottom; then the left, top to bottom; within 50 degrees of level.
+            val right = (n + 1) / 2
+            val side = if (i < right) 1 else -1
+            val k = if (i < right) i else i - right
+            val m = if (i < right) right else n - right
+            val t = if (m <= 1) 0.0 else -1.0 + 2.0 * k / (m - 1)
+            val a = t * 50.0 * PI / 180.0
+            val rx = max(disc + 30f * unit, w / 2f - 26f * unit)
+            return Offset(w / 2f + side * (cos(a) * rx).toFloat(), h / 2f + (sin(a) * max(0f, ry)).toFloat())
+        }
+        val rx = max(disc + 30f * unit, min(w / 2f - 26f * unit, outer))
+        val r = max(disc + 16f * unit, min(ry, outer))
+        val a = -PI / 2 + (i + 0.5) / max(1, n) * PI * 2
+        return Offset(w / 2f + (cos(a) * rx).toFloat(), h / 2f + (sin(a) * r).toFloat())
+    }
+
+    /** The contour rings' spacing, as the web's ringGap: the room past the disc over 12, 1.5 to 7. */
+    fun ringGap(w: Float, h: Float, unit: Float): Float {
+        val room = max(8f * unit, min(w, h) / 2f - DISC_R * unit - 10f * unit)
+        return (room / CONTOURS).coerceIn(1.5f * unit, 7f * unit)
+    }
+}
 
 /**
- * The voice screen's field: the Crundi head glowing at the centre, voice
- * lines rippling round it (The owner\'s voice while listening, Crundi's while it
- * speaks), the usage arcs, and every project as a living cell joined to the
- * centre by a tendril, its colour its real state. Sparks run down the
- * tendrils of projects where Claude is busy or waiting.
+ * The one gate through which Cru draws over time (docs/build/redesign-5.md 1.3, D10), its pure rules.
  *
- * [mic] and [voice] are read each frame, not as state.
+ * [shown] is the level drawn (eased toward [shownLevel] of the live level), [amp] the contour rings' drawn
+ * amplitude (eased toward [shown]; while Thinking a small floor so the slow spin shows), [spin] their turn.
+ * [moving] is true only while something moves: a level above 0, the rings still settling (more than 0.5%
+ * from their target), or Thinking. Under reduced motion ([still]) nothing moves.
+ */
+class CruMotion {
+    var shown = 0f; private set
+    var amp = 0f; private set
+    var spin = 0f; private set
+    /** Seconds of motion so far: the rings' shapes drift with it while they move. */
+    var t = 0f; private set
+    private var last = 0L
+
+    fun target(raw: Float, thinking: Boolean, still: Boolean): Float = when {
+        still -> 0f
+        thinking -> max(THINK_AMP, shownLevel(raw))
+        else -> shownLevel(raw)
+    }
+
+    /** One frame at [nanos]. */
+    fun step(nanos: Long, raw: Float, thinking: Boolean, still: Boolean) {
+        val dt = if (last == 0L) 1f / 60f else ((nanos - last) / 1e9f).coerceIn(0.001f, 0.05f)
+        last = nanos
+        val goal = target(raw, thinking, still)
+        shown += (goal - shown) * (if (goal > shown) 0.45f else 0.15f)
+        if (abs(goal - shown) < SETTLE) shown = goal
+        amp += (shown - amp) * 0.25f
+        // Within the settle line of a still goal the loop stops: land exactly on it, so the last frame is the resting one.
+        if (abs(shown - amp) < SETTLE || (shown == goal && abs(amp - goal) <= SETTLE_TARGET)) amp = shown
+        if (thinking && !still) spin = (spin + dt * SPIN_DEG_PER_S) % 360f
+        if (amp > 0f) t += dt
+    }
+
+    /** The loop went quiet (stopped, hidden): the next frame starts afresh. */
+    fun rest() { last = 0L }
+
+    fun moving(raw: Float, thinking: Boolean, still: Boolean): Boolean {
+        if (still) return false
+        val goal = target(raw, thinking, still)
+        return thinking || goal > 0f || shown > 0f || abs(amp - goal) > SETTLE_TARGET
+    }
+
+    companion object {
+        /** Below this the level is silence: counted as 0, so a quiet room draws nothing. */
+        const val QUIET = 0.02f
+        const val THINK_AMP = 0.12f
+        const val SETTLE = 0.002f
+        /** The rings are settled within 0.5% of their target. */
+        const val SETTLE_TARGET = 0.005f
+        const val SPIN_DEG_PER_S = 24f
+
+        fun shownLevel(raw: Float): Float = if (raw < QUIET) 0f else raw.coerceAtMost(1f)
+    }
+}
+
+/**
+ * The gate in Compose: one withFrameNanos chain that runs only while [CruMotion.moving] says so, and only
+ * while Cru's window is resumed and the field is on screen ([onScreen]). The live level is watched as a flow
+ * (no frames), mapped to "above the quiet line": a still room recomposes nothing and draws nothing. Following
+ * the spoken reply ([follow]) runs in the same chain while Speaking.
+ */
+@Stable
+class CruMotionState {
+    val motion = CruMotion()
+    /** The last frame drawn: read in draw scopes only, so a frame is a draw, not a recomposition. */
+    var frame by mutableLongStateOf(0L)
+    /** The field is laid out inside the window. */
+    var onScreen by mutableStateOf(false)
+    /** The mic is laid out inside the window: it follows the level too, also where no field is drawn (the chat view). */
+    var micOnScreen by mutableStateOf(false)
+    /** A per-frame hook while Speaking (the reply followed down as it is said); returns false when done. */
+    var follow by mutableStateOf<((Long) -> Boolean)?>(null)
+}
+
+@Composable
+fun rememberCruMotion(phase: Phase, level: StateFlow<Float>, still: Boolean): CruMotionState {
+    val st = remember { CruMotionState() }
+    val thinking = phase == Phase.Thinking
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    var live by remember { mutableStateOf(false) }
+    LaunchedEffect(level, still) {
+        level.map { !still && CruMotion.shownLevel(it) > 0f }.distinctUntilChanged().collect { live = it }
+    }
+    val follow = st.follow
+    // Thinking moves the field only (its slow spin): where the mic alone is on screen (the chat view) it counts
+    // for nothing, so the mic's rings settle at rest, as the web's (level 0 outside listening and speaking), and
+    // no frames run for the rest of the turn.
+    val spin = thinking && st.onScreen
+    // The one gate (1.3): Cru's window in front, the field or the mic on screen, motion allowed. Following the
+    // spoken reply goes through it too: hidden, off screen or under reduced motion nothing runs, not even that.
+    val gate = resumed && (st.onScreen || st.micOnScreen) && !still
+    LaunchedEffect(gate, live, spin, follow) {
+        if (!gate) return@LaunchedEffect
+        try {
+            while (true) {
+                val more = withFrameNanos { now ->
+                    val raw = level.value
+                    val was = st.motion.moving(raw, spin, still)
+                    st.motion.step(now, raw, spin, still)
+                    var going = st.motion.moving(raw, spin, still)
+                    // A frame of the field is a draw: only when it stepped, never for the following alone.
+                    if (was || going) st.frame = now
+                    if (follow != null) { if (follow(now)) going = true else st.follow = null }
+                    going
+                }
+                if (!more) break
+            }
+        } finally { st.motion.rest() }
+    }
+    return st
+}
+
+/** A field's place in the window: the gate's "on screen", false when it leaves the composition. */
+@Composable
+fun Modifier.cruOnScreen(st: CruMotionState): Modifier {
+    DisposableEffect(st) { onDispose { st.onScreen = false } }
+    return this.onGloballyPositioned { val b = it.boundsInWindow(); st.onScreen = b.width > 0f && b.height > 0f }
+}
+
+/** The mic's place in the window, as [cruOnScreen]'s for the field: the gate runs for the mic alone where no field is. */
+@Composable
+fun Modifier.cruMicOnScreen(st: CruMotionState): Modifier {
+    DisposableEffect(st) { onDispose { st.micOnScreen = false } }
+    return this.onGloballyPositioned { val b = it.boundsInWindow(); st.micOnScreen = b.width > 0f && b.height > 0f }
+}
+
+/**
+ * Cru's field (docs/build/redesign-5.md 3.6): the head (48) in a 104 disc, the two usage rings inside it
+ * (CruRings), round it 12 contour rings in the state's colours (circles at a still level, deformed by the
+ * shown level, turning slowly while Thinking), and the projects as two-letter cells on faint still strands.
+ * Draws over time only through [motion] (the gate); a still state is one frame.
  */
 @Composable
-fun VoiceField(
-    phase: Phase,
-    a: Color,
-    b: Color,
-    mic: () -> Float,
-    voice: () -> Float,
+fun CruField(
+    tone: CruTone,
+    motion: CruMotionState,
+    still: Boolean,
     cells: List<Cell>,
-    usage: UsageArcs,
+    rings: CruRings.Model,
     modifier: Modifier = Modifier,
 ) {
-    val logo = painterResource(R.drawable.ic_logo)
     val measurer = rememberTextMeasurer()
-    val labelStyle = remember { TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium) }
-    val monoStyle = remember { TextStyle(fontSize = 10.sp, fontFamily = FontFamily.Monospace) }
-    val labels = remember { HashMap<String, TextLayoutResult>() }
-    val smooth = remember { FloatArray(1) }
-    /** The voice's recent loudness, newest first: the rings take their shape from it. */
-    val wave = remember { FloatArray(WAVE) }
-    /** The loudest of late (slowly forgotten): quiet voices still fill the rings. */
-    val peak = remember { floatArrayOf(0.12f) }
-    val lastShift = remember { longArrayOf(0L) }
-    var frame by remember { mutableLongStateOf(0L) }
+    val letterStyle = remember { DsType.Figures.copy(fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = DsColors.T2) }
+    val letters = remember(cells) { HashMap<String, TextLayoutResult>() }
+    Box(modifier.cruOnScreen(motion).clipToBounds(), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            // Read here only: a frame of the gate is a draw.
+            @Suppress("UNUSED_VARIABLE") val f = motion.frame
+            val m = motion.motion
+            val c = center
+            val disc = DISC_R.dp.toPx()
 
-    LaunchedEffect(phase) {
-        while (true) {
-            withFrameNanos { now ->
-                val t = now / 1e9f
-                val target = when (phase) {
-                    Phase.Listening -> mic()
-                    Phase.Speaking -> voice()
-                    Phase.Thinking -> 0.08f + 0.05f * sin(t * 3f)
-                    Phase.Starting -> 0.05f
-                    Phase.Ended -> 0.02f
-                }.coerceIn(0f, 1f)
-                // Auto gain: what was heard relative to the loudest of late.
-                peak[0] = max(peak[0] * 0.996f, max(0.08f, target))
-                val norm = if (phase == Phase.Listening || phase == Phase.Speaking) (target / peak[0]).coerceIn(0f, 1f) else target
-                smooth[0] += (norm - smooth[0]) * (if (norm > smooth[0]) 0.45f else 0.15f)
-                // One new sample of the wave every ~16 ms, the older ones moving round.
-                if (now - lastShift[0] > 16_000_000L) {
-                    System.arraycopy(wave, 0, wave, 1, WAVE - 1)
-                    wave[0] = smooth[0]
-                    lastShift[0] = now
+            // Strands, still: from the disc's edge to each cell.
+            val cw = CELL_W.dp.toPx(); val ch = CELL_H.dp.toPx()
+            val at = cells.indices.map { CruCells.place(it, cells.size, size.width, size.height, 1.dp.toPx()) }
+            for (p in at) {
+                val d = hypot(p.x - c.x, p.y - c.y)
+                if (d <= disc + ch) continue
+                val ux = (p.x - c.x) / d; val uy = (p.y - c.y) / d
+                drawLine(DsColors.Line2, Offset(c.x + ux * disc, c.y + uy * disc), Offset(p.x - ux * ch * 0.6f, p.y - uy * ch * 0.6f), strokeWidth = DsDimens.Hairline.toPx())
+            }
+
+            // Contour rings round the disc.
+            contours(tone, if (still) 0f else m.amp, if (still) 0f else m.spin, if (still) 0f else m.t, disc)
+
+            // The disc, its hairline edge.
+            drawCircle(DsColors.Bg0, disc, c)
+            drawCircle(DsColors.Line, disc - DsDimens.Hairline.toPx() / 2, c, style = Stroke(DsDimens.Hairline.toPx()))
+            // The usage rings: week outer (46), five hours inner (38).
+            ring(rings.week, RING_WEEK.dp.toPx())
+            ring(rings.five, RING_FIVE.dp.toPx())
+
+            // The cells: two letters in a 28 x 20 --bg2 cell, --line-2 edge, radius 6, the status dot at the top right.
+            for ((i, p) in at.withIndex()) {
+                val cell = cells[i]
+                val tl = Offset(p.x - cw / 2f, p.y - ch / 2f)
+                val r = CornerRadius(6.dp.toPx())
+                drawRoundRect(DsColors.Bg2, tl, Size(cw, ch), r)
+                drawRoundRect(DsColors.Line2, tl + Offset(0.5f, 0.5f), Size(cw - 1f, ch - 1f), r, style = Stroke(DsDimens.Hairline.toPx()))
+                val lay = letters.getOrPut(cell.letters) { measurer.measure(cell.letters, letterStyle) }
+                drawText(lay, topLeft = Offset(p.x - lay.size.width / 2f, p.y - lay.size.height / 2f))
+                cell.kind.dot?.let { col ->
+                    val dr = 3.dp.toPx()
+                    val dc = Offset(tl.x + cw - 2.dp.toPx(), tl.y + 2.dp.toPx())
+                    drawCircle(DsColors.Bg0, dr + DsDimens.Drawn.toPx(), dc)
+                    drawCircle(col, dr, dc)
                 }
-                frame = now
             }
         }
-    }
-
-    Canvas(modifier) {
-        val t = frame / 1e9f
-        val lvl = smooth[0]
-        val c = Offset(size.width / 2f, size.height / 2f)
-        // The head's radius: 38dp, smaller on a small field.
-        val L = 38f * density * min(1f, min(size.width, size.height * 0.8f) / (390f * density) * 1.05f)
-
-        // Light from the centre.
-        // A glow that has faded to nothing well inside the field, so it shows no edge.
-        val glowR = min(size.width, size.height) * 0.5f
-        drawCircle(Brush.radialGradient(0f to a.copy(alpha = 0.16f + 0.12f * lvl), 0.7f to a.copy(alpha = 0.04f), 1f to Color.Transparent, center = c, radius = glowR), glowR, c)
-
-        // ─── cells: positions on an ellipse round the centre, slowly drifting ───
-        val n = cells.size
-        val rx = size.width / 2f - 46f * density
-        val ry = size.height / 2f - 34f * density
-        class Placed(val cell: Cell, val i: Int, val x: Float, val y: Float, val r: Float, val ang: Float)
-        val placed = cells.mapIndexed { i, cell ->
-            val ang = (-PI / 2).toFloat() + i.toFloat() / max(1, n) * (2 * PI).toFloat() + t * 0.025f + 0.06f * sin(t * 0.4f + i)
-            val ex = rx + 6f * density * sin(t * 0.5f + i * 1.7f)
-            val ey = ry + 6f * density * cos(t * 0.45f + i)
-            val r = ((if (cell.kind == CellKind.Idle) 13f else 17f) + (if (cell.service != null) 1.5f else 0f)) * density
-            Placed(cell, i, c.x + cos(ang) * ex, c.y + sin(ang) * ey, r, ang)
-        }
-
-        // Strands between neighbours.
-        for (k in placed.indices) {
-            if (placed.size < 3) break
-            val p = placed[k]; val q = placed[(k + 1) % placed.size]
-            val mid = Offset((p.x + q.x) / 2f, (p.y + q.y) / 2f)
-            val ctl = Offset(mid.x + (c.x - mid.x) * 0.25f, mid.y + (c.y - mid.y) * 0.25f)
-            val path = Path().apply { moveTo(p.x, p.y); quad(p.x, p.y, ctl.x, ctl.y, q.x, q.y) }
-            drawPath(path, CrundiColors.AccentHover.copy(alpha = 0.10f), style = Stroke(1f * density))
-        }
-
-        // Tendrils from the centre's membrane to each cell, sparks on busy ones.
-        // Strands grow out of the visualizer: they start just inside its outer contours.
-        val r0 = L * 1.38f + (5f + CONTOURS * 3.2f) * density - 4f * density
-        for (p in placed) {
-            // Towards where the cell really is (they sit on an oval, not a circle).
-            val dist = hypot(p.x - c.x, p.y - c.y)
-            if (dist < 1f) continue
-            val dx = (p.x - c.x) / dist; val dy = (p.y - c.y) / dist; val px = -dy; val py = dx
-            val p0 = Offset(c.x + dx * r0, c.y + dy * r0)
-            val p3 = Offset(c.x + dx * (dist - p.r), c.y + dy * (dist - p.r))
-            if (dist - p.r <= r0) continue
-            val w = 14f * density * sin(t * 0.8f + p.i)
-            val reach = 28f * density
-            val p1 = Offset(p0.x + dx * reach + px * w, p0.y + dy * reach + py * w)
-            val p2 = Offset(p3.x - dx * reach - px * w, p3.y - dy * reach - py * w)
-            val col = p.cell.kind.color
-            val idle = p.cell.kind == CellKind.Idle
-            val path = Path().apply { moveTo(p0.x, p0.y); cubicTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y) }
-            drawPath(path, col.copy(alpha = if (idle) 0.12f else 0.22f), style = Stroke(4f * density, cap = StrokeCap.Round))
-            drawPath(path, col.copy(alpha = if (idle) 0.25f else 0.55f), style = Stroke(1.2f * density, cap = StrokeCap.Round))
-            if (p.cell.kind.active) for (j in 0 until 3) {
-                val s = ((t * 0.45f + j / 3f + p.i * 0.13f) % 1f)
-                val q = bez(p3, p2, p1, p0, s)
-                drawCircle(col.copy(alpha = 0.9f * (1f - s * 0.6f)), 2.2f * density, q)
-            }
-        }
-
-        // The cells.
-        for (p in placed) {
-            val col = p.cell.kind.color
-            val idle = p.cell.kind == CellKind.Idle
-            val pulse = when (p.cell.kind) { CellKind.Working -> 1f + 0.08f * sin(t * 4f + p.i); CellKind.Error -> 1f + 0.05f * sin(t * 8f); else -> 1f }
-            val r = p.r * pulse
-            val at = Offset(p.x, p.y)
-            if (!idle) drawCircle(col.copy(alpha = 0.10f), r * 1.9f, at)
-            val membrane = blob(p.x, p.y, r, t, p.i * 2.1f, if (idle) 0.05f else 0.09f)
-            drawPath(membrane, Brush.radialGradient(listOf(col.copy(alpha = if (idle) 0.22f else 0.45f), col.copy(alpha = 0.05f)), Offset(p.x - r * 0.3f, p.y - r * 0.3f), r * 1.2f))
-            drawPath(membrane, col.copy(alpha = if (idle) 0.45f else 0.9f), style = Stroke(1.4f * density))
-            drawCircle(col.copy(alpha = 0.95f), r * 0.28f, Offset(p.x + sin(t * 0.7f + p.i) * 2f * density, p.y + cos(t * 0.6f + p.i) * 2f * density))
-            p.cell.service?.let { up ->
-                val aa = t * 1.2f + p.i
-                drawCircle(if (up) CrundiColors.Green else CrundiColors.TextMuted, 2.2f * density, Offset(p.x + cos(aa) * r * 0.62f, p.y + sin(aa) * r * 0.62f))
-            }
-            val name = if (p.cell.name.length > 14) p.cell.name.take(13) + "…" else p.cell.name
-            val lay = labels.getOrPut(name + idle) { measurer.measure(name, labelStyle.copy(color = if (idle) CrundiColors.TextMuted else Color(0xFFB8B8D0))) }
-            drawText(lay, topLeft = Offset(p.x - lay.size.width / 2f, p.y + r + 3f * density))
-        }
-
-        // ─── the visualizer: fine contour lines round a dark disc ───
-        // Smooth next to the disc, more and more organic further out, cyan to
-        // blue to magenta round the circle. Their swell is the voice: the
-        // loudness of the last moments, mapped round from the top both ways,
-        // so every word pushes out through them and silence lets them settle.
-        val disc = L * 1.38f
-        val lines = CONTOURS
-        val gap = 3.2f * density
-        val sweep = Brush.sweepGradient(listOf(CrundiColors.Sky, CrundiColors.Accent, CrundiColors.Ask, CrundiColors.Wait, CrundiColors.Ask, CrundiColors.Accent, CrundiColors.Sky), c)
-        val spin = if (phase == Phase.Thinking) t * 60f else t * 6f
-        val swell = (8f + 38f * lvl) * density
-        rotate(spin, c) {
-            for (i in 0 until lines) {
-                val f = (i + 1f) / lines                       // 0 next to the disc, 1 outermost
-                val base = disc + 5f * density + i * gap
-                val amp = swell * f * f + 2.5f * density * f
-                val path = Path()
-                for (s in 0..POINTS) {
-                    val an = s / POINTS.toFloat() * (2 * PI).toFloat()
-                    val frac = abs((s / POINTS.toFloat()) * 2f - 1f)
-                    val v = wave[(((1f - frac) * (WAVE - 1 - 24)).toInt() + (i / 3)).coerceIn(0, WAVE - 1)]
-                    // A slow organic shape (three drifting lobes), pushed by the voice.
-                    val shape = 0.55f * sin(an * 3f + t * 0.6f + f * 1.2f) + 0.30f * sin(an * 5f - t * 0.45f + f * 2.1f) + 0.15f * sin(an * 2f + t * 0.8f)
-                    val rr = base + amp * (0.35f + 0.65f * v) * (0.6f + 0.4f * shape) + amp * 0.5f * shape
-                    val x = c.x + cos(an - (PI / 2).toFloat()) * rr; val y = c.y + sin(an - (PI / 2).toFloat()) * rr
-                    if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                path.close()
-                drawPath(path, sweep, alpha = ((1f - f * 0.7f) * (0.7f + 0.3f * lvl)).coerceIn(0.12f, 1f), style = Stroke(1.0f * density))
-            }
-        }
-
-        // The disc, its bright rim, and the head.
-        drawCircle(Brush.radialGradient(listOf(a.copy(alpha = 0.35f + 0.4f * lvl), Color.Transparent), c, disc * 1.6f), disc * 1.6f, c)
-        drawCircle(Color(0xFF05050A), disc, c)
-        rotate(spin, c) { drawCircle(sweep, disc, c, style = Stroke((2f + 1.5f * lvl) * density)) }
-
-        // ─── usage arcs inside the disc, round the head ───
-        // Week, 5 hours, Claude and Deepgram spend, in the legend's colours,
-        // each from the top, clockwise, a full turn being 100%.
-        val arcs = listOfNotNull(
-            usage.week?.let { it to CrundiColors.AccentHover },
-            usage.fiveHour?.let { it to CrundiColors.Sky },
-            usage.api?.let { it to CrundiColors.Ask },
-            usage.deepgram?.let { it to CrundiColors.Green },
-        )
-        arcs.forEachIndexed { k, (v, col) ->
-            val rad = disc - (6f + k * 4.5f) * density
-            val tl = Offset(c.x - rad, c.y - rad); val sz2 = Size(rad * 2, rad * 2)
-            drawArc(CrundiColors.Border.copy(alpha = 0.6f), -90f, 360f, false, tl, sz2, style = Stroke(2.2f * density))
-            drawArc(col, -90f, max(3f, 360f * v.coerceIn(0f, 1f)), false, tl, sz2, style = Stroke(2.6f * density, cap = StrokeCap.Round))
-        }
-        // The head, sized to sit inside the usage arcs.
-        val sz = L * 1.45f * (1f + 0.06f * lvl)
-        translate(c.x - sz / 2f, c.y - sz / 2f - 2f * density) { with(logo) { draw(Size(sz, sz)) } }
+        // The head, 48, in the disc's middle: the mark itself, never redrawn or recoloured.
+        RobotHead(Modifier.size(HEAD.dp), size = HEAD.dp)
     }
 }
 
-private const val WAVE = 96
-private const val CONTOURS = 22
-private const val POINTS = 144
+/** The disc's radius, the rings' (centre lines), the head, a cell. */
+const val DISC_R = 52f
+const val RING_WEEK = 46f
+const val RING_FIVE = 38f
+private const val HEAD = 48
+private const val CELL_W = 28f
+private const val CELL_H = 20f
+private const val CONTOURS = 12
+private const val POINTS = 96
 
-/** A cell's membrane: a circle that breathes, smoothed through its midpoints. */
-private fun blob(x: Float, y: Float, r: Float, t: Float, seed: Float, wob: Float): Path {
-    val n = 26
-    val xs = FloatArray(n); val ys = FloatArray(n)
-    for (k in 0 until n) {
-        val a = k / n.toFloat() * (2 * PI).toFloat()
-        val rr = r * (1 + wob * (0.6f * sin(3 * a + t * 1.3f + seed) + 0.4f * sin(5 * a - t * 0.9f + seed * 2)))
-        xs[k] = x + cos(a) * rr; ys[k] = y + sin(a) * rr
+/** One usage ring: its segments' arcs (stroke 3, butt ends) and its pace tick (a --t1 radial line 2 wide, 5 each side). */
+private fun DrawScope.ring(r: CruRings.Ring, radius: Float) {
+    val tl = Offset(center.x - radius, center.y - radius)
+    val sz = Size(radius * 2, radius * 2)
+    val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Butt)
+    for (a in r.arcs) {
+        val sweep = (a.a1 - a.a0).toFloat()
+        if (sweep <= 0f) continue
+        drawArc(CruRings.color(a), (a.a0 - 90.0).toFloat(), sweep, false, tl, sz, style = stroke)
     }
-    return Path().apply {
-        var fx = (xs[n - 1] + xs[0]) / 2f; var fy = (ys[n - 1] + ys[0]) / 2f
-        moveTo(fx, fy)
-        for (k in 0 until n) {
-            val j = (k + 1) % n
-            val tx = (xs[k] + xs[j]) / 2f; val ty = (ys[k] + ys[j]) / 2f
-            quad(fx, fy, xs[k], ys[k], tx, ty)
-            fx = tx; fy = ty
-        }
-        close()
+    r.tick?.let { deg ->
+        val rad = Math.toRadians(deg - 90.0)
+        val ux = cos(rad).toFloat(); val uy = sin(rad).toFloat()
+        val d = 5.dp.toPx()
+        drawLine(DsColors.T1, Offset(center.x + ux * (radius - d), center.y + uy * (radius - d)), Offset(center.x + ux * (radius + d), center.y + uy * (radius + d)), strokeWidth = DsDimens.S05.toPx())
     }
 }
 
-/** A quadratic curve from (x0, y0) as the cubic it equals. */
-private fun Path.quad(x0: Float, y0: Float, qx: Float, qy: Float, x: Float, y: Float) =
-    cubicTo(x0 + 2f / 3f * (qx - x0), y0 + 2f / 3f * (qy - y0), x + 2f / 3f * (qx - x), y + 2f / 3f * (qy - y), x, y)
-
-private fun bez(p0: Offset, p1: Offset, p2: Offset, p3: Offset, s: Float): Offset {
-    val v = 1 - s
-    return Offset(
-        v * v * v * p0.x + 3 * v * v * s * p1.x + 3 * v * s * s * p2.x + s * s * s * p3.x,
-        v * v * v * p0.y + 3 * v * v * s * p1.y + 3 * v * s * s * p2.y + s * s * s * p3.y,
-    )
+/**
+ * The 12 contour rings, from the disc outwards, alternating the state's two colours at 30% (inner) to 6%
+ * (outer). At [amp] 0 perfect circles; the shown level swells and bends them (three slow lobes, more out).
+ */
+private fun DrawScope.contours(tone: CruTone, amp: Float, spin: Float, t: Float, disc: Float) {
+    val c = center
+    val first = disc + 6.dp.toPx()
+    val room = min(size.width, size.height) / 2f - 2.dp.toPx() - first
+    val gap = (room / CONTOURS).coerceIn(3.dp.toPx(), 7.dp.toPx())
+    val stroke = Stroke(1.dp.toPx())
+    rotate(spin, c) {
+        for (i in 0 until CONTOURS) {
+            val f = (i + 1f) / CONTOURS
+            val base = first + i * gap
+            val alpha = 0.30f - (0.30f - 0.06f) * (i / (CONTOURS - 1f))
+            val col = (if (i % 2 == 0) tone.from else tone.to).copy(alpha = alpha)
+            if (amp <= 0f) { drawCircle(col, base, c, style = stroke); continue }
+            val swell = (3f + 16f * f) * amp * density
+            val path = Path()
+            for (s in 0..POINTS) {
+                val an = s / POINTS.toFloat() * (2 * PI).toFloat()
+                val shape = 0.55f * sin(an * 3f + t * 0.9f + f * 1.2f) + 0.30f * sin(an * 5f - t * 0.7f + f * 2.1f) + 0.15f * sin(an * 2f + t * 1.1f)
+                val rr = base + swell * (0.5f + 0.5f * shape)
+                val x = c.x + cos(an) * rr; val y = c.y + sin(an) * rr
+                if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            drawPath(path, col, style = stroke)
+        }
+    }
 }

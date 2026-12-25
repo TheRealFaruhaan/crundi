@@ -21,175 +21,23 @@
 (function () {
   'use strict';
 
-  // ─── Styles (injected once) ───
-  var STYLE_ID = 'nt-styles';
-  var F = function (px) { return 'calc(' + px + 'px * var(--nt-fs, 1))'; };
-  var CSS = [
-    // One quiet column of prose (~72 characters a line); the block controls
-    // live in the margin to its left and only show on hover.
-    '.nt-root{position:relative;height:100%;min-height:0;overflow:hidden;background:var(--bg-primary);color:var(--text-primary);font-size:' + F(15) + ';line-height:1.65}',
-    '.nt-scroll{height:100%;overflow-y:auto;overflow-x:hidden}',
-    '.nt-page{max-width:calc(72ch + 72px);margin:0 auto;padding:30px 28px 160px 56px;box-sizing:border-box}',
-    '.nt-bar{position:absolute;top:10px;right:14px;z-index:5;display:flex;align-items:center;gap:8px;font-size:' + F(11.5) + ';color:var(--text-muted);pointer-events:none}',
-    '.nt-bar .sp{display:none}',
-    '.nt-save{display:inline-flex;align-items:center;gap:5px}',
-    '.nt-save i{width:6px;height:6px;border-radius:50%;background:var(--green,#10b981)}',
-    '.nt-save.busy i{background:var(--yellow,#f59e0b)}',
-    '.nt-save.err i{background:var(--red,#ef4444)}',
-    '.nt-title{font-size:' + F(28) + ';font-weight:700;letter-spacing:-.01em;line-height:1.22;margin:2px 0 18px;outline:none;word-break:break-word}',
-    '.nt-title:empty::before{content:"Untitled";color:var(--text-muted)}',
-    '.nt-block{position:relative;display:flex;align-items:flex-start;gap:6px;margin:0;padding:1px 0;border-radius:0}',
-    '.nt-gutter{position:absolute;left:-40px;top:2px;display:flex;gap:1px;opacity:0;transition:opacity .12s}',
-    '.nt-block:hover > .nt-gutter,.nt-block.menu-open > .nt-gutter{opacity:1}',
-    // The fold, left of the gutter, on a block with children: on hover, and always while folded.
-    '.nt-fold{position:absolute;left:-56px;top:2px;width:16px;height:22px;display:none;align-items:center;justify-content:center;border:none;background:none;border-radius:4px;color:var(--text-muted);cursor:pointer;padding:0;opacity:0;transition:opacity .12s}',
-    '.nt-fold svg{width:12px;height:12px;transition:transform .12s}',
-    '.nt-block.kids > .nt-fold{display:flex}',
-    '.nt-block:hover > .nt-fold,.nt-block.menu-open > .nt-fold,.nt-block.folded > .nt-fold{opacity:1}',
-    '.nt-block.folded > .nt-fold svg{transform:rotate(-90deg)}',
-    '.nt-fold:hover{background:var(--bg-hover,#22223a);color:var(--text-primary)}',
-    '.nt-block.nt-hid{display:none}',
-    '.nt-gutter button{width:19px;height:22px;display:flex;align-items:center;justify-content:center;border:none;background:none;border-radius:4px;color:var(--text-muted);cursor:pointer;padding:0;font-size:' + F(14) + ';line-height:1}',
-    '.nt-gutter button:hover{background:var(--bg-hover,#22223a);color:var(--text-primary)}',
-    '.nt-grip{width:19px;height:22px;display:flex;align-items:center;justify-content:center;border-radius:4px;color:var(--text-muted);cursor:grab;letter-spacing:-3px;font-size:' + F(14) + ';user-select:none;touch-action:none}',
-    '.nt-grip:hover{background:var(--bg-hover,#22223a);color:var(--text-primary)}',
-    '.nt-text{flex:1;min-width:0;outline:none;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;padding:2px 0}',
-    '.nt-text:empty::before{content:attr(data-ph);color:var(--text-muted);pointer-events:none}',
-    '.nt-text:not(:focus):empty::before{content:""}',
-    '.nt-block.t-p .nt-text:not(:focus):empty::before{content:""}',
-    '.nt-block.t-h1 .nt-text{font-size:' + F(22) + ';font-weight:700;letter-spacing:-.005em;line-height:1.3;margin-top:18px}',
-    '.nt-block.t-h2 .nt-text{font-size:' + F(18.5) + ';font-weight:650;line-height:1.35;margin-top:14px}',
-    '.nt-block.t-h3 .nt-text{font-size:' + F(16) + ';font-weight:650;margin-top:8px}',
-    '.nt-block.t-quote .nt-text{border-left:3px solid var(--border,#2a2a3d);padding-left:12px;color:var(--text-secondary)}',
-    '.nt-mark{flex:none;width:22px;display:flex;justify-content:center;padding-top:2px;color:var(--text-secondary);user-select:none}',
-    '.nt-block.t-bullet .nt-mark::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;margin-top:.62em}',
-    '.nt-block.t-number .nt-mark{font-variant-numeric:tabular-nums;justify-content:flex-end;padding-right:2px}',
-    '.nt-check{appearance:none;-webkit-appearance:none;flex:none;width:17px;height:17px;margin:calc((1.6em - 17px) / 2 + 2px) 4px 0 2px;border:1.5px solid #4a4a68;border-radius:4px;background:var(--bg-primary);cursor:pointer;display:grid;place-content:center;transition:background .14s,border-color .14s}',
-    '.nt-check::after{content:"";width:8px;height:4px;margin-top:-2px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) scale(0);transition:transform .14s}',
-    '.nt-check:checked{background:var(--accent,#6366f1);border-color:var(--accent,#6366f1)}',
-    '.nt-check:checked::after{transform:rotate(-45deg) scale(1)}',
-    '.nt-block.t-todo.done .nt-text{color:var(--text-muted);text-decoration:line-through}',
-    '.nt-code{flex:1;min-width:0;margin:4px 0;padding:12px 14px;background:var(--bg-secondary,#12121a);border:1px solid var(--border-subtle,#1e1e30);border-radius:8px;font-family:var(--mono,monospace);font-size:' + F(12.5) + ';line-height:1.55;white-space:pre;overflow-x:auto;outline:none;tab-size:2}',
-    '.nt-block.wrap .nt-code{white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}',
-    '.nt-code-wrap{flex:1;min-width:0;position:relative;margin:4px 0;background:var(--bg-secondary,#12121a);border:1px solid var(--border-subtle,#1e1e30);border-radius:8px}',
-    '.nt-code-wrap:focus-within{border-color:rgba(99,102,241,.45)}',
-    // The language / wrap / copy row floats just above the block, and only
-    // while it is hovered or being edited, so the code itself stays clean.
-    '.nt-code-head{position:absolute;right:6px;bottom:calc(100% - 1px);z-index:3;display:flex;align-items:center;gap:2px;padding:2px;background:var(--bg-secondary,#12121a);border:1px solid var(--border-subtle,#1e1e30);border-bottom:none;border-radius:7px 7px 0 0;opacity:0;visibility:hidden;transition:opacity .12s,visibility 0s .12s}',
-    '.nt-block.t-code:hover .nt-code-head,.nt-code-wrap:focus-within .nt-code-head,.nt-code-head:has(button.open){opacity:1;visibility:visible;transition:opacity .12s}',
-    '.nt-code-head button{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:none;border-radius:5px;background:none;color:var(--text-muted);cursor:pointer;font-size:' + F(11) + ';font-family:inherit}',
-    '.nt-code-head button:hover,.nt-code-head button.open{background:var(--bg-hover,#22223a);color:var(--text-primary)}',
-    '.nt-code-head svg{width:13px;height:13px}',
-    '.nt-code-head button.nt-wrapbtn.on{color:var(--accent-hover,#818cf8);background:rgba(99,102,241,.14)}',
-    '.nt-code-wrap .nt-code{margin:0;border:none;background:none;border-radius:0;padding:12px 14px}',
-    '.nt-cm .cm-editor{background:transparent}',
-    '.nt-cm .cm-editor.cm-focused{outline:none}',
-    '.nt-cm .cm-scroller{font-family:var(--mono,monospace);font-size:' + F(12.5) + ';line-height:1.55}',
-    '.nt-cm .cm-content{padding:12px 0}',
-    '.nt-cm .cm-editor,.nt-cm .cm-scroller{border-radius:7px}',
-    '.nt-cm .cm-line{padding:0 14px}',
-    '.nt-cm .cm-placeholder{color:var(--text-muted)}',
-    '.nt-menu input.nt-menu-q{width:100%;box-sizing:border-box;margin:2px 0 4px;padding:6px 9px;border:1px solid var(--border,#2a2a3d);border-radius:6px;background:var(--bg-primary);color:var(--text-primary);font-size:12.5px;outline:none}',
-    '.nt-menu button .chk{margin-left:auto;color:var(--accent-hover,#818cf8)}',
-    '.nt-hr{flex:1;border:none;border-top:1px solid var(--border,#2a2a3d);margin:14px 0;cursor:pointer}',
-    '.nt-block.t-divider.sel .nt-hr{border-top-color:var(--accent,#6366f1)}',
-    '.nt-table-wrap{flex:1;min-width:0;margin:6px 0}',
-    '.nt-table{width:100%;table-layout:fixed;border-collapse:collapse}',
-    '.nt-table td{border:1px solid var(--border,#2a2a3d);padding:6px 9px;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;white-space:pre-wrap;outline:none;min-width:40px}',
-    '.nt-table.head tr:first-child td{background:var(--bg-secondary,#12121a);font-weight:600}',
-    '.nt-table td:focus{box-shadow:inset 0 0 0 2px rgba(99,102,241,.5)}',
-    '.nt-tbar{display:none;gap:4px;margin-top:5px;flex-wrap:wrap}',
-    '.nt-table-wrap:focus-within .nt-tbar{display:flex}',
-    '.nt-tbar button{height:24px;padding:0 8px;border:1px solid var(--border,#2a2a3d);border-radius:6px;background:none;color:var(--text-secondary);cursor:pointer;font-size:' + F(11.5) + '}',
-    '.nt-tbar button:hover{color:var(--text-primary);background:var(--bg-tertiary,#1a1a28)}',
-    '.nt-root a{color:var(--accent-hover,#818cf8);text-decoration:underline;text-underline-offset:2px;cursor:text}',
-    '.nt-root code{font-family:var(--mono,monospace);font-size:.88em;background:var(--bg-tertiary,#1a1a28);border:1px solid var(--border-subtle,#1e1e30);border-radius:4px;padding:0 4px}',
-    '.nt-add-end{display:block;width:100%;min-height:80px;cursor:text}',
-    '.nt-page{position:relative}',
-    '.nt-dropline{position:absolute;left:44px;right:0;height:3px;margin-top:-2px;border-radius:2px;background:var(--accent,#6366f1);box-shadow:0 0 0 3px rgba(99,102,241,.18);pointer-events:none;display:none;z-index:4}',
-    // Selection: blocks tinted; a bar pinned to the top of the page with what is selected.
-    // One continuous tint over the selected run, rounded only at its ends.
-    '.nt-block.bsel{background:rgba(99,102,241,.16)}',
-    '.nt-block.bsel:not(.bsel + .bsel){border-top-left-radius:6px;border-top-right-radius:6px}',
-    '.nt-block.bsel:not(:has(+ .bsel)){border-bottom-left-radius:6px;border-bottom-right-radius:6px}',
-    '.nt-root.nt-blockmode .nt-text,.nt-root.nt-dragsel .nt-text{user-select:none;-webkit-user-select:none}',
-    '.nt-root:focus{outline:none}',
-    // Over the page, not in it: showing it must not push the blocks down
-    // (a drag-select in progress would land on the wrong block).
-    '.nt-selbar{position:absolute;top:0;left:0;right:0;z-index:7;display:none;align-items:center;gap:4px;padding:6px 12px 6px 14px;background:var(--bg-secondary,#12121a);border-bottom:1px solid var(--border,#2a2a3d);box-shadow:0 6px 18px rgba(0,0,0,.35);font-size:' + F(12.5) + '}',
-    '.nt-selbar.on{display:flex}',
-    '.nt-selbar .cnt{color:var(--text-secondary);margin:0 6px 0 4px}',
-    '.nt-selbar .sp{flex:1}',
-    '.nt-selbar button{height:26px;padding:0 9px;border:1px solid var(--border,#2a2a3d);border-radius:6px;background:none;color:var(--text-primary);cursor:pointer;font-size:' + F(12) + ';font-family:inherit}',
-    '.nt-selbar button:hover{background:var(--bg-hover,#22223a)}',
-    '.nt-selbar button.x{border:none;color:var(--text-muted);width:26px;padding:0}',
-    '.nt-selbar button.danger:hover{color:var(--red,#ef4444);border-color:var(--red,#ef4444);background:rgba(239,68,68,.12)}',
-    '.nt-selbar .nt-grip{flex:none}',
-    // floating format toolbar
-    '.nt-fmt{position:fixed;z-index:800;display:flex;align-items:center;gap:2px;padding:4px;background:var(--bg-secondary,#12121a);border:1px solid var(--border,#2a2a3d);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5)}',
-    '.nt-fmt button{min-width:28px;height:26px;padding:0 6px;border:none;border-radius:5px;background:none;color:var(--text-primary);cursor:pointer;font-size:13px}',
-    '.nt-fmt button:hover,.nt-fmt button.on{background:var(--bg-hover,#22223a);color:var(--accent-hover,#818cf8)}',
-    '.nt-fmt .nt-grip{flex:none;margin-right:2px}',
-    '.nt-fmt .sep{width:1px;align-self:stretch;margin:3px 4px;background:var(--border,#2a2a3d)}',
-    '.nt-fmt button.txt{font-size:12.5px;padding:0 8px}',
-    '.nt-fmt input{width:220px;height:26px;border:1px solid var(--border,#2a2a3d);border-radius:5px;background:var(--bg-primary);color:var(--text-primary);padding:0 8px;font-size:12.5px;outline:none}',
-    // menus (slash and block)
-    '.nt-menu{position:fixed;z-index:800;min-width:220px;max-height:320px;overflow-y:auto;padding:4px;background:var(--bg-secondary,#12121a);border:1px solid var(--border,#2a2a3d);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.55)}',
-    '.nt-menu .lbl{padding:6px 9px 3px;font-size:11px;color:var(--text-muted)}',
-    '.nt-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:6px 9px;border:none;border-radius:6px;background:none;color:var(--text-primary);text-align:left;cursor:pointer;font-size:13px}',
-    '.nt-menu button .k{width:24px;height:24px;flex:none;display:flex;align-items:center;justify-content:center;border:1px solid var(--border,#2a2a3d);border-radius:5px;font-size:11px;color:var(--text-secondary);font-weight:600}',
-    '.nt-menu button .d{margin-left:auto;font-size:11px;color:var(--text-muted)}',
-    '.nt-menu button.act,.nt-menu button:hover{background:var(--bg-hover,#22223a)}',
-    '.nt-menu .sep{height:1px;margin:4px 2px;background:var(--border-subtle,#1e1e30)}',
-    '.nt-menu .danger:hover{background:rgba(239,68,68,.15);color:var(--red,#ef4444)}',
-    // picker and manager
-    '.nt-pick{height:100%;overflow-y:auto;padding:22px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center}',
-    '.nt-pick-box{width:100%;max-width:520px}',
-    '.nt-pick h3{margin:0 0 4px;font-size:16px}',
-    '.nt-pick p{margin:0 0 14px;color:var(--text-muted);font-size:12.5px}',
-    '.nt-new{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:11px;border:1px dashed var(--border,#2a2a3d);border-radius:10px;background:none;color:var(--text-primary);cursor:pointer;font-size:13.5px;font-weight:600;margin-bottom:12px}',
-    '.nt-new:hover{border-color:var(--accent,#6366f1);border-style:solid;background:var(--accent-dim,rgba(99,102,241,.15))}',
-    '.nt-search{width:100%;box-sizing:border-box;margin-bottom:8px;padding:8px 11px;border:1px solid var(--border,#2a2a3d);border-radius:8px;background:var(--bg-primary);color:var(--text-primary);font-size:13px;outline:none}',
-    '.nt-search:focus{border-color:var(--accent,#6366f1)}',
-    '.nt-list{display:flex;flex-direction:column;gap:4px}',
-    '.nt-item{display:flex;flex-direction:column;gap:2px;width:100%;padding:9px 11px;border:1px solid transparent;border-radius:8px;background:var(--bg-card,#14141f);color:var(--text-primary);text-align:left;cursor:pointer}',
-    '.nt-item:hover{border-color:var(--border,#2a2a3d)}',
-    '.nt-item.cur{border-color:var(--accent,#6366f1);background:var(--accent-dim,rgba(99,102,241,.15))}',
-    '.nt-item .t{font-weight:600;font-size:13.5px;word-break:break-word}',
-    '.nt-item .pv{font-size:12px;color:var(--text-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}',
-    '.nt-item .m{font-size:11px;color:var(--text-muted)}',
-    '.nt-item.busy{opacity:.55;cursor:not-allowed}',
-    '.nt-empty{padding:18px;text-align:center;color:var(--text-muted);font-size:12.5px}',
-    '.nt-mgr{display:flex;height:100%;min-height:0}',
-    '.nt-side{width:280px;flex:none;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border,#2a2a3d);background:var(--bg-secondary,#12121a)}',
-    '.nt-side-top{padding:12px;display:flex;flex-direction:column;gap:8px}',
-    '.nt-side-top .row{display:flex;gap:6px}',
-    '.nt-side-top .nt-new{margin:0;padding:8px}',
-    '.nt-side .nt-list{flex:1;overflow-y:auto;padding:0 10px 12px}',
-    '.nt-side .nt-item{background:transparent}',
-    '.nt-side .nt-item:hover{background:var(--bg-tertiary,#1a1a28)}',
-    '.nt-seg{display:flex;border:1px solid var(--border,#2a2a3d);border-radius:8px;overflow:hidden}',
-    '.nt-seg button{flex:1;padding:5px 8px;border:none;background:none;color:var(--text-secondary);cursor:pointer;font-size:12px}',
-    '.nt-seg button.on{background:var(--accent-dim,rgba(99,102,241,.15));color:var(--accent-hover,#818cf8)}',
-    '.nt-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}',
-    '.nt-main > .nt-host{flex:1;min-height:0}',
-    '.nt-main-empty{flex:1;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:13px;text-align:center;padding:20px}',
-    '.nt-trash-acts{display:flex;gap:6px;margin-top:4px}',
-    '.nt-trash-acts button{height:24px;padding:0 9px;border:1px solid var(--border,#2a2a3d);border-radius:6px;background:none;color:var(--text-secondary);cursor:pointer;font-size:11.5px}',
-    '.nt-trash-acts button:hover{color:var(--text-primary);background:var(--bg-tertiary,#1a1a28)}',
-    '.nt-trash-acts button.danger:hover{color:var(--red,#ef4444);border-color:var(--red,#ef4444)}',
-    '@media (max-width:700px){.nt-mgr{flex-direction:column}.nt-side{width:auto;max-height:40%;border-right:none;border-bottom:1px solid var(--border,#2a2a3d)}.nt-page{padding:16px 16px 120px 34px}}',
-    '@media (prefers-reduced-motion: reduce){.nt-check,.nt-check::after,.nt-gutter,.nt-fold,.nt-fold svg{transition:none}}'
-  ].join('') +
-    // A nested paragraph or list item (Tab / Shift+Tab): under its parent's
-    // words, one marker and gap (22 + 6 px) further in per level.
-    [1, 2, 3, 4, 5].map(function (l) { return '.nt-block[data-level="' + l + '"]{padding-left:' + (28 * l) + 'px}'; }).join('');
-
-  function ensureStyles() {
-    if (document.getElementById(STYLE_ID)) return;
-    var s = document.createElement('style');
-    s.id = STYLE_ID; s.textContent = CSS;
-    document.head.appendChild(s);
+  // Styles: src/design-system/notes.css (nt-), carried by the main page.
+  function ic(name, cls) { return window.CrundiDS && window.CrundiDS.ic ? window.CrundiDS.ic(name, cls) : ''; }
+  /** A 24 icon button with its name for the pointer and a screen reader. */
+  function ib(icon, label, cls) {
+    var b = el('button', 'ds-ib' + (cls ? ' ' + cls : ''), ic(icon)); b.type = 'button';
+    b.title = label; b.setAttribute('aria-label', label);
+    return b;
+  }
+  /** Onto the clipboard, saying so (the design system's toast). */
+  function copyOut(text, said) {
+    if (!text) return Promise.resolve(false);
+    if (window.CrundiDS && window.CrundiDS.copy) return window.CrundiDS.copy(text, said);
+    return (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { return true; }, function () { return false; });
+  }
+  function sbtn(label, icon, cls) {
+    var b = el('button', 'ds-btn ds-btn--sm' + (cls ? ' ' + cls : ''), (icon ? ic(icon) : '') + '<span>' + esc(label) + '</span>'); b.type = 'button';
+    return b;
   }
 
   // ─── Helpers ───
@@ -198,14 +46,6 @@
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   function genId() { var s = ''; for (var i = 0; i < 16; i++) s += Math.floor(Math.random() * 16).toString(16); return s; }
-  function ago(iso) {
-    var t = new Date(iso).getTime(); if (!t) return '';
-    var s = Math.max(0, (Date.now() - t) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return Math.floor(s / 60) + 'm ago';
-    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
-    return Math.floor(s / 86400) + 'd ago';
-  }
 
   /**
    * The same allow-list as the server (src/notes-store.js sanitizeInline),
@@ -324,10 +164,6 @@
   }
 
   var MOD = /Mac|iPhone|iPad/.test(navigator.platform || '') ? 'Cmd' : 'Ctrl';
-  var CODE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>';
-  var WRAP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><line x1="3" y1="18" x2="10" y2="18"/></svg>';
-  var CHEVRON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
-  var COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   /** A language id from whatever was written ('sh', 'ts', 'Python'…); '' stays plain. */
   function normLang(name) {
     var n = String(name || '').trim();
@@ -341,18 +177,20 @@
   }
 
   var TYPES = [
-    { t: 'p', k: 'T', name: 'Text', d: '' },
+    // i: its icon from the one set; the headings, which have none, are named by their letters (k).
+    { t: 'p', i: 'type', name: 'Text', d: '' },
     { t: 'h1', k: 'H1', name: 'Heading 1', d: '#' },
     { t: 'h2', k: 'H2', name: 'Heading 2', d: '##' },
     { t: 'h3', k: 'H3', name: 'Heading 3', d: '###' },
-    { t: 'todo', k: '☐', name: 'To-do', d: '[]' },
-    { t: 'bullet', k: '•', name: 'Bulleted list', d: '-' },
-    { t: 'number', k: '1.', name: 'Numbered list', d: '1.' },
-    { t: 'quote', k: '“', name: 'Quote', d: '>' },
-    { t: 'code', k: '</>', name: 'Code', d: '```' },
-    { t: 'table', k: '▦', name: 'Table', d: '' },
-    { t: 'divider', k: '—', name: 'Divider', d: '---' }
+    { t: 'todo', i: 'check-square', name: 'To-do', d: '[]' },
+    { t: 'bullet', i: 'list', name: 'Bulleted list', d: '-' },
+    { t: 'number', i: 'list-ordered', name: 'Numbered list', d: '1.' },
+    { t: 'quote', i: 'quote', name: 'Quote', d: '>' },
+    { t: 'code', i: 'code', name: 'Code', d: '```' },
+    { t: 'table', i: 'table', name: 'Table', d: '' },
+    { t: 'divider', i: 'minus', name: 'Divider', d: '---' }
   ];
+  function typeMark(x) { return '<span class="nt-menu__k" aria-hidden="true">' + (x.i ? ic(x.i) : esc(x.k)) + '</span>'; }
   var PH = { p: "Type '/' for blocks", h1: 'Heading 1', h2: 'Heading 2', h3: 'Heading 3', todo: 'To-do', bullet: 'List', number: 'List', quote: 'Quote' };
   var TEXTY = { p: 1, h1: 1, h2: 1, h3: 1, todo: 1, bullet: 1, number: 1, quote: 1 };
   var LISTY = { todo: 1, bullet: 1, number: 1 };
@@ -512,20 +350,126 @@
     if (floating && floating.node && !floating.node.contains(e.target)) closeFloating();
   }, true);
 
+  // ═══════════════════════════════ Saving ═══════════════════════════════
+  //
+  // One line of saves for each page, one save at a time, outliving the editor that typed them: leaving a page waits for
+  // nothing and loses nothing. words: what is still to be saved (the newest only). A refused save keeps them and says why
+  // (Retry, or the next letter typed, tries again; opening the page again shows them); offline they are tried every 4 s.
+  // ed: the editor on this page now ({ snap, typed, take, state(st, text), show(page) }), or null: a closed editor's answers
+  // reach nobody but this line.
+  var LINES = {};
+  var GONE = 'Page not found';      // the server's answer for a page deleted for good
+  function saves(project, id, api) {
+    var key = project + '/' + id, L = LINES[key];
+    if (L) { L.api = api; return L; }
+    L = LINES[key] = { api: api, version: 0, words: null, run: null, err: '', timer: null, ed: null, name: '' };
+    function tell(st, text) { if (L.ed) L.ed.state(st, text); }
+    function post(body) {
+      return L.api.apiFetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ project: project, clientId: L.api.clientId }, body)) })
+        .then(function (r) { return r.json(); });
+    }
+    function keep(words, why, gone) {
+      if (!L.words) L.words = words;
+      L.err = why;
+      if (L.ed) { tell('err', 'Not saved'); return false; }
+      L.api.toast('Could not save “' + (L.words.title || 'Untitled') + '”: ' + why + '. What you wrote is kept: ' + (gone ? 'it is tried again when the notes are read next' : 'open the page to try again'), 'error');
+      return false;
+    }
+    L.join = function (ed) { L.ed = ed; L.resting = false; };
+    L.leave = function (ed) { if (L.ed === ed) L.ed = null; };
+    // Its page is in the trash: what a refused save kept stays for when it is restored, and is not sent again now.
+    L.rest = function () { clearTimeout(L.timer); L.resting = true; };
+    L.settled = function () { return L.run || (L.words ? L.send() : Promise.resolve(true)); };
+    L.send = function () {
+      clearTimeout(L.timer);
+      if (L.run) return L.run.then(function (ok) { return ok && L.words && !L.run ? L.send() : ok; });
+      if (!L.words) return Promise.resolve(true);
+      if (L.resting) return Promise.resolve(false);
+      var words = L.words;
+      L.words = null;
+      tell('busy', 'Saving…');
+      L.run = post({ action: 'save', id: id, title: words.title, blocks: words.blocks, baseVersion: L.version }).then(function (d) {
+        L.run = null;
+        if (d.ok) {
+          L.version = d.version; L.err = '';
+          if (L.words) return L.send();
+          tell('ok', 'Saved');
+          return true;
+        }
+        if (d.conflict || d.error === GONE) return (L.run = copy(words, d.page).then(function (ok) { L.run = null; return ok; }));
+        return keep(words, d.error || 'the server did not say why');
+      }, function () {
+        L.run = null;
+        if (!L.words) L.words = words;
+        L.err = '';
+        tell('err', 'Offline, kept here');
+        L.timer = setTimeout(L.send, 4000);
+        return false;
+      });
+      return L.run;
+    };
+    // (Or deleted it for good: then what was typed is a page again, under its own title, and it opens where this one was.)
+    // Someone else saved this page since it was loaded. Nothing is thrown away: what was typed here (up to now, not only
+    // what that save had) becomes a page of its own, and only once it is one does this page show theirs.
+    function copy(words, theirs) {
+      var made = null;
+      function mine() {
+        if (L.ed && L.ed.typed()) { var w = L.ed.snap(); L.ed.take(); L.words = null; return w; }
+        if (L.words) { var x = L.words; L.words = null; return x; }
+        return null;
+      }
+      function write(w) {
+        words = w;
+        return post(made ? { action: 'save', id: made.id, title: named(w), blocks: w.blocks, baseVersion: made.version } : { action: 'create', title: named(w), blocks: w.blocks }).then(function (d) {
+          if (!d.ok) throw new Error(d.error || 'the server did not say why');
+          made = made ? { id: made.id, title: made.title, version: d.version } : d.page;
+          var more = mine();                        // typed while that was sent
+          return more ? write(more) : true;
+        });
+      }
+      function named(w) { return theirs ? (w.title || 'Untitled') + ' (your copy)' : w.title; }
+      return write(mine() || words).then(function () {
+        L.err = '';
+        if (!theirs) {
+          L.api.toast('This page was deleted elsewhere. What you wrote is a page again: “' + (words.title || 'Untitled') + '”.', 'error');
+          if (L.ed) L.ed.moved(made.id);
+          return true;
+        }
+        L.version = theirs.version || L.version;
+        L.api.toast('This page was changed elsewhere. Your version was saved as “' + (made.title || 'a copy') + '”.', 'error');
+        if (L.ed) L.ed.show(theirs);
+        return true;
+      }, function (e) { return keep(words, !theirs ? 'it was deleted elsewhere, and what you wrote could not be made a page again: ' + e.message : 'it was changed elsewhere, and a copy of yours could not be saved: ' + e.message, !theirs); });
+    }
+    return L;
+  }
+
+  /** Words still waiting for a page that is not in the project any more (`pages`, its trash too): nobody can open it, so they go now. */
+  function rescue(project, pages) {
+    var there = {};
+    pages.forEach(function (p) { there[p.id] = 1; });
+    Object.keys(LINES).forEach(function (k) {
+      var L = LINES[k], id = k.slice(project.length + 1);
+      if (k.indexOf(project + '/') !== 0 || there[id] || !L.words || L.run) return;
+      L.resting = false;
+      L.send();
+    });
+  }
+
   // ═══════════════════════════════ Editor ═══════════════════════════════
 
   function mountEditor(host, opts) {
-    ensureStyles();
     opts = opts || {};
     var project = opts.project, pageId = opts.pageId;
     var apiFetch = opts.apiFetch, toast = opts.toast || function () {};
     var clientId = opts.clientId || genId();
     var root = el('div', 'nt-root');
+    // The saved state in words. In the tab it stands in the page's bar (opts.onState); in a pane, over the page.
     var bar = el('div', 'nt-bar');
-    var saveLbl = el('span', 'nt-save', '<i></i><span>Loading…</span>');
-    bar.appendChild(saveLbl); bar.appendChild(el('span', 'sp'));
-    var updatedLbl = el('span', '', '');   // kept for the page's tooltip only
-    saveLbl.style.pointerEvents = 'auto';
+    var saveLbl = el('span', 'nt-save', '<span>Loading\u2026</span>');
+    saveLbl.setAttribute('role', 'status');
+    bar.appendChild(saveLbl);
+    if (opts.onState) bar.hidden = true;
     var page = el('div', 'nt-page');
     var title = el('div', 'nt-title');
     title.contentEditable = 'true'; title.spellcheck = true;
@@ -536,15 +480,18 @@
     // handle to drag it (as Markdown) onto a chat or terminal.
     var selbar = el('div', 'nt-selbar');
     var selGripWrap = el('span', '');
-    var selGrip = el('span', 'nt-grip', '⋮⋮'); selGrip.title = 'Drag the selection onto a chat or terminal';
+    var selGrip = el('span', 'ds-ib nt-grip', ic('grip')); selGrip.title = 'Drag the selection onto a chat or terminal'; selGrip.setAttribute('aria-label', selGrip.title);
     selGripWrap.appendChild(selGrip);
-    var selCnt = el('span', 'cnt', '');
-    var bCopy = el('button', '', 'Copy'); bCopy.type = 'button'; bCopy.title = 'Copy as Markdown (Ctrl+C)';
-    var bAll = el('button', '', 'Select all'); bAll.type = 'button'; bAll.title = 'Select every block (' + MOD + '+Shift+A)';
-    var bDel = el('button', 'danger', 'Delete'); bDel.type = 'button'; bDel.title = 'Delete the selected blocks';
-    var bClr = el('button', 'x', '✕'); bClr.type = 'button'; bClr.title = 'Clear the selection (Esc)';
-    [selGripWrap, selCnt, el('span', 'sp'), bCopy, bAll, bDel, bClr].forEach(function (x) { selbar.appendChild(x); });
-    [bCopy, bAll, bDel, bClr].forEach(function (b) { b.addEventListener('mousedown', function (e) { e.preventDefault(); }); });
+    var selCnt = el('span', 'nt-selbar__n', '');
+    var bCopy = sbtn('Copy', 'copy', 'ds-btn--ghost'); bCopy.title = 'Copy as Markdown (Ctrl+C)';
+    // To a chat's message box, where the host has chats to send to (opts.sendBlock).
+    var bSend = opts.sendBlock ? ib('send', 'Send to a chat') : null;
+    var bAll = sbtn('Select all', 'check-square', 'ds-btn--ghost nt-selbar__all'); bAll.title = 'Select every block (' + MOD + '+Shift+A)';
+    var bDel = sbtn('Delete', 'trash', 'ds-btn--ghost ds-btn--danger'); bDel.title = 'Delete the selected blocks';
+    var bClr = ib('x', 'Clear the selection (Esc)');
+    [selGripWrap, selCnt, el('span', 'nt-selbar__sp'), bCopy, bSend, bAll, bDel, bClr].forEach(function (x) { if (x) selbar.appendChild(x); });
+    [[bCopy, 'Copy as Markdown'], [bAll, 'Select all'], [bDel, 'Delete the selected blocks']].forEach(function (x) { x[0].setAttribute('aria-label', x[1]); });   // their words go on a narrow page
+    [bCopy, bSend, bAll, bDel, bClr].forEach(function (b) { if (b) b.addEventListener('mousedown', function (e) { e.preventDefault(); }); });
     root.tabIndex = -1;
     var scroller = el('div', 'nt-scroll');
     scroller.appendChild(page);
@@ -552,11 +499,17 @@
     host.appendChild(root);
     scroller.addEventListener('scroll', function () { if (floating && floating.kind !== 'item') closeFloating(); });
 
-    var version = 0, dirty = false, saving = false, saveTimer = null, destroyed = false, loaded = false;
+    // dirty: typed here and not yet handed to the page's line of saves (below, saves()).
+    var dirty = false, saveTimer = null, destroyed = false, loaded = false;
 
+    var said = '';
     function setSave(state, text) {
-      saveLbl.className = 'nt-save' + (state === 'busy' ? ' busy' : state === 'err' ? ' err' : '');
+      var key = state + '|' + text;
+      if (key === said) return;
+      said = key;
+      saveLbl.className = 'nt-save' + (state === 'err' ? ' nt-save--bad' : '');
       saveLbl.lastChild.textContent = text;
+      if (opts.onState) opts.onState(state, text);
     }
 
     // ─── building blocks ───
@@ -566,18 +519,18 @@
       w.dataset.type = b.type;
       if (NESTY[b.type]) { setLevel(w, b.level); if (b.folded) w.classList.add('folded'); }
       if (NESTY[b.type]) {
-        var fold = el('button', 'nt-fold', CHEVRON_SVG); fold.type = 'button';
-        fold.title = b.folded ? 'Unfold' : 'Fold';
+        var fold = ib('chevron-down', b.folded ? 'Unfold' : 'Fold', 'nt-fold');
         fold.addEventListener('mousedown', function (e) { e.preventDefault(); });
         fold.addEventListener('click', function () { toggleFold(w); });
         w.appendChild(fold);
       }
       var g = el('div', 'nt-gutter');
-      var add = el('button', '', '+'); add.title = 'Add a block below'; add.type = 'button';
+      var add = ib('plus', 'Add a block below');
       // A span, not a button: the host's drag starts on it (it ignores buttons),
       // and a plain click still opens the block menu.
-      var grip = el('span', 'nt-grip', '⋮⋮'); grip.setAttribute('role', 'button'); grip.tabIndex = -1;
-      grip.title = 'Click: turn into, move, duplicate, delete. Drag: onto a chat or terminal to send it as Markdown';
+      var grip = el('span', 'ds-ib nt-grip', ic('grip')); grip.setAttribute('role', 'button'); grip.tabIndex = -1;
+      grip.title = 'Click: turn into, move, indent, duplicate, delete. Drag: onto a chat or terminal to send it as Markdown';
+      grip.setAttribute('aria-label', 'Block menu');
       g.appendChild(add); g.appendChild(grip);
       w.appendChild(g);
       // The block goes with its children.
@@ -609,10 +562,10 @@
         w.dataset.lang = lang;
         if (b.wrap) w.classList.add('wrap');
         var head = el('div', 'nt-code-head');
-        var langBtn = el('button', 'nt-langbtn', CODE_SVG + '<span>' + esc(langName(lang)) + '</span>'); langBtn.type = 'button'; langBtn.title = 'Code language';
-        var copyBtn = el('button', '', COPY_SVG); copyBtn.type = 'button'; copyBtn.title = 'Copy code';
+        var langBtn = el('button', 'ds-ib nt-langbtn', ic('code') + '<span>' + esc(langName(lang)) + '</span>'); langBtn.type = 'button'; langBtn.title = 'Code language'; langBtn.setAttribute('aria-label', 'Code language');
+        var copyBtn = ib('copy', 'Copy code');
         // Code scrolls sideways by default; this wraps long lines for this block.
-        var wrapBtn = el('button', 'nt-wrapbtn' + (b.wrap ? ' on' : ''), WRAP_SVG); wrapBtn.type = 'button';
+        var wrapBtn = ib('corner-down-left', 'Wrap long lines', 'nt-wrapbtn');
         function wrapTitle() { var on = w.classList.contains('wrap'); wrapBtn.title = on ? 'Wrapping long lines (click to scroll instead)' : 'Wrap long lines'; wrapBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
         wrapTitle();
         wrapBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
@@ -624,7 +577,7 @@
         copyBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
         copyBtn.addEventListener('click', function () {
           var txt = readBlock(w).text || '';
-          (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('Code copied'); }, function () { toast('Could not copy', 'error'); });
+          copyOut(txt, 'Code copied');
         });
         if (window.CM && window.CM.notesSetup) {
           var hostEl = el('div', 'nt-cm');
@@ -653,16 +606,21 @@
         });
         tw.appendChild(tbl);
         var tb = el('div', 'nt-tbar');
-        [['+ Row', function () { addRow(tbl); }], ['+ Column', function () { addCol(tbl); }], ['− Row', function () { delRow(tbl); }], ['− Column', function () { delCol(tbl); }], ['Header row', function () { tbl.classList.toggle('head'); changed(); }]]
-          .forEach(function (x) { var bt = el('button', '', x[0]); bt.type = 'button'; bt.addEventListener('mousedown', function (e) { e.preventDefault(); }); bt.addEventListener('click', x[1]); tb.appendChild(bt); });
+        [['Row', 'plus', function () { addRow(tbl); }], ['Column', 'plus', function () { addCol(tbl); }], ['Row', 'minus', function () { delRow(tbl); }], ['Column', 'minus', function () { delCol(tbl); }], ['Header row', '', function () { tbl.classList.toggle('head'); changed(); }]]
+          .forEach(function (x) {
+            var bt = sbtn(x[0], x[1], 'ds-btn--ghost'); bt.title = (x[1] === 'plus' ? 'Add a ' : x[1] === 'minus' ? 'Remove a ' : 'Turn on or off the ') + x[0].toLowerCase();
+            bt.addEventListener('mousedown', function (e) { e.preventDefault(); }); bt.addEventListener('click', x[2]); tb.appendChild(bt);
+          });
         tw.appendChild(tb);
         w.appendChild(tw);
         return w;
       }
       if (b.type === 'todo') {
-        var cb = el('input', 'nt-check'); cb.type = 'checkbox'; cb.checked = !!b.checked;
+        var box = el('label', 'ds-check');
+        var cb = el('input', 'ds-check__input nt-check'); cb.type = 'checkbox'; cb.checked = !!b.checked; cb.setAttribute('aria-label', 'Done');
+        box.appendChild(cb); box.appendChild(el('span', 'ds-check__box', ic('check')));
         cb.addEventListener('change', function () { w.classList.toggle('done', cb.checked); changed(); });
-        w.appendChild(cb);
+        w.appendChild(box);
       } else if (b.type === 'bullet' || b.type === 'number') {
         w.appendChild(el('span', 'nt-mark'));
       }
@@ -679,7 +637,7 @@
     var cmTheme = null;
     function mountCode(w, hostEl, text, lang) {
       var CM = window.CM;
-      if (!cmTheme) cmTheme = CM.EditorView.theme({ '&': { color: 'var(--text-primary)' }, '.cm-cursor': { borderLeftColor: 'var(--text-primary)' } }, { dark: true });
+      if (!cmTheme) cmTheme = CM.EditorView.theme({ '&': { color: 'var(--t1)' }, '.cm-cursor': { borderLeftColor: 'var(--t1)' }, '&.cm-focused > .cm-scroller > .cm-cursorLayer': { animation: 'none' } }, { dark: true });   // the caret stands still, as in Files
       var comp = new CM.Compartment(), wrapComp = new CM.Compartment();
       // Leaving the block by keyboard, as from any other block.
       var leave = CM.keymap.of([
@@ -697,7 +655,7 @@
       var view = new CM.EditorView({
         parent: hostEl,
         doc: text,
-        extensions: [CM.Prec.highest(leave)].concat(CM.notesSetup, [comp.of(CM.langExtension(lang)), wrapComp.of(w.classList.contains('wrap') && CM.lineWrapping ? CM.lineWrapping : []), cmTheme, CM.placeholder('Code'),
+        extensions: [CM.Prec.highest(leave)].concat(CM.notesSetup, [comp.of(CM.langExtension(lang)), wrapComp.of(w.classList.contains('wrap') && CM.lineWrapping ? CM.lineWrapping : []), cmTheme, window.CrundiDS && CM.HighlightStyle ? CM.Prec.highest(window.CrundiDS.codeLook(CM)) : [], CM.placeholder('Code'),
           CM.EditorView.updateListener.of(function (u) { if (u.docChanged) changed(); })]),
       });
       w._cm = { view: view, comp: comp, wrapComp: wrapComp };
@@ -712,16 +670,17 @@
     }
     function setWrap(w, on) {
       w.classList.toggle('wrap', on);
-      var btn = w.querySelector('.nt-wrapbtn'); if (btn) btn.classList.toggle('on', on);
+      var btn = w.querySelector('.nt-wrapbtn'); if (btn) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       if (w._cm && window.CM.lineWrapping) w._cm.view.dispatch({ effects: w._cm.wrapComp.reconfigure(on ? window.CM.lineWrapping : []) });
       changed();
     }
     function openLangMenu(w, anchor) {
       closeFloating();
       var langs = (window.CM && window.CM.langs) || [{ id: 'plain', name: 'Plain text' }];
-      var menu = el('div', 'nt-menu');
-      var q = el('input', 'nt-menu-q'); q.placeholder = 'Search languages';
-      menu.appendChild(q);
+      var menu = el('div', 'ds ds-menu nt-menu'); menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', 'Code language');
+      var qBox = el('label', 'ds-field ds-field--28', ic('search'));
+      var q = el('input', 'ds-field__input'); q.placeholder = 'Search languages'; q.setAttribute('aria-label', 'Search languages');
+      qBox.appendChild(q); menu.appendChild(qBox);
       var listBox = el('div', '');
       menu.appendChild(listBox);
       var act = Math.max(0, langs.map(function (l) { return l.id; }).indexOf(w.dataset.lang || 'plain')), shown = [];
@@ -730,14 +689,15 @@
         shown = langs.filter(function (l) { return !t || l.name.toLowerCase().indexOf(t) >= 0 || l.id.indexOf(t) === 0; });
         if (act >= shown.length) act = Math.max(0, shown.length - 1);
         listBox.innerHTML = '';
-        if (!shown.length) { listBox.appendChild(el('div', 'nt-empty', 'No such language')); return; }
+        if (!shown.length) { listBox.appendChild(el('div', 'nt-menu__none', 'Nothing matches \u201c' + esc(q.value.trim()) + '\u201d')); return; }
         shown.forEach(function (l, i) {
-          var b = el('button', i === act ? 'act' : '', esc(l.name) + (l.id === w.dataset.lang ? '<span class="chk">\u2713</span>' : '')); b.type = 'button';
+          var b = el('button', 'ds-mi' + (i === act ? ' is-hover' : ''), ic('check', 'ds-mi__tick') + '<span class="ds-mi__body"><span class="ds-mi__title">' + esc(l.name) + '</span></span>'); b.type = 'button';
+          b.setAttribute('role', 'option'); b.setAttribute('aria-checked', l.id === w.dataset.lang ? 'true' : 'false');
           b.addEventListener('mousedown', function (e) { e.preventDefault(); });
           b.addEventListener('click', function () { closeFloating(); setLang(w, l.id); focusBlock(w, 'end'); });
           listBox.appendChild(b);
         });
-        var a = listBox.querySelector('.act'); if (a && a.scrollIntoView) a.scrollIntoView({ block: 'center' });
+        var a = listBox.querySelector('.is-hover'); if (a && a.scrollIntoView) a.scrollIntoView({ block: 'nearest' });
       }
       q.addEventListener('input', function () { act = 0; draw(); });
       q.addEventListener('keydown', function (e) {
@@ -751,8 +711,8 @@
       var r = anchor.getBoundingClientRect();
       var top = r.bottom + 4; if (top + 330 > window.innerHeight) top = Math.max(8, r.top - 330);
       menu.style.top = top + 'px'; menu.style.left = Math.max(8, Math.min(r.right - 220, window.innerWidth - 240)) + 'px';
-      anchor.classList.add('open');
-      floating = { kind: 'lang', node: menu, close: function () { menu.remove(); anchor.classList.remove('open'); } };
+      anchor.classList.add('is-open');
+      floating = { kind: 'lang', node: menu, close: function () { menu.remove(); anchor.classList.remove('is-open'); } };
       q.focus();
     }
 
@@ -820,7 +780,7 @@
     function applyShapes(arr, sh) { arr.forEach(function (w, i) { if (NESTY[w.dataset.type]) setLevel(w, sh[i].level); setFolded(w, sh[i].folded); }); }
     function setFolded(w, on) {
       w.classList.toggle('folded', !!on);
-      var f = w.querySelector(':scope > .nt-fold'); if (f) f.title = on ? 'Unfold' : 'Fold';
+      var f = w.querySelector(':scope > .nt-fold'); if (f) { f.title = on ? 'Unfold' : 'Fold'; f.setAttribute('aria-label', f.title); f.setAttribute('aria-expanded', on ? 'false' : 'true'); }
     }
     /** Which blocks have children (their fold shows), which are folded away. */
     function refold(arr) {
@@ -1086,9 +1046,6 @@
           return;
         }
       }
-      if (/^```[a-zA-Z0-9+#._-]*$/.test(txt) && txt.length >= 3 && w.dataset.type === 'p') {
-        // Three backticks (optionally with a language) start a code block once Enter or space would.
-      }
       if (txt === '---' && w.dataset.type === 'p') {
         var d = convert(w, 'divider');
         focusBlock(insertAfter(d, { type: 'p', text: '' }), 'start');
@@ -1159,6 +1116,9 @@
     }
 
     // ─── floating format bar ───
+    var FMT = [['bold', 'Bold', MOD + '+B', 'bold'], ['italic', 'Italic', MOD + '+I', 'italic'], ['underline', 'Underline', MOD + '+U', 'underline'],
+      ['strikethrough', 'Strikethrough', MOD + '+Shift+S', 'strikeThrough'], ['code', 'Code', MOD + '+E', 'code']];
+    function fmtRun(cmd) { if (cmd === 'code') toggleCode(); else { document.execCommand(cmd); changed(); } }
     function maybeFormatBar(t) {
       var sel = window.getSelection();
       if (!sel.rangeCount || sel.isCollapsed || !t.contains(sel.anchorNode)) { if (floating && floating.kind === 'fmt') closeFloating(); return; }
@@ -1176,28 +1136,23 @@
       // chat, a terminal or another place in a note. Taken from this range,
       // so it still works if the bar closes mid-drag.
       var gWrap = el('span', '');
-      var g = el('span', 'nt-grip', '\u22ee\u22ee'); g.title = 'Drag the selected text onto a chat or terminal';
+      var g = el('span', 'ds-ib nt-grip', ic('grip')); g.title = 'Drag the selected text onto a chat or terminal'; g.setAttribute('aria-label', g.title);
       gWrap.appendChild(g); bar.appendChild(gWrap);
       g.addEventListener('mousedown', function (e) { e.preventDefault(); });
       if (opts.dragBlock) opts.dragBlock(gWrap, g, function () { return rangeMarkdown(range); }, null);
-      var btns = [['<b>B</b>', 'Bold (Ctrl+B)', function () { document.execCommand('bold'); }],
-        ['<i>I</i>', 'Italic (Ctrl+I)', function () { document.execCommand('italic'); }],
-        ['<u>U</u>', 'Underline (Ctrl+U)', function () { document.execCommand('underline'); }],
-        ['<s>S</s>', 'Strikethrough (Ctrl+Shift+S)', function () { document.execCommand('strikeThrough'); }],
-        ['&lt;/&gt;', 'Code (Ctrl+E)', toggleCode]];
-      btns.forEach(function (x) {
-        var b = el('button', '', x[0]); b.title = x[1]; b.type = 'button';
+      FMT.forEach(function (x) {
+        var b = ib(x[0], x[1] + ' (' + x[2] + ')');
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });
-        b.addEventListener('click', function () { x[2](); changed(); position(); });
+        b.addEventListener('click', function () { fmtRun(x[3]); position(); });
         bar.appendChild(b);
       });
-      var lb = el('button', '', 'Link'); lb.title = 'Link (Ctrl+K)'; lb.type = 'button';
+      var lb = ib('link', 'Link (' + MOD + '+K)');
       lb.addEventListener('mousedown', function (e) { e.preventDefault(); });
       lb.addEventListener('click', function () { linkInput(); });
       bar.appendChild(lb);
-      bar.appendChild(el('span', 'sep'));
-      var cb = el('button', 'txt', 'Copy'); cb.title = 'Copy as Markdown'; cb.type = 'button';
-      var ab = el('button', 'txt', 'Select all'); ab.title = 'Select every block (' + MOD + '+Shift+A)'; ab.type = 'button';
+      bar.appendChild(el('span', 'nt-fmt__sep'));
+      var cb = sbtn('Copy', '', 'ds-btn--ghost'); cb.title = 'Copy as Markdown';
+      var ab = sbtn('Select all', '', 'ds-btn--ghost'); ab.title = 'Select every block (' + MOD + '+Shift+A)';
       [cb, ab].forEach(function (b) { b.addEventListener('mousedown', function (e) { e.preventDefault(); }); bar.appendChild(b); });
       cb.addEventListener('click', function () { copyText(rangeMarkdown(range)); });
       ab.addEventListener('click', function () { selectAllBlocks(); });
@@ -1211,9 +1166,11 @@
       function linkInput() {
         var existing = (function () { var n = range.commonAncestorContainer; n = n.nodeType === 1 ? n : n.parentNode; var a = n.closest && n.closest('a[href]'); return a ? a.getAttribute('href') : ''; })();
         bar.innerHTML = '';
-        var inp = el('input'); inp.placeholder = 'Paste or type a link, Enter to apply'; inp.value = existing;
-        var rm = el('button', '', 'Remove'); rm.type = 'button'; rm.title = 'Remove the link';
-        bar.appendChild(inp); if (existing) bar.appendChild(rm);
+        var box = el('label', 'ds-field ds-field--28', ic('link'));
+        var inp = el('input', 'ds-field__input'); inp.placeholder = 'Paste or type a link, Enter to apply'; inp.value = existing; inp.setAttribute('aria-label', 'Link address');
+        box.appendChild(inp);
+        var rm = sbtn('Remove', '', 'ds-btn--ghost'); rm.title = 'Remove the link';
+        bar.appendChild(box); if (existing) bar.appendChild(rm);
         position(); inp.focus();
         var apply = function (url) {
           var s = window.getSelection(); s.removeAllRanges(); s.addRange(range);
@@ -1239,17 +1196,17 @@
       if (!t) return;
       if (fromButton) placeCaret(t, 'end');
       closeFloating();
-      var menu = el('div', 'nt-menu');
+      var menu = el('div', 'ds ds-menu nt-menu'); menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', 'Blocks');
       var items = [], act = 0, query = '';
       var startLen = fromButton ? -1 : Math.max(0, caretOffset(t) - 1);   // where the "/" is
       function draw() {
-        menu.innerHTML = '<div class="lbl">' + (query ? 'Blocks matching “' + esc(query) + '”' : 'Turn this into, or add') + '</div>';
+        menu.innerHTML = '<div class="ds-menu__title">' + (query ? 'Blocks matching \u201c' + esc(query) + '\u201d' : 'Turn this into, or add') + '</div>';
         items = TYPES.filter(function (x) { return !query || x.name.toLowerCase().indexOf(query.toLowerCase()) >= 0 || x.t.indexOf(query.toLowerCase()) === 0; });
-        if (!items.length) { menu.appendChild(el('div', 'nt-empty', 'No such block')); return; }
+        if (!items.length) { menu.appendChild(el('div', 'nt-menu__none', 'Nothing matches \u201c' + esc(query) + '\u201d')); return; }
         if (act >= items.length) act = items.length - 1;
         items.forEach(function (x, i) {
-          var b = el('button', i === act ? 'act' : '', '<span class="k">' + esc(x.k) + '</span>' + esc(x.name) + (x.d ? '<span class="d">' + esc(x.d) + '</span>' : ''));
-          b.type = 'button';
+          var b = el('button', 'ds-mi' + (i === act ? ' is-hover' : ''), typeMark(x) + '<span class="ds-mi__body"><span class="ds-mi__title">' + esc(x.name) + '</span></span>' + (x.d ? '<span class="nt-menu__d">' + esc(x.d) + '</span>' : ''));
+          b.type = 'button'; b.setAttribute('role', 'option');
           b.addEventListener('mousedown', function (e) { e.preventDefault(); });
           b.addEventListener('click', function () { choose(x.t); });
           menu.appendChild(b);
@@ -1264,14 +1221,13 @@
         // Drop the "/query" that was typed, then convert (or add below if this block has text).
         if (startLen >= 0) {
           var full = t.textContent || '';
-          var html = t.innerHTML;
           var cut = '/' + query;
           if (full.slice(startLen, startLen + cut.length) === cut) {
             placeCaret(t, startLen);
             var s = window.getSelection(); var r = s.getRangeAt(0);
             for (var i = 0; i < cut.length; i++) s.modify('extend', 'forward', 'character');
             document.execCommand('delete');
-          } else t.innerHTML = html;
+          }
         }
         closeFloating();
         var hasText = !!(t.textContent || '').trim();
@@ -1310,31 +1266,39 @@
       if (txt.charAt(off - 1) === '/' && (off === 1 || /\s/.test(txt.charAt(off - 2)))) openSlash(w, false);
     }
 
-    // ─── block menu (the grip) ───
+    // ─── block menu (the grip): the design system's menu, a sheet on the phone ───
     function openBlockMenu(w, anchor) {
       closeFloating();
-      var menu = el('div', 'nt-menu');
-      w.classList.add('menu-open');
-      menu.appendChild(el('div', 'lbl', 'Turn into'));
+      if (!window.CrundiDS || !window.CrundiDS.menuAt) return;
+      var items = [];
       TYPES.forEach(function (x) {
         if (x.t === w.dataset.type) return;
-        var b = el('button', '', '<span class="k">' + esc(x.k) + '</span>' + esc(x.name)); b.type = 'button';
-        b.addEventListener('click', function () { closeFloating(); var nb = convert(w, x.t); focusBlock(nb, 'end'); });
-        menu.appendChild(b);
+        items.push({ icon: x.i || 'type', label: 'Turn into ' + x.name.charAt(0).toLowerCase() + x.name.slice(1), run: function () { var nb = convert(w, x.t); focusBlock(nb, 'end'); } });
       });
-      menu.appendChild(el('div', 'sep'));
-      [['↑', 'Move up', function () { var p = w.previousElementSibling; if (p) { list.insertBefore(w, p); renumber(); changed(); } }],
-        ['↓', 'Move down', function () { var n = w.nextElementSibling; if (n) { list.insertBefore(n, w); renumber(); changed(); } }],
-        ['⎘', 'Duplicate', function () { var b = readBlock(w); b.id = genId(); var nb = insertAfter(w, b); focusBlock(nb, 'end'); }]]
-        .forEach(function (x) { var b = el('button', '', '<span class="k">' + x[0] + '</span>' + x[1]); b.type = 'button'; b.addEventListener('click', function () { closeFloating(); x[2](); }); menu.appendChild(b); });
-      var del = el('button', 'danger', '<span class="k">✕</span>Delete'); del.type = 'button';
-      del.addEventListener('click', function () { closeFloating(); var p = prevBlock(w) || nextBlock(w); removeBlock(w); changed(); if (p) focusBlock(p, 'end'); });
-      menu.appendChild(del);
-      document.body.appendChild(menu);
+      items.push('-');
+      items.push({ icon: 'arrow-up', label: 'Move up', kbd: 'Alt+\u2191', run: function () { blockAct(w, 'up'); } });
+      items.push({ icon: 'arrow-down', label: 'Move down', kbd: 'Alt+\u2193', run: function () { blockAct(w, 'down'); } });
+      if (NESTY[w.dataset.type]) {
+        var arr = blocksArr(), canIn = nestAt(shapes(arr), arr.indexOf(w), false), canOut = levelOf(w) > 0;   // tried on a copy
+        items.push({ icon: 'indent', label: 'Indent', kbd: 'Tab', off: !canIn, desc: canIn ? '' : 'Nothing above it to go under', run: function () { nest(w, false); focusBlock(w, 'end'); } });
+        items.push({ icon: 'outdent', label: 'Outdent', kbd: 'Shift+Tab', off: !canOut, desc: canOut ? '' : 'It is not nested', run: function () { nest(w, true); focusBlock(w, 'end'); } });
+      }
+      items.push({ icon: 'copy', label: 'Duplicate', kbd: MOD + '+D', run: function () { blockAct(w, 'dup'); } });
+      items.push({ icon: 'clipboard', label: 'Copy as Markdown', run: function () { copyOut(toMarkdown(unitOf(w).map(readBlock)), 'Copied as Markdown'); } });
+      if (opts.sendBlock) {
+        var cannot = opts.sendWhy ? opts.sendWhy() : '';
+        items.push({ icon: 'send', label: 'Send to a chat', off: !!cannot, desc: cannot, run: function () { opts.sendBlock(toMarkdown(unitOf(w).map(readBlock)), anchor); } });
+      }
+      items.push('-');
+      items.push({ icon: 'trash', label: 'Delete', danger: true, kbd: MOD + '+Shift+K', run: function () { blockAct(w, 'del'); } });
+      w.classList.add('menu-open');
       var r = anchor.getBoundingClientRect();
-      var top = r.bottom + 4; if (top + 330 > window.innerHeight) top = Math.max(8, r.top - 330);
-      menu.style.top = top + 'px'; menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 240)) + 'px';
-      floating = { kind: 'block', node: menu, close: function () { menu.remove(); w.classList.remove('menu-open'); } };
+      var m = window.CrundiDS.menuAt(r.left, r.bottom + 4, items, { trigger: anchor, title: 'Block' });
+      if (!m) { w.classList.remove('menu-open'); return; }
+      // Its own class goes when the menu does (however it closes).
+      var gone = new MutationObserver(function () { if (!m.isConnected || m.hidden) { w.classList.remove('menu-open'); gone.disconnect(); } });
+      gone.observe(document.body, { childList: true });
+      gone.observe(m, { attributes: true, attributeFilter: ['hidden'] });
     }
 
     // ─── rearranging by drag (within this page) ───
@@ -1433,10 +1397,7 @@
       return inlineMd(box.innerHTML).trim();
     }
     function copySelection() { copyText(selectionMarkdown()); }
-    function copyText(md) {
-      if (!md) return;
-      (navigator.clipboard ? navigator.clipboard.writeText(md) : Promise.reject()).then(function () { toast('Copied as Markdown'); }, function () { toast('Could not copy', 'error'); });
-    }
+    function copyText(md) { copyOut(md, 'Copied as Markdown'); }
     function selectAllBlocks() { var arr = blocksArr(); if (arr.length) setBlockSel(arr[0], arr[arr.length - 1]); }
     function deleteSelected() {
       var bs = selectedBlocks(); if (!bs.length) return;
@@ -1460,6 +1421,7 @@
     }
     title.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'a') hintSelectAll(); });
     bCopy.addEventListener('click', copySelection);
+    if (bSend) bSend.addEventListener('click', function () { opts.sendBlock(selectionMarkdown(), bSend); });
     bAll.addEventListener('click', selectAllBlocks);
     bDel.addEventListener('click', deleteSelected);
     bClr.addEventListener('click', function () { clearBlockSel(); var s = window.getSelection(); if (s.rangeCount) s.removeAllRanges(); showSelbar(); });
@@ -1534,6 +1496,56 @@
     document.addEventListener('mousedown', onDocDown, true);
     function onDocDown(e) { if (selectedBlocks().length && !root.contains(e.target) && !(floating && floating.node && floating.node.contains(e.target))) clearBlockSel(); }
 
+    // ─── the format keys over the keyboard (a touch screen: no selection bar to aim at, no keys to press) ───
+    var keys = null, keysAt = null, keysVV = window.visualViewport || null;
+    function touchy() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
+    function keysPlace() {
+      if (!keys || keys.hidden) return;
+      // Over the keyboard: the visual viewport's foot, which the keyboard pushes up. Written only when it moved.
+      var lift = keysVV ? Math.max(0, Math.round(window.innerHeight - keysVV.height - keysVV.offsetTop)) : 0;
+      var v = lift + 'px';
+      if (keys.style.bottom !== v) keys.style.bottom = v;
+    }
+    function keysShow(t, w) {
+      keysAt = { t: t, w: w };
+      if (!keys) {
+        keys = el('div', 'ds nt-keys'); keys.setAttribute('role', 'toolbar'); keys.setAttribute('aria-label', 'Format');
+        FMT.forEach(function (x) { var b = ib(x[0], x[1]); b.addEventListener('click', function () { if (keysAt) fmtRun(x[3]); }); keys.appendChild(b); });
+        var lk = ib('link', 'Link'); lk.addEventListener('click', function () { if (keysAt) showFormatBar(keysAt.t, true); }); keys.appendChild(lk);
+        var inB = ib('indent', 'Indent'); inB.addEventListener('click', function () { if (keysAt && NESTY[keysAt.w.dataset.type]) nest(keysAt.w, false); }); keys.appendChild(inB);
+        var outB = ib('outdent', 'Outdent'); outB.addEventListener('click', function () { if (keysAt && NESTY[keysAt.w.dataset.type]) nest(keysAt.w, true); }); keys.appendChild(outB);
+        var turn = ib('slash', 'Turn into'); turn.addEventListener('click', function () { if (keysAt) openSlash(keysAt.w, true); }); keys.appendChild(turn);
+        // The block's own menu (move, duplicate, copy, delete): on a touch phone the grip in the margin is not there.
+        var blk = ib('more', 'Block: move, duplicate, delete'); blk.addEventListener('click', function () { if (keysAt) openBlockMenu(keysAt.w, blk); }); keys.appendChild(blk);
+        keys.appendChild(el('span', 'nt-keys__sp'));
+        var done = ib('check', 'Done typing'); done.addEventListener('click', function () { var a = document.activeElement; if (a && a.blur) a.blur(); keysHide(); }); keys.appendChild(done);
+        // A press on a key keeps the caret where it is.
+        keys.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        keys.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+        document.body.appendChild(keys);
+      }
+      if (keys.hidden !== false) {
+        keys.hidden = false;
+        if (keysVV) { keysVV.addEventListener('resize', keysPlace); keysVV.addEventListener('scroll', keysPlace); }
+      }
+      keysPlace();
+    }
+    function keysHide() {
+      keysAt = null;
+      if (!keys || keys.hidden) return;
+      keys.hidden = true;
+      if (keysVV) { keysVV.removeEventListener('resize', keysPlace); keysVV.removeEventListener('scroll', keysPlace); }
+    }
+    list.addEventListener('focusin', function (e) {
+      if (!touchy()) return;
+      var t = e.target && e.target.closest && e.target.closest('.nt-text, td');
+      var w = t && t.closest('.nt-block');
+      if (t && w) keysShow(t, w); else keysHide();
+    });
+    root.addEventListener('focusout', function () {
+      setTimeout(function () { if (!root.contains(document.activeElement) && !(floating && floating.node && floating.node.contains(document.activeElement))) keysHide(); }, 0);
+    });
+
     // ─── title ───
     title.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); focusBlock(list.firstElementChild, 'start'); }
@@ -1549,74 +1561,95 @@
       else focusBlock(insertAfter(last, { type: 'p', text: '' }), 'start');
     });
 
-    // ─── saving ───
+    // ─── saving: through the page's one line of saves (saves(), over mountEditor) ───
+    var line = saves(project, pageId, { apiFetch: apiFetch, toast: toast, clientId: clientId });
+    var ed = {
+      snap: function () { return { title: title.textContent.trim(), blocks: serialize() }; },
+      typed: function () { return dirty; },
+      take: function () { dirty = false; },
+      state: function (st, text) {
+        if (dirty && st === 'ok') return;           // more was typed since: it is still Saving\u2026
+        setSave(st, text);
+        // Trying again takes nothing away: the line goes once it is saved.
+        if (st !== 'busy') warn(st === 'err' && line.err ? 'Could not save this page: ' + line.err : '');
+      },
+      show: function (p) { showPage(p); },
+      moved: function (id) { if (opts.onMoved) opts.onMoved(id); else if (opts.onMissing) opts.onMissing(); },
+    };
+    // A save the server refused: why, over the page, with Retry. What was typed stays where it is.
+    var warnEl = null, warned = '';
+    function warn(text) {
+      if (text === warned) return;
+      warned = text;
+      if (warnEl) { warnEl.remove(); warnEl = null; }
+      if (!text || !window.CrundiDS) return;
+      warnEl = el('div', 'nt-warn');
+      warnEl.appendChild(window.CrundiDS.failed(text, function () { return flush(); }));
+      root.insertBefore(warnEl, scroller);
+    }
     function changed() {
       if (!loaded) return;
       dirty = true;
-      setSave('busy', 'Editing…');
+      setSave('busy', 'Saving\u2026');
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(save, 700);
+      saveTimer = setTimeout(flush, 700);
     }
-    function save() {
-      if (destroyed || !dirty) return;
-      if (saving) { clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); return; }
-      saving = true; dirty = false;
-      setSave('busy', 'Saving…');
-      var body = { action: 'save', project: project, id: pageId, title: title.textContent.trim(), blocks: serialize(), baseVersion: version, clientId: clientId };
-      apiFetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          saving = false;
-          if (d.ok) { version = d.version; setSave('ok', 'Saved'); saveLbl.title = 'Saved just now'; if (dirty) { clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); } return; }
-          if (d.conflict) return onConflict(body, d.page);
-          dirty = true; setSave('err', d.error || 'Not saved');
-          toast(d.error || 'Could not save the page', 'error');
-        })
-        .catch(function () {
-          saving = false; dirty = true;
-          setSave('err', 'Offline — will retry');
-          clearTimeout(saveTimer); saveTimer = setTimeout(save, 4000);
-        });
-    }
-    /**
-     * Someone else saved this page since we loaded it. Nothing is thrown
-     * away: what was typed here becomes a copy, and this pane shows theirs.
-     */
-    function onConflict(mine, theirs) {
-      apiFetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create', project: project, title: (mine.title || 'Untitled') + ' (your copy)', blocks: mine.blocks, clientId: clientId }) })
-        .then(function (r) { return r.json(); })
-        .then(function (d) { toast('This page was changed elsewhere. Your version was saved as “' + ((d.page && d.page.title) || 'a copy') + '”.', 'error'); })
-        .catch(function () {});
-      showPage(theirs);
+    /** What is typed here goes to the server now, after a save already on its way. -> true once everything is saved. */
+    function flush() {
+      clearTimeout(saveTimer);
+      if (dirty && loaded) { line.words = ed.snap(); dirty = false; }
+      return line.send();
     }
 
     function showPage(p) {
-      version = p.version || 1;
+      if (!page.contains(list)) { page.innerHTML = ''; page.appendChild(title); page.appendChild(list); page.appendChild(tail); page.appendChild(dropLine); }
+      line.version = p.version || 1;
       title.textContent = p.title || '';
       render(p.blocks);
       loaded = true; dirty = false;
-      setSave('ok', 'Saved');
-      saveLbl.title = p.updatedAt ? 'Last edited ' + ago(p.updatedAt) : '';
+      if (!line.words) { setSave('ok', 'Saved'); warn(''); }
       if (opts.onTitle) opts.onTitle(p.title || '');
     }
 
     function load() {
-      setSave('busy', 'Loading…');
-      return apiFetch('/api/notes/page?project=' + encodeURIComponent(project) + '&id=' + encodeURIComponent(pageId))
-        .then(function (r) { return r.json(); })
+      if (!loaded) setSave('busy', 'Loading…');
+      // What an earlier editor of this page left on its way goes first: the page read then has it.
+      return line.settled().then(function () { return apiFetch('/api/notes/page?project=' + encodeURIComponent(project) + '&id=' + encodeURIComponent(pageId)); })
+        .then(function (r) { return window.CrundiDS ? window.CrundiDS.answer(r, 'notes') : r.json(); })
         .then(function (d) {
           if (destroyed) return;
-          if (!d.ok) { setSave('err', d.error || 'Not found'); page.innerHTML = '<div class="nt-empty">' + esc(d.error || 'This page could not be opened.') + '</div>'; if (opts.onMissing) opts.onMissing(); return; }
-          if (d.page.deleted) { setSave('err', 'In the trash'); page.innerHTML = '<div class="nt-empty">This page is in the trash. Restore it from the Notes tab to edit it.</div>'; return; }
+          // Typed while a newer version was being read: it is saved against the version shown, and a clash makes a copy.
+          if (loaded && (dirty || line.run || line.words)) return;
+          if (!loaded && line.words) { kept(); return; }
+          if (!d.ok) { setSave('err', d.error || 'Not found'); showMsg({ icon: 'alert-triangle', title: d.error || 'This page could not be opened.' }); if (opts.onMissing) opts.onMissing(); return; }
+          if (d.page.deleted) { setSave('err', 'In the trash'); showMsg({ icon: 'trash', title: 'This page is in the trash', body: 'Restore it from the Notes tab to edit it.' }); return; }
           showPage(d.page);
           if (opts.focus) { if (!title.textContent) placeCaret(title, 'end'); else focusBlock(list.firstElementChild, 'end'); }
         })
-        .catch(function (err) { setSave('err', 'Could not load'); toast(err.message, 'error'); });
+        .catch(function (err) {
+          if (destroyed) return;
+          if (!loaded && line.words) { kept(); return; }
+          if (loaded) { toast('Could not read the page again: ' + err.message, 'error'); return; }
+          setSave('err', 'Could not load');
+          showMsg({ err: err });
+        });
     }
+    /** Words an earlier visit could not save: they are the page, still to be saved. */
+    function kept() {
+      showPage({ title: line.words.title, blocks: line.words.blocks, version: line.version });
+      ed.state('err', line.err ? 'Not saved' : 'Offline, kept here');
+    }
+    function showMsg(m) {
+      page.innerHTML = '';
+      var box = el('div', 'nt-msg'), D = window.CrundiDS;
+      function again() { page.innerHTML = ''; page.appendChild(title); page.appendChild(list); page.appendChild(tail); page.appendChild(dropLine); return load(); }
+      box.appendChild(!D ? el('div', '', esc(m.title || (m.err && m.err.message))) : m.err ? D.notLoaded('the page', m.err, again, { icon: 'file-text', name: 'notes' }) : D.empty({ icon: m.icon, title: m.title, body: m.body }));
+      page.appendChild(box);
+    }
+    line.join(ed);
     load();
 
-    // Flush on the way out (closing the pane, switching pages, reloading).
-    function flush() { if (dirty && !destroyed) { clearTimeout(saveTimer); save(); } }
+    // On the way out (closing the pane, switching pages, reloading) what is typed is sent.
     window.addEventListener('beforeunload', flush);
 
     return {
@@ -1625,14 +1658,22 @@
       remoteChange: function (info) {
         if (!info || info.id !== pageId || info.by === clientId) return;
         if (info.action === 'delete' || info.action === 'purge') { load(); return; }
-        if (info.version && info.version <= version) return;
-        if (!dirty && !saving) load();
+        if (info.version && info.version <= line.version) return;
+        if (!dirty && !line.run && !line.words) load();
       },
       focus: function () { focusBlock(list.firstElementChild, 'end'); },
+      get title() { return title.textContent.trim(); },
+      /** The whole page as Markdown, its title as the first heading. */
+      markdown: function () { var t = title.textContent.trim(), body = toMarkdown(serialize()); return (t ? '# ' + t + '\n\n' : '') + body; },
       flush: flush,
-      destroy: function () {
+      /** trashed: its page has just gone to the trash. */
+      destroy: function (trashed) {
+        if (trashed) line.rest();
+        // The rest is sent after a save already on its way, and tried again, by the line: it outlives this editor.
+        line.leave(ed);
         flush();
         destroyed = true;
+        keysHide(); if (keys) keys.remove();
         closeFloating();
         destroyCodeIn(list);
         document.removeEventListener('mousemove', onMove);
@@ -1651,153 +1692,307 @@
 
   function fetchPages(opts, includeDeleted) {
     return opts.apiFetch('/api/notes?project=' + encodeURIComponent(opts.project) + (includeDeleted ? '&includeDeleted=1' : ''))
-      .then(function (r) { return r.json(); })
-      .then(function (d) { if (!d.ok) throw new Error(d.error || 'Could not list pages'); return d.pages || []; });
+      .then(function (r) { return window.CrundiDS.answer(r, 'notes'); })
+      .then(function (d) { if (!d.ok) throw new Error(d.error || 'the server did not say why'); return d.pages || []; });
   }
   function createPage(opts) {
     return opts.apiFetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create', project: opts.project, title: '', clientId: opts.clientId }) })
       .then(function (r) { return r.json(); })
       .then(function (d) { if (!d.ok) throw new Error(d.error || 'Could not create a page'); return d.page; });
   }
-  function itemHtml(p, busy, cur) {
-    return '<span class="t">' + esc(p.title || 'Untitled') + '</span>'
-      + (p.preview ? '<span class="pv">' + esc(p.preview) + '</span>' : '')
-      + '<span class="m">' + (busy ? 'Open in another pane' : 'Edited ' + esc(ago(p.updatedAt))) + (cur ? ' · open here' : '') + '</span>';
+  /** When a page was edited, by the clock, so it stays true while the screen stands: "14:05" today, else the day, "20 Dec". */
+  function when(iso) {
+    var D = window.CrundiDS, clock = D.dateText(iso);
+    return clock.length > 5 ? D.dateText(iso, { clock: false }) : clock;
+  }
+  function matches(p, q) { return !q || (p.title || '').toLowerCase().indexOf(q) >= 0 || (p.preview || '').toLowerCase().indexOf(q) >= 0; }
+  /** A page's row: its title, its first words, when it was edited; off while a pane has it. */
+  function pageRow(p, o) {
+    var D = window.CrundiDS;
+    var r = D.lrow({ icon: 'file-text', name: p.title || 'Untitled', sub: o.busy ? 'Open in a workbench pane' : (p.preview || 'Empty'), quiet: !p.preview && !o.busy, rt: [when(p.updatedAt)],
+      sel: !!o.cur, off: !!o.busy, title: o.busy ? 'Already open in a workbench pane: one page, one pane' : '', onClick: o.onClick });
+    return r;
   }
 
   function mountPicker(host, opts) {
-    ensureStyles();
-    var root = el('div', 'nt-pick');
-    var box = el('div', 'nt-pick-box');
-    box.innerHTML = '<h3>Notes</h3><p>Start a new page, or open one of this project’s.</p>';
-    var nw = el('button', 'nt-new', '+ New page'); nw.type = 'button';
-    var search = el('input', 'nt-search'); search.placeholder = 'Search pages';
-    var listEl = el('div', 'nt-list');
-    box.appendChild(nw); box.appendChild(search); box.appendChild(listEl);
-    root.appendChild(box); host.appendChild(root);
-    var pages = [];
+    var D = window.CrundiDS, root = el('div', 'ds nt-pick'), col = el('div', 'nt-pick__col');
+    var head = el('div', 'nt-pick__head');
+    var q = '';
+    var search = D.search({ placeholder: 'Search pages', onInput: function (v) { q = v.toLowerCase(); draw(); } });
+    var nw = sbtn('New page', 'plus', 'ds-btn--primary');
+    head.appendChild(search); head.appendChild(nw);
+    var listEl = el('div', 'nt-pick__list');
+    col.appendChild(head); col.appendChild(listEl);
+    root.appendChild(col); host.appendChild(root);
+    var pages = null, err = null, seen = '';
     function draw() {
-      var q = search.value.trim().toLowerCase();
       var busy = opts.busyIds ? opts.busyIds() : {};
-      var shown = pages.filter(function (p) { return !q || (p.title || '').toLowerCase().indexOf(q) >= 0 || (p.preview || '').toLowerCase().indexOf(q) >= 0; });
+      var shown = (pages || []).filter(function (p) { return matches(p, q); });
+      var sig = JSON.stringify([err && err.message, pages === null, q, shown.map(function (p) { return [p.id, p.title, p.preview, p.updatedAt, !!busy[p.id]]; })]);
+      if (sig === seen) return;
+      seen = sig;
       listEl.innerHTML = '';
-      if (!shown.length) { listEl.appendChild(el('div', 'nt-empty', pages.length ? 'No page matches.' : 'No pages yet in this project.')); return; }
+      if (err) listEl.appendChild(D.notLoaded('the notes', err, reload, { icon: 'file-text', name: 'notes', again: !!pages }));
+      if (err && !pages) return;
+      if (pages === null) { listEl.appendChild(D.loading('Loading pages')); return; }
+      if (!shown.length) {
+        listEl.appendChild(pages.length ? D.empty({ icon: 'search', title: 'Nothing matches “' + q + '”' }) : D.empty({ icon: 'file-text', title: 'No pages yet', body: 'Start this project’s first page.' }));
+        return;
+      }
       shown.forEach(function (p) {
         var isBusy = !!busy[p.id];
-        var b = el('button', 'nt-item' + (isBusy ? ' busy' : ''), itemHtml(p, isBusy)); b.type = 'button';
-        if (isBusy) b.title = 'Already open in another pane: one page, one pane';
-        b.addEventListener('click', function () { if (!isBusy) opts.onPick(p.id, p.title); });
-        listEl.appendChild(b);
+        listEl.appendChild(pageRow(p, { busy: isBusy, onClick: function () { if (!isBusy) opts.onPick(p.id, p.title); } }));
       });
     }
-    function reload() { fetchPages(opts).then(function (ps) { pages = ps; draw(); }).catch(function (e) { listEl.innerHTML = '<div class="nt-empty">' + esc(e.message) + '</div>'; }); }
+    function reload() {
+      return fetchPages(opts).then(function (ps) { pages = ps; err = null; draw(); }).catch(function (e) { err = e; draw(); });
+    }
     nw.addEventListener('click', function () {
       nw.disabled = true;
       createPage(opts).then(function (p) { opts.onPick(p.id, '', true); }).catch(function (e) { nw.disabled = false; (opts.toast || function () {})(e.message, 'error'); });
     });
-    search.addEventListener('input', draw);
+    draw();
     reload();
     return { reload: reload, redraw: draw, destroy: function () { root.remove(); } };
   }
 
   // ═══════════════════════════════ Manager ═══════════════════════════════
-  // The Notes tab: every page of the project, with the one selected open.
+  // The Notes tab (docs/build/redesign-7c.md 3.1): the pages at the left (300) with search, New page and Trash at the foot,
+  // the page at the right in its 720 column under its bar (its title, the saved state, the text size, "…"). Narrower than
+  // 760, and on the phone, one at a time: the list, then the page over it with Back.
 
   function mountManager(host, opts) {
-    ensureStyles();
-    var root = el('div', 'nt-mgr');
-    var side = el('div', 'nt-side');
-    var top = el('div', 'nt-side-top');
-    var nw = el('button', 'nt-new', '+ New page'); nw.type = 'button';
-    var search = el('input', 'nt-search'); search.placeholder = 'Search pages'; search.style.margin = '0';
-    var seg = el('div', 'nt-seg', '<button type="button" class="on" data-v="pages">Pages</button><button type="button" data-v="trash">Trash</button>');
-    top.appendChild(nw); top.appendChild(search); top.appendChild(seg);
-    var listEl = el('div', 'nt-list');
-    side.appendChild(top); side.appendChild(listEl);
-    var main = el('div', 'nt-main');
-    root.appendChild(side); root.appendChild(main);
+    var D = window.CrundiDS, toast = opts.toast || function () {};
+    var root = el('div', 'ds ds-view nt-view');
+    var cols = el('div', 'ds-cols nt-cols');
+    var side = el('div', 'ds-cols__list nt-side');
+    var lbar = el('div', 'ds-bar');
+    var lBack = ib('arrow-left', 'Back to the pages', 'ds-bar__back');
+    var lTitle = el('span', 'nt-side__t', 'Notes');
+    var q = '';
+    var search = D.search({ placeholder: 'Search pages', onInput: function (v) { q = v.toLowerCase(); draw(); } });
+    var nw = sbtn('New page', 'plus', 'ds-btn--primary'); nw.title = 'Start a new page';
+    [lBack, lTitle, el('span', 'ds-bar__sp'), search, nw].forEach(function (n) { lbar.appendChild(n); });
+    var pagesEl = el('div', 'nt-pages');
+    var foot = el('div', 'nt-foot');
+    side.appendChild(lbar); side.appendChild(pagesEl); side.appendChild(foot);
+
+    var main = el('div', 'ds-cols__main nt-main');
+    var pbar = el('div', 'ds-bar');
+    var pBack = ib('arrow-left', 'Back to the pages', 'ds-bar__back');
+    var crumbSlot = D.crumbs([{ text: 'Notes' }]);
+    var state = el('span', 'nt-state'); state.setAttribute('role', 'status');
+    var size = el('span', 'nt-size');
+    var smaller = ib('zoom-out', 'Smaller text (all notes)'), larger = ib('zoom-in', 'Larger text (all notes)');
+    size.appendChild(smaller); size.appendChild(larger);
+    var more = ib('more', 'More for this page'); more.setAttribute('aria-haspopup', 'menu');
+    [pBack, crumbSlot, el('span', 'ds-bar__sp'), state, size, more].forEach(function (n) { pbar.appendChild(n); });
+    var hostEl = el('div', 'nt-host');
+    main.appendChild(pbar); main.appendChild(hostEl);
+    cols.appendChild(side); cols.appendChild(main);
+    root.appendChild(cols);
     host.appendChild(root);
-    var pages = [], view = 'pages', currentId = opts.initialPageId || null, editor = null, listTimer = null;
+
+    var pages = null, err = null, view = 'pages', currentId = opts.initialPageId || null, editor = null, listTimer = null, seen = '', crumbText = null;
 
     function busyIds() { return opts.busyIds ? opts.busyIds() : {}; }
-    function showEmpty(msg) {
+    function page(id) { return (pages || []).filter(function (x) { return x.id === id; })[0] || null; }
+    function setOpen(on) { cols.classList.toggle('is-open', !!on); }
+    function setCrumb(text) {
+      text = text || 'Untitled';
+      if (text === crumbText) return;
+      crumbText = text;
+      var c = D.crumbs([{ text: text }]);
+      crumbSlot.replaceWith(c);
+      crumbSlot = c;
+    }
+    function setState(st, text) {
+      var t = st === 'ok' ? 'Saved' : text;
+      if (state.textContent !== t) state.textContent = t;
+      state.classList.toggle('nt-state--bad', st === 'err');
+    }
+    function bare(on) { [state, size, more].forEach(function (n) { n.hidden = !!on; }); }
+    function showEmpty(o) {
       if (editor) { editor.destroy(); editor = null; }
-      main.innerHTML = '<div class="nt-main-empty">' + esc(msg) + '</div>';
+      hostEl.innerHTML = '';
+      hostEl.appendChild(D.empty(o));
+      setCrumb(o.crumb || 'Notes');
+      bare(true);
     }
     function open(id, focus) {
-      if (busyIds()[id]) { (opts.toast || function () {})('That page is open in a workbench pane. One page, one pane.', 'error'); return; }
+      if (busyIds()[id]) { toast('That page is open in a workbench pane. One page, one pane.', 'error'); return; }
+      setOpen(true);
+      if (editor && currentId === id) return;
       if (editor) { editor.destroy(); editor = null; }
       currentId = id;
       if (opts.onCurrent) opts.onCurrent(id);
-      main.innerHTML = '';
-      var h = el('div', 'nt-host'); main.appendChild(h);
-      editor = mountEditor(h, { project: opts.project, pageId: id, apiFetch: opts.apiFetch, toast: opts.toast, clientId: opts.clientId, focus: !!focus, dragBlock: opts.dragBlock,
-        onTitle: function (t) { var p = pages.filter(function (x) { return x.id === id; })[0]; if (p) { p.title = t; draw(); } } });
+      hostEl.innerHTML = '';
+      var p = page(id);
+      setCrumb(p ? p.title : '');
+      bare(false);
+      setState('busy', 'Loading…');
+      editor = mountEditor(hostEl, { project: opts.project, pageId: id, apiFetch: opts.apiFetch, toast: toast, clientId: opts.clientId, focus: !!focus, dragBlock: opts.dragBlock, sendBlock: opts.sendBlock, sendWhy: opts.sendWhy,
+        onState: setState,
+        onMoved: function (nid) { open(nid); reload(); },
+        onTitle: function (t) { setCrumb(t); var x = page(id); if (x && x.title !== t) { x.title = t; draw(); } } });
+      draw();
+    }
+    function back() {
+      var wide = cols.getBoundingClientRect().width >= 760, isOpen = cols.classList.contains('is-open');
+      if (view === 'trash' && (wide || !isOpen)) { setView('pages'); return true; }
+      if (!isOpen || wide) return false;
+      setOpen(false);
+      return true;
+    }
+    function setView(v) {
+      view = v;
+      side.classList.toggle('nt-side--trash', v === 'trash');
+      lTitle.textContent = v === 'trash' ? 'Trash' : 'Notes';
+      lBack.hidden = v !== 'trash';
+      nw.hidden = v === 'trash';
+      foot.hidden = v === 'trash';
+      search.clear();
+      seen = '';
       draw();
     }
     function draw() {
-      var q = search.value.trim().toLowerCase();
-      var busy = busyIds();
-      var shown = pages.filter(function (p) { return (view === 'trash' ? p.deleted : !p.deleted) && (!q || (p.title || '').toLowerCase().indexOf(q) >= 0 || (p.preview || '').toLowerCase().indexOf(q) >= 0); });
-      listEl.innerHTML = '';
-      if (!shown.length) { listEl.appendChild(el('div', 'nt-empty', view === 'trash' ? 'The trash is empty.' : pages.some(function (p) { return !p.deleted; }) ? 'No page matches.' : 'No pages yet. Start one with New page.')); return; }
-      shown.forEach(function (p) {
-        var isBusy = !!busy[p.id] && p.id !== currentId;
-        var b = el(view === 'trash' ? 'div' : 'button', 'nt-item' + (p.id === currentId && view !== 'trash' ? ' cur' : '') + (isBusy ? ' busy' : ''), itemHtml(p, isBusy));
-        if (view === 'trash') {
-          var acts = el('div', 'nt-trash-acts', '<button type="button" data-a="restore">Restore</button><button type="button" class="danger" data-a="purge">Delete for good</button>');
-          acts.addEventListener('click', function (e) {
-            var a = e.target.getAttribute('data-a'); if (!a) return;
-            if (a === 'purge' && !confirm('Delete “' + (p.title || 'Untitled') + '” for good? This cannot be undone.')) return;
-            act(a, p.id).then(reload);
-          });
-          b.appendChild(acts);
-        } else {
-          b.type = 'button';
-          b.addEventListener('click', function () { if (p.id !== currentId) open(p.id); });
-          b.addEventListener('contextmenu', function (e) { e.preventDefault(); itemMenu(p, b); });
-          var more = el('span', 'm', ''); b.appendChild(more);
+      var busy = busyIds(), all = pages || [];
+      var live = all.filter(function (p) { return !p.deleted; }), gone = all.filter(function (p) { return p.deleted; });
+      // The trash by when each page went there, the newest first (as Android).
+      gone.sort(function (a, b) { return String(b.deletedAt || b.updatedAt || '').localeCompare(String(a.deletedAt || a.updatedAt || '')); });
+      var shown = (view === 'trash' ? gone : live).filter(function (p) { return matches(p, q); });
+      var sig = JSON.stringify([view, err && err.message, pages === null, q, currentId, gone.length, shown.map(function (p) { return [p.id, p.title, p.preview, p.updatedAt, p.deletedAt, !!busy[p.id] && p.id !== currentId]; })]);
+      if (sig === seen) return;
+      seen = sig;
+      pagesEl.innerHTML = '';
+      if (err) pagesEl.appendChild(D.notLoaded('the notes', err, reload, { icon: 'file-text', name: 'notes', again: !!pages }));
+      if (pages === null) { if (!err) pagesEl.appendChild(D.loading('Loading pages')); }
+      else if (!shown.length) {
+        if (q) pagesEl.appendChild(D.empty({ icon: 'search', title: 'Nothing matches “' + q + '”' }));
+        else if (view === 'trash') pagesEl.appendChild(D.empty({ icon: 'trash', title: 'The trash is empty', body: 'Pages moved to the trash wait here until they are deleted for good.' }));
+        else {
+          // Beside the page's place, that place says it (showEmpty): once is enough.
+          var none = D.empty({ icon: 'file-text', title: 'No pages yet', body: 'Start this project’s first page.', actions: [{ label: 'New page', icon: 'plus', primary: true, onClick: newPage }] });
+          none.classList.add('nt-none');
+          pagesEl.appendChild(none);
         }
-        listEl.appendChild(b);
-      });
+      } else if (view === 'trash') shown.forEach(function (p) { pagesEl.appendChild(trashRow(p)); });
+      else shown.forEach(function (p) { pagesEl.appendChild(liveRow(p, busy)); });
+      foot.innerHTML = '';
+      foot.appendChild(D.lrow({ icon: 'trash', name: 'Trash', rt: [gone.length ? String(gone.length) : ''], quiet: true, label: 'Trash, ' + gone.length + (gone.length === 1 ? ' page' : ' pages'), onClick: function () { setView('trash'); } }));
     }
-    function itemMenu(p, anchor) {
-      closeFloating();
-      var menu = el('div', 'nt-menu');
-      var del = el('button', 'danger', '<span class="k">✕</span>Move to trash'); del.type = 'button';
+    function liveRow(p, busy) {
+      var isBusy = !!busy[p.id] && p.id !== currentId;
+      var box = el('div', 'nt-item');
+      var r = pageRow(p, { busy: isBusy, cur: p.id === currentId, onClick: function () { if (isBusy) toast('That page is open in a workbench pane. One page, one pane.', 'error'); else open(p.id); } });
+      box.appendChild(r);
+      var m = ib('more', 'More for ' + (p.title || 'Untitled'), 'ds-ib--row nt-item__more'); m.setAttribute('aria-haspopup', 'menu');
+      m.addEventListener('click', function () { rowMenu(p, 0, 0, m); });
+      box.appendChild(m);
+      box.addEventListener('contextmenu', function (e) { e.preventDefault(); rowMenu(p, e.clientX, e.clientY, null); });
+      return box;
+    }
+    function rowMenu(p, x, y, at) {
+      var isBusy = !!busyIds()[p.id] && p.id !== currentId;
+      D.menuAt(x, y, [
+        { icon: 'file-text', label: 'Open', off: isBusy, desc: isBusy ? 'It is open in a workbench pane' : '', run: function () { open(p.id); } },
+        '-',
+        { icon: 'trash', label: 'Move to trash', danger: true, run: function () { trash(p.id); } },
+      ], { title: p.title || 'Untitled', trigger: at, align: at ? 'end' : 'start' });
+    }
+    function trashRow(p) {
+      var r = el('div', 'nt-trow');
+      // Its title, and when it went to the trash at the right (as Android's trash row).
+      var h = el('div', 'nt-trow__h');
+      h.appendChild(el('span', 'nt-trow__t', esc(p.title || 'Untitled')));
+      var at = when(p.deletedAt);
+      if (at) { var a = el('span', 'nt-trow__at', esc(at)); a.title = 'Moved to the trash ' + D.dateText(p.deletedAt, { today: true }); h.appendChild(a); }
+      r.appendChild(h);
+      r.appendChild(el('span', 'nt-trow__s', esc(p.preview || 'Empty')));
+      var acts = el('div', 'nt-trow__a');
+      var rs = sbtn('Restore', 'undo'), del = sbtn('Delete for good', 'trash', 'ds-btn--danger');
+      rs.addEventListener('click', function () { rs.disabled = true; act('restore', p.id).then(reload, function () { rs.disabled = false; }); });
       del.addEventListener('click', function () {
-        closeFloating();
-        act('delete', p.id).then(function () { if (p.id === currentId) { currentId = null; showEmpty('Moved to the trash. Pick a page, or start a new one.'); } reload(); });
+        D.ask({ title: 'Delete “' + (p.title || 'Untitled') + '” for good?', body: 'It cannot be brought back.', confirm: 'Delete for good', danger: true },
+          { onOk: function () {
+            // Deleted here on purpose: words a refused save kept go with it.
+            var L = LINES[opts.project + '/' + p.id], had = L && L.words;
+            if (L) L.words = null;
+            return act('purge', p.id).then(function (d) { if (d.ok) reload(); else if (L && !L.words) L.words = had; return d; });
+          } });
       });
-      menu.appendChild(del);
-      document.body.appendChild(menu);
-      var r = anchor.getBoundingClientRect();
-      menu.style.top = (r.top + 8) + 'px'; menu.style.left = Math.min(r.right - 20, window.innerWidth - 240) + 'px';
-      floating = { kind: 'item', node: menu, close: function () { menu.remove(); } };
+      acts.appendChild(rs); acts.appendChild(del);
+      r.appendChild(acts);
+      return r;
     }
     function act(action, id) {
       return opts.apiFetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: action, project: opts.project, id: id, clientId: opts.clientId }) })
         .then(function (r) { return r.json(); })
-        .then(function (d) { if (!d.ok) (opts.toast || function () {})(d.error || 'Failed', 'error'); return d; });
+        .then(function (d) { if (!d.ok && action !== 'purge') toast(d.error || 'That did not work', 'error'); return d; });
     }
+    function trash(id) {
+      // What was typed is saved before the page goes, or the save would come after it.
+      Promise.resolve(id === currentId && editor ? editor.flush() : true).then(function () { return act('delete', id); }).then(function (d) {
+        if (!d.ok) return;
+        toast('Moved to the trash');
+        if (id === currentId) { currentId = null; if (editor) { editor.destroy(true); editor = null; } setOpen(false); }
+        reload();
+      });
+    }
+    function pickFirst() {
+      var first = (pages || []).filter(function (p) { return !p.deleted && !busyIds()[p.id]; })[0];
+      // Wide, the first page opens beside the list; one at a time, the list stays.
+      if (first) { open(first.id); if (cols.getBoundingClientRect().width < 760) setOpen(false); }
+      else showEmpty((pages || []).some(function (p) { return !p.deleted; })
+        ? { icon: 'file-text', title: 'Every page is open in a workbench pane', body: 'Start a new one, or close a pane to open its page here.' }
+        : { icon: 'file-text', title: 'No pages yet', body: 'Start this project’s first page.', actions: [{ label: 'New page', icon: 'plus', primary: true, onClick: newPage }] });
+    }
+    var reads = 0;
     function reload() {
+      var n = ++reads;
       return fetchPages(opts, true).then(function (ps) {
-        pages = ps; draw();
-        if (!currentId && view === 'pages') {
-          var first = ps.filter(function (p) { return !p.deleted && !busyIds()[p.id]; })[0];
-          if (first) open(first.id); else showEmpty(ps.some(function (p) { return !p.deleted; }) ? 'Every page is open in a workbench pane.' : 'No pages yet. Start one with New page.');
-        }
-      }).catch(function (e) { listEl.innerHTML = '<div class="nt-empty">' + esc(e.message) + '</div>'; });
+        if (n !== reads) return;                 // asked again since: that answer is the newer
+        pages = ps; err = null;
+        rescue(opts.project, ps);
+        if (currentId && !page(currentId)) { currentId = null; if (editor) { editor.destroy(); editor = null; } }
+        if (currentId) { var cp = page(currentId); if (cp && cp.deleted) { currentId = null; if (editor) { editor.destroy(); editor = null; } } }
+        draw();
+        if (!currentId) pickFirst();
+      }).catch(function (e) {
+        err = e; draw();
+        // Nothing was read yet: the page's side does not turn for ever beside the reason.
+        if (!pages && !editor) { hostEl.innerHTML = ''; setCrumb('Notes'); bare(true); }
+      });
     }
-    nw.addEventListener('click', function () {
+    function newPage() {
       nw.disabled = true;
-      createPage(opts).then(function (p) { nw.disabled = false; view = 'pages'; segSel(); pages.unshift({ id: p.id, title: '', preview: '', updatedAt: p.updatedAt }); open(p.id, true); })
-        .catch(function (e) { nw.disabled = false; (opts.toast || function () {})(e.message, 'error'); });
+      return createPage(opts).then(function (p) {
+        nw.disabled = false;
+        if (view !== 'pages') setView('pages');
+        (pages = pages || []).unshift({ id: p.id, title: '', preview: '', updatedAt: p.updatedAt });
+        open(p.id, true);
+      }).catch(function (e) { nw.disabled = false; toast(e.message, 'error'); });
+    }
+    nw.addEventListener('click', newPage);
+    lBack.addEventListener('click', function () { setView('pages'); });
+    pBack.addEventListener('click', function () { setOpen(false); });
+    smaller.addEventListener('click', function () { if (opts.onFont) opts.onFont(-1); });
+    larger.addEventListener('click', function () { if (opts.onFont) opts.onFont(1); });
+    more.addEventListener('click', function () {
+      if (!editor) return;
+      var id = currentId, narrow = getComputedStyle(size).display === 'none';
+      var items = [
+        { icon: 'clipboard', label: 'Copy as Markdown', run: function () { if (editor) copyOut(editor.markdown(), 'Copied as Markdown'); } },
+      ];
+      if (narrow) items.push('-', { icon: 'zoom-out', label: 'Smaller text', run: function () { if (opts.onFont) opts.onFont(-1); } }, { icon: 'zoom-in', label: 'Larger text', run: function () { if (opts.onFont) opts.onFont(1); } });
+      items.push({ icon: 'rotate-ccw', label: 'Reset text size', run: function () { if (opts.onFont) opts.onFont(0); } });
+      items.push('-', { icon: 'trash', label: 'Move to trash', danger: true, run: function () { trash(id); } });
+      D.menuAt(0, 0, items, { title: crumbText || 'Untitled', trigger: more, align: 'end' });
     });
-    search.addEventListener('input', draw);
-    function segSel() { Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) { b.classList.toggle('on', b.getAttribute('data-v') === view); }); }
-    seg.addEventListener('click', function (e) { var v = e.target.getAttribute('data-v'); if (!v) return; view = v; segSel(); draw(); });
-    if (currentId) open(currentId); else showEmpty('Loading…');
+    lBack.hidden = true;
+    if (currentId) open(currentId); else { setCrumb('Notes'); bare(true); hostEl.appendChild(D.loading('Loading')); }
+    if (!currentId) setOpen(false);
+    draw();
     reload();
 
     return {
@@ -1810,6 +2005,7 @@
         reload();
       },
       redraw: draw,
+      back: back,
       flush: function () { if (editor) editor.flush(); },
       destroy: function () { clearTimeout(listTimer); if (editor) editor.destroy(); closeFloating(); root.remove(); },
     };

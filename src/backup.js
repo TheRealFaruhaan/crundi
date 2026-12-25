@@ -38,6 +38,7 @@ import { pipeline } from 'node:stream/promises';
 import { Readable, Writable } from 'node:stream';
 import { createGzip, createGunzip } from 'node:zlib';
 import { config, envPath } from './config.js';
+import { restoreHome } from './paths.js';
 import { createS3 } from './s3.js';
 import { backupFiles as skillBackupFiles } from './skills-store.js';
 
@@ -55,7 +56,7 @@ const AWAY_BEFORE_RUN_MS = 2 * 60 * 1000;   // gone this long before a waiting b
 const SKIP_TOP = new Set(['chrome', 'worktrees', 'collab-mcp', 'chat-images', 'chat-media', 'update.log', 'update.sh', 'backup-tmp']);
 const skipName = (n) => n.endsWith('.tmp') || /\.bak(\b|-|$)/.test(n) || n.startsWith('.restore');
 
-const appDirOf = () => config.appDir;
+const appDirOf = () => restoreHome(config.appDir);
 const cfgFile = () => join(config.dataDir, 'backup.json');
 const tmpDir = () => join(appDirOf(), '.backup-tmp');
 export const stagingDir = () => join(appDirOf(), '.restore-staging');

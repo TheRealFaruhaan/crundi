@@ -4,7 +4,7 @@
 //! flash (flashEl's .jump-flash, 19142-19147 and 3029-3033).
 //!
 //! The ring follows its target (a control found by its words, a card, an
-//! idea, a chat pane) while it is on screen, pulses (1.6 s), and goes after
+//! idea, a chat pane) while it is on screen, still (no pulse: the web's is still), and goes after
 //! 12 s, on the next press anywhere (from 300 ms on), or when the target
 //! goes. One view over the window (an overlay, cached): it draws nothing
 //! and asks for no frame while nothing is shown.
@@ -30,24 +30,56 @@ pub enum Target {
 }
 
 #[derive(Clone)]
-struct Ring { target: Target, note: String, at: Bounds<Pixels>, until: Instant, armed_at: Instant, seq: u64 }
+struct Ring { target: Target, note: String, at: Bounds<Pixels>, win: Option<AnyWindowHandle>, until: Instant, armed_at: Instant, seq: u64 }
 
 #[derive(Clone)]
-struct Flash { at: Bounds<Pixels>, seq: u64 }
+struct Flash { at: Bounds<Pixels>, win: Option<AnyWindowHandle>, seq: u64 }
 
 pub struct CruSpot { ring: Option<Ring>, flash: Option<Flash>, seq: u64 }
 
 struct Handle(Entity<CruSpot>);
 impl Global for Handle {}
 
-/// Made at init, as an overlay over the whole window (over Cru's screen too).
+/// Made at init, as an overlay over the whole window (over Cru's screen
+/// too), and over a panel window of its own (windows spec 3.10): it draws
+/// in the window its target is in (`win`, none: the main one).
 pub fn init(cx: &mut App) {
     let v = cx.new(|_| CruSpot { ring: None, flash: None, seq: 0 });
     crundi_shell::register_top_overlay(cx, v.clone().into());
+    crundi_shell::register_window_overlay(cx, v.clone().into());
     cx.set_global(Handle(v));
 }
 
 fn view(cx: &App) -> Option<Entity<CruSpot>> { cx.try_global::<Handle>().map(|h| h.0.clone()) }
+
+/// Where `t` is now, and in which window (none: the main one, `window`):
+/// a chat in a panel window of its own is that window's panel; words not in
+/// the main window are looked for in the panel windows.
+pub fn locate_any(t: &Target, window: &mut Window, cx: &mut App) -> Option<(Bounds<Pixels>, Option<AnyWindowHandle>)> {
+    let here = window.window_handle().window_id();
+    let out = crundi_workbench::window::all(cx);
+    if let Target::Chat(key) = t {
+        if let Some((_, h)) = out.iter().find(|(id, _)| &id.key == key) {
+            if h.window_id() == here { return panel_box(window).map(|b| (b, None)); }
+            return h.update(cx, |_, w, _| panel_box(w)).ok().flatten().map(|b| (b, Some(*h)));
+        }
+    }
+    if let Some(b) = locate(t, window, cx) { return Some((b, None)); }
+    if let Target::Words(words) = t {
+        for (_, h) in out.iter().filter(|(_, h)| h.window_id() != here) {
+            if let Some(b) = h.update(cx, |_, w, _| crundi_widgets::find::find(words, w)).ok().flatten() { return Some((b, Some(*h))); }
+        }
+    }
+    None
+}
+
+/// A panel window's panel: the window less its edge (the client-drawn
+/// shadow's 20 and the flash's own 3), so the flash is on it.
+fn panel_box(window: &Window) -> Option<Bounds<Pixels>> {
+    let inset = if window.is_maximized() { px(0.) } else { px(20.) } + px(3.);
+    let vp = window.viewport_size();
+    (vp.width > inset * 4. && vp.height > inset * 4.).then(|| Bounds::new(point(inset, inset), size(vp.width - inset * 2., vp.height - inset * 2.)))
+}
 
 /// Where `t` is in the window now, if it is on screen.
 pub fn locate(t: &Target, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
@@ -80,11 +112,11 @@ fn pick_box(b: Option<&Value>) -> Option<Bounds<Pixels>> {
 /// False when `t` is not on screen.
 pub fn spotlight(t: Target, note: &str, window: &mut Window, cx: &mut App) -> bool {
     let Some(v) = view(cx) else { return false };
-    let Some(at) = locate(&t, window, cx) else { return false };
+    let Some((at, win)) = locate_any(&t, window, cx) else { return false };
     let now = Instant::now();
     let seq = v.update(cx, |s, cx| {
         s.seq += 1;
-        s.ring = Some(Ring { target: t, note: note.to_string(), at, until: now + Duration::from_secs(12), armed_at: now + Duration::from_millis(300), seq: s.seq });
+        s.ring = Some(Ring { target: t, note: note.to_string(), at, win, until: now + Duration::from_secs(12), armed_at: now + Duration::from_millis(300), seq: s.seq });
         cx.notify();
         s.seq
     });
@@ -95,8 +127,8 @@ pub fn spotlight(t: Target, note: &str, window: &mut Window, cx: &mut App) -> bo
 /// The chat pane's flash (flashEl: the accent ring that fades in 2.2 s).
 pub fn flash(t: Target, window: &mut Window, cx: &mut App) -> bool {
     let Some(v) = view(cx) else { return false };
-    let Some(at) = locate(&t, window, cx) else { return false };
-    let seq = v.update(cx, |s, cx| { s.seq += 1; s.flash = Some(Flash { at, seq: s.seq }); cx.notify(); s.seq });
+    let Some((at, win)) = locate_any(&t, window, cx) else { return false };
+    let seq = v.update(cx, |s, cx| { s.seq += 1; s.flash = Some(Flash { at, win, seq: s.seq }); cx.notify(); s.seq });
     later(Duration::from_millis(2400), move || kit::on_app(move |_, cx| if let Some(v) = view(cx) {
         v.update(cx, |s, cx| if s.flash.as_ref().is_some_and(|f| f.seq == seq) { s.flash = None; cx.notify(); });
     }));
@@ -114,10 +146,15 @@ pub fn state(cx: &App) -> Value {
     let s = v.read(cx);
     let b = |b: &Bounds<Pixels>| serde_json::json!({ "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) });
     serde_json::json!({
-        "ring": s.ring.as_ref().map(|r| serde_json::json!({ "target": format!("{:?}", r.target), "note": r.note, "at": b(&r.at) })),
-        "flash": s.flash.as_ref().map(|f| b(&f.at)),
+        // (`window`: a panel window's "<project>/<key>", where it is drawn; none: the main one.)
+        "ring": s.ring.as_ref().map(|r| serde_json::json!({ "target": format!("{:?}", r.target), "note": r.note, "at": b(&r.at), "window": win_name(&r.win, cx) })),
+        "flash": s.flash.as_ref().map(|f| { let mut v = b(&f.at); v["window"] = win_name(&f.win, cx); v }),
         "marks": crundi_widgets::find::live(),
     })
+}
+
+fn win_name(w: &Option<AnyWindowHandle>, cx: &App) -> Value {
+    w.and_then(|h| crundi_workbench::window::name_of(cx, h.window_id())).map_or(Value::Null, |p| Value::String(format!("{}/{}", p.project, p.key)))
 }
 
 /// While the ring is up: where its target is now (it follows a scroll),
@@ -126,10 +163,10 @@ fn follow(seq: u64) {
     later(Duration::from_millis(100), move || kit::on_app(move |window, cx| {
         let Some(v) = view(cx) else { return };
         let Some(r) = v.read(cx).ring.clone().filter(|r| r.seq == seq) else { return };
-        let at = if Instant::now() > r.until { None } else { locate(&r.target, window, cx) };
+        let at = if Instant::now() > r.until { None } else { locate_any(&r.target, window, cx) };
         v.update(cx, |s, cx| match at {
             None => { s.ring = None; cx.notify(); }
-            Some(at) => if let Some(r) = s.ring.as_mut().filter(|r| r.at != at) { r.at = at; cx.notify(); },
+            Some((at, win)) => if let Some(r) = s.ring.as_mut().filter(|r| r.at != at || r.win != win) { r.at = at; r.win = win; cx.notify(); },
         });
         if at.is_some() { follow(seq); }
     }));
@@ -148,7 +185,11 @@ impl CruSpot {
         crundi_core::driver::rendered("cru-spot");
         let root = div().id("cru-spot-layer").absolute().top_0().left_0().size_full();
         let mut root = root;
-        if let Some(f) = &self.flash {
+        // (Drawn by every window: each shows what is in it, the main one what has no window.)
+        let here = window.window_handle().window_id();
+        let main = crundi_shell::main_window(cx).map(|m| m.window_id());
+        let mine = |w: &Option<AnyWindowHandle>| w.map(|h| h.window_id()).or(main) == Some(here);
+        if let Some(f) = self.flash.as_ref().filter(|f| mine(&f.win)) {
             // .jump-flash: 0 0 0 3px accent, 0 0 18px 4px accent-dim, held to 60%, then gone. A
             // box-shadow is drawn outside its box only: here edges around the pane, never over it (F211).
             let at = f.at;
@@ -157,26 +198,20 @@ impl CruSpot {
                     let k = if t <= 0.6 { 1.0 } else { 1.0 - (t - 0.6) / 0.4 };
                     d.child(canvas(|_, _, _| {}, move |_, _, window, _| {
                         glow(window, at, T::R_CARD, T::accent().opacity(k), 3. * k, 0.);
-                        glow(window, at, T::R_CARD, T::accent_dim().opacity(k), 4. * k, 18.);
+                        glow(window, at, T::R_CARD, T::bg3().opacity(k), 4. * k, 18.);
                     }).absolute().size_0())
                 }));
         }
-        if let Some(r) = &self.ring {
+        if let Some(r) = self.ring.as_ref().filter(|r| mine(&r.win)) {
             let a = r.at;
-            // #cru-spot: 2px accent-hover edge 6 px out, 10px corners, a glow that breathes outside
-            // it (cruSpot, 1.6 s). Edges only: the target stays as it is (F211). The web's ring is
+            // #cru-spot: a 2 px accent edge 6 px out, 10 px corners, and 4 px of the accent at 20% outside it
+            // (box-shadow 0 0 0 4px), still. Edges only: the target stays as it is (F211). The web's ring is
             // border-box: its box the target and 6 px, the 2 px edge inside that box, the glow outside.
             let out = a.dilate(T::CRU_SPOT_PAD);
-            root = root.child(div().absolute().size_0()
-                .with_animation(("cru-spot", r.seq as usize), Animation::new(Duration::from_millis(1600)).repeat().with_max_fps(T::ANIM_FPS), move |d, t| {
-                    // 0% and 100%: 3px and 18px 4px; 50%: 7px and 34px 10px (ease-in-out).
-                    let k = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
-                    d.child(canvas(|_, _, _| {}, move |_, _, window, _| {
-                        glow(window, out, T::R_CARD, T::accent_dim(), 3. + 4. * k, 0.);
-                        glow(window, out, T::R_CARD, T::accent_dim(), 4. + 6. * k, 18. + 16. * k);
-                        band(window, out.dilate(-T::CRU_SPOT_EDGE), T::R_CARD - T::CRU_SPOT_EDGE, 0., f32::from(T::CRU_SPOT_EDGE), T::accent_hover());
-                    }).absolute().size_0())
-                }));
+            root = root.child(div().absolute().size_0().child(canvas(|_, _, _| {}, move |_, _, window, _| {
+                band(window, out, T::CRU_SPOT_R, 0., f32::from(T::CRU_SPOT_GLOW), T::accent().opacity(T::CRU_SPOT_GLOW_O));
+                band(window, out.dilate(-T::CRU_SPOT_EDGE), T::CRU_SPOT_R - T::CRU_SPOT_EDGE, 0., f32::from(T::CRU_SPOT_EDGE), T::accent());
+            }).absolute().size_0()));
             if !r.note.is_empty() {
                 // #cru-spot-note: under the target (12 px), above it if it would leave the window; its left
                 // edge with the target's, kept 8 px inside the window.
@@ -186,10 +221,12 @@ impl CruSpot {
                 if top + th > vp.height - T::CRU_NOTE_EDGE { top = (a.origin.y - th - T::CRU_NOTE_GAP).max(T::CRU_NOTE_EDGE); }
                 let left = a.origin.x.min(vp.width - tw - T::CRU_NOTE_EDGE).max(T::CRU_NOTE_EDGE);
                 root = root.child(div().absolute().left(left).top(top).max_w(T::CRU_NOTE_MAX_W)
-                    .flex().gap(T::SP_8).items_baseline().px(T::SP_12).py(T::SP_8).rounded(T::R_BUBBLE)
-                    .bg(T::bg_card()).border_1().border_color(T::accent()).text_color(T::text()).text_size(T::TEXT_13).line_height(relative(T::LH_CRU_NOTE))
-                    .shadow(vec![BoxShadow { color: T::cru_note_shadow(), offset: point(px(0.), T::CRU_NOTE_SHADOW_Y), blur_radius: T::CRU_NOTE_SHADOW_BLUR, spread_radius: px(0.), inset: false }])
-                    .child(div().flex_none().font_weight(T::W_SEMIBOLD).text_color(T::accent_hover()).child("Cru"))
+                    // (#cru-spot-note: 8 12 in, bg2, a line-2 edge, 13 at 1.5, the floating shadow; "Cru" in the accent at
+                    // 500 on the first line's baseline, the note wrapping beside it.)
+                    .flex().gap(T::S_2).items_start().px(T::S_3).py(T::S_2).rounded(T::R_CARD)
+                    .bg(T::bg2()).border_1().border_color(T::line_2()).text_color(T::t1()).text_size(T::TX).line_height(relative(T::LH_CRU_NOTE))
+                    .shadow(T::shadow_float())
+                    .child(div().flex_none().font_weight(T::W_500).text_color(T::accent()).child("Cru"))
                     .child(div().min_w_0().child(r.note.clone())));
             }
             // Gone on the next press anywhere (from 300 ms on); the press still does what it does.
@@ -228,18 +265,18 @@ fn band(window: &mut Window, at: Bounds<Pixels>, r: Pixels, from: f32, to: f32, 
 }
 
 /// The note bubble's size: "Cru", 8 px, the note at 13 px wrapped in 320 px
-/// less its padding; 1.4 lines.
+/// less its padding; 1.5 lines.
 fn note_size(note: &str, window: &mut Window) -> (Pixels, Pixels) {
     let run = |s: &str, bold: bool| {
         let mut f = window.text_style().font();
-        if bold { f.weight = T::W_SEMIBOLD; }
-        TextRun { len: s.len(), font: f, color: T::text(), background_color: None, underline: None, strikethrough: None }
+        if bold { f.weight = T::W_500; }
+        TextRun { len: s.len(), font: f, color: T::t1(), background_color: None, underline: None, strikethrough: None }
     };
-    let w = |s: &str, bold: bool| window.text_system().shape_line(s.to_string().into(), T::TEXT_13, &[run(s, bold)], None).width;
-    let head = w("Cru", true) + T::SP_8 + T::SP_12 * 2. + T::CRU_NOTE_BORDERS;
+    let w = |s: &str, bold: bool| window.text_system().shape_line(s.to_string().into(), T::TX, &[run(s, bold)], None).width;
+    let head = w("Cru", true) + T::S_2 + T::S_3 * 2. + T::CRU_NOTE_BORDERS;
     let text_w = w(note, false);
     let room = T::CRU_NOTE_MAX_W - head;
     let lines = (f32::from(text_w) / f32::from(room).max(40.)).ceil().max(1.);
     let tw = (head + text_w).min(T::CRU_NOTE_MAX_W);
-    (tw, T::TEXT_13 * (T::LH_CRU_NOTE * lines) + T::SP_8 * 2. + T::CRU_NOTE_BORDERS)
+    (tw, T::TX * (T::LH_CRU_NOTE * lines) + T::S_2 * 2. + T::CRU_NOTE_BORDERS)
 }

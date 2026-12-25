@@ -1,24 +1,27 @@
 package mv.obitech.crundi.api
 
 import android.content.Context
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import mv.obitech.crundi.Api
 import mv.obitech.crundi.Server
 import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.ServerLog
-import java.util.UUID
 
 /**
  * The one client for one Crundi server: every HTTP call, the live event
@@ -68,7 +71,7 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
     val backup = BackupApi(rpc)
     /** The Claude skills on the server (Settings > Skills). */
     val skills = SkillsApi(rpc)
-    /** Panels (widgets): list, frame documents, data, calls from frames. See api.md "Panels". */
+    /** Widgets: their list, frame documents, data, and the calls their frames make (/api/widgets). */
     val widgets = WidgetsApi(rpc)
     /** The server's own browsers (Browsers tab list). */
     val browsers = BrowsersApi(rpc)
@@ -84,6 +87,10 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
     val homepool = HomepoolApi(rpc)
     /** The owner's worker PCs (capability "workers"): Settings > Workers. Owner only. */
     val workers = WorkersApi(rpc)
+    /** Pairing another phone, and the push key and relay (Settings > Phone app). Owner only. */
+    val phone = PhoneApi(rpc, transport.baseUrl)
+    /** A project's own icon (capability "project-icon-own"): upload, replace, remove. Owner only. */
+    val projectIcons = ProjectIconApi(rpc)
 
     /**
      * A chat, live: its whole conversation, then every change, as
@@ -121,7 +128,15 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
     fun workerTerminal(workerId: String, cols: Int = 80, rows: Int = 24) = WorkerTerminal(socket, workerId, cols, rows)
 
     /** Something about the workers changed (the UI websocket's `workers` push, or the same event on the event stream). */
-    fun workerChanges(): Flow<Unit> = kotlinx.coroutines.flow.merge(workerChanges(socket), events.changes("workers").map { })
+    fun workerChanges(): Flow<Unit> = merge(workerChanges(socket), events.changes("workers").map { })
+
+    /**
+     * A PC's storage changed (a report came, a cleanup moved on): its id and the whole status. From the UI
+     * websocket and the event stream both; the same status may come twice, and the screen keeps it once.
+     */
+    fun workerStorage(): Flow<Pair<String, mv.obitech.crundi.api.model.WorkerStorage>> =
+        merge(workerStorage(socket), events.changes("worker-storage").map { it.data })
+            .mapNotNull { m -> workerStorageOf(m) }
 
     /** Live server log lines. */
     fun serverLogs(): Flow<ServerLog> = serverLogs(socket)
@@ -154,7 +169,11 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
      * minute later. Each chat then gets its history again, which brings the
      * end of a reply and the turn's end it would otherwise have missed.
      */
-    fun networkChanged() { events.reconnect(); socket.reconnect() }
+    fun networkChanged() { _networks.value++; events.reconnect(); socket.reconnect() }
+
+    /** Rises each time the phone's network changes ([networkChanged]): for a socket of its own (Cru's, voice/CruLink). */
+    val networks: kotlinx.coroutines.flow.StateFlow<Int> get() = _networks
+    private val _networks = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     companion object {
         /** The client for a paired server, signed in with the phone's page login. */
@@ -167,7 +186,7 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
 /** Presence over the socket: held while active, refreshed every minute. */
 private class Presence(private val socket: LiveSocket, private val scope: CoroutineScope) {
     private var release: (() -> Unit)? = null
-    private var timer: kotlinx.coroutines.Job? = null
+    private var timer: Job? = null
 
     @Synchronized
     fun set(active: Boolean, project: String?) {

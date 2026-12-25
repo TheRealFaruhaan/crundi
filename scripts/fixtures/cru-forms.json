@@ -1,0 +1,289 @@
+{
+  "_note": "Cru's forms (docs/build/redesign-5.md 1.1, D2, D3). Read by scripts/test-cru-shared.mjs against CrundiDS.cruForm, and by Android's CruFormsTest against CruForms.kt (android/app/src/test/resources/cru-forms.json is a copy, byte for byte; Android has no drawer, so its cases have drawerOpen false). Each case: in (width, phone, dock, drawerOpen, rail, and cru and browser when not the defaults) and out (form, why). Rules in order: phone -> phone; not docked -> float; drawer open under 1280 wide -> float, why browser (Cru is the one that floats, D2); width - rail - cru - (drawer open ? browser + 6 : 0) - 6 < 420 -> float, why browser when the drawer is open, narrow when it is closed (D3); else dock. cru defaults to 380, browser to 480. The reason is the drawer whenever the drawer is open and Cru cannot dock (the Director's ruling, 18 Dec): with the defaults and a 56 rail, Cru docks beside the drawer from 1348 wide, so 1280 to 1347 with the drawer read browser; narrow is only for a closed drawer.",
+  "cases": [
+    {
+      "name": "phone wins over everything",
+      "in": {
+        "width": 390,
+        "phone": true,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 0
+      },
+      "out": {
+        "form": "phone",
+        "why": ""
+      }
+    },
+    {
+      "name": "not docked: floats",
+      "in": {
+        "width": 1440,
+        "phone": false,
+        "dock": false,
+        "drawerOpen": false,
+        "rail": 56
+      },
+      "out": {
+        "form": "float",
+        "why": ""
+      }
+    },
+    {
+      "name": "docked at 1440",
+      "in": {
+        "width": 1440,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 56
+      },
+      "out": {
+        "form": "dock",
+        "why": ""
+      }
+    },
+    {
+      "name": "docked at 1440 beside the drawer",
+      "in": {
+        "width": 1440,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 56
+      },
+      "out": {
+        "form": "dock",
+        "why": ""
+      }
+    },
+    {
+      "name": "docked at 1280 beside the drawer: the drawer is the reason",
+      "in": {
+        "width": 1280,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 56
+      },
+      "out": {
+        "form": "float",
+        "why": "browser"
+      }
+    },
+    {
+      "name": "docked at 1300 beside the drawer: the drawer is the reason",
+      "in": {
+        "width": 1300,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 56
+      },
+      "out": {
+        "form": "float",
+        "why": "browser"
+      }
+    },
+    {
+      "name": "docked at 1347 beside the drawer: one short, the drawer is the reason",
+      "in": {
+        "width": 1347,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 56
+      },
+      "out": {
+        "form": "float",
+        "why": "browser"
+      }
+    },
+    {
+      "name": "docked at 1348 beside the drawer: the workbench keeps exactly 420",
+      "in": {
+        "width": 1348,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 56
+      },
+      "out": {
+        "form": "dock",
+        "why": ""
+      }
+    },
+    {
+      "name": "docked at 1279 beside the drawer: the drawer wins",
+      "in": {
+        "width": 1279,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 56
+      },
+      "out": {
+        "form": "float",
+        "why": "browser"
+      }
+    },
+    {
+      "name": "docked at 1279, no drawer",
+      "in": {
+        "width": 1279,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 56
+      },
+      "out": {
+        "form": "dock",
+        "why": ""
+      }
+    },
+    {
+      "name": "docked at 1024, no drawer",
+      "in": {
+        "width": 1024,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 56
+      },
+      "out": {
+        "form": "dock",
+        "why": ""
+      }
+    },
+    {
+      "name": "docked at 862: the workbench keeps exactly 420",
+      "in": {
+        "width": 862,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 56
+      },
+      "out": {
+        "form": "dock",
+        "why": ""
+      }
+    },
+    {
+      "name": "docked at 861: one short of 420",
+      "in": {
+        "width": 861,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 56
+      },
+      "out": {
+        "form": "float",
+        "why": "narrow"
+      }
+    },
+    {
+      "name": "docked at 641, no drawer: too narrow",
+      "in": {
+        "width": 641,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 56
+      },
+      "out": {
+        "form": "float",
+        "why": "narrow"
+      }
+    },
+    {
+      "name": "a wider dock (560) at 1024",
+      "in": {
+        "width": 1024,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 56,
+        "cru": 560
+      },
+      "out": {
+        "form": "float",
+        "why": "narrow"
+      }
+    },
+    {
+      "name": "a narrower drawer (360) and dock (320) at 1600",
+      "in": {
+        "width": 1600,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 56,
+        "cru": 320,
+        "browser": 360
+      },
+      "out": {
+        "form": "dock",
+        "why": ""
+      }
+    },
+    {
+      "name": "docked at 1440 with a 900 drawer: the drawer is the reason",
+      "in": {
+        "width": 1440,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": true,
+        "rail": 56,
+        "browser": 900
+      },
+      "out": {
+        "form": "float",
+        "why": "browser"
+      }
+    },
+    {
+      "name": "no rail (Android): docked at 800",
+      "in": {
+        "width": 800,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 0
+      },
+      "out": {
+        "form": "float",
+        "why": "narrow"
+      }
+    },
+    {
+      "name": "no rail (Android): docked at 806, exactly 420",
+      "in": {
+        "width": 806,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 0
+      },
+      "out": {
+        "form": "dock",
+        "why": ""
+      }
+    },
+    {
+      "name": "no rail (Android): docked at 805, one short",
+      "in": {
+        "width": 805,
+        "phone": false,
+        "dock": true,
+        "drawerOpen": false,
+        "rail": 0
+      },
+      "out": {
+        "form": "float",
+        "why": "narrow"
+      }
+    }
+  ]
+}

@@ -1,7 +1,17 @@
 package mv.obitech.crundi.ui.planning
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,15 +19,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.model.Secret
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.errorText
-import mv.obitech.crundi.ui.operations.PinAsk
-import mv.obitech.crundi.ui.operations.PinCard
+import mv.obitech.crundi.api.errorText
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsFieldLabel
+import mv.obitech.crundi.ui.ds.DsSecretField
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsType
+import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.operations.SecretLocks
 
 /**
@@ -86,16 +99,39 @@ internal fun SecretPinsDialog(
             } catch (e: ApiException) { error = errorText(e); pin = "" } finally { working = false }
         }
     }
-    val ask = PinAsk(
-        title = s.name.ifEmpty { "A secret" },
-        subtitle = (if (secrets.size > 1) "Secret ${i + 1} of ${secrets.size}. " else "") + FactorySecrets.prompt(s.lock),
-        submit = "Unlock",
-        lock = s.lock,
-        run = {},
-    )
-    androidx.compose.ui.window.Dialog(onDismissRequest = { pin = ""; onDone(null) }) {
-        PinCard(ask, pin, { pin = it; error = null }, error, working, ::submit, { pin = ""; onDone(null) }, Modifier.padding(16.dp)) {
-            CrundiButton("Skip: ask me when it is first used", { next() }, kind = ButtonKind.Ghost, enabled = !working, modifier = Modifier.fillMaxWidth())
+    // The shared dialog (a sheet on the phone), as the web's Unlock dialog: the secret's name is its title.
+    DsDialog({ pin = ""; onDone(null) }, s.name.ifEmpty { "A secret" }, closeButton = false) {
+        SecretPinCard(s, i, secrets.size, pin, { pin = it; error = null }, error, working, ::submit, { pin = ""; onDone(null) }) { next() }
+    }
+}
+
+/**
+ * One secret's PIN (or passphrase) at the start of a run, the body of [SecretPinsDialog] (the web's fac-pin):
+ * "Secret 1 of 2", why it is asked, the PIN field, what was wrong, then Skip at the start of the foot and Cancel
+ * and Unlock at its end.
+ */
+@Composable
+internal fun SecretPinCard(
+    s: Secret, index: Int, total: Int, pin: String, onPin: (String) -> Unit, error: String?, working: Boolean, onSubmit: () -> Unit, onCancel: () -> Unit,
+    modifier: Modifier = Modifier, onSkip: () -> Unit,
+) {
+    val pass = SecretLocks.passphrase(s.lock)
+    Column(modifier.fillMaxWidth().padding(horizontal = DsDimens.S2).padding(bottom = DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+        if (total > 1) Text("Secret ${index + 1} of $total", style = DsType.Meta)
+        Text(FactorySecrets.prompt(s.lock), style = DsType.Desc.copy(color = DsColors.T2))
+        Column {
+            DsFieldLabel(if (pass) "Passphrase" else "PIN")
+            DsSecretField(
+                pin, { onPin(SecretLocks.filter(s.lock, it)) }, Modifier.fillMaxWidth().testTag("fac-pin-field"), passphrase = pass,
+                placeholder = if (pass) "Passphrase" else "6 digits", error = error, enabled = !working, onDone = onSubmit,
+            )
+        }
+        if (error != null) Text(error, style = DsType.Meta.copy(color = DsColors.Bad), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            DsButton("Skip", onSkip, variant = DsButtonVariant.Ghost, enabled = !working)
+            Spacer(Modifier.weight(1f))
+            DsButton("Cancel", onCancel)
+            DsButton(if (working) "Unlocking…" else "Unlock", onSubmit, variant = DsButtonVariant.Primary, icon = "lock", busy = working, enabled = !working)
         }
     }
 }

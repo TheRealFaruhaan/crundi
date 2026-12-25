@@ -1,0 +1,18 @@
+{
+  "$comment": "A sample of \"draw\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "draw",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Drawing pad",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"draw","id":"sketch","label":"Sketch","ratio":"4:3"},
+        {"type":"draw","id":"sign","label":"Signature","ratio":"3:1","background":"bg2","required":true}
+      ]
+    }
+  },
+  "data": {}
+}

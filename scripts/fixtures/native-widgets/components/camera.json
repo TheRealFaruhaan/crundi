@@ -1,0 +1,18 @@
+{
+  "$comment": "A sample of \"camera\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "camera",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Camera",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"camera","id":"photo","label":"Photo"},
+        {"type":"camera","id":"clip","label":"Video","mode":"video","facing":"front","maxSeconds":30}
+      ]
+    }
+  },
+  "data": {}
+}

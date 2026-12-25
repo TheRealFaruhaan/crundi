@@ -134,10 +134,10 @@ async function main() {
   // The reason is the server's whole sentence. A client that put its own "was
   // not installed" in front would be wrong for an update that did install and
   // only needs a restart.
-  const page = readFileSync(join(root, 'src', 'webapp-html.js'), 'utf8');
-  const app = readFileSync(join(root, 'android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', 'ui', 'operations', 'Settings.kt'), 'utf8');
-  ok(/escHtml\(u\.failure\.reason\)/.test(page) && !/was not installed/.test(page), 'the web page shows the reason as it is, with no sentence of its own in front');
-  ok(/Text\(f\.reason,/.test(app) && !/was not installed/.test(app), 'and so does the Android app');
+  const page = readFileSync(join(root, 'app', 'vendor', 'crundi-settings.js'), 'utf8');
+  const app = readFileSync(join(root, 'android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', 'ui', 'operations', 'SettingsServer.kt'), 'utf8');
+  ok(/text: u\.failure\.reason \}/.test(page) && !/was not installed/.test(page), 'the web page shows the reason as it is, with no sentence of its own in front');
+  ok(/failed = u\.failure\?\.reason/.test(app) && /DsAlertLine\(DsAlertTone\.Bad, failed\)/.test(app) && !/was not installed/.test(app), 'and so does the Android app');
   const cv = await import('../src/client-version.js');
   ok(cv.CAPABILITIES.includes('update-failure'), 'the server tells clients it reports why an update stopped');
 

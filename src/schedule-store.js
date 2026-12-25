@@ -141,6 +141,7 @@ export function updateSchedule(id, updatesIn = {}) {
   if (updates.action) s.action = clean.action;
   if (updates.conditions) s.conditions = clean.conditions;
   if (updates.when) s.when = clean.when;
+  s.tz = clean.tz; // as sent; one that was not sent stays
   if (updates.project) s.project = clean.project;
   s.webhook = clean.webhook;
   s.updatedAt = new Date().toISOString();

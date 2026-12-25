@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import * as voiceSettings from './settings.js';
 import { noteRateLimitEvent } from '../usage.js';
 import { reflectionAsk, parseReflection } from './reflect.js';
-import { SYSTEM_PROMPT, PERSONA_FILE, splitReply, contextLine, runVoiceTool, reportPrompt } from './agent.js';
+import { SYSTEM_PROMPT, PERSONA_FILE, splitReply, contextLine, runVoiceTool, reportPrompt, workingsOf } from './agent.js';
 
 /** A turn that takes longer than this is abandoned (the process is restarted). */
 const TURN_MS = 180 * 1000;
@@ -80,6 +80,8 @@ export function createCliVoiceAgent({
   spawn = nodeSpawn,
   // Kid mode's conversation (see agent.js createVoiceAgent): its own prompt, first line and context line.
   systemPrompt = null, intro = null, context = null, turnNote = () => '',
+  // Each step of a turn as it starts and ends (capability 'cru-workings'): { requestId, i, tool, what } then { requestId, i, ok, ms }.
+  onStep = null,
 } = {}) {
   const prompt = systemPrompt ? `${systemPrompt}\n\nYour tools: they come from the "cru" tool server, so their full names start with mcp__cru__; above they are called by the short name. They are your only tools.` : CLI_PROMPT;
   const byName = new Map(tools.map(t => [t.name, t]));
@@ -258,7 +260,8 @@ export function createCliVoiceAgent({
     busy = true;
     const s = settings.getSettings();
     const model = s.model || settings.DEFAULT_MODEL;
-    signals = { pending: [], needsUnlock: false, phoneActions: [], close: false, acted: [], media: [], updates: [], requestId: String(requestId || ''), sayNow: !!sayNow, report };
+    signals = { pending: [], needsUnlock: false, phoneActions: [], close: false, acted: [], media: [], updates: [], workings: [], requestId: String(requestId || ''), sayNow: !!sayNow, report };
+    if (typeof onStep === 'function') signals.onStep = (e) => onStep({ requestId: String(requestId || ''), ...e });
     const turnSignals = signals;
     const t0 = Date.now();
     // The last turn was cancelled and its end has not come yet: wait a moment, else start afresh (resumed).
@@ -277,7 +280,7 @@ export function createCliVoiceAgent({
       try { r = await ask(model, `${lead}${note}${ctx}${tn ? `\n${tn}` : ''}\n${said}`); }
       catch (e) { return { ok: false, error: String(e.message || e) }; }
       const tools = r.tools;
-      if (r.cancelled) return { ok: false, cancelled: true, acted: turnSignals.acted, tools };
+      if (r.cancelled) return { ok: false, cancelled: true, acted: turnSignals.acted, workings: workingsOf(turnSignals), tools };
       if (!r.ok) return { ok: false, error: r.error || `Claude Code: ${String(r.result?.result || r.result?.subtype || 'error').slice(0, 300)}`, tools };
       if (first && state.summary) { state.summary = ''; }
       state.turns += 1; saveState();
@@ -286,9 +289,10 @@ export function createCliVoiceAgent({
       const parts = splitReply(reply);
       const u = res.usage || {};
       const cache = { read: u.cache_read_input_tokens || 0, written: u.cache_creation_input_tokens || 0, uncached: u.input_tokens || 0 };
-      try { onTurnDone({ said: report ? `(report) ${said}` : said, ...parts, media: turnSignals.media, updates: turnSignals.updates, device: report ? '' : device, at: now.getTime() }); } catch { /* best effort */ }
+      const workings = workingsOf(turnSignals);
+      try { onTurnDone({ said: report ? `(report) ${said}` : said, ...parts, media: turnSignals.media, updates: turnSignals.updates, workings, device: report ? '' : device, at: now.getTime() }); } catch { /* best effort */ }
       return {
-        ok: true, ...parts, media: turnSignals.media, updates: turnSignals.updates, tools, costUsd: r.cost || 0, cache,
+        ok: true, ...parts, media: turnSignals.media, updates: turnSignals.updates, workings, tools, costUsd: r.cost || 0, cache,
         pending: signals.pending, needsUnlock: signals.needsUnlock, phoneActions: signals.phoneActions, close: signals.close,
         brain: 'claude-code', ms: Date.now() - t0, apiMs: r.apiMs || 0, rounds: res.num_turns || 0, outputTokens: u.output_tokens || 0,
       };

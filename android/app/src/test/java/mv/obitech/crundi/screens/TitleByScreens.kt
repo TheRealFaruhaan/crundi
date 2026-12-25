@@ -2,16 +2,14 @@ package mv.obitech.crundi.screens
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.ui.chats.ChatActions
 import mv.obitech.crundi.ui.chats.ChatScreen
 import mv.obitech.crundi.ui.chats.ChatSheet
 import mv.obitech.crundi.ui.chats.ChatUi
 import mv.obitech.crundi.ui.chats.RenameCard
-import mv.obitech.crundi.ui.chats.SheetOverlay
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -42,10 +40,8 @@ class TitleByScreens : ScreenshotTest() {
     /** 360 dp wide: the option and the buttons fit. */
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun renameNarrow() = shoot("chats-title-rename-let-claude-360") {
-        Box(Modifier.fillMaxSize()) {
-            ChatScreen(ChatUi(FakeApi.chat(0), pane = mine.copy(title = "A rather long title the person typed for this chat"), titleMine = true, titleOffer = true), noChat)
-            SheetOverlay({}) { RenameCard("chat", "A rather long title the person typed for this chat", {}, onSave = {}, onDismiss = {}, onLetClaude = {}) }
-        }
+        // The chat's own sheet from the bottom (F58).
+        ChatScreen(ChatUi(FakeApi.chat(0), pane = mine.copy(title = "A rather long title the person typed for this chat"), titleMine = true, titleOffer = true, sheet = ChatSheet.Rename("A rather long title the person typed for this chat")), noChat)
     }
 
     /** A workbench pane's head: the mark after the title the person typed. */
@@ -58,7 +54,8 @@ class TitleByScreens : ScreenshotTest() {
 
     /** Claude's own title: the rename dialog as it always was. */
     @Test fun renameOfClaudesTitle() = shoot("chats-title-rename-plain") {
-        Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+        // On the phone a sheet from the bottom (F58).
+        Box(Modifier.fillMaxSize().background(mv.obitech.crundi.ui.theme.DsColors.Scrim), contentAlignment = Alignment.BottomCenter) {
             RenameCard("chat", "Release notes", {}, onSave = {}, onDismiss = {})
         }
     }

@@ -83,21 +83,49 @@ pub fn show_tab(cx: &mut App, tab: &str) {
     cx.defer(move |cx| { let s = crundi_shell::stores(cx); s.nav.update(cx, |n, cx| n.show_tab(&t, cx)); });
 }
 
-/// Settings' slots another area fills (Desktop: "voice-device", the
-/// microphone and speaker of this device), drawn by the Settings page.
+/// Settings' slots another area fills (docs/build/redesign-8-4b.md 3.3), each
+/// drawn by its page: `chats` (the chat area: the permission mode and
+/// auto-compact of new chats), `voice-device` (Desktop: the microphone and
+/// speaker of this device), `device-app`, `device-widgets` and `device-worker`
+/// (This PC: the app, widget pages, this PC as a worker), `pin-keys` (the keys
+/// that lock the PC). Today's page draws `voice-device`, `device-widgets` and
+/// `device-worker`; the others' pages are to come.
+pub const SETTINGS_SLOTS: [&str; 6] = ["chats", "voice-device", "device-app", "device-widgets", "device-worker", "pin-keys"];
+
+/// A slot by its name; Desktop still calls `device-worker` "pc-worker" and `chats` "new-chats".
+fn slot_named(name: &str) -> Option<&'static str> {
+    let name = match name { "pc-worker" => "device-worker", "new-chats" => "chats", n => n };
+    SETTINGS_SLOTS.iter().find(|s| **s == name).copied()
+}
+
 pub type SettingsPart = std::rc::Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 #[derive(Default)]
 struct SettingsParts(Vec<(&'static str, SettingsPart)>);
 impl Global for SettingsParts {}
 
-/// Fill a Settings slot (at init).
+/// Fill a Settings slot (`SETTINGS_SLOTS`; at init).
 pub fn register_settings_part(cx: &mut App, slot: &'static str, f: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) {
+    let Some(slot) = slot_named(slot) else { debug_assert!(false, "Settings has no slot {slot}"); return };
     cx.default_global::<SettingsParts>().0.push((slot, std::rc::Rc::new(f)));
 }
+
+/// Whether a slot's part is in the middle of something that leaving would end (Hey Cru's training):
+/// its page then asks before it is left, as the web's `p.dirty` with its words.
+#[derive(Default)]
+struct SettingsBusy(Vec<(&'static str, std::rc::Rc<dyn Fn(&App) -> bool>)>);
+impl Global for SettingsBusy {}
+pub fn register_settings_busy(cx: &mut App, slot: &'static str, f: impl Fn(&App) -> bool + 'static) {
+    let Some(slot) = slot_named(slot) else { debug_assert!(false, "Settings has no slot {slot}"); return };
+    cx.default_global::<SettingsBusy>().0.push((slot, std::rc::Rc::new(f)));
+}
+pub fn settings_busy(cx: &App, slot: &str) -> bool { cx.try_global::<SettingsBusy>().is_some_and(|b| b.0.iter().any(|(s, f)| *s == slot && f(cx))) }
 
 /// A part's own state changed: Settings draws its parts again (the part's
 /// owner calls this, as a part's state is its own, not Settings').
 pub fn settings_part_changed(cx: &mut App) { crate::settings::parts_changed(cx); }
+
+/// Has somebody filled `slot`?
+pub fn has_settings_part(cx: &App, slot: &str) -> bool { cx.try_global::<SettingsParts>().is_some_and(|p| p.0.iter().any(|(s, _)| *s == slot)) }
 
 /// What the parts put in `slot`, drawn now.
 pub fn settings_parts(window: &mut Window, cx: &mut App, slot: &str) -> Vec<AnyElement> {
@@ -109,6 +137,14 @@ pub fn settings_parts(window: &mut Window, cx: &mut App, slot: &str) -> Vec<AnyE
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[::core::prelude::v1::test]
+    fn the_slots_and_the_old_name() {
+        for s in SETTINGS_SLOTS { assert_eq!(slot_named(s), Some(s)); }
+        assert_eq!(slot_named("pc-worker"), Some("device-worker"));
+        assert_eq!(slot_named("new-chats"), Some("chats"));
+        assert_eq!(slot_named("nowhere"), None);
+    }
 
     #[::core::prelude::v1::test]
     fn only_the_last_state() {

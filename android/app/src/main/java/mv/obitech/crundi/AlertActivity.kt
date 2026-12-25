@@ -17,19 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Text
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import mv.obitech.crundi.ui.components.motionStill
 import androidx.compose.animation.core.spring
@@ -64,14 +54,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import mv.obitech.crundi.ui.theme.Dimens
-import mv.obitech.crundi.ui.icons.CrundiIcon
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
-import mv.obitech.crundi.ui.theme.CrundiColors
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.theme.DsChatCards
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsMotion
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.theme.CrundiTheme
-import mv.obitech.crundi.ui.theme.CrundiType
 
 /**
  * An urgent alert over the lock screen, like an alarm clock's: opened by the
@@ -115,7 +115,7 @@ class AlertActivity : ComponentActivity() {
     }
 
     private fun show() {
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifEmpty { "Urgent alert" }
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifEmpty { URGENT }
         val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
         val where = intent.getStringExtra(EXTRA_WHERE).orEmpty()
         // The screen goes when the ring time is up, as the notification does.
@@ -186,85 +186,81 @@ class AlertActivity : ComponentActivity() {
     }
 }
 
+/** The sizes of the full-screen alert (the web draws its urgent alerts in the page; this one is the phone's own). */
+private object AlertDimens {
+    val Column = 360.dp
+    val Bell = 64.dp
+    val Rings = 140.dp
+    val BellIcon = 28.dp
+    val Ring = 2.dp
+    val Slider = 64.dp
+    val SliderPad = 6.dp
+    /** The rings go out this many times and then stand still. */
+    const val PULSES = 12
+}
+
 @Composable
-internal fun AlertScreen(title: String, body: String, where: String, onOpen: () -> Unit = {}, onDismiss: () -> Unit = {}, onSnooze: (Int) -> Unit = {}) {
-    // Slowly drifting colour behind, and rings pulsing out from the bell, as
-    // the alarm sounds. Still when the phone's animations are off.
-    // No transition at all when still: a running one never lets a test (or
-    // a screenshot) settle.
-    val (d, p) = if (motionStill()) 0.5f to 0.25f else alertMotion()
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            drawRect(CrundiColors.BgPrimary)
-            // Two soft glows that swap places: red (urgent) and the accent.
-            drawCircle(
-                Brush.radialGradient(listOf(CrundiColors.Red.copy(alpha = 0.32f), Color.Transparent), center = Offset(size.width * (0.15f + 0.7f * d), size.height * 0.22f), radius = size.width * 0.95f),
-                radius = size.width * 0.95f, center = Offset(size.width * (0.15f + 0.7f * d), size.height * 0.22f),
-            )
-            drawCircle(
-                Brush.radialGradient(listOf(CrundiColors.Accent.copy(alpha = 0.30f), Color.Transparent), center = Offset(size.width * (0.85f - 0.7f * d), size.height * 0.85f), radius = size.width * 1.0f),
-                radius = size.width * 1.0f, center = Offset(size.width * (0.85f - 0.7f * d), size.height * 0.85f),
-            )
-        },
-    ) {
+internal fun AlertScreen(title: String, body: String, where: String, onOpen: () -> Unit = {}, onDismiss: () -> Unit = {}, onSnooze: (Int) -> Unit = {}) = DsTheme {
+    BoxWithConstraints(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
         Column(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(DsDimens.S6),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            // The bell, with two rings going out from it.
-            Box(Modifier.size(140.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    for (k in 0..1) {
-                        val f = (p + k * 0.5f) % 1f
-                        drawCircle(CrundiColors.Red.copy(alpha = (1f - f) * 0.55f), radius = size.minDimension / 2f * (0.42f + 0.58f * f), style = Stroke(width = 3.dp.toPx()))
-                    }
-                }
-                Box(
-                    Modifier.size(64.dp).clip(CircleShape).background(Brush.linearGradient(listOf(CrundiColors.Red, CrundiColors.Accent))),
-                    contentAlignment = Alignment.Center,
-                ) { CrundiIcon("bell", size = 30.dp, tint = Color.White) }
+            Bell()
+            Spacer(Modifier.height(DsDimens.S5))
+            if (title != URGENT) {
+                Text(URGENT, style = DsType.LabelSm.copy(color = DsColors.Bad))
+                Spacer(Modifier.height(DsDimens.S2))
             }
-            Spacer(Modifier.height(22.dp))
-            Text("URGENT ALERT", style = CrundiType.Meta.copy(color = CrundiColors.Red))
-            Spacer(Modifier.height(10.dp))
-            Text(title, style = CrundiType.Title, textAlign = TextAlign.Center)
+            Text(title, style = DsChatCards.QTitlePhone, textAlign = TextAlign.Center)
             if (body.isNotEmpty() && body != title) {
-                Spacer(Modifier.height(10.dp))
-                Text(body, style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), textAlign = TextAlign.Center, maxLines = 8)
+                Spacer(Modifier.height(DsDimens.S2))
+                Text(body, style = DsType.PageText, textAlign = TextAlign.Center, maxLines = 8)
             }
             if (where.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text(where, style = CrundiType.Meta, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(DsDimens.S2))
+                Text(where, style = DsType.Meta, textAlign = TextAlign.Center)
             }
-            Spacer(Modifier.height(44.dp))
-            AttendSlider(onAttend = onOpen, onDismiss = onDismiss)
-            Spacer(Modifier.height(26.dp))
-            Text("Snooze", style = CrundiType.Meta)
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (m in AlertAnswers.SNOOZE_MINUTES) {
-                    Box(
-                        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(22.dp))
-                            .background(CrundiColors.BgTertiary.copy(alpha = 0.85f))
-                            .border(Dimens.Hairline, CrundiColors.Border, RoundedCornerShape(22.dp))
-                            .clickable { onSnooze(m) }
-                            .semantics { contentDescription = "Snooze for ${AlertAnswers.snoozeLabel(m)}" },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(AlertAnswers.snoozeLabel(m), style = CrundiType.Body.copy(color = CrundiColors.TextPrimary)) }
+            Spacer(Modifier.height(DsDimens.HField))
+            Column(Modifier.widthIn(max = AlertDimens.Column), horizontalAlignment = Alignment.CenterHorizontally) {
+                AttendSlider(onAttend = onOpen, onDismiss = onDismiss)
+                Spacer(Modifier.height(DsDimens.S6))
+                Text("Snooze", style = DsType.Meta)
+                Spacer(Modifier.height(DsDimens.S2))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                    for (m in AlertAnswers.SNOOZE_MINUTES) DsButton(
+                        AlertAnswers.snoozeLabel(m), { onSnooze(m) }, Modifier.weight(1f).semantics { contentDescription = "Snooze for ${AlertAnswers.snoozeLabel(m)}" }, touch = true,
+                    )
                 }
             }
         }
     }
 }
 
-/** The background's drift and the rings' pulse, 0 to 1, running for ever. */
+/** What the alert is called when it has no title of its own. */
+private const val URGENT = "Urgent alert"
+
+/** The bell, and two rings going out from it as it starts to ring: they stop by themselves, the screen then stands still. */
 @Composable
-private fun alertMotion(): Pair<Float, Float> {
-    val t = rememberInfiniteTransition(label = "alert")
-    val drift by t.animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse), label = "drift")
-    val pulse by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearOutSlowInEasing), RepeatMode.Restart), label = "pulse")
-    return drift to pulse
+private fun Bell() {
+    val still = motionStill()
+    val out = remember { Animatable(0f) }
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
+        repeat(AlertDimens.PULSES) { out.snapTo(0f); out.animateTo(1f, tween(DsMotion.LivePulse, easing = LinearOutSlowInEasing)) }
+    }
+    Box(Modifier.size(AlertDimens.Rings), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            // At rest: one quiet ring round the bell.
+            val from = AlertDimens.Bell.toPx() / 2f
+            val rest = out.value == 0f || out.value == 1f
+            for (k in 0..1) {
+                val f = if (rest) 0.3f * (k + 1) else (out.value + k * 0.5f) % 1f
+                drawCircle(DsColors.Bad.copy(alpha = (1f - f) * 0.45f), radius = from + (size.minDimension / 2f - from) * f, style = Stroke(width = AlertDimens.Ring.toPx()))
+            }
+        }
+        Box(Modifier.size(AlertDimens.Bell).background(DsColors.Bad, CircleShape), contentAlignment = Alignment.Center) { DsIcon("bell", size = AlertDimens.BellIcon, tint = DsColors.Bg0) }
+    }
 }
 
 /** Which way the thumb has gone, as a fraction of how far it can go: -1 dismiss, 1 attend. Past [AlertSlide.COMMIT] it counts. */
@@ -284,7 +280,7 @@ internal object AlertSlide {
  */
 @Composable
 internal fun AttendSlider(onAttend: () -> Unit, onDismiss: () -> Unit) {
-    val thumb = 64.dp
+    val thumb = AlertDimens.Slider
     var widthPx by remember { mutableFloatStateOf(0f) }
     val thumbPx = with(LocalDensity.current) { thumb.toPx() }
     val reach = ((widthPx - thumbPx) / 2f).coerceAtLeast(1f)
@@ -293,11 +289,11 @@ internal fun AttendSlider(onAttend: () -> Unit, onDismiss: () -> Unit) {
     var done by remember { mutableStateOf(false) }
     val fraction = offset.value / reach
     Box(
-        Modifier.fillMaxWidth().height(thumb + 12.dp)
+        Modifier.fillMaxWidth().height(thumb + AlertDimens.SliderPad * 2)
             .onSizeChanged { widthPx = it.width.toFloat() }
             .clip(RoundedCornerShape(50))
-            .background(CrundiColors.BgTertiary)
-            .border(Dimens.Hairline, CrundiColors.Border, RoundedCornerShape(50))
+            .background(DsColors.Bg2)
+            .border(DsDimens.Hairline, DsColors.Line2, RoundedCornerShape(50))
             .semantics {
                 contentDescription = "Slide right to attend, left to dismiss"
                 customActions = listOf(
@@ -307,14 +303,14 @@ internal fun AttendSlider(onAttend: () -> Unit, onDismiss: () -> Unit) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Dismiss", style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), modifier = Modifier.alpha(1f - (fraction.coerceAtLeast(0f))))
-            Text("Attend", style = CrundiType.Body.copy(color = CrundiColors.TextSecondary), modifier = Modifier.alpha(1f + (fraction.coerceAtMost(0f))))
+        Row(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S5), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Dismiss", style = DsType.PhTitlePhone.copy(color = DsColors.T2), modifier = Modifier.alpha(1f - (fraction.coerceAtLeast(0f))))
+            Text("Attend", style = DsType.PhTitlePhone.copy(color = DsColors.T2), modifier = Modifier.alpha(1f + (fraction.coerceAtMost(0f))))
         }
         Box(
             Modifier.testTag("alert-thumb").offset { IntOffset(offset.value.roundToInt(), 0) }
                 .size(thumb).clip(CircleShape)
-                .background(if (fraction > 0.05f) CrundiColors.Accent else if (fraction < -0.05f) CrundiColors.Red else CrundiColors.TextPrimary)
+                .background(if (fraction > 0.05f) DsColors.Accent else if (fraction < -0.05f) DsColors.Bad else DsColors.T1)
                 .draggable(
                     orientation = Orientation.Horizontal,
                     enabled = !done,
@@ -333,7 +329,7 @@ internal fun AttendSlider(onAttend: () -> Unit, onDismiss: () -> Unit) {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            CrundiIcon(if (fraction < -0.05f) "x" else if (fraction > 0.05f) "check" else "bell", size = 26.dp, tint = if (fraction > 0.05f || fraction < -0.05f) androidx.compose.ui.graphics.Color.White else CrundiColors.BgPrimary)
+            DsIcon(if (fraction < -0.05f) "x" else if (fraction > 0.05f) "check" else "bell", size = DsDimens.IconXl, tint = DsColors.Bg0)
         }
     }
 }

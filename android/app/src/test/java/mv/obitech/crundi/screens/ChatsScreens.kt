@@ -13,8 +13,6 @@ import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.Approvals
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.ChatState
-import mv.obitech.crundi.api.model.ResumableSession
-import mv.obitech.crundi.ui.chats.ActionSheetCard
 import mv.obitech.crundi.ui.chats.ApprovalsActions
 import mv.obitech.crundi.ui.chats.ApprovalsScreen
 import mv.obitech.crundi.ui.chats.ApprovalsState
@@ -23,11 +21,10 @@ import mv.obitech.crundi.ui.chats.ChatScreen
 import mv.obitech.crundi.ui.chats.ChatSheet
 import mv.obitech.crundi.ui.chats.ChatUi
 import mv.obitech.crundi.ui.chats.RenameCard
-import mv.obitech.crundi.ui.chats.SheetOverlay
 import mv.obitech.crundi.ui.chats.UploadUi
 import mv.obitech.crundi.ui.chats.chatMenu
 import mv.obitech.crundi.ui.shell.Host
-import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 import org.junit.Test
 
 /** Chats, one chat in every state that matters, and approvals. */
@@ -73,13 +70,7 @@ class ChatsScreens : ScreenshotTest() {
         ChatScreen(ChatUi(chat(0), draft = "/"), noChat)
     }
 
-    @Test fun chatMode() = snap("chats-chat-mode") {
-        ChatScreen(ChatUi(chat(0), sheet = ChatSheet.Mode), noChat)
-    }
-
-    @Test fun chatModel() = snap("chats-chat-model") {
-        ChatScreen(ChatUi(chat(0), sheet = ChatSheet.Model), noChat)
-    }
+    // The permission mode and the model are the composer's menus now: ComposerScreens (chat3-modes, chat3-model).
 
     @Test fun chatMenu() = snap("chats-chat-menu") {
         ChatScreen(ChatUi(chat(0), pane = state.chats("crundi").first(), sheet = ChatSheet.Menu), noChat)
@@ -122,7 +113,10 @@ class ChatsScreens : ScreenshotTest() {
     private val levels = kotlinx.coroutines.flow.MutableStateFlow(listOf(0.05f, 0.1f, 0.3f, 0.55f, 0.4f, 0.7f, 0.85f, 0.6f, 0.35f, 0.5f, 0.75f, 0.9f, 0.65f, 0.4f, 0.2f, 0.45f, 0.7f, 0.55f, 0.3f, 0.6f, 0.8f, 0.5f, 0.25f, 0.4f, 0.65f, 0.45f, 0.2f, 0.1f))
     private fun recording(cancel: Float) = mv.obitech.crundi.ui.chats.ChatVoiceUi(
         mode = mv.obitech.crundi.ui.chats.ChatVoiceUi.Mode.Holding, interim = "and make the retry wait twice as long",
-        since = System.currentTimeMillis() - 7_400, cancelProgress = cancel,
+        // The timer reads whole seconds ("0:07"). Exactly 7 s before the fixed instant it is at the start of
+        // its second, with 970 ms before it turns: the app's clock is 30 ms on at the first composition.
+        // Each of these pictures is the first, and only, shoot() of its test.
+        since = FixedClock.NOW - 7_000, cancelProgress = cancel,
     )
 
     /** Push to talk, held: the recording bar in Send's place, Cancel at the far right, the mic a send button. */
@@ -172,6 +166,15 @@ class ChatsScreens : ScreenshotTest() {
         ChatScreen(ChatUi(summaries(), asideOk = true, sheet = ChatSheet.Aside("What is left to do?", asked = true, answer = "Only the pull request: the parser is tidied and **its tests pass**.")), noChat)
     }
 
+    /** Code in a message (owner's ruling, 7c): on --bg3, close to its words, also over two lines and in a list. */
+    @Test fun inlineCode() {
+        val text = "Run `npm run check`, then open `src/webapp-html.js:120` and look at **`node --check src/dashboard-server.js && node scripts/check-vendor.js`**.\n\n- `--dev` keeps its own port\n- a `PIN`, typed\n\n| key | what |\n|---|---|\n| `ALLOW` | who may sign in |"
+        val c = chat(0)
+        val ui = ChatUi(c.copy(messages = listOf(ChatEntry("m1", "assistant-text", text = text))), pane = state.chats("crundi").first())
+        onPhone(); snap("chats-inline-code-390") { ChatScreen(ui, noChat) }
+        onWide(); snap("chats-inline-code-1280") { ChatScreen(ui, noChat) }
+    }
+
     @Test fun factoryResult() = snap("chats-chat-factory-result") {
         val card = ChatEntry.from(CrundiJson.parseToJsonElement(FACTORY_RESULT).jsonObject)
         val c = chat(0)
@@ -187,12 +190,8 @@ class ChatsScreens : ScreenshotTest() {
     }
 
     @Test fun rename() = snap("chats-rename") {
-        Overlay { RenameCard("chat", "Android API client", {}, {}, {}) }
-    }
-
-    @androidx.compose.runtime.Composable
-    private fun Overlay(content: @androidx.compose.runtime.Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(CrundiColors.Scrim).padding(16.dp), contentAlignment = Alignment.Center) { content() }
+        // On the phone a sheet from the bottom, as the chat draws it (F58).
+        Box(Modifier.fillMaxSize().background(DsColors.Scrim), contentAlignment = Alignment.BottomCenter) { RenameCard("chat", "Android API client", {}, {}, {}) }
     }
 
     companion object {

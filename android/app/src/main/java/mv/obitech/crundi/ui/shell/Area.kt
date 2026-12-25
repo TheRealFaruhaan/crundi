@@ -20,7 +20,7 @@ enum class Area(val key: String, val label: String, val icon: String, val global
     Notes("notes", "Notes", "note", false, "ui.planning"),
     MindMap("mindmap", "Mindmap", "mindmap", true, "ui.planning"),
     Media("media", "Media", "images", true, "ui.workspace"),
-    Panels("panels", "Panels", "panel", true, "ui.operations"),
+    Panels("panels", "Widgets", "grid", true, "ui.operations"),
     Factories("factories", "Factories", "factory", false, "ui.planning"),
     Schedules("schedules", "Schedule", "clock", false, "ui.planning"),
     Services("services", "Services", "server", false, "ui.operations"),

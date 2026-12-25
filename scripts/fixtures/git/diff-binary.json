@@ -1,0 +1,15 @@
+{
+ "ok": true,
+ "file": "assets/logo.png",
+ "from": null,
+ "status": "modified",
+ "binary": true,
+ "submodule": false,
+ "eol": null,
+ "add": 0,
+ "del": 0,
+ "note": "A binary file: there are no lines to show",
+ "truncated": false,
+ "token": "tok-1",
+ "hunks": []
+}

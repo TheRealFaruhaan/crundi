@@ -647,12 +647,16 @@ try {
     ok(/"mcp-files",\s*"pull-preview"/.test(read('worker', 'src', 'link.rs')), 'the worker lists the cap pull-preview');
     const html = read('src', 'webapp-html.js'), page = read('src', 'chat-page.js'), pageJs = read('app', 'vendor', 'crundi-chat-page.js'), mod = read('app', 'vendor', 'crundi-pc-pull.js');
     ok(html.includes('/vendor/crundi-pc-pull.js') && /PP\.open\(tid/.test(html) && /msg\.type === 'pc-pull'/.test(html), 'the workbench opens the shared dialog from the PC button and passes the live events on');
-    ok(page.includes('/vendor/crundi-pc-pull.js') && page.indexOf('crundi-pc-pull.js') < page.indexOf("tag('crundi-chat-page.js')") && page.includes('id="cp-pc"') && page.includes('data-do="pull"') && /msg\.type === 'pc-pull'/.test(pageJs), 'the compact chat page has the button (header and menu) and the same dialog');
+    ok(page.includes('/vendor/crundi-pc-pull.js') && page.indexOf('crundi-pc-pull.js') < page.indexOf("tag('crundi-chat-page.js')") && !page.includes('id="cp-pc"') && page.includes("act: 'pull'") && /msg\.type === 'pc-pull'/.test(pageJs), 'the compact chat page has "Bring changes back" (a row of its "…" list, phase 2) and the same dialog');
     ok(['chat-pull-preview', 'chat-pull-start', 'chat-pull-status', 'chat-pull-cancel'].every(a => mod.includes(`'${a}'`)) && !/[^\x00-\x7f\u00b7\u00d7\u2026]/.test(mod.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), 'the dialog calls the four actions and draws no emoji');
     ok(/st\.ok && going\(d\.pull\)\) \{ lost\(/.test(mod) && mod.includes('The server restarted before this finished. Nothing was put in place') && /function lost\(applying\) \{[\s\S]{0,600}?, true\);\s*\}/.test(mod), 'the dialog ends a pull the server no longer knows, in words, with Try again');
-    ok(/filesState\.path = dest\.path;\s*switchTab\('files'\);\s*\}/.test(html) && !/switchTab\('files'\);\s*loadFiles\(dest\.path\)/.test(html) && /if \(seq !== filesLoadSeq\) return;/.test(html), 'Open the folder makes one load of that folder; of two loads under way the one asked for last is shown');
-    const classes = [...mod.matchAll(/'\.([a-z][a-z0-9-]*)/g)].map(m => m[1]);
-    ok(classes.length > 20 && classes.every(c => c.startsWith('pcp-')), 'every class of the dialog is prefixed pcp-', classes.filter(c => !c.startsWith('pcp-')).join(' '));
+    const files = read('app', 'vendor', 'crundi-files.js');
+    ok(/if \(view\) view\.openFolder\(dest\.path\);\s*switchTab\('files'\);\s*\}/.test(html) && /function openFolder\(path\) \{\s*S\.want = path;/.test(files) && /if \(seq !== S\.seq \|\| project !== S\.project\) return;/.test(files), 'Open the folder makes one load of that folder; of two loads under way the one asked for last is shown');
+    // Phase 7c: drawn with the design system's parts; its own rules are cc-pcp in chat-log.css, which both pages carry.
+    const used = [...mod.matchAll(/\bel\('[a-z]+', '([^']+)'/g)].flatMap(m => m[1].split(/\s+/)).filter(Boolean);
+    const logCss = read('src', 'design-system', 'chat-log.css');
+    ok(used.length > 20 && used.every(c => c === 'ds' || c.startsWith('ds-') || c.startsWith('cc-pcp') || c === 'is-open') && !/createElement\('style'\)/.test(mod) && /\.cc-pcp__row\{/.test(logCss) && /\.cc-pcp__bar\{/.test(logCss),
+      'the dialog is the design system\'s (ds- parts, its own cc-pcp rules in chat-log.css), with no stylesheet of its own', used.filter(c => !(c === 'ds' || c.startsWith('ds-') || c.startsWith('cc-pcp') || c === 'is-open')).join(' '));
   }
 
   ui.closeAll();

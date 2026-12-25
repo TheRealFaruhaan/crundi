@@ -73,10 +73,13 @@ pub fn heavy_intro(tokens: u64) -> String {
     format!("{} — continuing loads all of it into every turn. Compacting loads it once, then summarises it so later turns stay small.", tokens_k(tokens))
 }
 
-/// `POST /api/ui-sessions/create`'s body: `mode` new | resume | compact.
-pub fn create_body(project: &str, skip: bool, mode: &str, resume_id: &str) -> Value {
+/// `POST /api/ui-sessions/create`'s body: `mode` new | resume | compact;
+/// `place` the PC it runs on ("worker:<id>", "" this server). No
+/// `skipPermissions` and no `permissionMode` (redesign-8-2.md 9.6): every
+/// Claude starts able to switch to Bypass checks, in Settings' mode.
+pub fn create_body(project: &str, mode: &str, resume_id: &str, place: &str) -> Value {
     let mut b = json!({ "project": project });
-    if skip { b["skipPermissions"] = json!(true); b["title"] = json!("Chat (skip perms)"); }
+    if !place.is_empty() { b["where"] = json!(place); }
     b["sessionMode"] = json!(mode);
     if !resume_id.is_empty() && mode != "new" { b["resumeId"] = json!(resume_id); }
     match mode {
@@ -107,6 +110,7 @@ pub fn park_busy_label(mode: &str) -> &'static str {
 /// The picker's error: the reason alone (the line says "Could not load
 /// earlier conversations: " before it, as the web's).
 pub fn list_error(e: &str) -> String {
+    if e == crate::reach::CANNOT_REACH { return format!("{}. Check the connection and try again", crate::reach::REASON); }
     e.strip_prefix("Cannot reach the server: ").unwrap_or(e).to_string()
 }
 
@@ -143,11 +147,13 @@ mod tests {
 
     #[test]
     fn bodies() {
-        assert_eq!(create_body("demo", false, "new", ""), json!({ "project": "demo", "sessionMode": "new", "title": "Chat (new)" }));
-        assert_eq!(create_body("demo", false, "resume", "abc"), json!({ "project": "demo", "sessionMode": "resume", "resumeId": "abc" }));
-        assert_eq!(create_body("demo", false, "compact", "abc"), json!({ "project": "demo", "sessionMode": "compact", "resumeId": "abc", "title": "Chat (compacted)" }));
-        assert_eq!(create_body("demo", true, "resume", "abc"), json!({ "project": "demo", "skipPermissions": true, "title": "Chat (skip perms)", "sessionMode": "resume", "resumeId": "abc" }));
-        assert_eq!(create_body("demo", true, "new", "")["title"], "Chat (new)");
+        assert_eq!(create_body("demo", "new", "", ""), json!({ "project": "demo", "sessionMode": "new", "title": "Chat (new)" }));
+        assert_eq!(create_body("demo", "resume", "abc", ""), json!({ "project": "demo", "sessionMode": "resume", "resumeId": "abc" }));
+        assert_eq!(create_body("demo", "compact", "abc", ""), json!({ "project": "demo", "sessionMode": "compact", "resumeId": "abc", "title": "Chat (compacted)" }));
+        // On a PC: its where; never skipPermissions or permissionMode.
+        let b = create_body("demo", "new", "", "worker:w1");
+        assert_eq!(b, json!({ "project": "demo", "where": "worker:w1", "sessionMode": "new", "title": "Chat (new)" }));
+        for b in [b, create_body("demo", "resume", "abc", "")] { assert!(b.get("skipPermissions").is_none() && b.get("permissionMode").is_none()); }
         assert_eq!(heading(true), "Open UI Mode — Skip Permissions");
         assert!(heavy_intro(138200).starts_with("138.2k tokens — continuing"));
     }
@@ -164,5 +170,6 @@ mod tests {
         assert_eq!(park_busy_label("resume"), "Resuming…");
         assert_eq!(list_error("Cannot reach the server: Failed to fetch"), "Failed to fetch");
         assert_eq!(list_error("Unknown project"), "Unknown project");
+        assert_eq!(list_error(crate::reach::CANNOT_REACH), "the server cannot be reached. Check the connection and try again");
     }
 }

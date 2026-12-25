@@ -1,0 +1,12 @@
+{
+ "ok": true,
+ "stashes": [
+  {
+   "hash": "db1786e054be1cb4d813e3dece1f827ea3452afd",
+   "message": "Before the rewrite",
+   "branch": "dev",
+   "date": "2026-01-01T09:14:00Z",
+   "files": 1
+  }
+ ]
+}

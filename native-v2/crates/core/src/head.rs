@@ -103,7 +103,7 @@ pub fn close_outcome(r: Result<Value, ApiError>) -> Closed {
         Err(ApiError::SignedOut) => Closed::SignedOut,
         Err(ApiError::Status(409, m)) => Closed::No(close_refused(&m)),
         Err(ApiError::Status(_, _)) => Closed::Yes,
-        Err(e) => Closed::No(format!("Failed to close terminal: {e}")),
+        Err(e) => Closed::No(format!("Failed to close terminal: {}", crate::reach::reason(&e))),
     }
 }
 
@@ -326,7 +326,7 @@ mod tests {
         assert_eq!(close_outcome(Ok(json!({ "ok": true }))), Closed::Yes);
         assert_eq!(close_outcome(Err(ApiError::Status(404, String::new()))), Closed::Yes);
         assert_eq!(close_outcome(Err(ApiError::SignedOut)), Closed::SignedOut);
-        assert_eq!(close_outcome(Err(ApiError::Net("refused".into()))), Closed::No("Failed to close terminal: Cannot reach the server: refused".into()));
+        assert_eq!(close_outcome(Err(ApiError::Net("refused".into()))), Closed::No("Failed to close terminal: the server cannot be reached".into()));
     }
 
     #[test]

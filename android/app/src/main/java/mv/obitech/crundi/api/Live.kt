@@ -70,6 +70,9 @@ internal fun backoffMs(failures: Int): Long = min(30_000L, 1_000L shl min(failur
 class LiveEvents internal constructor(private val transport: Transport, scope: CoroutineScope, private val onSignedOut: () -> Unit) {
     private val _status = MutableStateFlow(LiveStatus.Idle)
     val status: StateFlow<LiveStatus> = _status
+    private val _connects = MutableStateFlow(0)
+    /** How often the stream has connected: a rise is a new connection, and what was sent before it was not seen. */
+    val connects: StateFlow<Int> = _connects
 
     private val _state = MutableStateFlow<ServerState?>(null)
     private val _usage = MutableStateFlow<Usage?>(null)
@@ -102,7 +105,7 @@ class LiveEvents internal constructor(private val transport: Transport, scope: C
                 coroutineScope {
                     val stream = launch {
                         transport.events().collect { f ->
-                            if (_status.value != LiveStatus.Connected) { _status.value = LiveStatus.Connected; failures = 0; _failure.value = null; if (_usage.value == null) storedUsage() }
+                            if (_status.value != LiveStatus.Connected) { _status.value = LiveStatus.Connected; _connects.value++; failures = 0; _failure.value = null; if (_usage.value == null) storedUsage() }
                             dispatch(f)
                         }
                     }
@@ -265,6 +268,13 @@ class LiveSocket internal constructor(private val transport: Transport, private 
             _status.value = if (failures == 0) LiveStatus.Connecting else if (failures >= 3) LiveStatus.Offline else LiveStatus.Reconnecting
             val closed = kotlinx.coroutines.CompletableDeferred<Int>()
             val mine = synchronized(lock) { replayed = false; conn = null; connected = false; ++gen }
+            // Read before the connection opens: a network change that lands
+            // while it opens, or between its opening and the watch below,
+            // then differs at once and this connection is made again. Read
+            // after the subscriptions (as it was), such a change was lost
+            // whenever the loop's thread was held up in that gap
+            // (docs/build/android-live-race.md).
+            val d0 = drop.value
             val c = try {
                 transport.socket(object : SocketListener {
                     override fun onOpen() {
@@ -300,7 +310,7 @@ class LiveSocket internal constructor(private val transport: Transport, private 
                 // knowing: what is sent on it goes nowhere, nothing comes back,
                 // and OkHttp's ping takes up to a minute to notice. A reply
                 // stopped mid-word and the chat stayed "working" all that while.
-                val d0 = drop.value
+                // d0 was read at the top of this turn, before the connection opened.
                 val code = try {
                     coroutineScope {
                         val watch = launch {

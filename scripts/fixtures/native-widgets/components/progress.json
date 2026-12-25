@@ -1,0 +1,54 @@
+{
+  "$comment": "A sample of \"progress\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "progress",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Progress",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"progress","kind":"bar","label":"Upload","value":"demo.pct"},
+        {"type":"progress","kind":"bar","label":"Disk","value":"demo.disk","tone":"warn","size":"lg","labelAt":"start"},
+        {"type":"progress","kind":"segmented","label":"Usage","value":7,"max":10,"segments":10,"format":"int"},
+        {
+          "type": "row",
+          "gap": 24,
+          "children": [
+            {"type":"progress","kind":"ring","value":"demo.pct","size":"sm"},
+            {"type":"progress","kind":"ring","value":"demo.pct"},
+            {"type":"progress","kind":"ring","value":92,"tone":"bad","size":"lg"},
+            {"type":"progress","kind":"gauge","value":64,"target":80,"label":"Load"}
+          ]
+        },
+        {
+          "type": "progress",
+          "kind": "steps",
+          "live": true,
+          "items": [
+            {"text":"Read the failing test","status":"done"},
+            {"text":"Fix the parser","status":"done"},
+            {"text":"Run the suite","status":"current"},
+            {"text":"Update the docs","status":"todo"}
+          ]
+        },
+        {
+          "type": "progress",
+          "kind": "steps",
+          "direction": "row",
+          "items": "demo.todos",
+          "text": "{{row.text}}",
+          "status": {"path":"row.status","map":{"completed":"done","in_progress":"current","failed":"failed"},"else":"todo"}
+        }
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "pct": 42,
+      "disk": 81,
+      "todos": [{"text":"Build","status":"completed"},{"text":"Test","status":"failed"},{"text":"Ship","status":"pending"}]
+    }
+  }
+}

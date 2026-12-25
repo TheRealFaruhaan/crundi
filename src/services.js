@@ -9,7 +9,6 @@
 import { spawn, exec } from 'child_process';
 import { readdirSync as readProcDir, readFileSync as readProcFile, mkdirSync as mkdirSyncFs } from 'fs';
 import { resolve as resolvePath, sep as pathSep, join as joinPath } from 'path';
-import { homedir } from 'os';
 import { config as crundiConfig } from './config.js';
 import { liveByIdentity, worktreesRoot, cacheRoot, cacheDirOf } from './collaborators.js';
 import { sandboxStatus, serviceSandboxArgs } from './collab-sandbox.js';
@@ -133,13 +132,10 @@ function collaboratorServiceLaunch(reg) {
   if (!inv) return { ok: false, error: 'The collaborator who created this service no longer has access to this project, so it cannot run.' };
   const cacheDir = cacheDirOf(inv.id);
   try { mkdirSyncFs(cacheDir, { recursive: true }); } catch { /* the sandbox will say */ }
-  const home = homedir();
-  const hide = [
-    crundiConfig.projectsDir, worktreesRoot(), cacheRoot(), crundiConfig.dataDir,
-    ...['.ssh', '.config', '.claude', '.docker', '.gnupg', '.aws', '.kube', '.npm', '.cache'].map(d => joinPath(home, d)),
-  ];
+  // The server's home is hidden whole by the sandbox itself; these may be elsewhere.
+  const hide = [crundiConfig.projectsDir, worktreesRoot(), cacheRoot(), crundiConfig.dataDir];
   const launch = serviceSandboxArgs({ worktree: resolvePath(inv.worktreePath), cacheDir, hide, cwd, command: reg.command });
-  if (!launch) return { ok: false, error: 'bubblewrap or setpriv is missing' };
+  if (!launch) return { ok: false, error: 'bubblewrap or setpriv is missing, or the folder of this service is gone' };
   const env = scrubbedEnv();
   for (const k of Object.keys(env)) if (/^(CRUNDI_|TELEGRAM_|CLOUDFLARE_)/.test(k)) delete env[k];
   Object.assign(env, {

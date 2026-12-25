@@ -113,7 +113,7 @@ class TitleByTest {
             CrundiClient(FakeTransport()).chats.autoTitle("c1")
             org.junit.Assert.fail("an older server")
         } catch (e: mv.obitech.crundi.api.ApiException) {
-            assertEquals(mv.obitech.crundi.ui.components.ErrorWords.NOT_SUPPORTED, mv.obitech.crundi.ui.components.errorOrUnsupported(e))
+            assertEquals(mv.obitech.crundi.api.ErrorWords.NOT_SUPPORTED, mv.obitech.crundi.api.errorOrUnsupported(e))
         }
         assertEquals("title-by", TitleBy.CAPABILITY)
     }

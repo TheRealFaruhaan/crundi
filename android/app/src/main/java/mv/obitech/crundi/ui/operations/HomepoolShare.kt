@@ -10,22 +10,12 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,14 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,35 +38,43 @@ import mv.obitech.crundi.homepool.Homepool
 import mv.obitech.crundi.homepool.NodeConfig
 import mv.obitech.crundi.homepool.NodePhase
 import mv.obitech.crundi.homepool.NodeSnapshot
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiDivider
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.errorText
-import mv.obitech.crundi.ui.icons.CrundiIcon
+import mv.obitech.crundi.api.errorText
+import mv.obitech.crundi.ui.ds.DsActItem
+import mv.obitech.crundi.ui.ds.DsActionMenu
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsAsk
+import mv.obitech.crundi.ui.ds.DsAskSpec
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.ds.DsFieldLabel
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsKeyValue
+import mv.obitech.crundi.ui.ds.DsListCard
+import mv.obitech.crundi.ui.ds.DsListCardRow
+import mv.obitech.crundi.ui.ds.DsMeterLine
+import mv.obitech.crundi.ui.ds.DsOutputBox
+import mv.obitech.crundi.ui.ds.DsSettingRow
+import mv.obitech.crundi.ui.ds.DsSettingSwitch
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.ui.ds.DsSwitch
+import mv.obitech.crundi.ui.ds.dsActs
+import mv.obitech.crundi.ui.ds.dsFigures
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.LocalHost
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 
 /*
  * "Share this phone's connection" (docs/homepool.md, Android): this phone as
  * a home node of the server it is paired with. The node itself (foreground
  * service, notification, network rules) is the core in mv.obitech.crundi.homepool;
- * this is its face on Settings > Homepool, and the one-line status on the
- * Settings front page.
+ * this is its face on the Homepool tab (the first card of Networks), and the
+ * one-line status on the Settings front page.
  */
-
-/** The colour of a node's status: Connected green, Connecting blue, Paused amber, Refused red, Stopped grey. */
-fun phaseColor(p: NodePhase): Color = when (p) {
-    NodePhase.CONNECTED -> CrundiColors.Green
-    NodePhase.CONNECTING -> CrundiColors.Sky
-    NodePhase.PAUSED -> CrundiColors.Yellow
-    NodePhase.REFUSED -> CrundiColors.Red
-    NodePhase.STOPPED -> CrundiColors.TextMuted
-}
 
 /** The status in words, as the node's notification says it. */
 fun phaseWords(s: NodeSnapshot): String = when (s.phase) {
@@ -119,7 +111,7 @@ data class ShareState(
 
 class ShareEvents(
     /** Make this phone a node, in [network] ("" unassigned). Also "Set up again" after a refusal. */
-    val onSetUp: (network: String) -> Unit = {},
+    val onSetUp: suspend (network: String) -> Unit = {},
     val onStart: () -> Unit = {},
     val onStop: () -> Unit = {},
     val onAutoStart: (Boolean) -> Unit = {},
@@ -132,7 +124,7 @@ class ShareEvents(
     val onStopSharing: () -> Unit = {},
 )
 
-/** The share section as Settings > Homepool shows it: the core's live state, wired to the server. */
+/** This device's card as the Homepool tab shows it: the core's live state, wired to the server. */
 @Composable
 fun HomepoolShareSection(ov: HomepoolOverview?) {
     val ctx = LocalContext.current
@@ -151,24 +143,17 @@ fun HomepoolShareSection(ov: HomepoolOverview?) {
     val batteryOk = remember(resumed) { ignoringBattery(app) }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { resumed++; if (!ignoringBattery(app)) requestBatteryExemption(ctx) }
 
-    fun setUp(network: String) {
-        val s = server ?: run { error = "Pair this phone with a Crundi server first."; return }
-        busy = true; error = null
-        scope.launch {
-            try {
-                // The phone's node identity is its paired device (docs/homepool.md).
-                val a = api.homepool.selfNode(s.id, s.deviceName.ifEmpty { Build.MODEL }, network)
-                val key = a.node?.key.orEmpty()
-                if (key.isEmpty()) error = "The server did not give this phone a node key."
-                else {
-                    Homepool.setConfig(app, NodeConfig(s.baseUrl.trimEnd('/'), key))
-                    Homepool.setAutoStart(app, true)
-                    // As the standalone app: ask for what keeps it running in the background.
-                    if (!notificationsAllowed(app) && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else if (!ignoringBattery(app)) requestBatteryExemption(ctx)
-                }
-            } catch (e: ApiException) { error = errorText(e) } finally { busy = false }
-        }
+    suspend fun setUp(network: String) {
+        val s = server ?: throw ApiException(400, "Pair this phone with a Crundi server first.")
+        error = null
+        // The phone's node identity is its paired device (docs/homepool.md).
+        val key = api.homepool.selfNode(s.id, s.deviceName.ifEmpty { Build.MODEL }, network).node?.key.orEmpty()
+        if (key.isEmpty()) throw ApiException(400, "The server did not give this phone a node key.")
+        Homepool.setConfig(app, NodeConfig(s.baseUrl.trimEnd('/'), key))
+        Homepool.setAutoStart(app, true)
+        // As the standalone app: ask for what keeps it running in the background.
+        if (!notificationsAllowed(app) && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else if (!ignoringBattery(app)) requestBatteryExemption(ctx)
     }
 
     ShareCard(
@@ -203,106 +188,129 @@ fun HomepoolShareSection(ov: HomepoolOverview?) {
     )
 }
 
+/** A node's phase as a dot: connected ok, connecting info, paused warn, refused bad, stopped idle. */
+fun phaseDot(p: NodePhase): DsDotKind = when (p) {
+    NodePhase.CONNECTED -> DsDotKind.Ok
+    NodePhase.CONNECTING -> DsDotKind.Info
+    NodePhase.PAUSED -> DsDotKind.Warn
+    NodePhase.REFUSED -> DsDotKind.Bad
+    NodePhase.STOPPED -> DsDotKind.Idle
+}
+
+/**
+ * This device as a node, the first card of Networks: its switch in the head (on: running; off: stopped; off and not
+ * set up: the switch asks for the network and sets it up), its state, its data today and mobile data as a line of
+ * its cap, what the server sees of it, the device's own settings (start at boot, Wi-Fi only, the mobile cap, what
+ * keeps it running in the background), its recent activity; "…" holds Set up again and Stop sharing.
+ */
 @Composable
-fun ShareCard(state: ShareState, events: ShareEvents = ShareEvents(), networks: List<HpNetwork> = emptyList(), askNetwork: Boolean = false) {
+fun ShareCard(
+    state: ShareState, events: ShareEvents = ShareEvents(), networks: List<HpNetwork> = emptyList(),
+    askNetwork: Boolean = false, askStop: Boolean = false, startMenu: Boolean = false,
+) {
     var pick by remember { mutableStateOf(askNetwork) }
-    var confirmStop by remember { mutableStateOf(false) }
+    var confirmStop by remember { mutableStateOf(askStop) }
+    var capOpen by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(startMenu) }
     val s = state.snapshot
-    Group("This phone") {
+    val refused = state.configured && s.phase == NodePhase.REFUSED
+    val running = state.configured && s.enabled && !refused
+    DsListCard(
+        "This phone", note = if (state.configured) null else "not shared",
+        headEnd = {
+            DsSwitch(
+                running, { want -> if (!state.configured || refused) { if (want) pick = true } else if (want) events.onStart() else events.onStop() },
+                "Share this phone's connection", enabled = !state.busy,
+            )
+            if (state.configured) Box {
+                DsIconButton("more", "This phone: actions", { menu = true }, row = true, open = menu)
+                DsActionMenu(
+                    menu, { menu = false }, title = "This phone", alignEnd = true,
+                    items = dsActs(
+                        listOf(
+                            DsActItem("Set up again", "refresh", description = "A fresh node key; the old one stops working", why = if (state.busy) "Setting up…" else null) { pick = true },
+                            DsActItem("App settings", "settings", onClick = events.onAppSettings),
+                            DsActItem("Phone maker's limits", "external-link", onClick = events.onOemHelp),
+                        ),
+                        listOf(DsActItem("Stop sharing", "x", danger = true) { confirmStop = true }),
+                    ),
+                )
+            }
+        },
+    ) {
         if (!state.configured) {
-            Text("Let the server send traffic out through this phone's internet, as a home node. It only dials out; nothing listens on the phone, and only what you grant here may use it.", style = CrundiType.Small)
-            CrundiButton(if (state.busy) "Setting up…" else "Share this phone's connection", { pick = true }, kind = ButtonKind.Primary, icon = "share", enabled = !state.busy)
-            state.error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S3).padding(bottom = DsDimens.S3), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
+                Text(
+                    "Let the server send traffic out through this phone's internet, as a home node. It only dials out; nothing listens on the phone, and only what you grant may use it.",
+                    style = DsType.Desc.copy(color = DsColors.T2),
+                )
+                Row { DsButton(if (state.busy) "Setting up…" else "Share this phone's connection", { pick = true }, icon = "share", busy = state.busy) }
+                state.error?.let { DsAlertLine(DsAlertTone.Bad, it) }
+            }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(phaseColor(s.phase)))
-                Text(phaseWords(s), style = CrundiType.Heading.copy(color = phaseColor(s.phase)), modifier = Modifier.weight(1f))
-            }
-            if (state.otherServer != null) Text("Sharing with ${state.otherServer}, not the server on screen.", style = CrundiType.Small.copy(color = CrundiColors.Yellow))
-            if (s.phase == NodePhase.REFUSED) {
-                Text("The server refused this node key: it was removed, switched off or given a new key elsewhere.", style = CrundiType.Small)
-                CrundiButton(if (state.busy) "Setting up…" else "Set up again", { pick = true }, kind = ButtonKind.Primary, icon = "refresh", enabled = !state.busy)
-            }
-            KeyValue("Node", listOfNotNull(s.nodeName, s.networkName?.let { "in $it" }).joinToString(" ").ifEmpty { "-" })
-            KeyValue("Network", s.networkLabel)
-            KeyValue("Public IP", s.publicIp ?: "-")
-            if (s.phase == NodePhase.CONNECTED && s.connectedSince > 0) KeyValue("Connected for", Fmt.span(state.now - s.connectedSince))
-            KeyValue("Data today", Fmt.bytes(s.bytesToday) + " (mobile ${Fmt.bytes(s.mobileBytesToday)}" + (if (s.mobileCapMb > 0) " of ${s.mobileCapMb} MB" else "") + ")")
+            DsListCardRow(
+                phaseWords(s),
+                sub = listOfNotNull(
+                    listOfNotNull(s.nodeName, s.networkName?.let { "in $it" }).joinToString(" ").ifEmpty { null },
+                    s.networkLabel.takeIf { it.isNotEmpty() && it != "-" }, s.publicIp,
+                ).joinToString(" · ").ifEmpty { null },
+                lead = { DsStatusDot(phaseDot(s.phase), label = phaseWords(s)) },
+                action = if (s.phase == NodePhase.CONNECTED && s.connectedSince > 0) { { Text(dsFigures("up since ", SettingsWhen.at(s.connectedSince, state.now)), style = DsType.Meta) } } else null,
+            )
+            if (state.otherServer != null) DsAlertLine(DsAlertTone.Warn, "Sharing with ${state.otherServer}, not the server on screen.", Modifier.padding(DsDimens.S2))
+            if (refused) DsAlertLine(
+                DsAlertTone.Bad, "The server refused this node key: it was removed, switched off or given a new key elsewhere.", Modifier.padding(DsDimens.S2),
+                actionLabel = if (state.busy) "Setting up…" else "Set up again", onAction = { pick = true }, actionBusy = state.busy,
+            )
+            DsKeyValue("Data today", Fmt.bytes(s.bytesToday))
+            val mobile = hpMobile(s.mobileBytesToday, s.mobileCapMb)
+            if (mobile != null) {
+                DsKeyValue("Mobile data", "${Fmt.bytes(s.mobileBytesToday)} of ${Fmt.bytes(s.mobileCapMb * 1_048_576L)}")
+                DsMeterLine(Modifier.padding(horizontal = DsDimens.S3).padding(bottom = DsDimens.S2), value = mobile.share, label = mobile.words, tone = if (mobile.share >= 1f) DsColors.Warn else null)
+            } else DsKeyValue("Mobile data", Fmt.bytes(s.mobileBytesToday))
             s.server?.let { v ->
-                CrundiDivider()
-                Text("The server's view", style = CrundiType.Small)
-                KeyValue("Carrying", "${v.slots} slot${if (v.slots == 1) "" else "s"} · ${v.conns} open")
-                KeyValue("Today", "${Fmt.bytes(v.bytesToday)} · ${v.connsToday} connection${if (v.connsToday == 1) "" else "s"}")
-                if (v.keys.isNotEmpty()) KeyValue("Used by", v.keys.joinToString(", "))
+                DsKeyValue("The server sees", "${v.slots} slot${if (v.slots == 1) "" else "s"} · ${v.conns} open")
+                DsKeyValue("Its count today", "${Fmt.bytes(v.bytesToday)} · ${v.connsToday} connection${if (v.connsToday == 1) "" else "s"}")
+                if (v.keys.isNotEmpty()) DsKeyValue("Used by", v.keys.joinToString(", "))
             }
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (s.enabled) CrundiButton("Stop", events.onStop, icon = "stop", enabled = !state.busy)
-                else CrundiButton("Start", events.onStart, kind = ButtonKind.Primary, icon = "play", enabled = !state.busy)
+            DsSettingSwitch("Start at boot", s.autoStart, events.onAutoStart, desc = "Starts with the phone and after an update; Android restarts it if it is stopped.")
+            DsSettingSwitch("Wi-Fi only", s.wifiOnly, events.onWifiOnly, desc = "Pauses on mobile data.")
+            DsSettingRow("Mobile data a day", value = if (s.mobileCapMb > 0) "${s.mobileCapMb} MB" else "No cap", onClick = { capOpen = true })
+            PermissionRow("Notifications", state.notificationsOk, "Allowed: the node's status shows", "Blocked: the node's status will not show", events.onNotifications)
+            PermissionRow("Battery", state.batteryOk, "Unrestricted: it can run in the background", "Optimised: Android may stop the node", events.onBattery)
+            if (s.log.isNotEmpty()) Column(Modifier.padding(DsDimens.S3)) {
+                DsFieldLabel("Recent activity")
+                DsOutputBox(s.log.takeLast(40).joinToString("\n"), maxHeight = HpDimens.DeviceLogMax)
             }
-            CrundiDivider()
-            ShareSwitch("Start at boot", "Starts with the phone and after an update; Android restarts it if it is stopped.", s.autoStart, events.onAutoStart)
-            ShareSwitch("Wi-Fi only", "Pauses on mobile data.", s.wifiOnly, events.onWifiOnly)
-            var cap by remember(s.mobileCapMb) { mutableStateOf(if (s.mobileCapMb > 0) s.mobileCapMb.toString() else "") }
-            Text("Mobile data a day, MB (empty: no cap)", style = CrundiType.Small)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CrundiTextField(cap, { cap = it.filter(Char::isDigit).take(6) }, Modifier.weight(1f), placeholder = "no cap", mono = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                CrundiButton("Save", { events.onMobileCap(cap.toIntOrNull() ?: 0) }, enabled = (cap.toIntOrNull() ?: 0) != s.mobileCapMb)
-            }
-            CrundiDivider()
-            Text("Running in the background", style = CrundiType.Small)
-            PermissionRow(state.notificationsOk, "Notifications allowed", "Notifications blocked: the node's status will not show", "Allow", events.onNotifications)
-            PermissionRow(state.batteryOk, "Unrestricted battery: can run in the background", "Battery optimised: Android may stop the node", "Allow", events.onBattery)
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CrundiButton("App settings", events.onAppSettings, kind = ButtonKind.Ghost, icon = "settings")
-                CrundiButton("Phone maker's limits", events.onOemHelp, kind = ButtonKind.Ghost, icon = "external-link")
-            }
-            if (s.log.isNotEmpty()) {
-                CrundiDivider()
-                Text("Recent activity", style = CrundiType.Small)
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary)
-                        .border(Dimens.Hairline, CrundiColors.BorderSubtle, Dimens.ShapeSm).verticalScroll(rememberScrollState(Int.MAX_VALUE)).padding(8.dp),
-                ) { for (line in s.log.takeLast(40)) Text(line, style = CrundiType.Code.copy(fontSize = 11.sp, lineHeight = 15.sp, color = CrundiColors.TextSecondary)) }
-            }
-            state.error?.let { Text(it, style = CrundiType.Small.copy(color = CrundiColors.Red)) }
-            CrundiButton("Stop sharing", { confirmStop = true }, kind = ButtonKind.Danger, icon = "x", enabled = !state.busy)
+            state.error?.let { DsAlertLine(DsAlertTone.Bad, it, Modifier.padding(DsDimens.S2)) }
         }
     }
     if (pick) {
-        var net by remember { mutableStateOf(networks.firstOrNull { it.id == "home" }?.id ?: "") }
-        CrundiDialog(
-            "Share this phone's connection", { pick = false },
-            message = "Which network does this phone belong to? Keys reach it through that network. Unassigned carries nothing until you move it.",
-            confirm = "Share", onConfirm = { pick = false; events.onSetUp(net) },
-        ) { NetworkChoice(networks, net, allowNone = true) { net = it } }
+        val send = rememberFormSend()
+        FormDialog(
+            "Share this phone's connection", { pick = false }, send.busy,
+            "Which network does this phone belong to? Keys reach it through that network. Not in a network, it carries nothing until you move it.",
+        ) { leave -> HpShareForm(networks, leave, send, onDone = { pick = false }, onShare = events.onSetUp) }
     }
-    if (confirmStop) CrundiDialog(
-        "Stop sharing this phone?", { confirmStop = false },
-        message = "The node stops, its key is forgotten on this phone, and the server removes the node. Slots it carries move to another node, if one is up.",
-        confirm = "Stop sharing", danger = true, onConfirm = { confirmStop = false; events.onStopSharing() },
+    if (capOpen) DsDialog({ capOpen = false }, "Mobile data a day") {
+        HpCapForm(s.mobileCapMb, onCancel = { capOpen = false }) { capOpen = false; events.onMobileCap(it) }
+    }
+    if (confirmStop) DsAsk(
+        DsAskSpec(
+            "Stop sharing this phone?", confirm = "Stop sharing", danger = true,
+            body = "The node stops, its key is forgotten on this phone, and the server removes the node. The slots it carries move to another node, if one is up.",
+        ),
+        onOk = { confirmStop = false; events.onStopSharing() }, onCancel = { confirmStop = false }, icon = "x",
     )
 }
 
+/** What keeps the node running in the background: allowed, or why not and Allow. */
 @Composable
-private fun ShareSwitch(label: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = CrundiType.Body)
-            Text(detail, style = CrundiType.Small)
-        }
-        HpSwitch(checked, onChange)
-    }
-}
-
-@Composable
-private fun PermissionRow(ok: Boolean, okText: String, badText: String, action: String, onAction: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CrundiIcon(if (ok) "check" else "alert-triangle", size = Dimens.IconSm, tint = if (ok) CrundiColors.Green else CrundiColors.Yellow)
-        Text(if (ok) okText else badText, style = CrundiType.Small.copy(color = if (ok) CrundiColors.TextSecondary else CrundiColors.TextPrimary), modifier = Modifier.weight(1f))
-        if (!ok) CrundiButton(action, onAction)
-    }
+private fun PermissionRow(label: String, ok: Boolean, okText: String, badText: String, onAllow: () -> Unit) {
+    DsSettingRow(
+        label, desc = if (ok) okText else badText,
+        control = if (ok) { { DsIcon("check", size = DsDimens.IconRow, tint = DsColors.Ok) } } else { { DsButton("Allow", onAllow, small = true) } },
+    )
 }
 
 fun notificationsAllowed(ctx: Context): Boolean =

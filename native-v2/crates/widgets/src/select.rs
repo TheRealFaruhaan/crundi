@@ -13,7 +13,7 @@ pub fn select(
     none: impl Into<SharedString>,
     disabled: bool,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> crate::dropdown::SelectField {
     let label = on.and_then(|i| items.get(i).cloned()).unwrap_or_else(|| none.into());
     crate::dropdown::choices(id, label, items, vec![], on, disabled, false, pick)
 }

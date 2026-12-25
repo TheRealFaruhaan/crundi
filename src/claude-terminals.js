@@ -10,7 +10,7 @@ import { createRequire } from 'module';
 import { EventEmitter } from 'events';
 import {
   existsSync, writeFileSync, readFileSync, mkdirSync, readdirSync,
-  statSync, openSync, readSync, closeSync,
+  statSync, lstatSync, openSync, readSync, closeSync,
 } from 'fs';
 import { join, dirname, resolve as resolvePath } from 'path';
 import { homedir } from 'os';
@@ -21,8 +21,9 @@ import { attributionArgs, attributionFor } from './attribution.js';
 import { config } from './config.js';
 import { claimSession, releaseSession, isSessionClaimed } from './claude-sessions.js';
 import { titlesFromChat } from './chat-autotitle.js';
-import { TITLE_BY_PERSON, TITLE_BY_AUTO, titleByOf, titleHeld, heldTitleError, isLaunchTitle } from './chat-title.js';
+import { TITLE_BY_PERSON, TITLE_BY_AUTO, titleByOf, titleHeld, heldTitleError, isLaunchTitle, chatIconStore, cleanChatIcon } from './chat-title.js';
 import { chatTitleStore } from './chat-title-store.js';
+import { chatDefaults, normalMode } from './chat-defaults.js';
 
 /**
  * The title Claude Code's interactive screen gives itself, from the window
@@ -172,6 +173,9 @@ export function ensureGitignore(projectPath) {
   const gitignoreFile = join(projectPath, '.gitignore');
   const wanted = ['.mcp.json', 'crundi_attachments/', '.claude/settings.local.json'];
   try {
+    // A .gitignore that is a link is left alone: writing through it would change a file
+    // somewhere else (a collaborator's worktree is theirs to make links in).
+    try { if (lstatSync(gitignoreFile).isSymbolicLink()) return; } catch { /* not there */ }
     if (!existsSync(gitignoreFile)) {
       // No .gitignore at all used to mean "do nothing" — which left .mcp.json,
       // and the API KEY inside it, untracked and unignored in a git repo. One
@@ -401,12 +405,26 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
         shellOnly: !!(t.opts && t.opts.shellOnly),
         order: t.order,
         status: t.proc ? 'running' : 'exited',
+        // The icon the person picked (capability 'chat-icons'), absent when none.
+        ...(icons().get(t.id) ? { icon: icons().get(t.id) } : {}),
         // On a PC: where, and what the pane's bar shows (as a chat's pc).
         ...(t.where ? { where: t.where, pc: pcOf(t), notice: t.notice || '' } : {}),
       });
     }
     result.sort((a, b) => a.project === b.project ? (a.order - b.order) : a.project.localeCompare(b.project));
     return result;
+  }
+
+  const icons = () => chatIconStore(config.dataDir);
+  /** POST /api/terminals/<id>/icon: the person's choice, or '' to clear it. */
+  function setIcon(id, raw) {
+    const t = terminals.get(id);
+    if (!t) return { ok: false, status: 404, error: `No terminal "${id}"` };
+    const c = cleanChatIcon(raw);
+    if (!c.ok) return { ok: false, status: 400, error: c.error };
+    icons().set(id, c.icon);
+    try { metaCb?.(id); } catch { /* a view */ }
+    return { ok: true, icon: c.icon };
   }
 
   /** All terminal entries belonging to a project alias. */
@@ -429,6 +447,7 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
     resumeId = '',
     model = '',                        // --model <name> (e.g. opus); '' = omit
     effort = '',                       // --effort <level>; '' = omit
+    permissionMode = '',               // --permission-mode; '' = the default for new chats, if set
     userLayers = true,                 // false for unattended runs: Crundi's layer only
     id: wantId = '',                   // a parked pane coming back keeps its id...
     order: wantOrder = null,           // ...and its order, so its layout slot holds
@@ -504,6 +523,22 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
     if (model) flagList.push('--model', String(model));
     if (effort) flagList.push('--effort', String(effort));
     if (skipPermissions) flagList.push('--dangerously-skip-permissions');
+    else if (!shellOnly && !rawCommand) {
+      // Bypass through Claude Code's own mode cycle (capability
+      // 'chat-launch-bypass'), unless Claude Code refuses the flag (as root).
+      const bypassBlocked = remote ? '' : skipPermissionsBlocker();
+      if (!bypassBlocked) flagList.push('--allow-dangerously-skip-permissions');
+      // The default for new chats (chat-defaults.js) when the launch names no
+      // mode; not for an unattended run (a prompt, or Crundi's layer only).
+      let mode = normalMode(permissionMode) || '';
+      let d = null;
+      if (!prompt && userLayers) { try { d = chatDefaults(config.dataDir).get(); } catch { d = null; /* no default */ } }
+      if (!mode && d) mode = d.permissionMode || '';
+      // No --autocompact since phase 4: the window is Claude Code's own setting
+      // per model (docs/build/redesign-4.md, 2.3).
+      if (mode === 'bypassPermissions' && bypassBlocked) mode = '';
+      if (mode) flagList.push('--permission-mode', mode);
+    }
     // What this Claude is told about the machine it woke up on. See
     // system-prompt.js. This is the one flag here whose value contains spaces,
     // which is why the bash path below has to quote at all.
@@ -613,6 +648,8 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
       quietTimer: null, lastInput: 0, remoteState: '',
     };
     terminals.set(id, entry);
+    // A conversation picked up again: the icon of the chat or terminal that had it.
+    if (attachedTo && !shellOnly && !remote) { try { const had = chatTitleStore().session(attachedTo); if (had && had.chat) icons().carry(had.chat, id); } catch { /* no icon then */ } }
 
     // Resuming is a guess: the transcript check can only see what is on disk,
     // and the CLI has the last word on whether a conversation is continuable.
@@ -945,7 +982,7 @@ export function createClaudeTerminals({ apiUrl: initApiUrl, apiKey: initApiKey, 
 
   const self = {
     list, create, close, closeProject, write, resize, rename, setOrder, getScrollback, on, off, closeAll, info,
-    setSessionId, meta, onAutoTitle, remoteChanged, letClaudeName,
+    setSessionId, meta, onAutoTitle, remoteChanged, letClaudeName, setIcon,
     /** A terminal's title or who named it changed: cb(id). */
     onTitle(cb) { titleCb = typeof cb === 'function' ? cb : null; },
     /** Terminals on a worker PC: the launcher and the status the pane shows (src/workers-chats.js). */

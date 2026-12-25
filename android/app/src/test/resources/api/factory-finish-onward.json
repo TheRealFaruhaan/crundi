@@ -1,0 +1,247 @@
+{
+  "name": "Finish onward",
+  "roster": [
+    {
+      "id": "manager",
+      "name": "Director",
+      "persona": "Runs it."
+    },
+    {
+      "id": "weblead",
+      "name": "Web lead",
+      "persona": "Runs the web shell.",
+      "role": "manager",
+      "department": "Web shell",
+      "autocompact": 400000
+    },
+    {
+      "id": "shelldev",
+      "name": "Shell dev",
+      "persona": "Builds the shell."
+    },
+    {
+      "id": "webreviewer",
+      "name": "Web reviewer",
+      "persona": "Reviews the shell."
+    },
+    {
+      "id": "paneldev",
+      "name": "Panel dev",
+      "persona": "Builds the panels."
+    },
+    {
+      "id": "webtester",
+      "name": "Web tester",
+      "persona": "Tests the web shell as a whole."
+    },
+    {
+      "id": "designer",
+      "name": "Designer",
+      "persona": "Designs."
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "start",
+      "position": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "dir",
+      "type": "manager",
+      "label": "Director",
+      "branches": [
+        {
+          "id": "web",
+          "name": "Web"
+        },
+        {
+          "id": "design",
+          "name": "Design"
+        }
+      ],
+      "position": {
+        "x": 240,
+        "y": 0
+      }
+    },
+    {
+      "id": "end",
+      "type": "end",
+      "position": {
+        "x": 1680,
+        "y": 0
+      }
+    },
+    {
+      "id": "designer",
+      "type": "employee",
+      "employeeId": "designer",
+      "label": "Designer",
+      "position": {
+        "x": 480,
+        "y": -200
+      }
+    },
+    {
+      "id": "weblead",
+      "type": "manager",
+      "employeeId": "weblead",
+      "label": "Web lead",
+      "branches": [
+        {
+          "id": "shell",
+          "name": "Shell"
+        },
+        {
+          "id": "panels",
+          "name": "Panels"
+        }
+      ],
+      "position": {
+        "x": 480,
+        "y": 200
+      }
+    },
+    {
+      "id": "shelldev",
+      "type": "employee",
+      "employeeId": "shelldev",
+      "label": "Shell dev",
+      "position": {
+        "x": 720,
+        "y": 120
+      }
+    },
+    {
+      "id": "webreviewer",
+      "type": "employee",
+      "employeeId": "webreviewer",
+      "label": "Web reviewer",
+      "position": {
+        "x": 960,
+        "y": 120
+      }
+    },
+    {
+      "id": "paneldev",
+      "type": "employee",
+      "employeeId": "paneldev",
+      "label": "Panel dev",
+      "position": {
+        "x": 720,
+        "y": 300
+      }
+    },
+    {
+      "id": "webtester",
+      "type": "employee",
+      "employeeId": "webtester",
+      "label": "Web tester",
+      "position": {
+        "x": 1200,
+        "y": 200
+      }
+    },
+    {
+      "id": "dOk",
+      "type": "decision",
+      "label": "Approved?",
+      "decision": {
+        "kind": "yesno",
+        "question": "Is the web shell approved?",
+        "answeredBy": "webtester"
+      },
+      "position": {
+        "x": 1440,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "start",
+      "target": "dir"
+    },
+    {
+      "id": "eFin",
+      "source": "dir",
+      "sourceHandle": "finish",
+      "target": "end"
+    },
+    {
+      "id": "eDesign",
+      "source": "dir",
+      "sourceHandle": "design",
+      "target": "designer"
+    },
+    {
+      "id": "eDesignBack",
+      "source": "designer",
+      "target": "dir"
+    },
+    {
+      "id": "eWeb",
+      "source": "dir",
+      "sourceHandle": "web",
+      "target": "weblead"
+    },
+    {
+      "id": "eShell",
+      "source": "weblead",
+      "sourceHandle": "shell",
+      "target": "shelldev"
+    },
+    {
+      "id": "eShellRev",
+      "source": "shelldev",
+      "target": "webreviewer"
+    },
+    {
+      "id": "eShellBack",
+      "source": "webreviewer",
+      "target": "weblead"
+    },
+    {
+      "id": "ePanels",
+      "source": "weblead",
+      "sourceHandle": "panels",
+      "target": "paneldev"
+    },
+    {
+      "id": "ePanelsBack",
+      "source": "paneldev",
+      "target": "weblead"
+    },
+    {
+      "id": "eLeadFin",
+      "source": "weblead",
+      "sourceHandle": "finish",
+      "target": "webtester"
+    },
+    {
+      "id": "eTest",
+      "source": "webtester",
+      "target": "dOk"
+    },
+    {
+      "id": "eOkYes",
+      "source": "dOk",
+      "sourceHandle": "yes",
+      "target": "dir"
+    },
+    {
+      "id": "eOkNo",
+      "source": "dOk",
+      "sourceHandle": "no",
+      "target": "weblead",
+      "maxRounds": 2,
+      "requireNote": true,
+      "noteLabel": "What to fix"
+    }
+  ]
+}

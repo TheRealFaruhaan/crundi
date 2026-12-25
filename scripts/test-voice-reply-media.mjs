@@ -118,11 +118,11 @@ const wg = read('app', 'vendor', 'crundi-widgets.js');
 ok(/replyMedia: replyMedia/.test(wg) && /function itemsMedia\(/.test(wg) && /return itemsMedia\(sessionId/.test(wg), 'crundi-widgets: toolMedia and Cru\'s replies share one parser (itemsMedia)');
 const cv = read('app', 'vendor', 'crundi-voice.js');
 ok(/CrundiWidgets\.replyMedia\(/.test(cv) && /'cru-voice'/.test(cv), 'the web chat view draws media with CrundiWidgets.replyMedia');
-ok(/cv-card/.test(cv) && /blocksHtml\(/.test(cv), 'and cards with the live screen\'s block drawing');
+ok(/crv-card/.test(cv) && /blocksHtml\(/.test(cv), 'and cards with the live screen\'s block drawing');
 ok(/r\.media/.test(cv) && /m\.media/.test(cv), 'from the turn\'s answer, reports and the history');
 const and = (p) => read('android', 'app', 'src', 'main', 'java', 'mv', 'obitech', 'crundi', ...p);
 ok(/media/.test(and(['api', 'VoiceApi.kt'])) && /fun parseItems\(/.test(and(['api', 'model', 'Chats.kt'])), 'Android: the reply, the history and reports carry media, parsed as a chat\'s');
-ok(/CruReplyMedia\(m\.media/.test(and(['voice', 'VoiceScreen.kt'])) && /MediaGroup\(/.test(and(['voice', 'CruReplyMedia.kt'])) && /Blocks\(c\.blocks\)/.test(and(['voice', 'CruReplyMedia.kt'])) && /SESSION = "cru-voice"/.test(and(['voice', 'CruReplyMedia.kt'])), 'Android: Cru\'s bubbles draw them with MediaGroup and the live screen\'s Blocks');
+ok(/CruReplyMedia\(m\.media/.test(and(['voice', 'CruConversation.kt'])) && /CruConversation\(ui, more,/.test(and(['voice', 'VoiceScreen.kt'])) && /MediaGroup\(/.test(and(['voice', 'CruReplyMedia.kt'])) && /Blocks\(c\.blocks\)/.test(and(['voice', 'CruReplyMedia.kt'])) && /SESSION = "cru-voice"/.test(and(['voice', 'CruReplyMedia.kt'])), 'Android: Cru\'s bubbles draw them with MediaGroup and the live screen\'s Blocks');
 
 rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');

@@ -15,7 +15,7 @@
  */
 
 import * as E from '../src/factory-engine.js';
-import { standard } from './factory-fixtures.mjs';
+import { standard, branched, finishOnward } from './factory-fixtures.mjs';
 
 let failed = 0;
 const ok = (c, l) => { console.log((c ? 'PASS  ' : 'FAIL  ') + l); if (!c) failed++; };
@@ -237,6 +237,87 @@ run = reviewRound(res.run, 5);
   ok(a2 && a2.employeeId === 'manager' && a2.mode === 'answer' && a2.nodeId === 'dWho' && a2.context.message === 'Add a toggle in settings',
     'ask: after "More work", nobody is in front of "Which workers?", so the Director is asked it, with your note');
   ok(!E.askReply(res3.run, ask.tokenId, 'nope').ok, 'ask: an unknown reply is refused');
+}
+
+// ─── A department's Finish leading on (docs/build/redesign-7a.md, 2.1.2) ───
+{
+  const at = (run, who) => tokenOf(run, who);
+  const lines = (run, type) => run.history.filter(h => h.type === type);
+  // The Director sends Web; Web lead sends Shell and Panels; both come back; Web lead finishes, on to Web tester.
+  function toTester() {
+    let r = begin(finishOnward(), 'Build the web shell').run;
+    r = step(r, 'manager', { summary: 'Web first', send: [{ branch: 'web', message: 'Build the shell' }] }).run;
+    r = step(r, 'weblead', { summary: 'Split', send: ['shell', 'panels'] }).run;
+    r = step(r, 'shelldev', { summary: 'shell built' }).run;
+    r = step(r, 'webreviewer', { summary: 'shell reviewed' }).run;   // Shell is back: Web lead is woken
+    r = step(r, 'weblead', { summary: 'Shell read' }).run;          // waits for Panels
+    r = step(r, 'paneldev', { summary: 'panels built' }).run;        // Panels back: woken again
+    return step(r, 'weblead', { summary: 'Web shell done', finish: true });
+  }
+  const fin = toTester();
+  let r = fin.run;
+  const tt = at(r, 'webtester');
+  // E1
+  ok(tt && tt.status === 'work' && tt.branch && tt.branch.home === 'dir' && tt.branch.id === 'web' && acts(fin).some(a => a.employeeId === 'webtester'),
+    'E1 finish onward: Web lead finishes and the token works at Web tester, as the Director\'s "Web" branch');
+  ok(r.tokens.find(t => t.nodeId === 'dir').status === 'idle' && !acts(fin).some(a => a.employeeId === 'manager'), 'E1 finish onward: the Director stays waiting');
+  ok(r.deptDone && r.deptDone.weblead && r.deptDone.weblead.round === 1 && lines(r, 'dept-finish').length === 1 && lines(r, 'dept-finish')[0].to === 'webtester', 'E1 finish onward: the department is marked finished, its Finish logged with where it went');
+  ok(E.branchesIn(r).every(b => b.nodeId !== 'weblead'), 'E1 finish onward: Web lead has no seat any more (its token went on)');
+  // E2
+  const yes = step(r, 'webtester', { summary: 'All good', answers: { dOk: 'yes' } });
+  const back = lines(yes.run, 'branch-back').at(-1);
+  ok(back && back.nodeId === 'dir' && back.branch === 'web' && !back.escalated && acts(yes).some(a => a.employeeId === 'manager' && a.context.returned && a.context.returned.branch === 'web'),
+    'E2 finish onward: Approved? yes returns to the Director as Web\'s return');
+  ok(step(yes.run, 'manager', { summary: 'Shipped', finish: true }).run.status === 'finishing', 'E2 finish onward: and the Director can finish');
+  // E3
+  const no1 = step(r, 'webtester', { summary: 'Broken', answers: { dOk: 'no' }, notes: { eOkNo: 'The header overlaps' } });
+  let r3 = no1.run;
+  const lead = acts(no1).find(a => a.employeeId === 'weblead');
+  ok(lead && lead.context.deptRound === 2 && /The header overlaps/.test(lead.context.message), 'E3 finish onward: Approved? no sends Web lead back for round 2, with the note');
+  ok(r3.deptRounds && r3.deptRounds.weblead === 2 && !(r3.deptDone && r3.deptDone.weblead) && lines(r3, 'dept-round').at(-1)?.round === 2, 'E3 finish onward: dept-round 2 logged; deptRounds is 2, the Finish mark cleared');
+  ok(!Object.keys(r3.edgeCounts).some(k => ['eShell', 'eShellRev', 'eShellBack', 'ePanels', 'ePanelsBack', 'eLeadFin'].includes(k)) && r3.edgeCounts.eOkNo === 1,
+    'E3 finish onward: the department\'s loop counts are reset; the route back keeps its count');
+  r3 = step(r3, 'weblead', { summary: 'Fix the header', send: ['shell'] }).run;
+  ok(r3.branchRounds['weblead|shell'] === 2 && lines(r3, 'branch-out').at(-1).round === 2, 'E3 finish onward: its next send is Shell round 2 (branch rounds keep counting)');
+  // E4: no, no, no: the third is past the limit of 2.
+  const again = (run) => {
+    run = step(run, 'shelldev', { summary: 'fixed' }).run;
+    run = step(run, 'webreviewer', { summary: 'ok' }).run;
+    return step(run, 'weblead', { summary: 'done again', finish: true }).run;
+  };
+  let r4 = again(r3);
+  ok(at(r4, 'webtester') && r4.deptDone.weblead.round === 2, 'E4 finish onward: round 2 finishes on to Web tester again');
+  r4 = step(r4, 'webtester', { summary: 'Still broken', answers: { dOk: 'no' }, notes: { eOkNo: 'Still overlaps' } }).run;
+  ok(r4.deptRounds.weblead === 3, 'E4 finish onward: a second no starts round 3');
+  r4 = step(r4, 'weblead', { summary: 'Again', send: ['shell'] }).run;
+  r4 = again(r4);
+  const third = step(r4, 'webtester', { summary: 'Broken a third time', answers: { dOk: 'no' }, notes: { eOkNo: 'No' } });
+  const esc = lines(third.run, 'branch-back').at(-1);
+  ok(lines(third.run, 'limit').some(l => l.edgeId === 'eOkNo') && esc && esc.nodeId === 'dir' && esc.escalated && third.run.deptRounds.weblead === 3 && acts(third).some(a => a.employeeId === 'manager' && /limit of 2/.test(a.context.escalation)),
+    'E4 finish onward: a third no is past the limit of 2: Web goes back to the Director as an escalation');
+  // E5
+  const e5 = step(r, 'webtester', { escalate: 'I cannot run the browser' });
+  const b5 = lines(e5.run, 'branch-back').at(-1);
+  ok(b5 && b5.nodeId === 'dir' && b5.branch === 'web' && b5.escalated && acts(e5).some(a => a.employeeId === 'manager' && /cannot run the browser/.test(a.context.escalation)),
+    'E5 finish onward: an escalation from Web tester goes to the Director as Web\'s return, marked as an escalation');
+  // E6
+  const dirTok = r.tokens.find(t => t.nodeId === 'dir');
+  const e6 = E.handoff(r, dirTok.id, { summary: 'Done?', finish: true });
+  ok(!e6.ok && /cannot finish while a branch is out/.test(e6.error) && /"Web"/.test(e6.error), 'E6 finish onward: the Director cannot finish while Web tester works');
+  // requirements: Web lead is told where its Finish goes.
+  let rq = begin(finishOnward()).run;
+  rq = step(rq, 'manager', { summary: 'go', send: ['web'] }).run;
+  const req = E.requirements(rq, at(rq, 'weblead').id);
+  ok(req.canFinish && req.finishTo && req.finishTo.nodeId === 'webtester' && req.finishTo.label === 'Web tester' && req.finishTo.then === 'Director', 'finish onward: requirements say where Web lead\'s Finish goes, and whose branch it carries on');
+  // E-old: a Finish straight to the parent leaves no trace.
+  let o = begin(branched()).run;
+  o = step(o, 'manager', { summary: 'go', send: ['mobile'] }).run;
+  o = step(o, 'lead', { summary: 'ui', send: ['ui'] }).run;
+  o = step(o, 'uia', { summary: 'ui' }).run;
+  o = step(o, 'uir', { summary: 'ok' }).run;
+  const oFin = step(o, 'lead', { summary: 'done', finish: true });
+  ok(!('deptDone' in oFin.run) && !('deptRounds' in oFin.run) && !lines(oFin.run, 'dept-finish').length && E.requirements(o, at(o, 'lead').id).finishTo === undefined,
+    'E-old finish onward: a Finish straight to the parent leaves no deptDone or deptRounds in the state');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

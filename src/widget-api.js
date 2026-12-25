@@ -7,14 +7,19 @@
  * sandbox has been thought through for that yet.
  */
 
-import { watch as fsWatch, readFileSync, existsSync } from 'node:fs';
+import { watch as fsWatch, readFileSync, existsSync, createReadStream, statSync, lstatSync, mkdirSync, openSync, writeSync, closeSync, chmodSync, writeFileSync, renameSync, constants as fsConst } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import * as store from './widget-store.js';
 import { createWidgetSources } from './widget-sources.js';
 import { buildDoc, FRAMES, tokenList } from './widget-doc.js';
+import { DS_TOKEN_NAMES } from './design-system.js';
 import { renderWidget, describeRender, takeHarnessPage, renderSupported } from './widget-render.js';
+import { servesNative, refusesNative, lintNative, problemText, writeActionPlan, componentsGuide, NATIVE_WIDGETS, NATIVE_OFF_ERROR } from './widget-native.js';
+import { getSettings as voiceSettings } from './voice/settings.js';
+import { isVoiceModel } from './voice/tts.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -47,6 +52,86 @@ function fillArgs(value, params) {
   return value;
 }
 
+/** Set one key of an object: "a.b.c" walks (and makes) objects on the way; a key that is not an object there is replaced. */
+function setDotted(obj, key, value) {
+  const parts = String(key).split('.').filter(Boolean).slice(0, 12);
+  if (parts.some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) throw new Error('that key cannot be set');
+  let o = obj;
+  for (const k of parts.slice(0, -1)) {
+    if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
+    o = o[k];
+  }
+  o[parts[parts.length - 1]] = value === undefined ? null : value;
+}
+
+/** Is Crundi's own voice (Cru's, Deepgram) set up? A native widget's speak action uses it then, else the device's. */
+export function crundiVoiceReady() {
+  try { const v = voiceSettings(); return !!(v && v.deepgramKey && isVoiceModel(v.ttsVoice)); } catch { return false; }
+}
+
+/** A request body of at most `max` bytes, or null when it is larger (the rest is not read). */
+function readCapped(req, max) {
+  return new Promise((resolve) => {
+    const parts = [];
+    let n = 0, over = false;
+    req.on('data', (c) => { if (over) return; n += c.length; if (n > max) { over = true; parts.length = 0; req.pause(); resolve(null); return; } parts.push(c); });
+    req.on('end', () => { if (!over) { const b = Buffer.concat(parts); parts.length = 0; resolve(b.toString('utf8')); } });
+    req.on('error', () => { if (!over) { over = true; resolve(null); } });
+  });
+}
+
+/** A filename* value (RFC 5987): UTF-8, every byte outside attr-char percent-encoded (encodeURIComponent leaves ' ( ) * as they are). */
+export function rfc5987(name) {
+  return encodeURIComponent(String(name)).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+/** One byte range of a file ("bytes=0-1023", "bytes=500-", "bytes=-500"), or null for the whole file. */
+export function byteRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  let start, end;
+  if (!m[1]) { const n = Number(m[2]); if (!n) return { bad: true }; start = Math.max(0, size - n); end = size - 1; }
+  else { start = Number(m[1]); end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; }
+  if (!(start <= end) || start >= size) return { bad: true };
+  return { start, end };
+}
+
+/** What the frame's --accent and --mono are (the design system's Kit), when kit.css does not say. */
+const FRAME_NEW_VALUES = { '--accent': '#8b8ef5', '--mono': '"Geist Mono", ui-monospace, "Cascadia Code", monospace' };
+
+function readKitCss() {
+  try { return readFileSync(join(__dirname, 'widget-runtime', 'kit.css'), 'utf8'); } catch { return ''; }
+}
+
+/**
+ * The first `:root { … }` rule of kit.css: the values the old names take
+ * inside a frame (docs/build/redesign-6.md 1.1). Name -> value.
+ */
+export function kitAliases(kitCss) {
+  const m = /:root\s*\{([^}]*)\}/.exec(String(kitCss || '').replace(/\/\*[\s\S]*?\*\//g, ''));
+  const out = {};
+  if (m) for (const d of m[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) out[d[1]] = d[2].trim();
+  return out;
+}
+
+/**
+ * The token lines the authoring guide lists, as a frame sees them: the design
+ * system's names first (with --accent and --mono, which a frame has at their
+ * new values), then the older names, which every existing widget uses and the
+ * kit keeps as aliases (the app itself no longer has them).
+ * @param {{name:string, value:string}[]} tokens   the page's first token block
+ * @param {Record<string,string>} [aliases]        kitAliases(kit.css); read from the file when not given
+ */
+export function guideTokenLines(tokens, aliases = kitAliases(readKitCss())) {
+  const value = Object.fromEntries(tokens.map((t) => [t.name, t.value]));
+  const line = (n) => `${n}: ${aliases[n] || FRAME_NEW_VALUES[n] || value[n]}`;
+  const fresh = [...DS_TOKEN_NAMES, '--accent', '--mono'];
+  const now = fresh.filter((n) => aliases[n] || FRAME_NEW_VALUES[n] || value[n]).map(line);
+  const old = [...new Set([...tokens.map((t) => t.name), ...Object.keys(aliases)])]
+    .filter((n) => !fresh.includes(n) && !/-rgb$/.test(n)).map(line);
+  return now.join('\n') + (old.length ? '\n\nOlder names, kept as aliases (existing widgets use them; write new ones with the names above):\n' + old.join('\n') : '');
+}
+
 /**
  * @param {object} deps
  * @param {(event:string, data:object)=>void} deps.broadcast   owner pages only
@@ -55,6 +140,10 @@ function fillArgs(value, params) {
  * @param {(tool:string, args:object)=>Promise<object>} deps.callTool
  * @param {Record<string,Function>} deps.crundi   readers for the crundi source
  */
+// A manifest's chip, checked as widget_open's is (cleanChip). A native widget's face (chip.view) is not in the list:
+// a client draws it from the doc's chipView, and chipLive says there is one.
+function chipOf(chip) { return store.cleanChip(chip); }
+
 export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi = {} }) {
   const tell = (alias, id, kind, extra = {}) => broadcast('widget', { project: store.projectKey(alias), id, kind, ...extra });
 
@@ -82,6 +171,14 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
     const snap = store.snapshot(alias, id);
     if (!snap.ok || !snap.changed) return false;
     store.clearFaults(alias, id);
+    // A native widget is linted on every save: its errors are its faults (the widget is not drawn until
+    // there are none), so widget_get and the page's error state say them.
+    // (With native widgets switched off, a widget.json with a view is refused here, as widget_open refuses it.)
+    const m = store.readManifest(alias, id);
+    if (m.ok && servesNative(m.manifest)) {
+      const lint = lintNative(m.manifest, { hasHtml: store.readHtml(alias, id).ok });
+      for (const e of lint.errors.slice(0, 5)) store.addFault(alias, id, { message: problemText(e), where: 'widget.json' });
+    } else if (m.ok && refusesNative(m.manifest)) store.addFault(alias, id, { message: NATIVE_OFF_ERROR, where: 'widget.json' });
     store.touchDoc(alias, id);
     sources.refresh(alias, id);
     tell(alias, id, 'doc');
@@ -123,14 +220,23 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
   function publicMeta(alias, meta) {
     const m = store.readManifest(alias, meta.id);
     const g = store.grantState(alias, meta.id, m.ok ? m.manifest : {});
+    const native = m.ok && servesNative(m.manifest);
     return {
       id: meta.id, project: meta.project, title: meta.title, icon: meta.icon || '',
+      // widgets-native: 'native' (a view Crundi draws) or 'complex' (its own index.html in a frame). Not sent
+      // while native widgets are switched off (NATIVE_WIDGETS), as before 6b.
+      ...(NATIVE_WIDGETS ? { kind: native ? 'native' : 'complex' } : {}),
       slot: store.effectiveSlot(meta), requestedSlot: meta.slot, chat: meta.chat || '', beside: meta.beside || '',
       state: meta.state, lifecycle: meta.lifecycle, rev: meta.rev || 0, version: meta.version || 0,
       global: meta.project === store.GLOBAL, home: meta.home || '',
-      // A top-level element marked data-chip is the panel's live face in the top bar.
-      chipLive: hasChipFace(alias, meta.id),
-      size: meta.size || null, chip: meta.chip || (m.ok && m.manifest.chip) || null,
+      // A top-level element marked data-chip is the widget's live face in the top bar.
+      // (A native widget's face is its chip.view; an older client draws the doc's "Update Crundi" face for it.)
+      chipLive: native ? !!(m.manifest.chip && Array.isArray(m.manifest.chip.view) && m.manifest.chip.view.length) : hasChipFace(alias, meta.id),
+      // The chip's source, path, label and tone: widget_open's was checked when it was stored (cleanChip), and a
+      // manifest's is checked here the same way, so no client meets an unchecked tone map or path. A native chip keeps its view.
+      size: meta.size || null, chip: meta.chip || (m.ok && chipOf(m.manifest.chip)) || null,
+      // The short value beside the title (widget-meta): set by widget_open, else the manifest's.
+      meta: meta.meta || (m.ok && store.cleanMetaField(m.manifest.meta)) || null,
       collapsed: !!(meta.user && meta.user.collapsed),
       chatLive: !!(meta.chat && claudeUi && claudeUi.has && claudeUi.has(meta.chat)),
       needsGrant: g.needed && !g.granted, faults: (meta.faults || []).length,
@@ -185,14 +291,77 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
     });
   }
 
+  /**
+   * A write action (docs/build/redesign-6.md 4.5), after its grant: one bound SQL statement, or a line, a
+   * JSON object or one key of a JSON file. Only inside the widget's own folder or its project, whatever
+   * the owner granted; 64 KB a write (writeActionPlan checks and bounds it).
+   */
+  async function runWrite(alias, id, spec, params) {
+    const plan = writeActionPlan(spec, params);
+    if (!plan.ok) return { ok: false, error: plan.error };
+    const where = store.resolveDataPath(alias, plan.path, id);
+    if (!where.ok) return { ok: false, error: where.error };
+    if (!where.inProject) return { ok: false, error: `${plan.path} is outside the widget's folder and its project; a widget writes only there` };
+    if (plan.kind === 'sqlite') {
+      if (!existsSync(where.path)) return { ok: false, error: `No such database: ${plan.path}` };
+      let db = null;
+      try {
+        const { DatabaseSync } = await import('node:sqlite');
+        db = new DatabaseSync(where.path);
+        db.exec('PRAGMA busy_timeout = 3000');
+        const r = db.prepare(plan.sql).run(plan.params);
+        return { ok: true, changes: Number(r.changes) || 0, lastInsertRowid: Number(r.lastInsertRowid) || 0 };
+      } catch (err) {
+        return { ok: false, error: err.code === 'ERR_UNKNOWN_BUILTIN_MODULE' ? 'sqlite actions need Node 22.5 or newer on the Crundi server' : 'sqlite: ' + err.message };
+      } finally { try { db?.close(); } catch { /* closed */ } }
+    }
+    // A file. where.path is where it really leads (its nearest existing folder's real path, links followed), judged
+    // above; only then is its folder made, under that real folder, and the path judged again once it exists.
+    try { mkdirSync(dirname(where.path), { recursive: true }); } catch (err) { return { ok: false, error: `Could not make the folder for ${plan.path}: ${err.message}` }; }
+    const again = store.resolveDataPath(alias, plan.path, id);
+    if (!again.ok || !again.inProject || again.path !== where.path) return { ok: false, error: `${plan.path} is outside the widget's folder and its project; a widget writes only there` };
+    // The target itself is never a link (one made since the check would lead elsewhere): refused here, and opened
+    // with O_NOFOLLOW where the system has it.
+    let had = null; try { had = lstatSync(again.path); } catch { /* a new file */ }
+    if (had && !had.isFile()) return { ok: false, error: `${plan.path} is not a plain file` };
+    try {
+      if (plan.write === 'set-json') {
+        let doc = {};
+        if (existsSync(again.path)) {
+          if (statSync(again.path).size > 4 * 1024 * 1024) return { ok: false, error: `${plan.path} is over 4 MB` };
+          try { doc = JSON.parse(readFileSync(again.path, 'utf8').replace(/^\uFEFF/, '') || '{}'); } catch { return { ok: false, error: `${plan.path} is not JSON, so a key cannot be set in it` }; }
+          if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { ok: false, error: `${plan.path} is not a JSON object` };
+        }
+        setDotted(doc, plan.key, plan.value);
+        const body = JSON.stringify(doc, null, 2) + '\n';
+        if (Buffer.byteLength(body) > 4 * 1024 * 1024) return { ok: false, error: `${plan.path} would be over 4 MB` };
+        // Atomically: a reader sees the old file or the new one, never half.
+        // Written owner-only, then given the file's mode before it takes its place: an existing file keeps its own
+        // (a project file is the person's), a new one is an ordinary 0644 file.
+        const tmp = again.path + '.' + randomBytes(4).toString('hex') + '.tmp';
+        writeFileSync(tmp, body, { mode: 0o600, flag: 'wx' });
+        try { chmodSync(tmp, had ? had.mode & 0o7777 : 0o644); } catch { /* Windows: no modes to keep */ }
+        renameSync(tmp, again.path);
+      } else {
+        const fd = openSync(again.path, fsConst.O_WRONLY | fsConst.O_APPEND | fsConst.O_CREAT | (fsConst.O_NOFOLLOW || 0), 0o666);
+        try { writeSync(fd, plan.text); } finally { closeSync(fd); }
+      }
+      return { ok: true };
+    } catch (err) { return { ok: false, error: `Could not write ${plan.path}: ${err.message}` }; }
+  }
+
+  // A widget opened from no chat (a seed, or one made outside a chat) has no chat to tell; the renderer puts this
+  // after the step's own words ("Saved the note, but could not tell the chat: …").
+  const noChat = (meta) => (meta.chat ? 'The chat that owns this widget is not known' : 'this widget was not opened from a chat, so there is no chat to tell');
+
   async function frameCall(alias, id, op, args) {
     const meta = store.get(alias, id);
     if (!meta) return { ok: false, error: 'No such widget' };
     const a = args && typeof args === 'object' ? args : {};
     if (op === 'store.set') {
       const r = store.storeSet(alias, id, a.key, a.value);
-      // Every other copy of this panel on screen (its chip, its pane, another
-      // browser) hears about it; that is what keeps them one panel.
+      // Every other copy of this widget on screen (its chip, its pane, another
+      // browser) hears about it; that is what keeps them one widget.
       if (r.ok) tell(alias, id, 'store');
       return r;
     }
@@ -206,8 +375,20 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
     if (op === 'prompt') {
       if (!(Array.isArray(manifest.allow) && manifest.allow.includes('prompt'))) return { ok: false, error: 'This widget does not declare "allow": ["prompt"] in widget.json' };
       const no = needGrant(); if (no) return no;
-      if (!meta.chat || !claudeUi) return { ok: false, error: 'The chat that owns this widget is not known' };
-      return claudeUi.sendMessage(meta.chat, String(a.text || '').slice(0, 4000));
+      if (!meta.chat || !claudeUi) return { ok: false, error: noChat(meta), noChat: !meta.chat };
+      // A native prompt may attach what the person captured ({ text, attach: [refs] }): each file's full path on
+      // its own line after the text, as the composer adds an attachment, so the chat can open it.
+      const paths = [];
+      // Only what the widget keeps (its captures and uploads, files/…): a project file or the widget's own folder
+      // is not attached, whatever path the data names (UAT 6b F150).
+      for (const ref of (NATIVE_WIDGETS && Array.isArray(a.attach) ? a.attach : []).slice(0, 20)) {
+        if (!/^files\/[^/\\]+$/.test(String(ref || ''))) return { ok: false, error: `${ref} is not one of this widget's files` };
+        const f = store.resolveWidgetFile(alias, id, String(ref || ''));
+        if (!f.ok) return { ok: false, error: f.status === 413 ? `${ref}: ${f.error}` : `${ref} is not one of this widget's files` };
+        paths.push(f.path);
+      }
+      const text = String(a.text || '').slice(0, 4000);
+      return claudeUi.sendMessage(meta.chat, paths.length ? (text ? text + '\n\n' : '') + paths.join('\n') : text);
     }
     if (op === 'action') {
       const spec = manifest.actions && manifest.actions[a.name];
@@ -217,7 +398,7 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
       const no = needGrant(); if (no) return no;
       if (spec.kind === 'command') return runCommand(fillTemplate(spec.run, params, true), store.commandRoot(alias, id) || process.env.HOME || '/');
       if (spec.kind === 'prompt') {
-        if (!meta.chat || !claudeUi) return { ok: false, error: 'The chat that owns this widget is not known' };
+        if (!meta.chat || !claudeUi) return { ok: false, error: noChat(meta), noChat: !meta.chat };
         return claudeUi.sendMessage(meta.chat, fillTemplate(spec.text, params).slice(0, 4000));
       }
       if (spec.kind === 'tool') {
@@ -226,7 +407,12 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
         if (out && out.ok) sources.refresh(alias, id);
         return out;
       }
-      return { ok: false, error: `Unknown action kind "${spec.kind}". Use command, tool, prompt or event.` };
+      if (NATIVE_WIDGETS && (spec.kind === 'sqlite' || spec.kind === 'file')) {
+        const out = await runWrite(alias, id, spec, params);
+        if (out.ok && spec.kind === 'sqlite') sources.refresh(alias, id);
+        return out;
+      }
+      return { ok: false, error: NATIVE_WIDGETS ? `Unknown action kind "${spec.kind}". Use command, tool, prompt, event, sqlite or file.` : `Unknown action kind "${spec.kind}". Use command, tool, prompt or event.` };
     }
     return { ok: false, error: `Unknown call "${op}"` };
   }
@@ -248,6 +434,30 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
     if (!path.startsWith('/api/widgets')) return false;
     if (confined) { json(res, { ok: false, error: 'Not available' }, 403); return true; }
     const q = url.searchParams;
+    // (Upload and file answer only with native widgets switched on; off, they are the 404 of any unknown
+    // route, as before 6b, which a client already reads as "this server does not support it".)
+    // A capture or a picked file (widgets-native): { project, id, name, mime, data (base64) }, read with a cap
+    // (a 60 MB video is 80 MB of base64), kept in the widget's files/ (store.saveUpload says the limits).
+    if (NATIVE_WIDGETS && path === '/api/widgets/upload' && req.method === 'POST') {
+      // The largest body is a 60 MB video as base64 (4.7). A body said or found to be larger is answered at once and
+      // its connection closed when the answer is out, so the rest is never read; the type's own cap (20 MB a file,
+      // 60 MB a video) and the widget's 200 MB are store.saveUpload's, said as the reason.
+      const cap = Math.ceil(store.LIMITS.video * 4 / 3) + 64 * 1024;
+      const tooBig = () => { res.on('finish', () => req.destroy()); json(res, { ok: false, error: `it is larger than ${store.LIMITS.video / 1048576} MB` }, 413); return true; };
+      const said = Number(req.headers && req.headers['content-length']);
+      if (Number.isFinite(said) && said > cap) return tooBig();
+      let raw = await readCapped(req, cap);
+      if (raw === null) return tooBig();
+      let b = {};
+      try { b = JSON.parse(raw) || {}; } catch { json(res, { ok: false, error: 'the file did not arrive whole' }, 400); return true; }
+      raw = null; // (the body's text is not kept beside the parsed copy)
+      const uid = String(b.id || '');
+      const scope = (uid && store.resolveScope(String(b.project || ''), uid)) || '';
+      if (!scope) { json(res, { ok: false, error: 'No such widget' }, 404); return true; }
+      const r = store.saveUpload(scope, uid, { name: b.name, mime: b.mime, data: b.data });
+      if (!r.ok) { json(res, { ok: false, error: r.error }, r.status || 400); return true; }
+      json(res, r); return true;
+    }
     let body = {};
     if (req.method === 'POST') { try { body = JSON.parse(await readBody(req)) || {}; } catch { body = {}; } }
     const asked = String((req.method === 'POST' ? body.project : q.get('project')) || '');
@@ -264,13 +474,61 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
       const meta = store.get(alias, id);
       if (!meta) { json(res, { ok: false, error: 'No such widget' }, 404); return true; }
       watchDoc(alias, id);
+      // The native branch answers only with native widgets switched on (NATIVE_WIDGETS); off, a widget.json
+      // with a view is not served at all.
+      { const mf = store.readManifest(alias, id); if (mf.ok && refusesNative(mf.manifest)) { json(res, { ok: false, error: 'not supported' }, 404); return true; } }
       const doc = await buildDoc(alias, id, { chip: q.get('chip') === '1' });
       const g = store.grantState(alias, id, doc.manifest);
-      json(res, {
+      const out = {
         ok: true, html: doc.html, rev: meta.rev || 0, widget: publicMeta(alias, meta), problems: doc.problems,
         grant: { needed: g.needed, granted: g.granted, hash: g.hash, items: g.items },
         actions: Object.keys((doc.manifest && doc.manifest.actions) || {}),
-      });
+      };
+      // widgets-native (D3): a native widget's view for a newer client to draw; `html` stays the page an older
+      // client shows in its frame ("This widget needs a newer Crundi"). An invalid one has view null and its
+      // problems, and is drawn as the failed state with the first. voice: Crundi's voice is set up, so a speak
+      // action uses it (POST /api/voice/speak), else the device's.
+      if (doc.native) {
+        const n = doc.native;
+        Object.assign(out, {
+          kind: 'native', view: n.view, chipView: n.chipView, when: n.when || [], state: n.state, storeDefaults: n.storeDefaults,
+          density: n.density, voice: crundiVoiceReady(),
+          ...(n.view ? {} : { error: n.errors.length ? problemText(n.errors[0]) : 'This widget could not be drawn' }),
+        });
+      }
+      json(res, out);
+      return true;
+    }
+
+    // A file the widget's data names (D12): its folder ("./x"), its files ("files/x") or its project, nothing
+    // else whatever is granted. Images, sounds and videos show in place; anything else, or ?download=1, comes
+    // as an attachment. HEAD gives the size (a download row's "48 KB"); one byte range for seeking a recording.
+    if (NATIVE_WIDGETS && path === '/api/widgets/file' && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!store.get(alias, id)) { json(res, { ok: false, error: 'Not found' }, 404); return true; }
+      const f = store.resolveWidgetFile(alias, id, q.get('path'));
+      if (!f.ok) {
+        if (f.reason) console.warn(`[widgets] ${store.projectKey(alias)}/${id}: file refused, ${f.reason}`);
+        json(res, { ok: false, error: f.error }, f.status || 404); return true;
+      }
+      const download = q.get('download') === '1';
+      const shows = !download && /^(image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml|x-icon)|audio\/[\w.+-]+|video\/[\w.+-]+)$/.test(f.mime);
+      const safeName = f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+      const headers = {
+        'Content-Type': shows || download ? f.mime : 'application/octet-stream',
+        'Content-Disposition': `${shows ? 'inline' : 'attachment'}; filename="${safeName}"; filename*=UTF-8''${rfc5987(f.name)}`,
+        'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-cache', 'X-Content-Type-Options': 'nosniff',
+        // Whatever the file is, it never runs as this page (an SVG or an HTML file opened on its own).
+        'Content-Security-Policy': "default-src 'none'; img-src data:; media-src 'self'; style-src 'unsafe-inline'; sandbox",
+      };
+      // (An empty file has no byte to range over: it comes whole, 0 bytes, whatever Range asks.)
+      const range = f.size ? byteRange(req.headers.range, f.size) : null;
+      if (range && range.bad) { res.writeHead(416, { 'Content-Range': `bytes */${f.size}` }); res.end(); return true; }
+      if (range) { headers['Content-Range'] = `bytes ${range.start}-${range.end}/${f.size}`; headers['Content-Length'] = range.end - range.start + 1; }
+      else headers['Content-Length'] = f.size;
+      res.writeHead(range ? 206 : 200, headers);
+      if (req.method === 'HEAD' || !f.size) { res.end(); return true; }
+      // Exactly the bytes the Content-Length said, even if the file grows or shrinks while it is read.
+      createReadStream(f.path, range ? { start: range.start, end: range.end } : { start: 0, end: f.size - 1 }).on('error', () => res.destroy()).pipe(res);
       return true;
     }
 
@@ -358,14 +616,23 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
 
   // ─── MCP tools ───
 
-  let guideCache = null;
+  let guideCache = null, guideNative = false;
   async function guide() {
-    if (!guideCache) {
-      try { guideCache = readFileSync(join(__dirname, 'widget-runtime', 'GUIDE.md'), 'utf8'); }
+    if (!guideCache || guideNative !== NATIVE_WIDGETS) {
+      guideNative = NATIVE_WIDGETS;
+      try { guideCache = readFileSync(join(__dirname, 'widget-runtime', 'GUIDE.md'), 'utf8').replace(/\r\n/g, '\n'); }
       catch { guideCache = 'The widget guide is missing from this install.'; }
+      // GUIDE.md says what differs with native widgets as <!--native:-->on<!--html:-->off<!--/-->: switched off it
+      // is the HTML guide of before 6b, with no word of native widgets (UAT 6b F155).
+      guideCache = guideCache.replace(/<!--native:-->([\s\S]*?)<!--html:-->([\s\S]*?)<!--\/-->/g, (_, on, off) => (NATIVE_WIDGETS ? on : off));
+      // Native widgets after it (4.15), their component list made from the schema so it cannot drift.
+      if (NATIVE_WIDGETS) try {
+        const native = readFileSync(join(__dirname, 'widget-runtime', 'GUIDE-native.md'), 'utf8').replace(/\r\n/g, '\n');
+        guideCache = guideCache.replace(/\s*$/, '\n\n') + native.replace('{{COMPONENTS}}', () => componentsGuide());
+      } catch { /* the HTML guide alone still works */ }
     }
     let tokens = '';
-    try { tokens = (await tokenList()).filter((t) => !/^--(sidebar|topbar)/.test(t.name)).map((t) => `${t.name}: ${t.value}`).join('\n'); } catch { /* guide still useful */ }
+    try { tokens = guideTokenLines(await tokenList()); } catch { /* guide still useful */ }
     return guideCache.replace('{{TOKENS}}', tokens).replace('{{FRAMES}}', Object.entries(FRAMES).map(([k, f]) => `- \`${k}\` ${f.width}×${f.height} — ${f.label}`).join('\n'));
   }
 
@@ -389,6 +656,11 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
       faults: (meta.faults || []).map((f) => ({ message: f.message, where: f.where || undefined, at: new Date(f.at).toISOString() })),
     };
     if (!m.ok) out.manifestError = m.error;
+    if (!NATIVE_WIDGETS) { /* as before 6b: no kind, no lint */ } else if (m.ok && servesNative(m.manifest)) {
+      out.kind = 'native';
+      const lint = lintNative(m.manifest, { hasHtml: store.readHtml(alias, id).ok });
+      if (lint.errors.length || lint.warnings.length) out.lint = { errors: lint.errors.map(problemText), warnings: lint.warnings.map(problemText) };
+    } else out.kind = 'complex';
     if (g.needed) out.approval = g.granted ? 'granted' : { status: 'waiting for the owner', items: g.items };
     const notes = [];
     if (user.closed) notes.push('The person closed this widget. Do not reopen it unless they ask.');
@@ -439,7 +711,8 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
     }
 
     if (tool === 'widget_list') {
-      return { ok: true, widgets: listFor(project).map((w) => ({ id: w.id, title: w.title, slot: w.slot, state: w.state, lifecycle: w.lifecycle, global: w.global || undefined, needsApproval: w.needsGrant || undefined, faults: w.faults || undefined })) };
+      // kind (widgets-native): 'native' or 'complex', so Claude sees which is which; none while switched off, as before 6b.
+      return { ok: true, widgets: listFor(project).map((w) => ({ id: w.id, title: w.title, ...(w.kind ? { kind: w.kind } : {}), slot: w.slot, state: w.state, lifecycle: w.lifecycle, global: w.global || undefined, needsApproval: w.needsGrant || undefined, faults: w.faults || undefined })) };
     }
 
     if (tool === 'widget_open') {
@@ -448,6 +721,8 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
       const prevClosed = existing && existing.user && existing.user.closed;
       let manifest = a.manifest;
       if (typeof manifest === 'string') { try { manifest = JSON.parse(manifest); } catch (e) { return { ok: false, error: 'manifest is not valid JSON: ' + e.message }; } }
+      // Native widgets switched off (NATIVE_WIDGETS): a manifest with a view is refused, given here or on disk.
+      if (refusesNative(manifest) || (!manifest && refusesNative(store.readManifest(alias, id).manifest))) return { ok: false, error: NATIVE_OFF_ERROR };
       if (a.html !== undefined || manifest || a.fixtures) {
         const w = store.writeSource(alias, id, { html: a.html, manifest, fixtures: a.fixtures });
         if (!w.ok) return w;
@@ -461,6 +736,7 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
         chat: a.sessionId || (existing ? undefined : ''),
         beside: a.beside, lifecycle: a.lifecycle !== undefined ? a.lifecycle : (existing ? undefined : fromManifest.lifecycle),
         size: a.size || fromManifest.size, chip: a.chip !== undefined ? a.chip : undefined,
+        meta: a.meta !== undefined ? a.meta : undefined,
       });
       if (!r.ok) return r;
       if (a.data && typeof a.data === 'object') {
@@ -476,7 +752,12 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
       const st = statusFor(alias, id);
       const doc = await buildDoc(alias, id);
       const next = [];
-      if (!store.readHtml(alias, id).ok) next.push(`Write ${join(store.sourceDir(alias, id), 'index.html')} (a body fragment: markup, <style>, <script>). It hot-reloads on save.`);
+      const nativeNow = mf.ok && servesNative(mf.manifest);
+      if (nativeNow) {
+        next.push(st.lint && st.lint.errors.length
+          ? 'Fix the lint errors in problems (widget.json): a native widget is not drawn until there are none.'
+          : `Edit ${join(store.sourceDir(alias, id), 'widget.json')} (its view); the widget reloads on save. Call widget_render to see it before you say it is done.`);
+      } else if (!store.readHtml(alias, id).ok) next.push(`Write ${join(store.sourceDir(alias, id), 'index.html')} (a body fragment: markup, <style>, <script>). It hot-reloads on save.`);
       else next.push('Edit the files in sourceDir; the widget reloads on save. Call widget_render to see it before you say it is done.');
       if (st.approval && st.approval !== 'granted') next.push('It asks for things the owner must approve; they see the request on the widget. Sources that need it stay empty until then.');
       if (prevClosed) next.push('The person had closed this widget; it is open again because you asked.');
@@ -492,10 +773,22 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
       if (Object.prototype.hasOwnProperty.call(a, 'value')) change.value = a.value;
       if (a.merge !== undefined) change.merge = a.merge;
       if (a.append !== undefined) { change.append = a.append; change.max = a.max; }
-      if (!Object.keys(change).length) return { ok: false, error: 'Give one of: value (replace), merge (deep-merge an object; null deletes a key), append (add to an array)' };
+      // store: { key: value } sets the widget's own store (what its inputs show and save; null removes a key).
+      let stored = null;
+      if (NATIVE_WIDGETS && a.store !== undefined) {
+        if (!a.store || typeof a.store !== 'object' || Array.isArray(a.store)) return { ok: false, error: 'store is an object of { key: value } (null removes a key)' };
+        // All the keys at once, then one look for captures no key names any more (one moved between keys stays).
+        const w = store.storeSetMany(alias, id, Object.entries(a.store).slice(0, 100));
+        if (!w.ok) return w;
+        stored = w.keys;
+        // Every copy on screen redraws what reads those keys.
+        if (stored.length) tell(alias, id, 'store');
+        if (!Object.keys(change).length) return { ok: true, storeSet: stored };
+      }
+      if (!Object.keys(change).length) return { ok: false, error: NATIVE_WIDGETS ? 'Give one of: value (replace), merge (deep-merge an object; null deletes a key), append (add to an array), store ({ key: value } for the widget\'s own store)' : 'Give one of: value (replace), merge (deep-merge an object; null deletes a key), append (add to an array)' };
       const r = store.push(alias, id, source, change);
       if (r.ok) tell(alias, id, 'data', { source });
-      return r;
+      return stored && r.ok ? { ...r, storeSet: stored } : r;
     }
 
     if (tool === 'widget_get') {
@@ -503,6 +796,14 @@ export function createWidgetApi({ broadcast, claudeUi, baseUrl, callTool, crundi
       const st = statusFor(alias, id);
       const events = store.drainEvents(alias, id);
       if (events.length) st.events = events.map((e) => ({ name: e.name, payload: e.payload, at: new Date(e.at).toISOString() }));
+      // What the person entered and captured: the store (every key; an input's value), and the files kept
+      // with the widget, each with its full path on this server.
+      // (Both from 6b: not while native widgets are switched off.)
+      const files = NATIVE_WIDGETS ? store.listFiles(alias, id) : [];
+      if (NATIVE_WIDGETS) st.store = store.storeAll(alias, id);
+      if (files.length) st.files = files.map((f) => ({ ref: f.ref, name: f.name, size: f.size, mime: f.mime, at: new Date(f.at).toISOString(), path: f.path }));
+      const skipped = NATIVE_WIDGETS ? events.filter((e) => e.name === '$sound-skipped').length : 0;
+      if (skipped) st.soundsSkipped = `${skipped} sound(s) or speech did not play: the browser had not been pressed yet, or blocked it (see the $sound-skipped events).`;
       st.versions = store.listVersions(alias, id).slice(0, 6).map((v) => ({ version: v.version, at: new Date(v.at).toISOString() }));
       return st;
     }

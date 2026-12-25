@@ -1,0 +1,61 @@
+{
+  "$comment": "A sample of \"table\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "table",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Table",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "state": {"q":""},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"input","id":"q","bind":"state.q","label":"Filter","placeholder":"Filter processes"},
+        {
+          "type": "table",
+          "id": "procs",
+          "items": "demo.procs",
+          "key": "pid",
+          "sortable": true,
+          "sort": {"by":"cpu","order":"desc"},
+          "filter": "state.q",
+          "limit": 5,
+          "columns": [
+            {"key":"name","label":"Process"},
+            {"key":"pid","label":"PID","align":"end","narrow":false},
+            {"key":"cpu","label":"CPU","align":"end","format":"pct1"},
+            {"key":"mem","label":"Memory","align":"end","format":"bytes"},
+            {
+              "key": "state",
+              "label": "State",
+              "cell": {
+                "type": "badge",
+                "text": "{{row.state}}",
+                "tone": {"path":"row.state","map":{"running":"ok","sleeping":"default","zombie":"bad"}}
+              }
+            }
+          ]
+        },
+        {
+          "type": "download",
+          "label": "Processes as CSV",
+          "from": {"table":"procs","as":"csv"},
+          "name": "processes.csv",
+          "style": "button"
+        }
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "procs": [
+        {"pid":1201,"name":"node","cpu":12.4,"mem":412000000,"state":"running"},
+        {"pid":88,"name":"postgres","cpu":3.1,"mem":980000000,"state":"sleeping"},
+        {"pid":4410,"name":"chrome","cpu":22.9,"mem":1650000000,"state":"running"},
+        {"pid":77,"name":"sshd","cpu":0,"mem":6100000,"state":"sleeping"},
+        {"pid":9001,"name":"cargo, \"build\"","cpu":88.2,"mem":2300000000,"state":"running"},
+        {"pid":13,"name":"defunct","cpu":0,"mem":0,"state":"zombie"}
+      ]
+    }
+  }
+}

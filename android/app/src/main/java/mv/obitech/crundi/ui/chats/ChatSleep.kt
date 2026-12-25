@@ -5,7 +5,7 @@ import kotlinx.coroutines.delay
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.SendResult
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
 
 /**
  * A chat put to sleep (parked: for idleness, by hand, or by a restart). Its
@@ -94,6 +94,15 @@ object ChatSleep {
                 else -> return Outcome.Failed(id, wakeError(e))
             }
         }.ifEmpty { id }
+        return deliver(server, now, text, upTimeoutMs, sendTries, retryMs)
+    }
+
+    /**
+     * The second half of [wake], for a chat already resumed (perhaps by another screen, under the id [id] it
+     * came back under): wait until it is up, then send [text] (none: only that).
+     */
+    suspend fun deliver(server: Server, id: String, text: String?, upTimeoutMs: Long = 30_000, sendTries: Int = 4, retryMs: Long = 1_500): Outcome {
+        val now = id
         if (!server.awaitUp(now, upTimeoutMs)) return Outcome.Failed(now, NOT_UP)
         if (text == null) return Outcome.Woken(now)
         // Listed as running, but its Claude may still be starting: a few tries.

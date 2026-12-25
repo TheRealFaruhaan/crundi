@@ -1,36 +1,49 @@
 package mv.obitech.crundi.ui.workbench
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import mv.obitech.crundi.api.model.NewChat
-import mv.obitech.crundi.api.model.ResumableSession
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
-import java.text.DateFormat
-import java.util.Date
-import kotlin.math.floor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import mv.obitech.crundi.ui.ds.DsButtonFlow
+import mv.obitech.crundi.ui.ds.DsSpinner
+import mv.obitech.crundi.ui.ds.ParkedCardModel
+import mv.obitech.crundi.ui.ds.dsGhostLead
+import java.time.Instant
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToLong
+import mv.obitech.crundi.api.model.NewChat
+import mv.obitech.crundi.api.model.ResumableSession
+import mv.obitech.crundi.api.model.longTokensOf
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsChatIcon
+import mv.obitech.crundi.ui.ds.DsContextMeter
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsDialogPanel
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsLongNote
+import mv.obitech.crundi.ui.ds.DsRow2
+import mv.obitech.crundi.ui.ds.DsSheetGroup
+import mv.obitech.crundi.ui.ds.DsTokenGauge
+import mv.obitech.crundi.ui.ds.ParkedMode
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 
 /*
  * Choosing a conversation (the web's openSessionChooser / renderChatResume /
@@ -47,46 +60,69 @@ data class SessionChooser(
     /** Why the list did not load; New session is still offered. */
     val failed: String? = null,
     val heavy: ResumableSession? = null,
+    /** The list is still coming (opened after [CHOOSER_SLOW_MS]): "Loading earlier conversations" in the rows' place. */
+    val loading: Boolean = false,
 )
 
-/** From here a conversation is heavy (the web's 100000). */
+/** The chooser opens before its list has come only after this long (the web's 250). */
+const val CHOOSER_SLOW_MS = 250L
+/** The rows at most (the web's 30). */
+const val CHOOSER_ROWS = 30
+/** The chooser's rows' place while the list comes. */
+const val CHOOSER_LOADING = "Loading earlier conversations"
+
+/** Past this a conversation is heavy (the web's 100000; exactly 100k is not). */
 const val HEAVY_TOKENS = 100_000L
 
-val ResumableSession.heavy get() = tokens >= HEAVY_TOKENS
+/** Long by its size (O2): the server's `long.tokens`, or past [HEAVY_TOKENS] on a server without "parked-gauge". */
+val ResumableSession.heavy get() = longTokensOf(long) ?: (tokens > HEAVY_TOKENS)
 
 val LaunchMode.isChat get() = this == LaunchMode.Chat || this == LaunchMode.ChatSkip
 
-/** The chooser's name for each mode (the web's CR_MODE_LABEL). */
+/** The chooser's name for each mode (the web's CR_MODE_LABEL): a skip mode remembered from before reads as its plain twin (3.12). */
 val LaunchMode.chooserLabel get() = when (this) {
-    LaunchMode.Chat -> "UI Mode"
-    LaunchMode.ChatSkip -> "UI Mode — Skip Permissions"
-    LaunchMode.Terminal -> "Terminal"
-    LaunchMode.TerminalSkip -> "Terminal — Skip Permissions"
+    LaunchMode.Chat, LaunchMode.ChatSkip -> "Chat"
+    LaunchMode.Terminal, LaunchMode.TerminalSkip -> "Terminal"
     LaunchMode.Shell -> label
 }
 
 /** "142.0k tokens", or the file's size when the tokens are not known. */
 fun sessionSize(s: ResumableSession): String =
-    if (s.tokens != 0L) "%.1fk tokens".format(java.util.Locale.ROOT, s.tokens / 1000.0)
+    if (s.tokens != 0L) "%.1fk tokens".format(Locale.ROOT, s.tokens / 1000.0)
     else "${max(1L, (s.sizeBytes / 1024.0).roundToLong())} KB"
 
-/** How long ago, as the web's relTime: just now, 5m ago, 3h ago, 2d ago, then the date. */
-fun relTime(iso: String, now: Long = System.currentTimeMillis()): String {
-    val t = runCatching { java.time.Instant.parse(iso).toEpochMilli() }.getOrNull() ?: return ""
+/**
+ * How long ago, as the web's chooser says it: just now, 5m ago, 3h ago while under a day, then by local
+ * calendar days 1d ago to 6d ago, else "28 Nov" ("28 Nov 2025" another year).
+ */
+fun relTime(iso: String, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val t = runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull() ?: return ""
     if (t == 0L) return ""
-    val s = max(0.0, (now - t) / 1000.0)
-    return when {
-        s < 60 -> "just now"
-        s < 3600 -> "${floor(s / 60).toLong()}m ago"
-        s < 86400 -> "${floor(s / 3600).toLong()}h ago"
-        s < 2592000 -> "${floor(s / 86400).toLong()}d ago"
-        else -> DateFormat.getDateInstance(DateFormat.SHORT).format(Date(t))
-    }
+    val ms = max(0L, now - t)
+    if (ms < 60_000) return "just now"
+    if (ms < 3_600_000) return "${ms / 60_000}m ago"
+    if (ms < 86_400_000) return "${ms / 3_600_000}h ago"
+    val d = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(d, today).coerceAtLeast(1)
+    return if (days < 7) "${days}d ago" else ParkedCardModel.dayMonth(d, today)
 }
 
-/** A row's meta line without its marks: short id, age, size. */
-fun sessionMeta(s: ResumableSession, now: Long = System.currentTimeMillis()): String =
-    s.id.take(8) + " · " + relTime(s.updatedAt, now) + " · " + sessionSize(s)
+/** The chooser's second line of a row (3.4): short id, how long ago, the model's name when known: "1a2b3c4d · 3h ago · Opus 5.5". */
+fun chooserSub(s: ResumableSession, now: Long = System.currentTimeMillis()): String =
+    listOf(s.id.take(8), chooserWhen(s, now)).filter { it.isNotEmpty() }.joinToString(" · ")
+
+/** The part of [chooserSub] after the id (drawn in sans; the id alone is mono): "3h ago · Opus 5.5". */
+fun chooserWhen(s: ResumableSession, now: Long = System.currentTimeMillis()): String =
+    listOf(relTime(s.updatedAt, now), s.modelName).filter { it.isNotEmpty() }.joinToString(" · ")
+
+/** A row's title, or the web's words for one without. */
+fun chooserTitle(s: ResumableSession): String = s.title.ifBlank { "Untitled conversation" }
+
+/** What the chooser's dialog says under its title. */
+const val CHOOSER_DESC = "A new conversation, or an earlier one from this project"
+/** After a row's second line when the conversation is open elsewhere (the server forks it). */
+const val OPEN_ELSEWHERE = "Open elsewhere, opens a copy"
 
 /**
  * The body of a new chat (the web's launchTerminal chatBody): skip
@@ -108,15 +144,22 @@ fun chatLaunch(project: String, mode: LaunchMode, sessionMode: String?, resumeId
     return NewChat(project = project, title = title, skipPermissions = skip.takeIf { it }, sessionMode = how, resumeId = id)
 }
 
-/** The chooser as a dialog over the workbench. */
+/**
+ * The chooser (build spec 4, 3.4; the web's shl-cr): a dialog in the middle of a tablet, a bottom sheet on a
+ * phone, "Open Chat" or "Open Terminal" and its description, New session, then the project's earlier
+ * conversations; or a long one's step. Back, Esc, the x, the scrim cancel it.
+ */
 @Composable
 fun SessionChooserDialog(c: SessionChooser, onNew: () -> Unit, onPick: (ResumableSession) -> Unit, onResume: (ResumableSession, String) -> Unit, onBack: () -> Unit, onCancel: () -> Unit) {
-    Dialog(onDismissRequest = onCancel) {
-        SessionChooserCard(c, onNew, onPick, onResume, onBack, onCancel, Modifier.padding(16.dp))
+    DsTheme {
+        // The long step has no description line (the web's).
+        DsDialog(onCancel, "Open " + c.mode.chooserLabel, description = CHOOSER_DESC.takeIf { c.heavy == null }) {
+            SessionChooserBody(c, onNew, onPick, onResume, onBack)
+        }
     }
 }
 
-/** The chooser's card, without the window (also what the screenshot tests draw). */
+/** The chooser on its panel, without the window (what the pictures draw at a tablet's width). */
 @Composable
 fun SessionChooserCard(
     c: SessionChooser,
@@ -128,57 +171,79 @@ fun SessionChooserCard(
     modifier: Modifier = Modifier,
     now: Long = System.currentTimeMillis(),
 ) {
-    DialogCard("Open " + c.mode.chooserLabel, modifier, dismiss = "Cancel", onDismiss = onCancel) {
-        // The list scrolls inside the card (the web's .cr-list), so Cancel stays in reach.
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val h = c.heavy
-            if (h != null) HeavyChoice(h, onResume, onBack) else {
-                ChooserItem(onNew, accent = true) {
-                    Text("New session", style = ItemTitle.copy(color = CrundiColors.AccentHover))
-                    Text("Start a fresh conversation", style = CrundiType.Meta)
-                }
-                if (c.failed != null) Text("Could not load earlier conversations: " + c.failed, style = CrundiType.Small.copy(color = CrundiColors.TextMuted), modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp))
-                for (s in c.list) ChooserItem({ onPick(s) }) {
-                    Text(s.title, style = ItemTitle)
-                    Text(buildAnnotatedString {
-                        append(sessionMeta(s, now))
-                        if (s.heavy) { append(" · "); withStyle(SpanStyle(color = CrundiColors.Yellow, fontWeight = FontWeight.Bold)) { append("heavy") } }
-                        if (s.inUse) { append(" · "); withStyle(SpanStyle(color = CrundiColors.Accent, fontWeight = FontWeight.Bold)) { append("open elsewhere — opens a copy") } }
-                    }, style = CrundiType.Meta)
-                }
-            }
+    DsTheme {
+        DsDialogPanel("Open " + c.mode.chooserLabel, onCancel, modifier, CHOOSER_DESC.takeIf { c.heavy == null }) { SessionChooserBody(c, onNew, onPick, onResume, onBack, now) }
+    }
+}
+
+/** The list, or the long step: the same on the dialog and the sheet. */
+@Composable
+fun ColumnScope.SessionChooserBody(
+    c: SessionChooser,
+    onNew: () -> Unit,
+    onPick: (ResumableSession) -> Unit,
+    onResume: (ResumableSession, String) -> Unit,
+    onBack: () -> Unit,
+    now: Long = System.currentTimeMillis(),
+) {
+    val h = c.heavy
+    if (h != null) { LongStep(h, onResume, onBack); return }
+    DsRow2(
+        "New session", onNew, Modifier.testTag("cr-new"), sub = "Start a fresh conversation", chevron = false,
+        status = { DsIcon("plus", size = DsDimens.BtnIcon, tint = DsColors.T1) },
+    )
+    when {
+        c.loading -> Row(
+            Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2, vertical = DsDimens.S3).semantics { liveRegion = LiveRegionMode.Polite }.testTag("cr-loading"),
+            horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DsSpinner()
+            Text(CHOOSER_LOADING, style = DsType.Desc)
+        }
+        c.failed != null -> Text(
+            "Could not load earlier conversations: " + c.failed, style = DsType.Desc,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2, vertical = DsDimens.S3).semantics { liveRegion = LiveRegionMode.Assertive },
+        )
+        else -> {
+            if (c.list.isNotEmpty()) DsSheetGroup("Earlier in this project", padH = DsDimens.S2)
+            for (s in c.list.take(CHOOSER_ROWS)) DsRow2(
+                // The whole title, however long (the web's), the id alone in mono.
+                chooserTitle(s), { onPick(s) }, sub = chooserWhen(s, now), subMonoLead = s.id.take(8), subTail = OPEN_ELSEWHERE.takeIf { s.inUse },
+                nameMaxLines = Int.MAX_VALUE, chevron = false,
+                status = { if (s.icon?.name.isNullOrEmpty()) DsIcon("message-square", size = DsDimens.ChatIconSm, tint = DsColors.T2) else DsChatIcon(s.icon, size = DsDimens.ChatIconSm, tint = DsColors.T2) },
+                // The context meter and its figure (O3): --warn past 100k is how a long one shows (the figure alone
+                // with no window known); its size when the tokens are not known.
+                trailing = {
+                    if (s.tokens > 0) DsContextMeter(s.tokens, s.window, s.compactAt, warnFigure = s.heavy)
+                    else Text(sessionSize(s), style = DsType.Meta.merge(DsType.Figures), maxLines = 1, softWrap = false)
+                },
+            )
         }
     }
 }
 
 /**
- * A heavy conversation in UI Mode resends its whole transcript on every
- * turn: offer compacting first. Both resume the conversation that was picked.
+ * A long conversation in Chat mode (the card's words): Back, its title, the full gauge against its model,
+ * the note, then Compact and resume (primary) and Resume. A terminal never comes here (its CLI asks).
  */
 @Composable
-private fun ColumnScope.HeavyChoice(s: ResumableSession, onResume: (ResumableSession, String) -> Unit, onBack: () -> Unit) {
-    Text(buildAnnotatedString {
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = CrundiColors.TextPrimary)) { append(s.title) }
-        append("\n")
-        append(sessionSize(s) + " — continuing loads all of it into every turn. ")
-        append("Compacting loads it once, then summarises it so later turns stay small.")
-        if (s.inUse) { append("\n"); withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = CrundiColors.Accent)) { append("It is open elsewhere, so this opens a copy.") } }
-    }, style = CrundiType.Small.copy(lineHeight = CrundiType.Body.lineHeight), modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 6.dp))
-    ChooserItem({ onResume(s, "compact") }, accent = true) { Text("Compact first (recommended)", style = ItemTitle.copy(color = CrundiColors.AccentHover)) }
-    ChooserItem({ onResume(s, "resume") }) { Text("Load the full conversation", style = ItemTitle) }
-    ChooserItem(onBack) { Text("← Back to the list", style = CrundiType.Meta) }
-}
-
-private val ItemTitle = CrundiType.Body.copy(fontWeight = FontWeight.SemiBold)
-
-/** One row (.cr-item): bordered, the accent border for the first choice (.cr-new). */
-@Composable
-private fun ChooserItem(onClick: () -> Unit, accent: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary)
-            .border(Dimens.Hairline, if (accent) CrundiColors.Accent else CrundiColors.Border, Dimens.ShapeSm)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        content = content,
-    )
+private fun LongStep(s: ResumableSession, onResume: (ResumableSession, String) -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = DsDimens.S2, end = DsDimens.S2, bottom = DsDimens.S1)) {
+        // A ghost that starts the column: its arrow on the content's edge (owner, 13 Dec).
+        DsButton(
+            "Back to the list", onBack, Modifier.offset(x = -dsGhostLead()), variant = DsButtonVariant.Ghost, small = true, icon = "arrow-left",
+            hint = "Back to the list",
+        )
+        Row(Modifier.padding(top = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S15), verticalAlignment = Alignment.CenterVertically) {
+            if (!s.icon?.name.isNullOrEmpty()) DsChatIcon(s.icon, size = DsDimens.ChatIconSm, tint = DsColors.T1)
+            Text(chooserTitle(s), style = DsType.Label)
+        }
+        DsTokenGauge(s.tokens, s.window, s.compactAt, s.modelName, Modifier.padding(top = DsDimens.S3))
+        DsLongNote(Modifier.padding(top = DsDimens.S2))
+        if (s.inUse) Text(OPEN_ELSEWHERE, style = DsType.Desc, modifier = Modifier.padding(top = DsDimens.S2))
+        DsButtonFlow(Modifier.padding(top = DsDimens.S3)) {
+            DsButton(ParkedMode.label(ParkedMode.COMPACT), { onResume(s, ParkedMode.COMPACT) }, variant = DsButtonVariant.Primary, small = true)
+            DsButton(ParkedMode.label(ParkedMode.RESUME), { onResume(s, ParkedMode.RESUME) }, small = true, icon = "play")
+        }
+    }
 }

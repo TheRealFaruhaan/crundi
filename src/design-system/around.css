@@ -1,0 +1,94 @@
+/* The screens around the tabs (docs/build/redesign-7c.md, section 4): start-up, the page before the app (signing in, the
+   first run, a client that is too old), the notice of a newer page, the download tray and Connect a phone. ar-… Drawn by
+   app/vendor/crundi-signin.js, crundi-notices.js and crundi-phone.js. The mark moves as src/brand.js says; nothing here
+   moves by itself. */
+
+/* ─── Start-up: the mark on --bg0 ─── */
+/* Up from the first paint until the page knows whether to show the app or the way in. */
+.ar-boot {
+  position: fixed; inset: 0; z-index: 100000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4);
+  background: var(--bg0); color: var(--t1); transition: opacity var(--t-enter) var(--ease), visibility 0s linear var(--t-enter);
+}
+.ar-boot.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.ar-boot > .cb-mini { width: 88px; height: 88px; }
+.ar-boot > .cb-word { width: auto; height: 24px; }
+.ar-boot__note { min-height: 20px; padding: 0 var(--s-4); font: 400 13px/1.5 var(--sans); color: var(--t2); text-align: center; }
+@media (prefers-reduced-motion: reduce) { .ar-boot { transition: none; } }
+
+/* ─── The page before the app: one column of 360 in the middle ─── */
+/* "safe" keeps the top in reach when the column is taller than the window (a phone's keyboard is up). */
+.ar-in {
+  box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; justify-content: safe center; gap: var(--s-8);
+  height: 100dvh; overflow-y: auto; padding: max(24px, env(safe-area-inset-top)) var(--s-4) max(24px, env(safe-area-inset-bottom)); background: var(--bg0); color: var(--t1);
+}
+.ar-in--over { position: fixed; inset: 0; z-index: 100000; }
+.ar-in__mark { display: flex; flex-direction: column; align-items: center; flex: none; gap: var(--s-3); color: var(--t1); }
+.ar-in__mark > .cb-mini { width: 72px; height: 72px; }
+.ar-in__mark > .cb-word { width: auto; height: 24px; }
+.ar-in.is-compact { gap: var(--s-4); }
+.ar-in.is-compact > .ar-in__mark > .cb-mini { display: none; }
+.ar-in.is-compact > .ar-in__mark > .cb-word { height: 20px; }
+.ar-col { flex: none; width: 360px; max-width: 100%; min-height: 0; }
+.ar-v, .ar-form, .ar-ways { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; margin: 0; }
+.ar-ways { gap: var(--s-2); }
+.ar-t { margin: 0; font: 500 15px/1.4 var(--sans); color: var(--t1); overflow-wrap: anywhere; }
+.ar-p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.ar-say:empty { display: none; }
+.ar-col .ds-btn { width: 100%; height: var(--h-field); }
+.ar-col .ds-alert .ds-btn { width: auto; height: var(--h-sm); }
+.ar-col .ds-field--32 { height: var(--h-field); }
+.ar-col .ds-set .ds-btn, .ar-col .ds-kv .ds-btn { width: auto; }
+.ar-f { min-width: 0; }
+.ar-two { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: var(--s-2); }
+.ar-or { display: flex; align-items: center; gap: var(--s-3); font-size: 12px; line-height: 1.5; color: var(--t3); }
+.ar-or::before, .ar-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.ar-code { padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg1); font-size: 24px; line-height: 1.3; font-weight: 500; letter-spacing: .2em; text-indent: .2em; text-align: center; color: var(--t1); user-select: text; }
+.ar-tg { display: flex; align-items: center; justify-content: center; min-height: var(--h-field); }
+.ar-tg > .ds-alert { flex: 1; }
+.ar-pick { max-height: 240px; overflow-y: auto; }
+.ar-run { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg1); }
+.ar-run__t { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.ar-form[hidden], .ar-tg[hidden], .ar-run[hidden] { display: none; }
+@media (max-width: 640px) {
+  .ar-t { font-size: 17px; }
+  .ar-p { font-size: 15px; }
+  /* 16 and up: a phone's browser does not zoom in on the field. */
+  .ar-col .ds-field__input { font-size: 16px; }
+  .ar-col .ds-btn { font-size: 15px; }
+  .ar-col .ds-field--32, .ar-col .ds-btn { height: 44px; }
+}
+
+/* ─── A newer page is ready: an alert line in a float ─── */
+.ar-float { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 1300; width: min(440px, calc(100vw - 16px)); transform: translateX(-50%); }
+.ar-float > .ds-alert { padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border: 1px solid var(--line-2); background: var(--bg2); box-shadow: var(--shadow-float); }
+/* Over the bottom bar, not on it. */
+@media (max-width: 640px) { .ar-float { bottom: calc(68px + env(safe-area-inset-bottom)); } }
+
+/* ─── The download tray ─── */
+/* By its top edge: on a phone the foot of the page can be under the browser's own bars. */
+.ar-dls { position: fixed; top: 108px; right: var(--s-4); z-index: 1250; display: flex; flex-direction: column; gap: var(--s-2); width: min(320px, calc(100vw - 32px)); pointer-events: none; }
+.ar-dl { box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-2) var(--s-2) 10px var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--bg2); box-shadow: var(--shadow-float); pointer-events: auto; }
+.ar-dl__ic { display: inline-flex; flex: none; margin-top: 3px; color: var(--t2); }
+.ar-dl__ic > .ic { width: 14px; height: 14px; }
+.ar-dl.is-done > .ar-dl__ic { color: var(--ok); }
+.ar-dl.is-bad > .ar-dl__ic { color: var(--bad); }
+.ar-dl__w { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.ar-dl__n { overflow: hidden; font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); text-overflow: ellipsis; white-space: nowrap; }
+.ar-dl__s { font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--t2); overflow-wrap: anywhere; }
+.ar-dl__w > .ds-mline { margin-top: 6px; }
+@media (max-width: 640px) { .ar-dls { left: var(--s-2); right: var(--s-2); width: auto; } }
+
+/* ─── Connect a phone ─── */
+.ar-ph { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); padding: var(--s-1) 0 var(--s-2); text-align: center; }
+/* The picture's own ground, the same on every client: it is what a phone's camera looks for. */
+.ar-ph__pic { display: flex; align-items: center; justify-content: center; width: min(100%, 300px); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-panel); background: var(--bg0); font-size: 13px; color: var(--t2); }
+.ar-ph__pic[hidden] { display: none; }
+.ar-ph__pic > svg { display: block; width: 100%; height: 100%; }
+.ar-ph__t { font-size: 13px; line-height: 1.5; color: var(--t1); }
+.ar-ph__s { font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--t2); }
+.ar-ph__s:empty { display: none; }
+.ar-ph__a { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s-2); }
+@media (max-width: 640px) { .ar-ph__t { font-size: 15px; } .ar-ph__s { font-size: 13px; } }
+
+/* ─── An app signing in through this page ─── */
+.ar-code--ask { margin: var(--s-1) 0; }

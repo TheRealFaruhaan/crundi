@@ -13,10 +13,11 @@ import { Readable } from 'node:stream';
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import * as tls from './tls.js';
-import { createReadStream, readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdirSync, renameSync, appendFileSync } from 'node:fs';
+import { promises as fsPromises } from 'node:fs';
+import { createReadStream, readFileSync, writeFileSync, readdirSync, statSync, lstatSync, existsSync, mkdirSync, renameSync, appendFileSync, unlinkSync, rmSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHmac, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
-import { basename, join, dirname, resolve, isAbsolute, sep } from 'node:path';
+import { basename, join, dirname, resolve, isAbsolute, sep, relative } from 'node:path';
 import { homedir, tmpdir, cpus as osCpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -27,7 +28,7 @@ import { listTasks as listMaintenanceTasks, runTask as runMaintenanceTask } from
 import * as collaborators from './collaborators.js';
 import * as approvals from './approvals.js';
 import {
-  mayAccess, isConfined, ROLE_OWNER, ROLE_COLLABORATOR,
+  mayAccess, isConfined, browserKeyIn, isWebAddress, collaboratorChatOptions, ROLE_OWNER, ROLE_COLLABORATOR,
   COLLABORATOR_MCP_TOOLS,
 } from './access-policy.js';
 import * as dockerMod from './docker.js';
@@ -36,12 +37,14 @@ import * as claudeUpdate from './claude-update.js';
 import { registerService, listRegisteredForProject, updateRegistered, getRegistered, checkRegistration, listAllRegistered } from './service-registry.js';
 import { startTunnel, startNamedTunnel, stopTunnel, getTunnelInfo, getAllTunnelInfo, waitForTunnel } from './tunnel.js';
 import * as browserMod from './browser.js';
-import { listProjects, getProject as getProjectUnscoped, registerProject, removeProject, getProjectMode, importFromOldData, importServicesFromOldData, setProjectOrder, setProjectSystemPrompt, getProjectIconFile, setProjectIconFile } from './project-store.js';
+import { listProjects, getProject as getProjectUnscoped, registerProject, removeProject, getProjectMode, importFromOldData, importServicesFromOldData, setProjectOrder, setProjectSystemPrompt } from './project-store.js';
 import { globalPrompt, clampLayer, MAX_LAYER } from './system-prompt.js';
 import { claimedSessionIds } from './claude-sessions.js';
 import * as kanban from './kanban-store.js';
 import * as factoryStore from './factory-store.js';
-import { validateFactory } from './factory-model.js';
+import { validateFactory, normalizeFactory } from './factory-model.js';
+import { definitionTree, cardRun } from './factory-view.js';
+import { dryRunStep } from './factory-dryrun.js';
 import { createFactoryRunner, claudeUiAgents, factoryLiveCard, UNFINISHED as FACTORY_UNFINISHED } from './factory-runner.js';
 import { authoriseSecretUse } from './factory-secrets.js';
 import { createChatSecretVault, grantChatSecrets, preauthorisedAsk, parseDuration, PREAUTH_PRESETS } from './chat-secrets.js';
@@ -80,7 +83,9 @@ import * as whatsNew from './whatsnew.js';
 import * as clientVersion from './client-version.js';
 import { createPairing, pairingLink, cleanDevice } from './pairing.js';
 import { createAppLogins } from './app-login.js';
-import { gitLog, gitShow } from './git-log.js';
+import { createGitRoutes, confineCollaborator } from './git-routes.js';
+import { git as runGit, confineGit } from './git/run.js';
+import { findRepos } from './git/discover.js';
 import { toSvg as qrSvg } from './qr.js';
 import { toSvg as crundiCodeSvg, doneClass as crundiCodeDoneClass, DONE_MS as CRUNDI_CODE_DONE_MS } from './crundi-code.js';
 import * as forwards from './forwards.js';
@@ -88,18 +93,29 @@ import * as webPush from './web-push.js';
 import * as mobilePush from './mobile-push.js';
 import { createAlerter, describeAnswer } from './alert-user.js';
 import { getChatPageHtml } from './chat-page.js';
+import { DS_CSS, DS_FONT_DIR, DS_FONT_NAME, CHAT_CSS, WIDGETS_CSS, iconsScript } from './design-system.js';
+import { stylePageEnabled, getStylePageHtml } from './style-page.js';
+import { iconPathsFromPage } from './icons.js';
+import { plainFile, sendFile } from './vendor-file.js';
+import { getLayoutPreviewHtml } from './style-layout.js';
 import { chatMark } from './project-mark.js';
-import { findProjectIcon, storedIcon, projectIconUrl, readProjectIcon } from './project-icon.js';
+import { projectIconUrl } from './project-icon.js';
+import {
+  handleOwnIcon, serveProjectIcon, ownIconOf, lookForIcon as lookForProjectIcon, lookOnceForIcons as lookOnceForProjectIcons,
+  projectForClient, stripForCollaborator, removeOwnIconOf,
+} from './project-icon-routes.js';
 import { createChatSchedule } from './chat-schedule.js';
 import { createWidgetApi } from './widget-api.js';
 import { publicBaseUrl } from './public-url.js';
-import { cleanAutoTitle, cleanLongTitle } from './chat-title.js';
+import { cleanAutoTitle, cleanLongTitle, chatIconStore } from './chat-title.js';
+import { chatTitleStore } from './chat-title-store.js';
 import { createAutoTitler, titlesFromChat, isDefaultTitle } from './chat-autotitle.js';
 import * as chatMedia from './chat-media.js';
 import * as voiceSettings from './voice/settings.js';
 import { makeTools as makeVoiceTools, pendingLine as cruPendingLine, answerable as cruAnswerable } from './voice/tools.js';
 import { createVoiceAgent } from './voice/agent.js';
 import { createWatchStore as createVoiceWatchStore } from './voice/watches.js';
+import { createChatReports, reportWords, turnWords } from './voice/chat-reports.js';
 import { makeActionTools as makeVoiceActionTools, createPending as createVoicePending } from './voice/actions.js';
 import { makeCruBrowserTools } from './voice/browser-tools.js';
 import { gateBrowserCall } from './browser-gate.js';
@@ -134,15 +150,35 @@ import { speakKidStream, MOOD_EXPRESSIVITY } from './voice/tts.js';
 import { startHostWatch as startDeepgramHostWatch } from './voice/deepgram-host.js';
 import { checkInSandbox } from './widget-render.js';
 import { isLocalDesktopRequest, fileManagerName, runShell } from './local-shell.js';
-import { transfer as transferFiles, listableDir } from './file-transfer.js';
+import { transfer as transferFiles, listableDir, makeFolder, renameItem, insideReal, gitTarget } from './file-transfer.js';
 import { createTunnelEndpoint } from './net-tunnel.js';
 import { createHomepoolService, HOMEPOOL_MCP_TOOLS } from './homepool-service.js';
 import { createWorkersService } from './workers.js';
+import { chatDefaults, normalAutocompact, AUTOCOMPACT_SIZES } from './chat-defaults.js';
+import { readAutocompact, writeAutocompact, savedFor, sourceFor, envWindow, ENV_WINDOW } from './claude-settings.js';
+import { modelStore, nameOf as modelNameOf, windowOf } from './chat-models.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // Single per-project folder for uploads/screenshots/pasted images.
 export const ATTACHMENTS_DIRNAME = 'crundi_attachments';
+/**
+ * A Content-Disposition header for a file name of any letters (F75). Node refuses a header
+ * with characters beyond Latin-1, so the plain filename="…" carries an ASCII stand-in and
+ * filename*=UTF-8''… (RFC 6266 / 5987) the real name, which every browser and Android prefer.
+ */
+export function contentDisposition(kind, name) {
+  const n = String(name || 'download');
+  const ascii = n.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'download';
+  const star = encodeURIComponent(n).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `${kind === 'inline' ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${star}`;
+}
+
+/** The rev of a file's bytes, as /api/files/read answers it and /api/files/write takes it as `base` (files-guard). */
+export function fileRev(buf) {
+  return createHash('sha256').update(buf).digest('hex').slice(0, 16);
+}
+
 function ensureAttachmentsDir(projectPath) {
   const dir = join(projectPath, ATTACHMENTS_DIRNAME);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -210,8 +246,8 @@ const WEB_MANIFEST = JSON.stringify({
   // No `orientation` key: a standalone PWA that declares an orientation (even
   // 'any') overrides the device's auto-rotate lock. Omitting it makes Crundi
   // follow the OS rotation setting like every other app.
-  background_color: '#0a0a0f',
-  theme_color: '#0a0a0f',
+  background_color: '#0e0f11',
+  theme_color: '#0e0f11',
   // 'any' icons are the rounded tile on a transparent ground. The maskable one
   // is full-bleed with the robot inside the safe zone, so a launcher that cuts
   // its own shape does not cut the robot.
@@ -297,7 +333,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   // Never cache live/dynamic endpoints.
-  if (/^\\/(api|ws|dl|vendor)\\b/.test(url.pathname) || url.pathname.startsWith('/auth/')) return;
+  if (/^\\/(api|ws|dl|vendor|dev)\\b/.test(url.pathname) || url.pathname.startsWith('/auth/')) return;
 
   if (req.mode === 'navigate') {
     // App shell: network-first, fall back to cached '/'.
@@ -482,10 +518,51 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       chatPageCache = getChatPageHtml({
         version: APP_VERSION,
         rootCss: root ? root[0] : '',
-        tag: (file) => { try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; } },
+        dsCss: DS_CSS,
+        // The chat's own stylesheet (src/design-system/chat-*.css), which the chat body no longer injects.
+        chatCss: CHAT_CSS,
+        // The main page's icon set, so the header and its "…" list draw the same flat icons.
+        icons: iconPathsFromPage(htmlCache),
+        tag: (file) => {
+          if (file === 'crundi-icons.js') return iconsJs().tag;
+          try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; }
+        },
       });
     }
     return chatPageCache;
+  }
+
+  // /vendor/crundi-icons.js (src/design-system.js iconsScript): the main page's icon set as a script, built
+  // once per page build and named by a hash of what it holds.
+  let iconsJsCache = null;
+  function iconsJs() {
+    if (!iconsJsCache || iconsJsCache.from !== htmlCache) {
+      const body = iconsScript(iconPathsFromPage(htmlCache));
+      iconsJsCache = { from: htmlCache, body, tag: createHash('sha256').update(body).digest('hex').slice(0, 12) };
+    }
+    return iconsJsCache;
+  }
+
+  // The design system's dev pages share the main page's first token block and
+  // its icon set, so they are built from the main page as the chat page is.
+  let devStyleCache = '';
+  function devStyleHtml() {
+    if (!devStyleCache) {
+      const root = /:root\s*\{[^}]*\}/.exec(htmlCache);
+      devStyleCache = getStylePageHtml({
+        rootCss: root ? root[0] : '', dsCss: DS_CSS, widgetsCss: WIDGETS_CSS, icons: iconPathsFromPage(htmlCache), version: APP_VERSION,
+        tag: (file) => { try { const st = statSync(join(VENDOR_DIR, file)); return Math.floor(st.mtimeMs).toString(36) + '-' + st.size.toString(36); } catch { return APP_VERSION; } },
+      });
+    }
+    return devStyleCache;
+  }
+  let devLayoutCache = '';
+  function devLayoutHtml() {
+    if (!devLayoutCache) {
+      const root = /:root\s*\{[^}]*\}/.exec(htmlCache);
+      devLayoutCache = getLayoutPreviewHtml({ rootCss: root ? root[0] : '', dsCss: DS_CSS, icons: iconPathsFromPage(htmlCache), version: APP_VERSION });
+    }
+    return devLayoutCache;
   }
 
   // ─── Auth: Telegram Login Widget ───
@@ -550,15 +627,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     for (const [t, e] of refreshTokens) if (gone.has(e.familyId)) refreshTokens.delete(t);
     for (const fid of gone) families.delete(fid);
     saveSessions();   // a revoked login must not come back on restart
+    // What it has open was let in once, when it connected, and would go on hearing everything and typing in terminals.
+    for (const client of [...sseClients]) if (gone.has(client.family)) { sseClients.delete(client); try { client.res.end(); } catch { /* gone */ } }
+    for (const ws of [...(wss ? wss.clients : []), ...(voiceWss ? voiceWss.clients : [])]) if (gone.has(ws.family)) { try { ws.close(1008, 'Signed out'); } catch { /* closing */ } }
     // A phone that has been cut off must stop being told things as well.
     if (m?.device?.id) mobilePush.removeDevice(m.device.id);
   }
 
   /** Every sign-in still able to authenticate, newest activity first. */
-  function listSessions(currentFamilyId) {
+  function listSessions(currentFamilyId, collabKey = '') {
     const live = new Set();
-    for (const [, e] of tokens) live.add(e.familyId);
-    for (const [, e] of refreshTokens) live.add(e.familyId);
+    // A collaborator sees, and can end, only their own sign-ins: the owner's devices, addresses and browsers are not
+    // theirs to read, and "sign out everywhere else" must not sign the owner out. The owner sees every one, as before.
+    const theirs = (e) => !collabKey || (e.collabKey || '') === collabKey;
+    for (const [, e] of tokens) if (theirs(e)) live.add(e.familyId);
+    for (const [, e] of refreshTokens) if (theirs(e)) live.add(e.familyId);
     const out = [];
     // A paired device is ONE row however many logins it holds: its page login
     // stands for it, unless only another is left, or the caller is one of them.
@@ -778,25 +861,29 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // invitations are re-read on every request. So a project granted after
     // they signed in appears without a new login, and one revoked disappears
     // without waiting for anything.
-    let invitations = [];
+    let who = null;
     if (entry.collabKey) {
-      invitations = collaborators.liveByIdentity(entry.collabKey);
-      if (!invitations.length) { tokens.delete(tok); return null; }
+      who = collaboratorPrincipal(entry.collabKey, entry.username);
+      if (!who) { tokens.delete(tok); return null; }
     }
     // In memory only. "Last seen" is worth having in the session list, but not
     // worth a disk write per request; the periodic refresh persists it.
     const fam = families.get(entry.familyId);
     if (fam) fam.lastSeenAt = Date.now();
     answerArrived(entry);
-    if (!invitations.length) {
-      return { username: entry.username, role: ROLE_OWNER, collabKey: '', projects: [], roots: {} };
-    }
+    return who || { username: entry.username, role: ROLE_OWNER, collabKey: '', projects: [], roots: {} };
+  }
+
+  /** A collaborator as their accesses stand now, or null once they have none. */
+  function collaboratorPrincipal(collabKey, username) {
+    const invitations = collaborators.accessesOf(collabKey);   // one for each project, whatever old data holds
+    if (!invitations.length) return null;
     const roots = {};
     for (const c of invitations) roots[c.project] = c.worktreePath;
     return {
-      username: entry.username,
+      username,
       role: ROLE_COLLABORATOR,
-      collabKey: entry.collabKey,
+      collabKey,
       name: invitations[0].name,
       projects: invitations.map(c => c.project),
       roots,
@@ -919,7 +1006,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const hit = collabProjectsCache.get(key);
     if (hit && Date.now() - hit.at < FORWARD_LOOKUP_TTL_MS) return hit.projects;
     let projects = [];
-    try { projects = collaborators.liveByIdentity(key).map(c => String(c.project || '').toLowerCase()); } catch { projects = []; }
+    try { projects = collaborators.accessesOf(key).map(c => String(c.project || '').toLowerCase()); } catch { projects = []; }
     collabProjectsCache.set(key, { at: Date.now(), projects });
     if (collabProjectsCache.size > 200) collabProjectsCache.delete(collabProjectsCache.keys().next().value);
     return projects;
@@ -931,6 +1018,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     try { list = getAllServiceStatus().map(s => ({ alias: s.alias, tunnelPort: s.tunnelPort })); } catch { list = []; }
     forwardServicesCache = { at: Date.now(), list };
     return list;
+  }
+
+  /** Is this forward a collaborator's own: on the port of a service they created, and not in another project's name? */
+  function theirForward({ collabKey, projects }, f) {
+    return (projects || []).some(pj => (!f.project || f.project === pj)
+      && listRegisteredForProject(pj).some(sv => Number(sv.tunnelPort) === Number(f.port) && sv.createdBy === collabKey));
+  }
+
+  /**
+   * May a collaborator's forward ({ name, port, project }, the port of a service of theirs) take that name? A free
+   * one, or their own: one on the same port and in the same project, or on another service of theirs.
+   */
+  function mayReplaceForward(who, { name, port, project }) {
+    const had = forwards.list().find(f => f.host === name);
+    return !had || ((!had.project || had.project === project) && Number(had.port) === Number(port)) || theirForward(who, had);
   }
 
   /**
@@ -1014,11 +1116,25 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     dataDir: config.dataDir,
     basePort: Number(process.env.HOMEPOOL_PORT) || (process.env.CRUNDI_DEV === '1' ? 7580 : 7480),
     publicUrl: () => publicBaseUrl({ tunnelUrl, tlsMode: config.tlsMode, tlsDomain: config.tlsDomain, tlsPort: config.tlsPort, port }) || '',
-    notifyOwner: ({ title, body, chat }) => ownerMsg.tell({ kind: 'alert', title, text: body, chat: chat && chat.id ? chat : null, meta: { url: '/#homepool' } }),
+    notifyOwner: ({ title, body, chat }) => {
+      // A chat waiting on this request: the channels get the needs-input line in the chat's own words
+      // (waitingOn, 'chat-waiting-on'), then the details; the inbox keeps the title and the details.
+      let w = null, t = null;
+      try { t = chat && chat.id && claudeUi ? claudeUi.list().find((x) => x.id === chat.id) : null; w = t && t.waitingOn && t.waitingOn.kind === 'homepool' && t.waitingOn.words ? t.waitingOn : null; } catch { /* no chat: the alert as it was */ }
+      const head = w ? `⏳ ${t.title || 'Claude'}${t.project ? ` (${t.project})` : ''}: ${w.words}` : '';
+      return ownerMsg.tell({ kind: 'alert', title, text: body, chat: chat && chat.id ? chat : null, ...(head ? { channelText: head + '\n' + body } : {}), meta: { url: '/#homepool', ...(w ? { waitingOn: w } : {}) } });
+    },
     chatInfo: (id) => {
       const t = claudeUi ? claudeUi.list().find((x) => x.id === id) : null;
       return t ? { title: t.longTitle || t.title || '', project: t.project || '' } : null;
     },
+  });
+  // A homepool request from a chat is a card in that chat (capability
+  // 'homepool-in-chat'): added when asked, patched when decided, wherever it
+  // was decided; and an item in the approvals inbox while it waits.
+  homepool.store.onChange((r) => {
+    try { if (claudeUi && r && r.chatId && claudeUi.has(r.chatId)) claudeUi.emitHomepool(r.chatId, homepool.chatEntryOf(r)); } catch { /* the request still stands in Homepool */ }
+    try { broadcastApprovals(); } catch { /* the inbox follows on its next change */ }
   });
   // With an Electron parent (the all-in-one install), its browser drawer's
   // homepool tabs reach us over IPC rather than a websocket.
@@ -1133,6 +1249,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // Last event timestamp applied per terminal, so out-of-order hook deliveries
   // (independent short-lived processes under load) can't let a stale state win.
   const agentStateTs = new Map();
+  const termWorkingSince = new Map();   // Claude terminal id -> when it last started working (the state's workingSince)
   // Per-event Telegram notification policy: 'always' | 'away' | 'never'.
   //   always → notify on every occurrence
   //   away   → notify only when no client is focused (see anyClientPresent)
@@ -1191,6 +1308,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
   // ─── Factories: runs of a workflow template (factory-runner.js) ───
   const lastFactoryStatus = new Map();
+  const lastCardRun = new Map();
   // Created here because it needs the chat manager, notifications and the
   // event stream. Runs still going when Crundi stopped come back 'crashed'.
   const factoryRunner = claudeUi ? createFactoryRunner({
@@ -1238,10 +1356,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     onChange: (run) => {
       try { broadcastSSE('factoryRun', { id: run.id, project: run.project, status: run.status }); } catch { /* not up yet */ }
       try { tellPhonesFactory(run); } catch { /* the phone is a nicety */ }
+      // The Director chat's waitingOn follows what the run waits on the person for (D4).
+      try { if (run && run.managerChatId && claudeUi && claudeUi.factoryWaitsChanged) claudeUi.factoryWaitsChanged(run.managerChatId); } catch { /* a view */ }
       // Status changes reach the project badges through the state push.
       if (run && lastFactoryStatus.get(run.id) !== run.status + '|' + run.waitingOn) {
         lastFactoryStatus.set(run.id, run.status + '|' + run.waitingOn);
         try { setTimeout(broadcastState, 50); } catch { /* not up yet */ }
+      }
+      // A card's run line (capability 'kanban-card-run'): its board hears of a change to it.
+      if (run && run.trigger && run.trigger.cardId) {
+        const c = cardRun(run);
+        const key = c.status + '|' + c.line + '|' + c.tone;
+        if (lastCardRun.get(run.id) !== key) {
+          lastCardRun.set(run.id, key);
+          try { broadcastKanban(run.project); } catch { /* not up yet */ }
+        }
       }
     },
   }) : null;
@@ -1264,19 +1393,28 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   };
   // Triggers: schedules, kanban cards, webhooks start runs by themselves.
   const factoryTriggers = createTriggerStore(config.dataDir);
+  // A run a card starts is the owner's: it works as him, outside every sandbox, on the card's words. So only a card he
+  // (or his own Claude) moves starts one; a collaborator's change to the board is a change to the board. The store calls
+  // its listeners before it returns, so this is set for exactly that long.
+  let collaboratorOnBoard = false;
+  const onBoard = (isCollaborator, change) => { collaboratorOnBoard = isCollaborator; try { return change(); } finally { collaboratorOnBoard = false; } };
   // Scheduled chats started by a webhook; set by index.js (setScheduleHooks).
   let scheduleHooks = null;
+  /** Is this browser one a collaborator with these projects may use? */
+  const theirBrowser = (who, projects, key) => browserKeyIn(projects, key) && browserMod.openedBy(String(key), who) && browserMod.isOnServer(String(key));
   const triggerDispatch = factoryRunner ? createTriggerDispatcher({
     store: factoryTriggers,
     startRun: (a) => factoryRunner.startRun(a),
     activeRunFor: (p) => factoryRunner.activeRunFor(p),
     tellRun: (runId, x) => factoryRunner.tellFromTrigger(runId, x),
     cardsIn: (p, column) => kanban.getColumn(p, column).tasks.length,
+    cardStatus: (p, id) => { const r = kanban.getTask(p, id); return r.ok && !r.task.deleted ? r.task.status : ''; },
     notify: (text) => { try { notifyEvent('factory', text, {}); } catch { /* best effort */ } },
   }) : null;
   if (triggerDispatch) {
     setInterval(() => { triggerDispatch.tick().catch(err => console.error('[factory] triggers:', err.message)); }, 20_000).unref?.();
     kanban.onStatusChange((project, card, status) => {
+      if (collaboratorOnBoard) return;
       // Not from inside the kanban call: the move finishes first.
       setTimeout(() => triggerDispatch.onKanban(project, card, status).catch(err => console.error('[factory] kanban trigger:', err.message)), 0);
     });
@@ -1338,7 +1476,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     timeoutMinutes: () => autoParkMinutes,
     // Heavy by size alone. A parked chat is old by definition; its age says
     // nothing about what resuming it costs.
-    sessionWeight: (cwd, sid) => { const w = transcriptWeight(cwd, sid); return w ? { tokens: w.tokens, heavy: w.tokens >= HEAVY_TOKENS } : null; },
+    sessionWeight: (cwd, sid) => { const w = transcriptWeight(cwd, sid); return w ? { tokens: w.tokens, heavy: w.tokens >= HEAVY_TOKENS, model: w.model, mtimeMs: w.mtimeMs } : null; },
     // Per project, and by what the person is DOING, not only by a focused
     // window (see projectSeenAt). A page that predates this reports neither a
     // project nor activity, and counts for every project, as before.
@@ -1458,7 +1596,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     alwaysOn: true,
     passive: true,
     enabledByDefault: true,
-    describe: () => 'Always on. Messages, pictures, files, questions and reports for you are kept here first, in the envelope at the bottom of the projects list.',
+    describe: () => 'Always on. Messages, pictures, files, questions and reports for you are kept here first.',
     send: async () => true,
   });
   channels.register({
@@ -1741,24 +1879,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // picture has been fetched, and for ever where it cannot be.
   function iconUrlOf(project) {
     if (!project) return '';
-    try { const p = getProjectUnscoped(project); return p && p.path ? projectIconUrl(p.alias || project, p.path, p.iconFile) : ''; } catch { return ''; }
+    try { const p = getProjectUnscoped(project); return p && p.path ? projectIconUrl(p.alias || project, p.path, p.iconFile, ownIconOf(p.alias || project, config.dataDir)) : ''; } catch { return ''; }
   }
   // Look in the project's folder for its icon and keep the full path of what
   // is found. Done each time a chat is opened there: that is when somebody is
   // working in the project, so it is when an icon is most likely to have been
-  // added or replaced, and it keeps the looking off every other path.
+  // added or replaced, and it keeps the looking off every other path. A
+  // project with its own icon (uploaded by the owner) is not looked in: its
+  // own comes first, so there is nothing to find (project-icon-routes.js).
+  const iconLookOpts = { getProject: (a) => getProjectUnscoped(a), dataDir: config.dataDir };
   function lookForIcon(project) {
-    try {
-      const p = project ? getProjectUnscoped(project) : null;
-      if (!p || !p.path) return;
-      const found = findProjectIcon(p.path);
-      if (setProjectIconFile(p.alias || project, found ? found.file : '')) broadcastState();
-    } catch { /* the letters are drawn */ }
+    try { if (lookForProjectIcon(project, iconLookOpts)) broadcastState(); } catch { /* the letters are drawn */ }
   }
   // A project nobody has opened a chat in since this was added has never been
   // looked at. Look once, so its icon does not wait for a chat.
   function lookOnceForIcons(list) {
-    for (const p of list) if (getProjectIconFile(p.alias) === undefined) { lookForIcon(p.alias); p.iconFile = getProjectIconFile(p.alias) || ''; }
+    try { if (lookOnceForProjectIcons(list, iconLookOpts)) broadcastState(); } catch { /* the letters are drawn */ }
     return list;
   }
   function markOf(project, title) {
@@ -1786,13 +1922,31 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const active = state === 'working' || state === 'needs-input' || state === 'waiting';
     if (active && !workingSince.has(term.id)) workingSince.set(term.id, Date.now());
     const since = workingSince.get(term.id) || Date.now();
-    const chat = { id: term.id, title: term.longTitle || term.title || 'Chat', project: term.project || '', mark: markOf(term.project || '', term.title) };
+    const chat = liveChatOf(term);
     if (active) onLiveCard.set(term.id, chat); else { workingSince.delete(term.id); onLiveCard.delete(term.id); }
-    sendState(chat, state, since);
+    sendState(chat, cardState(state, chat.waitingOn), since);
   }
-  // A chat renamed while it is on a card: the card was drawn with the old
-  // name and is redrawn only when the state changes, which for a chat that
-  // works for hours is not soon. Tell the phones again, same state, new name.
+  // The chat as a live card shows it. Optional fields, absent when there is
+  // nothing (an older phone ignores them): icon, the chat's own { name, color }
+  // ('chat-icons'); waitingOn, what it waits on in the chat's own words
+  // ('chat-waiting-on'; the card's line ends with them).
+  function liveChatOf(t) {
+    return {
+      id: t.id, title: t.longTitle || t.title || 'Chat', project: t.project || '', mark: markOf(t.project || '', t.title),
+      ...(t.icon ? { icon: t.icon } : {}),
+      ...(t.waitingOn && t.waitingOn.words ? { waitingOn: t.waitingOn } : {}),
+    };
+  }
+  // A chat that works but cannot go on without the owner (a homepool request
+  // waiting for him, a PC that needs someone at it) is shown as needing him,
+  // as the chat's own header shows the wait line in place of "Working".
+  function cardState(state, w) {
+    return state === 'working' && w && (w.kind === 'homepool' || w.kind === 'pc') ? 'needs-input' : state;
+  }
+  // A chat renamed, given an icon or waiting on something new while it is on
+  // a card: the card was drawn with the old one and is redrawn only when the
+  // state changes, which for a chat that works for hours is not soon. Tell the
+  // phones again with what changed.
   function retitleLiveCards() {
     if (!onLiveCard.size || !claudeUi) return;
     let sessions = [];
@@ -1800,12 +1954,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     for (const [id, chat] of onLiveCard) {
       const t = sessions.find((x) => x.id === id);
       if (!t) continue;
-      const title = t.longTitle || t.title || 'Chat';
-      if (title === chat.title) continue;
-      const next = { ...chat, title, mark: markOf(t.project || chat.project || '', t.title) };
+      const next = liveChatOf({ ...t, project: t.project || chat.project });
+      if (JSON.stringify(next) === JSON.stringify(chat)) continue;
       onLiveCard.set(id, next);
       const state = agentStates.get(id);
-      if (state === 'working' || state === 'needs-input' || state === 'waiting') sendState(next, state, workingSince.get(id) || Date.now());
+      if (state === 'working' || state === 'needs-input' || state === 'waiting') sendState(next, cardState(state, next.waitingOn), workingSince.get(id) || Date.now());
     }
   }
   // A chat closed while it was on a card never reports "idle": it is simply
@@ -1833,6 +1986,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (ts) agentStateTs.set(tid, ts);
     const prev = agentStates.get(tid);
     agentStates.set(tid, state);
+    if (term.kind !== 'ui') { if (state !== 'working') termWorkingSince.delete(tid); else if (prev !== 'working') termWorkingSince.set(tid, ts || Date.now()); }
     if (state === 'working' || state === 'needs-input') limitWarmer.markActivity();
     tellPhonesState(term, state, prev);
     // 'waiting' (turn over, parked on a background trigger) is still a turn
@@ -1860,9 +2014,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // Which chat this is about, for a channel that can do something with
       // it: the phone app files the notification under that chat's bubble and
       // opens /chat/<id> from it. Only chats have that page; a terminal does not.
-      const chat = term.kind === 'ui'
-        ? { id: term.id, title: term.longTitle || term.title || 'Chat', project: term.project || '', mark: markOf(term.project || '', term.title) }
-        : null;
+      const chat = term.kind === 'ui' ? liveChatOf(term) : null;
       const about = chat ? { chat, url: `/chat/${term.id}` } : {};
       // One permission request waiting: say what it is, so a phone can offer
       // Approve and Deny on the notification. With more than one the answer
@@ -1871,7 +2023,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const asks = claudeUi.pendingFor(term.id);
         if (asks.length === 1) about.prompt = asks[0];
       }
-      if (cur === 'needs-input') notifyEvent('needsInput', `⏳ ${name} needs your input${proj}.`, about);
+      // What it waits on, in the same words the chat shows (capability 'chat-waiting-on').
+      const w = term.waitingOn && term.waitingOn.words ? term.waitingOn : null;
+      if (cur === 'needs-input') notifyEvent('needsInput', w ? `⏳ ${name}${proj}: ${w.words}` : `⏳ ${name} needs your input${proj}.`, w ? { ...about, waitingOn: w } : about);
       else {
         const fin = finishedMessage(term, name, proj);
         notifyEvent('finished', fin.text, { markdown: fin.markdown, ...about });
@@ -1922,6 +2076,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // onLimitReset(); the schedule's own detection is just the backstop for the
     // warmer being off or broken.
     warmerActive: () => !!(limitWarmer.status && limitWarmer.status().enabled),
+  });
+
+  // A scheduled message added, cancelled, sent or dropped: the owner's pages (the project's list) and every
+  // live chat of that project (its composer's rows) hear of it at once (capability 'chat-schedule-events').
+  chatSchedule.onChange((changed) => {
+    const c = changed && typeof changed === 'object' ? changed : { projects: [], chats: [] };
+    try { broadcastOwnerSSE('chat-schedule', { projects: c.projects || [], chats: c.chats || [] }); } catch { /* no page */ }
+    try { if (claudeUi && claudeUi.emitSchedule) claudeUi.emitSchedule(c); } catch { /* a chat gone */ }
   });
 
   // Chat sessions push their agent state as it changes. These arrive in-order
@@ -1985,6 +2147,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
   const collabChatSweep = setInterval(() => {
     try { closeLapsedCollaboratorChats(); } catch { /* next minute */ }
+    try { dropLapsedPush(); } catch { /* next minute */ }
+    try { dropLapsedSignIns(); } catch { /* next minute */ }
     try { stopLapsedCollaboratorServices(); } catch { /* next minute */ }
   }, 60_000);
   if (collabChatSweep.unref) collabChatSweep.unref();
@@ -2104,6 +2268,23 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     ownerMsg.post({ kind: 'question', text: asks, channelText: asks, project: rec.project || '', meta: { tag: 'collabRequest' } });
   });
 
+  /**
+   * GET /api/claude-autocompact's answer: the plan's models (as the model menu lists them, Fable
+   * first), each with Claude Code's saved window and where it comes from ('model', 'all', 'none'),
+   * the server's own CLAUDE_CODE_AUTO_COMPACT_WINDOW (env; it then wins over every row) and the
+   * sizes clients offer. A settings file that is not valid JSON: { ok: false, invalid: true, error }.
+   */
+  function claudeAutocompactAnswer() {
+    const r = readAutocompact();
+    if (r && r.error) return { ok: false, invalid: true, error: r.error };
+    const l = claudeUi && claudeUi.modelsList ? claudeUi.modelsList() : modelStore(config.dataDir).list();
+    const models = (l.models || []).map((m) => {
+      const full = m.full || m.id;
+      return { id: m.id, full, name: modelNameOf(full, l.models) || modelNameOf(m.id, l.models) || m.name, window: m.window || 0, value: savedFor(full), from: sourceFor(full) };
+    });
+    return { ok: true, models, env: envWindow(), sizes: [...AUTOCOMPACT_SIZES] };
+  }
+
   /** Like broadcastSSE, to the owner's pages only (never a collaborator's). */
   function broadcastOwnerSSE(event, data) {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -2113,12 +2294,58 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
   }
 
+  /**
+   * The events a collaborator's pages are sent, each with whether this one is about a project of theirs. An allowlist,
+   * like their routes: an event that is not here is the owner's alone. Their services, chats and access come with
+   * `state`, which is narrowed for each of them (filterStateFor).
+   */
+  const COLLABORATOR_EVENTS = {
+    kanban: (principal, data) => principal.projects.includes(data.project),
+    mindmap: (principal, data, moved) => principal.projects.some(moved),
+    media: (principal, data, moved) => principal.projects.some(moved),
+  };
+  // `mindmap` and `media` name no project (every page reads its own list again), so what a collaborator may see of
+  // them is compared with the last look: they hear of a change to theirs, and not that somebody is at work elsewhere.
+  const planSeen = new Map();   // 'mindmap mine' -> digest
+  function planMoved(kind, project) {
+    const now = createHash('sha256').update(JSON.stringify(kind === 'media' ? media.listMedia({ project }) : mindmap.getMindmap(project))).digest('hex');
+    const was = planSeen.get(kind + ' ' + project);
+    planSeen.set(kind + ' ' + project, now);
+    return was !== now;
+  }
+  /**
+   * Who this page is showing Crundi to, as their access stands now: a stream is authorised once and stays open for
+   * hours. Null when a collaborator's access has ended (their stream ends with it).
+   */
+  function pagePrincipal(client) {
+    if (!isConfined(client.principal)) return client.principal;
+    const now = collaboratorPrincipal(client.principal.collabKey, client.principal.username);
+    if (now) client.principal = now;
+    else { sseClients.delete(client); try { client.res.end(); } catch { /* gone */ } }
+    return now;
+  }
+
   function broadcastSSE(event, data) {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const client of sseClients) {
+    const looked = new Map();
+    const moved = (project) => { if (!looked.has(project)) looked.set(project, planMoved(event, project)); return looked.get(project); };
+    for (const client of [...sseClients]) {
+      if (isConfined(client.principal)) {
+        const may = Object.hasOwn(COLLABORATOR_EVENTS, event) && COLLABORATOR_EVENTS[event];
+        const who = may && pagePrincipal(client);
+        if (!who || !may(who, data, moved)) continue;
+      }
       try { client.res.write(payload); } catch { sseClients.delete(client); }
     }
   }
+
+  /** What git, run for a collaborator, does not see (the server's home is hidden whole): collab-sandbox.js gitSandboxArgs. */
+  const hideFromCollaborators = () => [config.projectsDir, collaborators.worktreesRoot(), config.dataDir];
+  // Every /api/git/* route; `git` and `git-op` go to the owner's pages only (spec 3.7).
+  const gitRoutes = createGitRoutes({ json, readBody, broadcastOwner: broadcastOwnerSSE, isConfined, dataDir: config.dataDir, hideFromCollaborators });
+  // Collaborators' worktrees are theirs to fill, nested repositories and their configs included: git, for
+  // anyone, never goes into one inside them (F183), so nothing written there runs as this server's user.
+  try { confineGit(collaborators.worktreesRoot()); } catch { /* no collaborators set up */ }
 
   /**
    * Narrow a built state to what one principal may know about.
@@ -2136,9 +2363,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       .filter(p => mine.has(String(p.alias || '').toLowerCase()))
       // Their checkout, not the original: every path the UI shows them should
       // be one they can actually reach.
-      .map(p => ({ ...p, path: principal.roots[String(p.alias || '').toLowerCase()] || p.path }));
+      .map(p => ({ ...stripForCollaborator(p), path: principal.roots[String(p.alias || '').toLowerCase()] || p.path }));
+    // Named one by one, never the whole state: what is added to it later is the owner's until it is given here.
     return {
-      ...state,
+      uptime: state.uptime,
       role: ROLE_COLLABORATOR,
       collab: {
         name: principal.name,
@@ -2154,7 +2382,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // Their projects' services, with "mine" in place of who created each.
       services: (state.services || [])
         .filter(x => mine.has(String(x.alias || '').toLowerCase()))
-        .map(({ createdBy, byCollaborator, ...x }) => ({ ...x, mine: !!createdBy && createdBy === principal.collabKey })),
+        .map(({ createdBy, createdByName, byCollaborator, ...x }) => ({ ...x, mine: !!createdBy && createdBy === principal.collabKey })),
       // Chats belonging to them. Terminal cells are refused at the route level
       // anyway, but a collaborator must not even see that others are running.
       // Only THEIR OWN chats. Filtering by project alone showed them the
@@ -2168,21 +2396,37 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     };
   }
 
+  /**
+   * The open chat with this id, when it is this collaborator's own; null for anyone else's and for one that does not
+   * exist, which must read alike. The project is not enough: the owner's chats and other people's are in it too, and
+   * the owner's run outside every sandbox. Their accesses are read again each time, for a socket outlives a change.
+   */
+  function ownChatOf(principal, sid) {
+    const sess = claudeUi ? claudeUi.list().find(x => x.id === sid) : null;
+    if (!sess || !principal.collabKey || sess.collaborator?.key !== principal.collabKey) return null;
+    const project = String(sess.project || '').toLowerCase();
+    return collaborators.accessesOf(principal.collabKey).some(c => c.project === project) ? sess : null;
+  }
+
+  // On the way down every chat and terminal is closed (they come back parked). An open page must not be told of a
+  // workbench emptying: it would take each panel out of its layout, and lose where it was and the sizes.
+  let goingDown = false;
   function broadcastState() {
-    if (!sseClients.size) return;
-    // Built once for the owner, then narrowed per collaborator. Memoised by id
-    // so ten tabs of the same collaborator cost one filter, not ten.
+    if (goingDown || !sseClients.size) return;
+    // Built once for the owner, then narrowed per collaborator. Memoised by
+    // person so ten tabs of the same collaborator cost one filter, not ten.
     const full = buildState();
     const ownerPayload = `event: state\ndata: ${JSON.stringify(filterStateFor(null, full))}\n\n`;
     const perCollab = new Map();
-    for (const client of sseClients) {
+    for (const client of [...sseClients]) {
       let payload = ownerPayload;
-      const p = client.principal;
+      const p = pagePrincipal(client);
+      if (!p) continue;
       if (isConfined(p)) {
-        if (!perCollab.has(p.collabId)) {
-          perCollab.set(p.collabId, `event: state\ndata: ${JSON.stringify(filterStateFor(p, full))}\n\n`);
+        if (!perCollab.has(p.collabKey)) {
+          perCollab.set(p.collabKey, `event: state\ndata: ${JSON.stringify(filterStateFor(p, full))}\n\n`);
         }
-        payload = perCollab.get(p.collabId);
+        payload = perCollab.get(p.collabKey);
       }
       try { client.res.write(payload); } catch { sseClients.delete(client); }
     }
@@ -2201,7 +2445,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // every state push replaced the page's list with one that had no icons,
     // and the sidebar went back to letters on a desktop, where it redraws
     // from these pushes. The icon's file path stays here.
-    const projects = lookOnceForIcons(listProjects()).map(({ iconFile, ...p }) => ({ ...p, icon: projectIconUrl(p.alias, p.path, iconFile) }));
+    const projects = lookOnceForIcons(listProjects()).map(p => projectForClient(p, config.dataDir));
     const services = getAllServiceStatus().map(s => ({
       key: s.key, name: s.name, alias: s.alias, command: s.command,
       projectPath: s.projectPath, status: s.status, pid: s.pid,
@@ -2215,7 +2459,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // push replaced the list with one that had none, and a collaborator's
       // buttons flickered on and off.
       createdBy: (() => { try { return (getRegistered(s.key) || {}).createdBy || ''; } catch { return ''; } })(),
-    })).map(x => ({ ...x, byCollaborator: !!x.createdBy }));
+    })).map(x => ({ ...x, byCollaborator: !!x.createdBy, createdByName: collaborators.nameOfIdentity(x.createdBy) }));
     const liveTerms = claudeTerminals ? claudeTerminals.list() : [];
     // Chat sessions carry their own kind/agentState (derived from the message
     // stream), so they need no hook-state bookkeeping — only inclusion.
@@ -2232,10 +2476,12 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       ...liveTerms.map(t => ({
         ...t, kind: 'terminal',
         agentState: t.status === 'running' ? (agentStates.get(t.id) || 'idle') : null,
+        // Since when it works (capability 'chat-working-since'), from the hooks' reports.
+        workingSince: t.status === 'running' && agentStates.get(t.id) === 'working' ? (termWorkingSince.get(t.id) || 0) : 0,
       })),
       ...uiSessions,
-      // Parked panes keep their id, so the layout keeps their slot.
-      ...panes.listParked(),
+      // Parked panes keep their id, so the layout keeps their slot (and their icon).
+      ...panes.listParked().map((p) => { const i = chatIconStore(config.dataDir).get(p.id); return i ? { ...p, icon: i } : p; }),
     ];
     // Project aliases that have at least one enabled schedule (for the sidebar
     // "upcoming schedule" clock indicator).
@@ -2272,6 +2518,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   });
   // A Claude terminal pane takes the title Claude Code shows for its session.
   if (claudeTerminals && claudeTerminals.onAutoTitle) claudeTerminals.onAutoTitle(() => { broadcastState(); retitleLiveCards(); });
+  // What a chat waits on changed (a homepool request, a PC, a question answered): its live card says so.
+  if (claudeUi && claudeUi.setSecretWaits) claudeUi.setSecretWaits((id) => [...pendingSecretRequests.values()].filter((r) => r.sessionId === id).map((r) => r.secretName));
+  if (claudeUi && claudeUi.onWaitingChange) claudeUi.onWaitingChange(() => { try { retitleLiveCards(); } catch { /* the next change tells it */ } });
   // A terminal on a PC: no hooks reach from there, so its state comes from its
   // output (claude-terminals.js), and a notice from its PC shows in its bar.
   if (claudeTerminals && claudeTerminals.onRemoteState) claudeTerminals.onRemoteState((id, state) => handleAgentState(id, state, Date.now()));
@@ -2337,6 +2586,12 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (r && r.ok) { broadcastState(); retitleLiveCards(); }
   }
   if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id) => { maybeRetitle(id).catch(() => {}); });
+  // A chat's /autocompact saved a model's window in Claude Code's settings: Settings › Chats and the
+  // parked cards follow (capability 'claude-autocompact-settings').
+  if (claudeUi && claudeUi.onAutocompact) claudeUi.onAutocompact(() => {
+    try { broadcastOwnerSSE('claude-autocompact', claudeAutocompactAnswer()); } catch { /* the next GET has it */ }
+    broadcastState();
+  });
 
   // ─── Widgets (Claude-authored UI; see widget-api.js) ───
   // Owner pages only: a widget event names a project and a widget, and a
@@ -2470,6 +2725,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
    * Claude (via kanban_list) can see a task's brainstorming nodes. The reverse
    * direction (a node's linked task details) is already on each mindmap node.
    */
+  /**
+   * A card whose kanban trigger started a run carries that run (the newest):
+   * { id, short, status, line, tone } (capability 'kanban-card-run', O3).
+   * Cards without one carry no run field.
+   */
+  function withCardRuns(alias, board) {
+    if (!factoryRunner) return board;
+    // Only the runs a card started, the newest per card, have their view worked out.
+    let newest;
+    try { newest = factoryRunner.cardRuns({ project: alias }); } catch { return board; }
+    if (!newest.size) return board;
+    for (const t of board.tasks || []) { const r = newest.get(t.id); if (r) t.run = cardRun(r); }
+    return board;
+  }
+
   function enrichBoardWithMindmap(alias, board) {
     const tag = (t) => { t.mindmapNodes = mindmap.getNodesForTask(alias, t.id); };
     (board.tasks || []).forEach(tag);
@@ -2539,8 +2809,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }));
   }
 
+  let secretAskers = new Set();   // the chats that had a request waiting at the last look
   function broadcastSecretRequests() {
-    broadcastSSE('secret-requests', { requests: publicSecretRequests() });
+    broadcastOwnerSSE('secret-requests', { requests: publicSecretRequests() });
+    // The chat that asked waits on the person until it is answered: its header, its line and the lists say so.
+    const asking = new Set([...pendingSecretRequests.values()].map((r) => r.sessionId).filter(Boolean));
+    for (const id of new Set([...secretAskers, ...asking])) { try { if (claudeUi && claudeUi.secretWaitsChanged) claudeUi.secretWaitsChanged(id); } catch { /* a view */ } }
+    secretAskers = asking;
     // The indicator counts secrets too, so a new secret request has to move it.
     broadcastApprovals();
   }
@@ -2552,6 +2827,24 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
    * are owned elsewhere and already know their own state, and a copy here
    * would eventually disagree with them about what is still pending.
    */
+  /** The owner's answer to one of a collaborator's requests, in the browsers they subscribed. */
+  function pushAnswerToCollaborator(rec, approved) {
+    if (!rec.collabKey || !collaborators.liveByIdentity(rec.collabKey).length) return;
+    webPush.send(`The owner ${approved ? 'approved' : 'declined'}: ${rec.title || 'your request'}`, { tag: 'collab-answer' }, rec.collabKey).catch(() => { /* the page shows it too */ });
+  }
+  /**
+   * A collaborator's sign-ins end with their access. Left alone, one that is not used in between would be good again
+   * once somebody is invited under the same name: a lost phone, or another person who had that name before.
+   */
+  function dropLapsedSignIns() {
+    const ended = new Set();
+    for (const e of [...tokens.values(), ...refreshTokens.values()]) if (e.collabKey && !collaborators.liveByIdentity(e.collabKey).length) ended.add(e.familyId);
+    for (const fid of ended) revokeFamily(fid, 'the collaborator access ended');
+    // What they had open on the server goes too: it would be there for the next invitation under the name.
+    browserMod.closeLapsed((by, alias) => collaborators.accessesOf(by).some(c => c.project === String(alias || '').toLowerCase())).catch(() => { /* next minute */ });
+  }
+  /** A collaborator's push subscriptions go with their access. */
+  const dropLapsedPush = () => webPush.dropLapsed((key) => collaborators.liveByIdentity(key).length > 0);
   /**
    * Tell a collaborator's chat how the owner answered one of their requests —
    * sent AS the collaborator, so their Claude simply carries on with it instead
@@ -2644,7 +2937,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // Cru asking from an unattended turn (capability 'voice-away'): answered with POST /api/voice/ask.
     let cruItems = [];
     try { cruItems = cruAsks.pending().map((a) => ({ id: a.id, source: 'cru', kind: a.tool, title: a.title, detail: a.detail || '', choices: a.choices, createdAt: a.createdAt })); } catch { cruItems = []; }
-    const items = [...secrets, ...chat, ...collab, ...kidItems, ...cruItems].sort((a, b) => a.createdAt - b.createdAt);
+    // A chat's homepool request (capability 'homepool-in-chat'): approved with no changes, or refused, here.
+    let hpItems = [];
+    try {
+      hpItems = homepool.store.requests().filter((r) => r.status === 'pending').map((r) => {
+        const t = r.chatId && claudeUi ? claudeUi.list().find((x) => x.id === r.chatId) : null;
+        return { id: r.id, source: 'homepool', sessionId: r.chatId || '', title: `Homepool: access for ${(t && (t.longTitle || t.title)) || 'a chat'}`, detail: r.reason || '', project: r.project || '', kind: r.kind, createdAt: r.createdAt || 0 };
+      });
+    } catch { hpItems = []; }
+    const items = [...secrets, ...chat, ...collab, ...kidItems, ...cruItems, ...hpItems].sort((a, b) => a.createdAt - b.createdAt);
     return { items, count: items.length };
   }
   const dismissedChatCards = new Set();
@@ -3015,21 +3316,41 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       get state() { return { count: st.count, latestAt: st.latestAt, line: st.line }; },
     };
   })();
-  async function cruDeliver({ note, wake = false, line = '', detail = '', chatId = '', project = '', chatTitle = '', needsOwner = false, tag = 'cru', url = '/', holdIfBusy = false }) {
+  // A report kept in Cru's history in the fixed words: a full note with what goes round it.
+  const REPORT_KEEP = 4000;
+  async function cruDeliver({ note, wake = false, line = '', detail = '', chatId = '', project = '', chatTitle = '', needsOwner = false, tag = 'cru', url = '/', holdIfBusy = false, fill = null }) {
+    // A watched chat's report is put together when Cru's turn for it comes: what the chat did meanwhile is in it.
+    let filled = !fill, kidLater = false;
+    const take = () => {
+      // Kid mode came on while it waited for her: not now, it goes the kid mode way when it is tried again.
+      if (kidOn() && kidLater) return null;
+      const f = fill();
+      if (!f) return null;
+      filled = true;
+      ({ note, line, detail, needsOwner, wake } = f);
+      return { note, wake };
+    };
     let open = [...voiceListeners].filter(ws => ws.readyState === 1);
     let pcs = [...desktopSockets].filter(ws => ws.readyState === 1);
     let spoken = false;
     let r = null;
     // Kid mode: Cru's news for the owner is never said on the kid screen; it waits (a wake-up comes back later).
     if (kidOn()) {
-      if (wake) return { ok: false, busy: true, error: 'kid mode' };
-      try { voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, 2000)}`, speak: line, show: detail || '' }); voiceUnread.add(line); } catch { /* best effort */ }
+      if (!filled && !take()) return { ok: true, quiet: true };
+      // A step of one of her jobs is hers to handle: kept until kid mode is over (wait), however long that is.
+      if (wake) return { ok: false, busy: true, wait: !!fill && !needsOwner, error: 'kid mode' };
+      try { voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, REPORT_KEEP)}`, speak: line, show: detail || '' }); voiceUnread.add(line); } catch { /* best effort */ }
       mobilePush.send(line, { title: 'Cru', url: '/?cru=chat', tag, cruChat: true, chatId: chatId || undefined }).catch(() => {});
       return { ok: true, said: 'push' };
     }
     { // Every report and wake-up asks Cru, a screen open or not.
-      r = await voiceAgent.report(note, wake ? { wake: true } : {}).catch(() => null);
+      kidLater = true;
+      r = await voiceAgent.report(fill ? take : note, wake ? { wake: true } : {}).catch(() => null);
+      if (r && r.dropped) return kidOn() ? { ok: false, busy: true, wait: true, error: 'kid mode' } : { ok: true, quiet: true };
+      // The server is stopping, and her with it: the report stays on disk for the next start.
+      if (fill && goingDown && !(r && r.ok)) return { ok: false, busy: true, error: 'stopping' };
       if (!wake && holdIfBusy && r && r.ok === false && r.error === 'busy') return { ok: false, busy: true, error: 'busy' };
+      if (!filled && !take()) return kidOn() ? { ok: false, busy: true, wait: true, error: 'kid mode' } : { ok: true, quiet: true };
       // It may have waited behind the owner's turn (brain.js queue): said where Cru is open now.
       open = [...voiceListeners].filter(ws => ws.readyState === 1);
       pcs = [...desktopSockets].filter(ws => ws.readyState === 1);
@@ -3064,7 +3385,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (!spoken) {
       try {
         // Cru's answer is already in the history (its turn, onTurnDone); a report it couldn't take is put there now, in the fixed words.
-        if (!wake && !answered) voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, 2000)}`, speak: line, show: detail || '', updates: r && Array.isArray(r.updates) && r.updates.length ? r.updates : null });
+        if (!wake && !answered) voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, REPORT_KEEP)}`, speak: line, show: detail || '', updates: r && Array.isArray(r.updates) && r.updates.length ? r.updates : null });
         voiceUnread.add(line);
       } catch (err) { console.warn('[voice] could not keep the report:', err.message); }
     }
@@ -3090,36 +3411,51 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   }
   // A watched chat, only when it finishes its turn or needs the owner, never
   // at every step, so Cru doesn't chatter.
-  const VOICE_REPORT_TRIES = 6;
-  async function voiceReport(id, w, what, { needsOwner = false, tries = 0, howTo = '' } = {}) {
-    const name = `the "${w.title || 'untitled'}" chat in ${w.project}`;
-    const last = lastSaidBy(id);
+  // When it is told, and how several turns become one report: voice/chat-reports.js.
+  function voiceReportFill(id, take, last) {
+    const h = take();
+    if (!h) return null;
     const term = claudeUi ? claudeUi.list().find((x) => x.id === id) : null;
+    // What it asked, as it stands now: answered meanwhile, or gone with a restart, it waits no more.
+    const cards = ((term && term.pending) || []).filter((p) => h.asks.some((a) => a.ids.includes(String(p.id))));
+    const asks = h.asks.map((a) => ({ what: a.what, open: cards.some((p) => a.ids.includes(String(p.id))) }));
+    const howTo = cards.length ? cruPromptHowTo(id, cards) : '';
+    const words = reportWords({ ...h, asks, gone: !term && !panes.has(id), busy: !!term && term.agentState === 'working' });
     // One of Cru's jobs: what to do with it (jobs.js).
     const job = cruJobs.forChat(id);
     const jobLine = job ? ` This chat is your job ${job.id} on the card "${job.title}" (${job.project}): check what it did (read_chat if you need more than its last message). More to do: send_to_chat the next step. Finished and checked: finish_job done. Blocked on the owner: finish_job stuck and tell him what is needed. Say nothing to him for an ordinary step. All of this is your own work: it needs no yes from him.${cruJobs.queue().length ? ` Your queue from the owner has ${cruJobs.queue().length} card${cruJobs.queue().length === 1 ? '' : 's'} next (list_jobs): when this job is done, start the next with start_job, without asking him.` : ''}` : '';
-    // A job's ordinary turn is Cru's to handle (a wake-up: it may stay quiet);
-    // one waiting on the owner is still told to him.
-    // A prompt in a chat Cru runs is Cru's to answer (howTo says so): handled as a wake-up too.
-    const asWake = !!job && (!needsOwner || !!howTo);
-    const r = await cruDeliver({
-      note: `${name} ${what}.${last ? ` Its last message: "${last}"` : ''}${jobLine}${howTo}`,
+    return {
+      note: `${words.note}${jobLine}${howTo}`, line: words.line, detail: words.detail, needsOwner: cards.length > 0,
+      // A job's ordinary turn is Cru's to handle (a wake-up: it may stay quiet);
+      // one waiting on the owner is still told to him.
+      // A prompt in a chat Cru runs is Cru's to answer (howTo says so): handled as a wake-up too.
       // The last try of a job's step is a plain report: told to the owner, never dropped.
-      ...(asWake && tries < VOICE_REPORT_TRIES ? { wake: true } : {}),
-      line: `${(w.title || 'The chat')} in ${w.project} ${what}.`, detail: last,
-      chatId: id, project: w.project || '', chatTitle: (term && (term.longTitle || term.title)) || w.title || '',
-      needsOwner, tag: `voice-watch-${id}`, url: `/chat/${id}`,
-      // Still busy after the queue's wait (10 min): tried again below; the last try gives the fixed line.
-      holdIfBusy: tries < VOICE_REPORT_TRIES,
-    });
-    // Cru was busy: no report is lost, it is tried again shortly (a job's step and a followed chat's turn alike).
-    if (r && r.busy && tries < VOICE_REPORT_TRIES) setTimeout(() => { voiceReport(id, w, what, { needsOwner, howTo, tries: tries + 1 }).catch(() => {}); }, 20000).unref?.();
-    return r;
+      wake: !!job && !last && (!cards.length || !!howTo),
+    };
   }
-  if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id) => {
-    const w = voiceWatches.turnEnded(id);
-    if (!w) return;
-    voiceReport(id, w, 'has finished its turn').catch(() => {});
+  const chatReports = createChatReports({
+    store: voiceWatches,
+    atOnce: (id) => !!cruJobs.forChat(id),
+    working: (id) => { const c = claudeUi && claudeUi.list().find((x) => x.id === id); return !!c && c.agentState === 'working'; },
+    deliver: (id, take, { last }) => cruDeliver({
+      fill: () => voiceReportFill(id, take, last),
+      chatId: id, tag: `voice-watch-${id}`, url: `/chat/${id}`,
+      // Still busy after the queue's wait (10 min): tried again; the last try gives the fixed line.
+      holdIfBusy: !last,
+    }),
+  });
+  // What was held when the server stopped.
+  chatReports.resume();
+  const unwatchChat = (id) => { const had = voiceWatches.unwatch(id); chatReports.drop(id); return had; };
+  if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id, messages) => { chatReports.turnEnded(id, turnWords(messages)); });
+  // Its Claude Code ended in the middle of a turn: that turn has no end of its own, and is told as broken off.
+  if (claudeUi && claudeUi.onChatEnded) claudeUi.onChatEnded((id, why) => {
+    if (why !== 'exit' || goingDown || !voiceWatches.has(id)) return;
+    const m = claudeUi.meta(id);
+    if (!m || m.running || (m.state !== 'working' && m.state !== 'needs-input')) return;
+    const h = claudeUi.history(id);
+    const said = turnWords(h && h.messages, { ended: false });
+    chatReports.turnEnded(id, `${said ? said.slice(0, 1200) + ' ' : ''}(broken off: its Claude Code ended before the turn was finished)`);
   });
   // Waiting on the owner (a permission or a question): said once per card.
   // Admin mode: a permission prompt in any of the owner's chats (not a
@@ -3154,7 +3490,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (!fresh.length) return;
     for (const p of fresh) w.told.add(p.id);
     const what = fresh.map(p => cruPendingLine(p) || 'something').join('; and ');
-    voiceReport(id, w, `is waiting on the owner: ${what}`, { needsOwner: true, howTo: cruPromptHowTo(id, fresh) }).catch(() => {});
+    const h = claudeUi.history(id);
+    // What it said before asking; the turn before's words only when that turn is not in the report itself.
+    const text = turnWords(h && h.messages, { ended: false }) || (voiceWatches.held(id) ? '' : lastSaidBy(id));
+    chatReports.asked(id, what, { ids: fresh.map(p => p.id), text });
   });
   // Cru's own tickers and triggers (voice/wakeups.js): built-in, read-only
   // reasons to wake Cru, each off until switched on. A wake-up asks Cru, who
@@ -3384,7 +3723,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // A chat Cru set going (auto) is reported on for its turn; one the owner
     // asked to follow keeps being reported on. Auto never turns a follow off.
     watch: (id, title, project, { follow = false } = {}) => voiceWatches.watch(id, title, project, { follow }),
-    unwatch: (id) => voiceWatches.unwatch(id),
+    unwatch: unwatchChat,
     listProjects: allProjects,
     projectsDir: () => getProjectMode().projectsDir || '',
     registerProject: (alias, path, name) => { const r = registerProject(alias, path, name, { create: true }); broadcastState(); return r; },
@@ -3402,7 +3741,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       createChat: (alias, opts) => claudeUi.create(alias, opts),
       sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner', synthetic: true }),
       watch: (id, title, project, { follow = false } = {}) => voiceWatches.watch(id, title, project, { follow }),
-      unwatch: (id) => voiceWatches.unwatch(id),
+      unwatch: unwatchChat,
       chats: () => (claudeUi ? claudeUi.list() : []),
       log: (line) => cruLog.add(line),
     }),
@@ -3576,7 +3915,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     for (const ws of desktopSockets) { try { if (ws.readyState === 1) ws.send(m); } catch { /* gone */ } }
   }
   function pcLockStart(mode = 'full', by = 'settings') {
-    if (!voiceSettings.kidPinHash()) return { ok: false, error: 'Set your PIN first (Settings, Voice assistant, Your PIN): it is the only way to unlock.' };
+    if (!voiceSettings.kidPinHash()) return { ok: false, error: 'Set your PIN first (Settings, PIN and PC lock): it is the only way to unlock.' };
     if (kidOn()) return { ok: false, error: 'Kid mode is on: the PC is already locked.' };
     pcLock = { on: true, mode: mode === 'visible' ? 'visible' : 'full', since: Date.now(), by: String(by || '').slice(0, 20) };
     console.log(`[lock] the PC is locked (${pcLock.mode}, ${pcLock.by || 'owner'})`);
@@ -3603,7 +3942,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   /** Is it the owner asking (typed, or his recognised voice when one is enrolled)? Set per turn in beforeTurn. */
   let voiceTurnOwner = false;
   const kidStartTool = makeStartKidTool({
-    canStart: () => (!voiceSettings.kidPinHash() ? 'No kid-mode PIN is set yet. The owner sets one in Settings, Voice assistant, Kid mode; say so.'
+    canStart: () => (!voiceSettings.kidPinHash() ? 'No PIN is set yet. The owner sets it in Settings, PIN and PC lock; say so.'
       : kidOn() ? 'Kid mode is already on.'
         : voiceCtx.locked() ? 'The phone is locked: kid mode waits for an unlock.'
           : !voiceTurnOwner ? 'Only the owner can switch kid mode on: typed, or said in his recognised voice.' : ''),
@@ -3717,6 +4056,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // no voice to check; every command it runs is in the day's log (admin.js).
     beforeReport: () => { voiceCtx.unrecognised = () => false; voiceCtx.unattended = () => true; cruTurnBegins(); voiceTurnOwner = false; voiceOwnerVerdict = { owner: true, reason: 'nobody spoke: Cru on its own' }; },
     onTurnDone: (t) => voiceMemory.remember(t),
+    // Each step of a turn, live (capability 'cru-workings'): the open Cru screens show the one under way.
+    onStep: (e) => { try { broadcastOwnerSSE('voice-step', e); } catch { /* no page */ } },
     onCompacted: (summary, at) => voiceMemory.rememberSummary(summary, at),
     persona: () => (voiceMemory.notebook.list().find(f => f.path === '/memories/persona.md') || {}).text || '',
     // Who the owner is and Cru's routines go with the persona (reflect.js).
@@ -3999,7 +4340,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Crundi-Client, X-Crundi-Web',
       });
       res.end();
@@ -4065,25 +4406,67 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return;
     }
 
+    // The design system's dev pages (src/style-page.js). Only on a dev Crundi:
+    // anywhere else the condition is false and the request falls through to
+    // the usual 404, as if these lines were not here. No sign-in: the pages
+    // are the same for everyone, hold nothing private and call no API.
+    if (stylePageEnabled() && path === '/dev/style' && req.method === 'GET') {
+      html(res, devStyleHtml());
+      return;
+    }
+    if (stylePageEnabled() && path === '/dev/style/layout' && req.method === 'GET') {
+      html(res, devLayoutHtml());
+      return;
+    }
+
+    // The design system's fonts (app/vendor/fonts): Geist and Geist Mono,
+    // served by Crundi, never a CDN. Public like the other vendor files (the
+    // sign-in screen will use them). Only .woff2 files: the licence and the
+    // readme beside them are not served.
+    const fontMatch = path.match(/^\/vendor\/fonts\/([^/]+)$/);
+    if (fontMatch && req.method === 'GET') {
+      const file = DS_FONT_NAME.test(fontMatch[1]) ? join(DS_FONT_DIR, fontMatch[1]) : '';
+      const st = file ? plainFile(file) : null;
+      if (!st) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
+      res.writeHead(200, {
+        'Content-Type': 'font/woff2',
+        'Content-Length': st.size,
+        // The page's addresses carry ?v=<size and time>, so a changed file has a new one.
+        'Cache-Control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400',
+      });
+      sendFile(file, res);
+      return;
+    }
+
+    // The icon set as a script (iconsJs above). Public like the other vendor files.
+    if (path === '/vendor/crundi-icons.js' && req.method === 'GET') {
+      const js = iconsJs();
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Content-Length': Buffer.byteLength(js.body),
+        'Cache-Control': 'public, max-age=86400',
+      });
+      res.end(js.body);
+      return;
+    }
+
     // Serve vendor files (xterm.js, addon-fit.js, xterm.css)
     const vendorMatch = path.match(/^\/vendor\/([a-z0-9._-]+)$/i);
     if (vendorMatch && req.method === 'GET') {
       const filename = vendorMatch[1];
       const filePath = join(VENDOR_DIR, filename);
-      if (!existsSync(filePath)) { res.writeHead(404); res.end('Not found'); return; }
+      // Only a plain file. A folder here (fonts, whatsnew) exists and has a size, but reading it
+      // fails, and an unheard read error stops the whole server (src/vendor-file.js).
+      const st = plainFile(filePath);
+      if (!st) { res.writeHead(404); res.end('Not found'); return; }
       const ext = filename.substring(filename.lastIndexOf('.'));
       const mime = VENDOR_MIME[ext] || 'application/octet-stream';
-      try {
-        const st = statSync(filePath);
-        res.writeHead(200, {
-          'Content-Type': mime,
-          'Content-Length': st.size,
-          'Cache-Control': 'public, max-age=86400',
-        });
-        createReadStream(filePath).pipe(res);
-      } catch {
-        res.writeHead(500); res.end('Error reading file');
-      }
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Content-Length': st.size,
+        'Cache-Control': 'public, max-age=86400',
+      });
+      sendFile(filePath, res);
       return;
     }
 
@@ -4152,7 +4535,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         res.writeHead(200, {
           'Content-Type': (inline && CT[ext]) ? CT[ext] : 'application/octet-stream',
           'Content-Length': st.size,
-          'Content-Disposition': (inline ? 'inline' : 'attachment') + `; filename="${entry.filename.replace(/"/g, '\\"')}"`,
+          'Content-Disposition': contentDisposition(inline ? 'inline' : 'attachment', entry.filename),
           'Access-Control-Allow-Origin': '*',
         });
         createReadStream(entry.filePath).pipe(res);
@@ -4428,7 +4811,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         return json(res, { ok: false, error: 'That name and passcode do not match, or the access has ended' }, 401);
       }
       collaborators.markSeen(key);
-      const invites = collaborators.liveByIdentity(key);
+      const invites = collaborators.accessesOf(key);
       console.log(`[crundi] Collaborator "${invites[0].name}" signed in for ${invites.map(i => `"${i.project}"`).join(', ')}`);
       // No forward cookie: that credential exists to reach proxied apps on
       // other hostnames, which is not part of what is being shared.
@@ -4524,13 +4907,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
 
     // First-run setup. Reachable unauthenticated ONLY while nothing is
-    // configured; once a method exists this falls through to the auth gate and
-    // becomes an ordinary authenticated settings change.
+    // configured; once a method exists it is the owner's alone. It runs before
+    // the route policy, so it asks for the owner itself: this answers with an
+    // OWNER session, and "somebody signed in" once let a collaborator take it.
     if (path === '/api/auth/setup' && req.method === 'POST') {
-      const open = authConfig.isOpen();
-      if (!open && !validateToken(req)) return json(res, { error: 'Unauthorized' }, 401);
       let body;
       try { body = JSON.parse(await readBody(req)); } catch { body = null; }
+      // Asked once the body is in: a request begun while nothing was set up
+      // must not still count as the first run when it ends after somebody did.
+      if (!authConfig.isOpen()) {
+        const who = validateToken(req);
+        if (!who) return json(res, { error: 'Unauthorized' }, 401);
+        if (who.role !== ROLE_OWNER) return json(res, { ok: false, error: 'Only the owner can change how people sign in here.', collaborator: true }, 403);
+      }
       if (!body) return json(res, { ok: false, error: 'Bad request body' }, 400);
 
       if (body.method === 'password') {
@@ -4613,14 +5002,17 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // which row is this device — revoking the wrong one is otherwise easy.
     if (path === '/api/auth/sessions' && req.method === 'GET') {
       if (!validateToken(req)) return json(res, { error: 'Unauthorized' }, 401);
-      const mine = tokens.get(extractToken(req))?.familyId || '';
-      return json(res, { ok: true, sessions: listSessions(mine) });
+      const me = tokens.get(extractToken(req));
+      const mine = me?.familyId || '';
+      return json(res, { ok: true, sessions: listSessions(mine, me?.collabKey || '') });
     }
 
     // Revoke one session, or every session except this one.
     if (path === '/api/auth/sessions/revoke' && req.method === 'POST') {
       if (!validateToken(req)) return json(res, { error: 'Unauthorized' }, 401);
-      const mine = tokens.get(extractToken(req))?.familyId || '';
+      const me = tokens.get(extractToken(req));
+      const mine = me?.familyId || '';
+      const key = me?.collabKey || '';
       // If we cannot tell WHICH session is asking, "everything except mine"
       // has no meaning and the loop below would revoke every session including
       // the caller's — signing you out of the thing you are holding.
@@ -4630,14 +5022,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (body.others === true) {
         // Deliberately spares this device: "sign out everywhere else" that also
         // signs YOU out is a good way to lock yourself out of a remote server.
-        for (const sess of listSessions(mine)) {
+        for (const sess of listSessions(mine, key)) {
           if (sess.id !== mine) { revokeFamily(sess.id, 'signed out everywhere else, from another session'); revoked++; }
         }
       } else {
         const id = String(body.id || '');
         if (!id) return json(res, { ok: false, error: 'No session given' }, 400);
         if (id === mine) return json(res, { ok: false, error: 'That is this device — use Sign out instead.' }, 400);
-        if (!listSessions(mine).some((x) => x.id === id)) return json(res, { ok: false, error: 'No such session' }, 404);
+        if (!listSessions(mine, key).some((x) => x.id === id)) return json(res, { ok: false, error: 'No such session' }, 404);
         revokeFamily(id, 'revoked from another session');
         revoked = 1;
       }
@@ -4830,7 +5222,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       for (let i = 0; i < 24; i++) res.write(padding);
       // Captured at connect: a long-lived socket is authorised once, and the
       // filtering below has to know whose socket this is for its whole life.
-      const client = { res, principal: validateToken(req) };
+      const client = { res, principal: validateToken(req), family: tokens.get(extractToken(req))?.familyId || '' };
+      // What their map and media look like as they start listening, so the first change is told from none.
+      if (isConfined(client.principal)) for (const p of client.principal.projects) { planMoved('mindmap', p); planMoved('media', p); }
       sseClients.add(client);
       req.on('close', () => sseClients.delete(client));
       broadcastState();
@@ -4946,7 +5340,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream', 'Content-Length': f.size,
         // RFC 5987, so a name with spaces, quotes or non-Latin letters survives.
-        'Content-Disposition': `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+        'Content-Disposition': contentDisposition('attachment', f.name),
         'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
       });
       return createReadStream(f.file).on('error', () => res.destroy()).pipe(res);
@@ -4991,6 +5385,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
      * string cannot be parsed reliably — but the owner approving it should see
      * the warning rather than spot "80" themselves.
      */
+    /** A service's port as asked for: a whole number a port can have, or 0 for none. */
+    const servicePort = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 65536 ? n : 0; };
     const reservedPortNote = (cmd) => (/(^|[^0-9])(80|443|8888|22|53)([^0-9]|$)/.test(String(cmd || ''))
       ? 'Note: this command mentions a port this machine reserves (80, 443, 8888, 22 or 53).\n\n' : '');
 
@@ -5078,8 +5474,17 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
 
     if (path === '/api/status' && req.method === 'GET') {
-      const services = getAllServiceStatus();
-      const projects = listProjects();
+      const theirs = (alias) => !isConfined(principal) || principal.projects.includes(String(alias || '').toLowerCase());
+      const services = getAllServiceStatus().filter(s => theirs(s.alias));
+      const projects = listProjects().filter(p => theirs(p.alias));
+      // A collaborator's: their own projects counted, and nothing of the owner's bot.
+      if (isConfined(principal)) {
+        return json(res, {
+          uptime: formatUptime(Date.now() - startedAt),
+          totalServices: services.length, runningServices: services.filter(s => s.status === 'running').length,
+          projectCount: projects.length, botConnected: false, botUsername: '', botConfigured: false,
+        });
+      }
       return json(res, {
         uptime: formatUptime(Date.now() - startedAt),
         totalServices: services.length,
@@ -5111,31 +5516,24 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const mine = listProjects()
           .filter(p => principal.projects.includes(String(p.alias || '').toLowerCase()))
           .map(p => ({ ...p, path: principal.roots[String(p.alias || '').toLowerCase()] || p.path }));
-        return json(res, { projects: lookOnceForIcons(mine).map(({ iconFile, ...p }) => ({ ...p, icon: projectIconUrl(p.alias, p.path, iconFile) })) });
+        return json(res, { projects: lookOnceForIcons(mine).map(p => projectForClient(p, config.dataDir, { confined: true })) });
       }
-      return json(res, { projects: lookOnceForIcons(listProjects()).map(({ iconFile, ...p }) => ({ ...p, icon: projectIconUrl(p.alias, p.path, iconFile) })) });
+      return json(res, { projects: lookOnceForIcons(listProjects()).map(p => projectForClient(p, config.dataDir)) });
     }
 
-    // The project's own icon, found in its folder (see project-icon.js). The
-    // address carries the file's time and size, so what is fetched under one
-    // address never changes and can be kept for good.
+    // The project's icon: your own (uploaded, kept in the data folder), else
+    // the one found in its folder (see project-icon.js), else 404 and the
+    // letters. The address carries the picture's version, so what is fetched
+    // under one address never changes and can be kept for good.
     if (path === '/api/project-icon' && req.method === 'GET') {
-      const p = getProject(url.searchParams.get('project') || '');
-      const icon = p && p.path ? storedIcon(getProjectUnscoped(p.alias)?.path || p.path, getProjectIconFile(p.alias)) : null;
-      if (!icon) { res.writeHead(404); res.end('Not found'); return; }
-      try {
-        const { body, type } = readProjectIcon(icon);
-        res.writeHead(200, {
-          'Content-Type': type,
-          'Content-Length': body.length,
-          'Cache-Control': 'private, max-age=31536000, immutable',
-          'X-Content-Type-Options': 'nosniff',
-          // A drawing is a document, and one opened by itself could run
-          // script as this site. It is only ever shown as a picture.
-          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        });
-        res.end(body);
-      } catch { res.writeHead(404); res.end('Not found'); }
+      serveProjectIcon(req, res, url, { getProject, rootOf: (a) => getProjectUnscoped(a)?.path || '', dataDir: config.dataDir });
+      return;
+    }
+    // Your own icon for a project: PUT the picture's bytes to set or replace
+    // it, DELETE to remove it. Owner only (not in COLLABORATOR_ROUTES, and
+    // refused in the handler too). Capability 'project-icon-own'.
+    if (path === '/api/project-icon/own') {
+      await handleOwnIcon(req, res, url, { principal, dataDir: config.dataDir, getProject, broadcast: broadcastState });
       return;
     }
 
@@ -5186,6 +5584,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const removal = removeProject(alias);
       if (!removal.ok) return json(res, removal, 400);
 
+      // Its own icon goes with it: the file in Crundi's data folder and its
+      // record. Nothing in the project's folder is touched.
+      try { removeOwnIconOf(alias, config.dataDir); } catch { /* best effort */ }
+
       // Close any running Claude terminals / chat sessions for this project.
       if (claudeUi) {
         try { claudeUi.closeProject(alias); } catch { /* ignore */ }
@@ -5213,7 +5615,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const project = url.searchParams.get('project');
       if (!project) return json(res, { ok: false, error: 'project is required' }, 400);
       const includeDeleted = url.searchParams.get('includeDeleted') === '1';
-      return json(res, { ok: true, board: enrichBoardWithMindmap(project, kanban.getBoard(project, { includeDeleted })) });
+      const board = enrichBoardWithMindmap(project, kanban.getBoard(project, { includeDeleted }));
+      // The factory run a card started is the owner's, like every run.
+      return json(res, { ok: true, board: isConfined(principal) ? board : withCardRuns(project, board) });
     }
 
     if (path === '/api/kanban' && req.method === 'POST') {
@@ -5222,12 +5626,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!project) return json(res, { ok: false, error: 'project is required' }, 400);
       if (aliasDenied(project)) return json(res, { ok: false, error: 'Unknown project' }, 403);
       let result;
+      const by = isConfined(principal);
       switch (action) {
-        case 'addTask': result = kanban.addTask(project, { title: body.title, description: body.description, status: body.status, todos: body.todos }); break;
-        case 'updateTask': result = kanban.updateTask(project, body.taskId, { title: body.title, description: body.description, status: body.status }); break;
-        case 'moveTask': result = kanban.moveTask(project, body.taskId, body.status, body.index); break;
+        case 'addTask': result = onBoard(by, () => kanban.addTask(project, { title: body.title, description: body.description, status: body.status, todos: body.todos })); break;
+        case 'updateTask': result = onBoard(by, () => kanban.updateTask(project, body.taskId, { title: body.title, description: body.description, status: body.status })); break;
+        case 'moveTask': result = onBoard(by, () => kanban.moveTask(project, body.taskId, body.status, body.index)); break;
         case 'deleteTask': result = kanban.deleteTask(project, body.taskId); break;
-        case 'restoreTask': result = kanban.restoreTask(project, body.taskId); break;
+        case 'restoreTask': result = onBoard(by, () => kanban.restoreTask(project, body.taskId)); break;
         case 'addTodo': result = kanban.addTodo(project, body.taskId, body.text); break;
         case 'updateTodo': result = kanban.updateTodo(project, body.taskId, body.todoId, { text: body.text, done: body.done }); break;
         case 'deleteTodo': result = kanban.deleteTodo(project, body.taskId, body.todoId); break;
@@ -5256,16 +5661,41 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // And the worker PCs, so a "Runs on" naming none of them is flagged.
       let knownWorkers = null;
       try { knownWorkers = workers.list().workers.map(w => ({ id: w.id, name: w.name })); } catch { knownWorkers = null; }
-      return json(res, { ok: true, factory: r.factory, validation: validateFactory(r.factory, { skills: known, knownWorkers }) });
+      // Phase 7a (capability 'factory-run-view', 1.5.1): the Auto-compact sizes
+      // the editor offers and each named model's window, so a client caps the
+      // list per person without a table of its own; and the definition's tree
+      // (1.5.3, factory-view.js), for the phone's read view and the Team tree.
+      const modelWindows = {};
+      try {
+        const ml = claudeUi && claudeUi.modelsList ? claudeUi.modelsList() : modelStore(config.dataDir).list();
+        for (const m of (ml.models || [])) { const w = m.window || windowOf(m.full) || windowOf(m.id); if (w) modelWindows[m.id] = w; }
+      } catch { /* no model list: the roster's own below */ }
+      for (const p of (r.factory.roster || [])) { if (p.model && !(p.model in modelWindows)) { const w = windowOf(p.model); if (w) modelWindows[p.model] = w; } }
+      let tree;
+      try { tree = definitionTree(normalizeFactory(r.factory)); } catch { tree = undefined; }
+      return json(res, { ok: true, factory: r.factory, validation: validateFactory(r.factory, { skills: known, knownWorkers, models: { windowOf, nameOf: (m) => modelNameOf(m) } }), autocompactSizes: [...AUTOCOMPACT_SIZES], modelWindows, ...(tree ? { tree } : {}) });
     }
     if (path === '/api/factories/export' && req.method === 'GET') {
       return json(res, factoryStore.exportFactory(url.searchParams.get('id')));
+    }
+    // One pure step of the engine for the Dry run (capability 'factory-dry-run',
+    // docs/build/redesign-7a.md 2.3.4): { definition, state?, log?, action } → { state, log, needs }.
+    // No run, no disk, no chat (src/factory-dryrun.js).
+    if (path === '/api/factories/dry-run' && req.method === 'POST') {
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { return json(res, { ok: false, error: 'The request is not JSON' }, 400); }
+      const r = dryRunStep({ definition: body.definition, state: body.state || null, log: body.log || [], action: body.action || {} });
+      return json(res, r, r.ok ? 200 : 400);
     }
     if (path === '/api/factories' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
       let result;
       switch (body.action) {
         case 'create': result = factoryStore.createFactory({ name: body.name, definition: body.definition }); break;
+        // A roster entry's autocompact (capability 'factory-autocompact'): a size
+        // from 100000 to 1000000 sets it, "auto" clears it, anything else is
+        // refused with the reason; an entry with no autocompact key keeps the
+        // stored size (an older client does not know the field).
         case 'save': result = factoryStore.saveFactory(body.id, body.definition, { baseVersion: body.baseVersion }); break;
         case 'duplicate': result = factoryStore.duplicateFactory(body.id, { name: body.name }); break;
         case 'delete': result = factoryStore.deleteFactory(body.id); break;
@@ -5374,6 +5804,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         case 'runLimits': result = await factoryRunner.setRunLimits(body.id, { edges: body.edges || null, maxMinutes: body.maxMinutes, maxHandoffs: body.maxHandoffs }); break;
         // A PC holding steps stayed away: run them here instead (the run's Details).
         case 'moveToServer': result = await factoryRunner.moveToServer(body.id, { worker: String(body.worker || '') }); break;
+        // Capability 'factory-person-permission' (O11): the person decides a request that went up
+        // to the Director: { id, runId, allow, scope: 'once' | 'run', note? }. Refused with the
+        // reason when it is no longer waiting or was not sent to the top.
+        // The person decides a request that reached the top (O11): { runId, id, allow: true | false, scope, note? }.
+        case 'permission': result = await factoryRunner.personDecides(String(body.runId || ''), String(body.id || ''), body.allow === true, body.scope === 'run' ? 'run' : 'once', String(body.note || '')); break;
         case 'endWait': result = await factoryRunner.endWait(body.id, body.tokenId, { outcome: body.outcome, note: body.note || '' }); break;
         case 'managerMode': result = await factoryRunner.setManagerMode(body.id, body.mode); break;
         case 'teamMode': result = await factoryRunner.setTeamMode(body.id, body.mode); break;
@@ -5551,16 +5986,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/mindmap' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
       const { action } = body;
-      if (aliasDenied(body.project)) return json(res, { ok: false, error: 'Unknown project' }, 403);
       // A node is reachable by id alone, so membership has to be checked
-      // against the node, not just against whatever project the body names.
-      if (isConfined(principal) && body.id) {
-        const owner = mindmap.projectOfNode(body.id);
-        if (aliasDenied(owner || '')) return json(res, { ok: false, error: 'Unknown node' }, 403);
+      // against every node named (the one changed and the one it goes under),
+      // not just against whatever project the body names.
+      let home = '';   // a collaborator's: the project this is in
+      if (isConfined(principal)) {
+        for (const id of [body.id, body.parentId]) if (id && aliasDenied(mindmap.projectOfNode(id))) return json(res, { ok: false, error: 'Unknown node' }, 403);
+        // The clients name no project (the map is one map to the owner): it is the node's, or the only one they have.
+        home = String(body.project || mindmap.projectOfNode(body.id || body.parentId) || (principal.projects.length === 1 ? principal.projects[0] : '')).toLowerCase();
+        if (aliasDenied(home)) return json(res, { ok: false, error: 'Unknown project' }, 403);
       }
       let result;
       switch (action) {
-        case 'addNode': result = mindmap.addNode({ text: body.text, parentId: body.parentId, note: body.note, notes: body.notes, project: body.project, taskId: body.taskId, todoId: body.todoId }); break;
+        case 'addNode': result = mindmap.addNode({ text: body.text, parentId: body.parentId, note: body.note, notes: body.notes, project: body.project, taskId: body.taskId, todoId: body.todoId, scope: home }); break;
         case 'updateNode': result = mindmap.updateNode(body.id, { text: body.text, note: body.note, notes: body.notes }); break;
         case 'addNote': result = mindmap.addNote(body.id, body.text); break;
         case 'removeNote': result = mindmap.removeNote(body.id, body.index); break;
@@ -5571,6 +6009,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         case 'deleteNode': result = mindmap.deleteNode(body.id); break;
         default: return json(res, { ok: false, error: `Unknown mindmap action: ${action}` }, 400);
       }
+      if (home && result.ok) mindmap.keepInProject(body.id, home);
       if (result.ok) broadcastMindmap();
       return json(res, result);
     }
@@ -5708,7 +6147,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/lock/check' && req.method === 'POST') {
       let body;
       try { body = JSON.parse(await readBody(req)); } catch { return json(res, { ok: false, error: 'Bad request body' }, 400); }
-      if (!voiceSettings.kidPinHash()) return json(res, { ok: false, noPin: true, error: 'Set your PIN first (Settings, Voice assistant, Your PIN).' }, 400);
+      if (!voiceSettings.kidPinHash()) return json(res, { ok: false, noPin: true, error: 'Set your PIN first (Settings, PIN and PC lock).' }, 400);
       const r = kidPins.attempt(String(body.pin ?? ''), voiceSettings.kidPinHash());
       if (!r.ok) return json(res, { ok: false, ...r, error: r.locked ? `Too many tries. Try again in ${Math.ceil(r.retryInMs / 1000)} seconds.` : 'That is not the PIN' }, r.locked ? 429 : 403);
       return json(res, { ok: true });
@@ -5911,7 +6350,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const m = cruFiles.get(id);
       if (!m) return json(res, { ok: false, error: 'Not found' }, 404);
       const f = url.searchParams.get('preview') === '1' && m.previewFile ? m.previewFile : m.file;
-      res.writeHead(200, { 'Content-Type': url.searchParams.get('preview') === '1' && m.previewFile ? 'image/jpeg' : (m.mime || 'application/octet-stream'), 'Content-Disposition': `inline; filename="${m.name.replace(/"/g, '')}"`, 'Cache-Control': 'private, max-age=86400' });
+      res.writeHead(200, { 'Content-Type': url.searchParams.get('preview') === '1' && m.previewFile ? 'image/jpeg' : (m.mime || 'application/octet-stream'), 'Content-Disposition': contentDisposition('inline', m.name), 'Cache-Control': 'private, max-age=86400' });
       return createReadStream(f).pipe(res);
     }
     // The owner's voice (capability 'voice-speaker', voice/speaker.js): its
@@ -6278,6 +6717,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           // time — but a chat they already had open is a running process that no
           // request touches. Close it too.
           closeLapsedCollaboratorChats();
+          dropLapsedPush();
+          dropLapsedSignIns();
           broadcastState();
           return json(res, r);
         }
@@ -6286,6 +6727,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           // from under a running Claude leaves it working in nothing.
           closeLapsedCollaboratorChats(body.id);
           const r = await collaborators.remove(body.id);
+          dropLapsedPush();
+          dropLapsedSignIns();
           broadcastState();
           return json(res, r);
         }
@@ -6327,6 +6770,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           if (src === 'chat') { dismissedChatCards.add(id); done++; continue; }
           if (src === 'kid') { if (kidAsks.answer(id, 'no')) done++; continue; }
           if (src === 'cru') { if (cruAsks.answer(id, 'no')) done++; continue; }
+          // Dismissing a homepool request refuses it (nothing else could answer it from here).
+          if (src === 'homepool') { try { homepool.store.decideRequest(id, { approve: false, by: 'approvals' }); done++; } catch { /* already decided */ } continue; }
           if (src === 'secret') {
             const entry = pendingSecretRequests.get(id);
             if (entry) { entry.reject('The owner dismissed this secret access request.'); done++; }
@@ -6337,6 +6782,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
         broadcastApprovals();
         return json(res, { ok: true, dismissed: done });
+      }
+      // A chat's homepool request: approved as asked, or refused.
+      if (body.source === 'homepool') {
+        try {
+          const d = homepool.store.decideRequest(String(body.id || ''), { approve: !!body.approve, by: 'approvals' });
+          if (d.key) homepool.engine.keyChanged(d.key.id);
+          return json(res, { ok: true, request: d.request });
+        } catch (err) { return json(res, { ok: false, error: err.message }, 409); }
       }
       // A website request approved beyond "once": remember the host BEFORE
       // answering, so a retry in the same turn already goes straight through.
@@ -6359,12 +6812,16 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
       }
       const r = approvals.resolve(String(body.id || ''), !!body.approve, 'owner', body.note);
+      if (r.ok) pushAnswerToCollaborator(r.request, !!body.approve);
       // A merge is approved here and performed here: approving it and then
       // having to go and do it would be two steps for one decision.
       if (r.ok && body.approve && r.request.kind === 'service' && r.request.payload) {
         const p = r.request.payload;
         const reg = registerService({
           alias: p.alias, name: p.name, command: p.command, cwd: p.cwd, stopCommand: p.stopCommand || '',
+          tunnelPort: servicePort(p.tunnelPort),
+          // The port is known; publishing it stays a request of its own.
+          tunnelEnabled: false,
           // Recorded so the collaborator can later change or delete THIS one.
           createdBy: r.request.collabKey || '',
         });
@@ -6403,7 +6860,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // A collaborator's public forward or tunnel for their own service.
       if (r.ok && body.approve && r.request.kind === 'forward' && r.request.payload) {
         const p = r.request.payload;
-        const f = forwards.add({ name: p.name, port: p.port, mode: p.mode, isPublic: true, project: p.project });
+        // A replacement takes the old one's place now; until this yes, that one stood. Whose name it is, is asked again.
+        const f = p.replace && !mayReplaceForward({ collabKey: r.request.collabKey, projects: [p.project] }, p)
+          ? { ok: false, error: forwards.inUse(p.name) }
+          : forwards.add({ name: p.name, port: p.port, mode: p.mode, isPublic: true, description: p.description, project: p.project, replace: !!p.replace });
+        if (f.ok) forwardHealth.delete(f.forward.host);
         postToCollaboratorChat(r.request, f.ok
           ? `(from Crundi) The owner approved publishing port ${p.port}: it is now public at ${f.forward && f.forward.url}`
           : `(from Crundi) The owner approved publishing port ${p.port}, but it could not be created: ${f.error}`);
@@ -6487,6 +6948,20 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // resume: start it again in place. discard: close a parked pane for good.
     // park: park a live one now. preview: what it shows behind Resume.
     // The owner's alone — a collaborator's chats are never parked.
+    // One parked pane's row, as the state broadcast carries it (capability 'parked-gauge'): the compact
+    // chat page asks it when its chat is not running (docs/build/redesign-4.md, D8).
+    const paneGet = path.match(/^\/api\/panes\/([0-9a-f]{16})$/);
+    if (paneGet && req.method === 'GET') {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Not available' }, 403);
+      const row = panes.has(paneGet[1]) ? panes.listParked().find((p) => p.id === paneGet[1]) : null;
+      if (!row) return json(res, { ok: false, error: 'This pane is not parked' }, 404);
+      const i = chatIconStore(config.dataDir).get(row.id);
+      // The project's display name, as /api/ui-sessions gives it (capability 'chat-project-name'): the compact page
+      // names the project the same way parked and live (F58).
+      let projectName = '';
+      try { const p = getProjectUnscoped(String(row.project || '').toLowerCase()); projectName = p ? String(p.name || '') : ''; } catch { projectName = ''; }
+      return json(res, { ok: true, pane: { ...row, ...(i ? { icon: i } : {}), ...(projectName ? { projectName } : {}) } });
+    }
     const paneMatch = path.match(/^\/api\/panes\/([0-9a-f]{16})\/(resume|discard|park|preview)$/);
     if (paneMatch) {
       if (isConfined(principal)) return json(res, { ok: false, error: 'Not available' }, 403);
@@ -6508,7 +6983,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       }
     }
 
-    const termMatch = path.match(/^\/api\/terminals\/([^/]+)\/(close|resize|rename|auto-title)$/);
+    const termMatch = path.match(/^\/api\/terminals\/([^/]+)\/(close|resize|rename|auto-title|icon)$/);
     if (termMatch && req.method === 'POST') {
       const termId = decodeURIComponent(termMatch[1]);
       const action = termMatch[2];
@@ -6535,6 +7010,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       }
       // "Let Claude name it" (capability 'title-by'): the person gives the
       // title back. Answers { ok, when: 'now' | 'next-turn', title }.
+      // The terminal's icon (capability 'chat-icons'): { name, color }, name '' clears it.
+      if (action === 'icon') {
+        if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can change this' }, 403);
+        let body = {};
+        try { body = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, { ok: false, error: 'Bad JSON' }, 400); }
+        const { status, ...out } = claudeTerminals.setIcon(termId, body) || {};
+        if (out.ok) broadcastState();
+        return json(res, out, status || 200);
+      }
       if (action === 'auto-title') {
         // The owner's to give back: automatic titles are not made for a collaborator.
         if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can give a title back to Claude. Rename it instead.' }, 403);
@@ -6548,11 +7032,69 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // ─── Claude UI (chat) sessions ───
     // The chat counterpart to /api/terminals. Same {project,title,order} shape,
     // but the conversation itself streams over the WebSocket rather than bytes.
+    // ─── What new chats start with (capability 'chat-defaults') ───
+    if (path === '/api/chat-defaults' && (req.method === 'GET' || req.method === 'POST')) {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can change this' }, 403);
+      const store = chatDefaults(config.dataDir);
+      if (req.method === 'GET') return json(res, { ok: true, ...store.get() });
+      let body = {};
+      try { body = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, { ok: false, error: 'Bad JSON' }, 400); }
+      const result = store.set(body);
+      if (!result.ok) return json(res, result, 400);
+      broadcastOwnerSSE('chat-defaults', store.get());
+      return json(res, result);
+    }
+    // Claude Code's own auto-compact window per model (capability 'claude-autocompact-settings',
+    // docs/build/redesign-4.md 2.5 and O6): what Settings › Chats shows and sets. Owner only: it is
+    // his Claude Code settings file.
+    if (path === '/api/claude-autocompact' && (req.method === 'GET' || req.method === 'POST')) {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can set this' }, 403);
+      if (req.method === 'POST') {
+        let body = {};
+        try { body = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, { ok: false, error: 'Bad JSON' }, 400); }
+        if (envWindow() !== null) return json(res, { ok: false, error: 'Set on the server by ' + ENV_WINDOW }, 409);
+        const full = modelStore(config.dataDir).fullOf(String(body.model || ''));
+        const now = claudeAutocompactAnswer();
+        // An invalid settings file is refused before anything else (2.5): it is never overwritten.
+        if (now.invalid) return json(res, { ok: false, invalid: true, error: now.error }, 409);
+        const known = now.models || [];
+        if (!known.some((m) => m.full === full)) return json(res, { ok: false, error: 'Unknown model' }, 400);
+        const v = body.value === 'auto' ? 'auto' : normalAutocompact(body.value);
+        if (v === '' || v === null) return json(res, { ok: false, error: 'The window is auto, or 100000 to 1000000 tokens' }, 400);
+        const w = writeAutocompact(full, v);
+        if (!w.ok) return json(res, { ok: false, error: w.error }, w.status || 500);
+        const answer = claudeAutocompactAnswer();
+        broadcastOwnerSSE('claude-autocompact', answer);
+        // A parked card's auto-compact tick follows the saved window.
+        broadcastState();
+        return json(res, answer);
+      }
+      const answer = claudeAutocompactAnswer();
+      return json(res, answer, answer.ok ? 200 : 409);
+    }
+    // The models a chat can switch to (capability 'chat-models').
+    if (path === '/api/chat-models' && req.method === 'GET') {
+      const l = claudeUi && claudeUi.modelsList ? claudeUi.modelsList() : modelStore(config.dataDir).list();
+      return json(res, { ok: true, models: l.models, source: l.source });
+    }
+
     if (path === '/api/ui-sessions' && req.method === 'GET') {
       // `mark` is the chat's tile (project-mark.js): the project's colour,
       // the chat's initials. Worked out here so every client draws the same
       // one without carrying the recipe.
-      return json(res, { sessions: (claudeUi ? claudeUi.list() : []).map((s) => ({ ...s, mark: markOf(s.project, s.title) })) });
+      // projectName (capability 'chat-project-name'): the project's display name, so a client that shows one chat
+      // (the compact page) draws the project as the workbench does, its name and its letters. Looked up once per
+      // project per request.
+      const names = new Map();
+      const nameOf = (alias) => {
+        const k = String(alias || '').toLowerCase();
+        if (!names.has(k)) { let n = ''; try { const p = getProject(k); n = p ? String(p.name || '') : ''; } catch { n = ''; } names.set(k, n); }
+        return names.get(k);
+      };
+      return json(res, { sessions: (claudeUi ? claudeUi.list() : []).map((s) => {
+        const projectName = nameOf(s.project);
+        return projectName ? { ...s, mark: markOf(s.project, s.title), projectName } : { ...s, mark: markOf(s.project, s.title) };
+      }) });
     }
 
     // ─── Deferred chat messages ───
@@ -6601,7 +7143,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // one of those is allowed — it forks rather than fights — but the picker
       // should say so before the user picks it, not after.
       const claimed = claimedSessionIds();
-      const sessions = listResumable(project.path).map(x => ({ ...x, inUse: claimed.has(x.id) }));
+      // Each row with the icon of the chat or terminal that last had it (capability 'chat-icons').
+      const titleRecs = chatTitleStore();
+      const iconStore = chatIconStore(config.dataDir);
+      const iconOfRow = (uuid) => { try { const e = titleRecs.session(uuid); const i = e && e.chat ? iconStore.get(e.chat) : null; return i ? { icon: i } : {}; } catch { return {}; } };
+      const sessions = listResumable(project.path).map(x => ({ ...x, inUse: claimed.has(x.id), ...iconOfRow(x.id) }));
       return json(res, { ok: true, sessions });
     }
 
@@ -6624,7 +7170,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
     if (path === '/api/ui-sessions/create' && req.method === 'POST') {
       if (!claudeUi) return json(res, { ok: false, error: 'Chat manager not available' });
-      const body = JSON.parse(await readBody(req));
+      let body = JSON.parse(await readBody(req));
       if (!body.project) return json(res, { ok: false, error: 'project is required' }, 400);
       delete body.id; delete body.order;   // see /api/terminals/create
       // Everything a collaborator could otherwise choose here is decided for
@@ -6638,6 +7184,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (lim && lim.over) {
           return json(res, { ok: false, error: 'Your token limit has been reached. Ask the owner to raise it.' }, 403);
         }
+        if (body.where && body.where !== 'server') return json(res, { ok: false, error: 'Chats on a PC are the owner\'s only.' }, 403);
+        // What they may choose, named one by one: anything else a chat can be started with (a factory's employee,
+        // a background job, a prompt, tools, folders, a permission mode) is the owner's, and so is the next such option.
+        body = collaboratorChatOptions(body);
         body.cwd = inv.root;
         body.skipPermissions = false;
         // The launcher names a skip-permissions chat "Chat (skip perms)". The
@@ -6674,7 +7224,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return json(res, result);
     }
 
-    const uiMatch = path.match(/^\/api\/ui-sessions\/([^/]+)\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|permission-mode|model|history|dismiss-agents|dismiss-suggestion|dismiss-recap|aside|auto-title)$/);
+    const uiMatch = path.match(/^\/api\/ui-sessions\/([^/]+)\/(send|cancel-queued|respond|answer-closed|interrupt|close|rename|permission-mode|model|effort|ultracode|autocompact|icon|history|dismiss-agents|dismiss-suggestion|dismiss-recap|aside|auto-title)$/);
     if (uiMatch) {
       const sid = decodeURIComponent(uiMatch[1]);
       const action = uiMatch[2];
@@ -6683,12 +7233,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // A session id names a conversation, not a permission. Without this a
       // collaborator could read or drive somebody else's chat simply by
       // holding its id — including its whole transcript, via `history`.
-      if (isConfined(principal)) {
-        const sess = claudeUi.list().find(x => x.id === sid);
-        if (!sess || !principal.projects.includes(String(sess.project || '').toLowerCase())) {
-          return json(res, { ok: false, error: 'No such session' }, 404);
-        }
-      }
+      if (isConfined(principal) && !ownChatOf(principal, sid)) return json(res, { ok: false, error: 'No such session' }, 404);
 
       if (action === 'history' && req.method === 'GET') {
         const h = claudeUi.history(sid);
@@ -6730,14 +7275,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const sent = claudeUi.sendMessage(sid, body.text, { by: isConfined(principal) ? 'collaborator' : 'owner' });
         // A new chat is named from its first request, in the background.
         // Owner chats only: a collaborator's tokens are metered and theirs.
-        if (sent && sent.ok && !isConfined(principal)) autoTitler.maybe(sid, body.text);
+        if (sent && sent.ok && !sent.command && !isConfined(principal)) autoTitler.maybe(sid, body.text);
         return json(res, sent);
       }
       // Recall a message that was handed over but not yet read. The CLI answers
       // with cancelled true/false, and that distinction is the whole point:
       // "recalled" and "too late, Claude already has it" must not look alike.
       if (action === 'cancel-queued') return json(res, await claudeUi.cancelMessage(sid, body.uuid));
-      if (action === 'respond') return json(res, claudeUi.respond(sid, body));
+      if (action === 'respond') {
+        // A collaborator answers Claude's questions. What Claude asks leave for in their chat is the owner's to allow
+        // (it was sent to him, see onEscalation): they can take it back, never grant it to themselves.
+        if (isConfined(principal) && body.behavior !== 'deny') {
+          const ask = (ownChatOf(principal, sid)?.pending || []).find(p => p.requestId === body.requestId);
+          if (ask && ask.kind !== 'question') return json(res, { ok: false, error: 'Only the owner can allow this. It was sent to them.' }, 403);
+        }
+        return json(res, claudeUi.respond(sid, body));
+      }
       // Answering a question the CLI can no longer be told about directly.
       if (action === 'answer-closed') return json(res, claudeUi.answerClosed(sid, body));
       // A rename from a client is the person's (see /api/terminals/<id>/rename).
@@ -6761,14 +7314,35 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         return json(res, result);
       }
       if (action === 'permission-mode') {
-        const result = claudeUi.setPermissionMode(sid, body.mode);
+        // Who asks: only the owner can put a collaborator's chat in Bypass checks (O7).
+        const result = claudeUi.setPermissionMode(sid, body.mode, { by: isConfined(principal) ? 'collaborator' : 'owner' });
         broadcastState();
-        return json(res, result);
+        const { status, ...out } = result || {};
+        return json(res, out, status || 200);
       }
       if (action === 'model') {
         const result = claudeUi.setModel(sid, body.model);
         broadcastState();
         return json(res, result);
+      }
+      // The chat's icon (capability 'chat-icons'): the owner's, or a
+      // collaborator's on their own chat only (checked above for every action).
+      if (action === 'icon') {
+        const { status, ...out } = claudeUi.setIcon(sid, body) || {};
+        if (out.ok) { broadcastState(); retitleLiveCards(); }
+        return json(res, out, status || 200);
+      }
+      // Capabilities 'chat-effort', 'chat-ultracode', 'chat-autocompact', 'chat-autocompact-live'.
+      if (action === 'effort' || action === 'ultracode' || action === 'autocompact') {
+        // The auto-compact window is the owner's Claude Code setting (it is saved in his
+        // settings.json, docs/build/redesign-4.md 2.4): never a collaborator's to change.
+        if (action === 'autocompact' && isConfined(principal)) return json(res, { ok: false, error: 'Only the owner can change this' }, 403);
+        const result = action === 'effort' ? await claudeUi.setEffort(sid, body.effort)
+          : action === 'ultracode' ? await claudeUi.setUltracode(sid, !!body.on)
+            : await claudeUi.setAutocompact(sid, body.window === undefined ? body.autocompact : body.window, { live: body.live === true });
+        if (action === 'autocompact' && result && result.ok) { try { panes.snapshot(); } catch { /* the pane record follows at its next snapshot */ } }
+        const { status, ...out } = result || {};
+        return json(res, out, status || 200);
       }
     }
 
@@ -6787,7 +7361,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         tunnelUrl: s.tunnel?.url || null,
       }));
       // Who registered each one. Collaborators get only "is it mine" — never
-      // anyone's identity; the owner gets whether a collaborator created it.
+      // anyone's identity; the owner gets whether a collaborator created it, and their name.
       const createdByOf = (k) => { try { return (getRegistered(k) || {}).createdBy || ''; } catch { return ''; } };
       // Every project's services, commands included, went to every caller.
       if (isConfined(principal)) {
@@ -6797,7 +7371,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             .map(x => ({ ...x, mine: !!createdByOf(x.key) && createdByOf(x.key) === principal.collabKey })),
         });
       }
-      return json(res, { services: all.map(x => ({ ...x, byCollaborator: !!createdByOf(x.key) })) });
+      return json(res, { services: all.map(x => { const by = createdByOf(x.key); return { ...x, byCollaborator: !!by, createdByName: collaborators.nameOfIdentity(by) }; }) });
     }
 
     // Machine + per-service usage, polled by whichever tab is open. Kept apart
@@ -6933,14 +7507,16 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         // and outside every deny rule their Claude has — it is simply the
         // server running a shell command. On a machine with passwordless sudo,
         // registering one is the whole machine. So it is asked, not done.
+        const port = servicePort(body.tunnelPort);
         const rec = approvals.add({
           kind: 'service',
           collabKey: principal.collabKey,
           name: principal.name,
           project: String(alias).toLowerCase(),
           title: `Run a service in ${alias}: ${body.name}`,
-          detail: `${reservedPortNote(body.command)}command: ${body.command}\ncwd: ${want}`,
-          payload: { alias: String(alias).toLowerCase(), name: body.name, command: body.command, cwd: want, stopCommand: body.stopCommand || '' },
+          // The port it asked for is in the words the owner approves, and is what gets registered.
+          detail: `${reservedPortNote(body.command)}command: ${body.command}\ncwd: ${want}${port ? `\nport: ${port}` : ''}`,
+          payload: { alias: String(alias).toLowerCase(), name: body.name, command: body.command, cwd: want, stopCommand: body.stopCommand || '', tunnelPort: port },
         });
         broadcastApprovals();
         return json(res, {
@@ -6995,9 +7571,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           // A tunnel publishes the service to the internet. Setting its port is
           // an edit of their own service; switching it on is the owner's call.
           // A tunnel is public. A collaborator asking for one on their own
-          // service sends it to the owner to approve.
-          if (isConfined(principal) && body.enabled) {
-            const port = body.port !== undefined ? (parseInt(body.port, 10) || 0) : ((reg && reg.tunnelPort) || 0);
+          // service sends it to the owner to approve. So does another port for
+          // one that is on: he approved that port, not whatever this names next.
+          const port = body.port !== undefined ? (parseInt(body.port, 10) || 0) : ((reg && reg.tunnelPort) || 0);
+          const isOn = !!reg && (reg.tunnelEnabled !== undefined ? !!reg.tunnelEnabled : reg.tunnelPort > 0);
+          if (isConfined(principal) && (body.enabled || (body.enabled === undefined && isOn && port > 0 && port !== reg.tunnelPort))) {
             if (!reg || port <= 0) return json(res, { ok: false, error: 'Set a port before asking for a tunnel' }, 400);
             const rec = approvals.add({
               kind: 'tunnel',
@@ -7050,23 +7628,39 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
 
     // ─── Browsers ───
+    // A collaborator's are those they or their Claude opened, in their projects and on the server: never the owner's,
+    // who may be signed in there, nor another's, nor one on the owner's PCs, from where a page reaches his network.
     if (path === '/api/browsers' && req.method === 'GET') {
       const alias = url.searchParams.get('alias') || '';
-      return json(res, { browsers: browserMod.listBrowsers(alias), places: browserMod.browserPlaces() });
+      const list = browserMod.listBrowsers(alias), places = browserMod.browserPlaces();
+      // A collaborator's: their own, and not which PCs the owner has.
+      if (isConfined(principal)) return json(res, { browsers: list.filter(b => theirBrowser(principal.collabKey, principal.projects, b.key)), places: { server: places.server, desktop: false } });
+      return json(res, { browsers: list, places });
     }
 
     if (path === '/api/browsers/open' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
       if (!body.url) return json(res, { ok: false, error: 'url is required' }, 400);
+      if (aliasDenied(body.alias)) return json(res, { ok: false, error: 'Unknown project' }, 403);
+      if (isConfined(principal) && !isWebAddress(body.url)) return json(res, { ok: false, error: 'Only a web address (http or https) can be opened here.' }, 403);
       const result = await browserMod.openBrowser({
         alias: body.alias || '',
         name: body.name || 'default',
         url: body.url,
         width: body.width || 1280,
         height: body.height || 720,
-        on: body.on === 'server' || body.on === 'desktop' ? body.on : undefined,
+        on: isConfined(principal) ? 'server' : body.on === 'server' || body.on === 'desktop' ? body.on : undefined,
+        by: isConfined(principal) ? principal.collabKey : '',
       });
       return json(res, result);
+    }
+
+    // The key names the browser and says whose it is (`alias:name`): another project's is answered as one that is not
+    // open. The drawer's tabs (`drawer:<n>`) are the owner's own browser, never a collaborator's.
+    const browserKeyMatch = path.match(/^\/api\/browsers\/([^/]+)\/(?:close|screenshot|navigate)$/);
+    if (browserKeyMatch && isConfined(principal)) {
+      const key = decodeURIComponent(browserKeyMatch[1]);
+      if (!theirBrowser(principal.collabKey, principal.projects, key)) return json(res, { ok: false, error: `No browser found with key '${key}'.` }, 404);
     }
 
     const browserCloseMatch = path.match(/^\/api\/browsers\/([^/]+)\/close$/);
@@ -7087,6 +7681,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (browserNavMatch && req.method === 'POST') {
       const key = decodeURIComponent(browserNavMatch[1]);
       const body = JSON.parse(await readBody(req));
+      if (isConfined(principal) && !isWebAddress(body.url)) return json(res, { ok: false, error: 'Only a web address (http or https) can be opened here.' }, 403);
       const result = await browserMod.navigateBrowser(key, body.url);
       return json(res, result);
     }
@@ -7152,6 +7747,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           error: 'No domain is configured for subdomain forwards. Use mode "path", or set TLS_DOMAIN / FORWARD_DOMAIN.',
         }, 400);
       }
+      // replace: true (the capability forward-replace): the forward of that name, if there is one, becomes this one in
+      // one step. While the owner is asked it stands as it is; his yes makes the change, his no leaves it.
+      const replace = body.replace === true;
       // A collaborator may expose only a service they created, on its own port,
       // in their project. Private: straight away (reachable by the owner and
       // that project's collaborators). Public: the owner approves it first.
@@ -7161,7 +7759,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const ownsIt = !!proj && principal.projects.includes(proj)
           && listRegisteredForProject(proj).some(sv => Number(sv.tunnelPort) === port && sv.createdBy === principal.collabKey);
         if (!ownsIt) return json(res, { ok: false, error: 'You can only expose a service you created, on its port.' }, 403);
+        // Never somebody else's forward of that name: refused here, before the owner is asked.
+        const name = String(body.name || '').toLowerCase().trim();
+        if (replace && !mayReplaceForward(principal, { name, port, project: proj })) return json(res, { ok: false, error: forwards.inUse(name) }, 400);
         if (body.public) {
+          const old = replace && forwards.list().find(x => x.host === name);
           const where = body.mode === 'path'
             ? `/tunnel/${body.name || ''}/`
             : `${body.name || ''}.${forwards.baseDomain() || ''}`;
@@ -7171,20 +7773,25 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             name: principal.name,
             project: proj,
             title: `Publish port ${port} for ${proj} as ${where}`,
-            detail: `Makes it reachable WITHOUT signing in to Crundi. Anyone with the address can open it.`,
-            payload: { name: body.name, port, mode: body.mode === 'path' ? 'path' : 'subdomain', project: proj },
+            detail: `Makes it reachable WITHOUT signing in to Crundi. Anyone with the address can open it.${old ? ` It takes the place of ${old.url}, which stays until you approve.` : ''}`,
+            payload: { name: replace ? name : body.name, port, mode: body.mode === 'path' ? 'path' : 'subdomain', project: proj,
+              ...(body.description ? { description: String(body.description).slice(0, 200) } : {}), ...(replace ? { replace: true } : {}) },
           });
           broadcastApprovals();
           return json(res, { ok: false, pendingApproval: true, requestId: rec.id, error: 'Sent to the owner to approve: public forwards need their OK.' }, 202);
         }
-        const rc = forwards.add({ name: body.name, port, mode: body.mode, isPublic: false, description: body.description, project: proj });
+        const rc = forwards.add({ name: body.name, port, mode: body.mode, isPublic: false, description: body.description, project: proj, replace });
+        if (rc.ok) forwardHealth.delete(rc.forward.host);
         return json(res, rc, rc.ok ? 200 : 400);
       }
       const r = forwards.add({
         name: body.name, port: body.port, mode: body.mode,
         isPublic: !!body.public, description: body.description,
-        project: body.project && getProjectUnscoped(String(body.project)) ? String(body.project) : '',
+        // Not named in a replacement, the project stays as it is.
+        project: body.project && getProjectUnscoped(String(body.project)) ? String(body.project) : replace && body.project === undefined ? undefined : '',
+        replace,
       });
+      if (r.ok) forwardHealth.delete(r.forward.host);
       return json(res, r, r.ok ? 200 : 400);
     }
 
@@ -7193,9 +7800,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // A collaborator removes only forwards of services they created.
       if (isConfined(principal)) {
         const f = forwards.list().find(x => x.host === fwdDel[1]);
-        const ownsIt = !!f && principal.projects.some(pj =>
-          listRegisteredForProject(pj).some(sv => Number(sv.tunnelPort) === Number(f.port) && sv.createdBy === principal.collabKey));
-        if (!ownsIt) return json(res, { ok: false, error: 'You can only remove forwards for services you created.' }, 403);
+        if (!f || !theirForward(principal, f)) return json(res, { ok: false, error: 'You can only remove forwards for services you created.' }, 403);
       }
       const r = forwards.remove(fwdDel[1]);
       return json(res, r, r.ok ? 200 : 404);
@@ -7225,7 +7830,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/inbox' || path.startsWith('/api/inbox/')) {
       if (isConfined(principal)) return json(res, { ok: false, error: 'Not available to collaborator access.', collaborator: true }, 403);
       if (path === '/api/inbox/threads' && req.method === 'GET') {
-        return json(res, { ok: true, threads: inbox.threads(), unread: inbox.unread() });
+        return json(res, { ok: true, threads: inbox.threads((a) => (a && getProjectUnscoped(a) || {}).name || a), unread: inbox.unread() });
       }
       if (path === '/api/inbox' && req.method === 'GET') {
         const r = inbox.list({ limit: url.searchParams.get('limit'), before: url.searchParams.get('before'), thread: url.searchParams.get('thread') || '' });
@@ -7267,7 +7872,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           res.writeHead(200, {
             'Content-Type': inlineOk ? f.mime : 'application/octet-stream',
             'Content-Length': st.size,
-            'Content-Disposition': `${download || !inlineOk ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+            'Content-Disposition': contentDisposition(download || !inlineOk ? 'attachment' : 'inline', f.name),
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'private, max-age=3600',
           });
@@ -7482,8 +8087,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/push/subscribe' && req.method === 'POST') {
       let body;
       try { body = JSON.parse(await readBody(req)); } catch { body = null; }
-      const r = webPush.addSubscription(body?.subscription ? { ...body.subscription, label: body.label } : body);
-      if (r.ok) {
+      // A collaborator's is kept as theirs: it gets the answers to their own requests, and neither joins the owner's
+      // notifications nor turns that channel on.
+      const theirs = isConfined(principal) ? principal.collabKey : '';
+      const r = webPush.addSubscription(body?.subscription ? { ...body.subscription, label: body.label } : body, theirs);
+      if (r.ok && !theirs) {
         // Subscribing is the act of asking for these, so turn the channel on
         // rather than making it a second, easily-missed step.
         channels.setEnabled('webpush', true);
@@ -7565,7 +8173,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       for (const [id, chat] of onLiveCard) {
         const state = agentStates.get(id);
         if (state !== 'working' && state !== 'needs-input' && state !== 'waiting') continue;
-        states.push({ state, since: workingSince.get(id) || 0, chat });
+        states.push({ state: cardState(state, chat.waitingOn), since: workingSince.get(id) || 0, chat });
       }
       return json(res, { ok: true, at: Date.now(), states });
     }
@@ -7799,13 +8407,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
       if (!body.name || !body.data) return json(res, { ok: false, error: 'Missing name or data' }, 400);
       try {
+        // A collaborator's worktree is theirs to change: its attachments folder may be a link
+        // that leads out of it. Checked before anything is made there, and written with wx.
+        if (isConfined(principal) && (!insideReal(project.path, join(project.path, ATTACHMENTS_DIRNAME)) || gitTarget(project.path, join(project.path, ATTACHMENTS_DIRNAME, 'x')))) {
+          return json(res, { ok: false, error: 'Invalid path' }, 403);
+        }
         const dir = ensureAttachmentsDir(project.path);
         // unique, filesystem-safe name: <ts>-<sanitized original>
         const safe = basename(String(body.name)).replace(/[^\w.\-]+/g, '_').slice(-80) || 'file';
         const name = Date.now() + '-' + safe;
         const filePath = join(dir, name);
+        if (isConfined(principal) && !insideReal(project.path, filePath, { link: true })) return json(res, { ok: false, error: 'Invalid path' }, 403);
         const buf = Buffer.from(body.data, 'base64');
-        writeFileSync(filePath, buf);
+        writeFileSync(filePath, buf, { flag: 'wx' });
         return json(res, { ok: true, path: filePath, name, size: buf.length });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
@@ -7820,10 +8434,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const proj = projAlias ? getProject(projAlias) : null;
       if (proj?.path) searchDirs.push(proj.path);
       const home = homedir();
-      searchDirs.push(join(home, 'Desktop'), join(home, 'Downloads'), join(home, 'Documents'), home);
+      // A collaborator's file is looked for in their own folder only, never in the owner's home.
+      const confined = isConfined(principal);
+      const mine = (p) => !confined || (proj?.path && insideReal(proj.path, p));
+      if (!confined) searchDirs.push(join(home, 'Desktop'), join(home, 'Downloads'), join(home, 'Documents'), home);
       for (const dir of searchDirs) {
         const candidate = join(dir, name);
         try {
+          if (!mine(candidate)) continue;
           const st = statSync(candidate);
           if (st.isFile() && (size == null || st.size === size)) {
             return json(res, { ok: true, path: candidate });
@@ -7837,6 +8455,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
               const candidate = join(proj.path, entry.name, name);
               try {
+                if (!mine(candidate)) continue;
                 const st = statSync(candidate);
                 if (st.isFile() && (size == null || st.size === size)) {
                   return json(res, { ok: true, path: candidate });
@@ -7876,14 +8495,22 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // project. Used for read-only ops (list/read/download). Write & delete stay
     // jailed to the project (see those handlers).
     //
-    // For a confined caller the absolute-path branch is REMOVED, not merely
-    // checked afterwards: `?dir=/etc` must not resolve to /etc and then be
-    // rejected, because every caller of this has to remember to reject it.
-    // Resolving it under their root means forgetting the check is harmless.
-    function resolveFsPath(project, p, principal = null) {
+    // For a confined caller the path is refused HERE when it leaves their root,
+    // by `..`, by a link that points outside, or by an absolute path: every
+    // route that takes a path comes through this, so forgetting a check
+    // afterwards is harmless. `/etc` is read as etc under their root, as the
+    // chats write paths ("/assets/a.png"); a whole path is taken only when it
+    // is already inside. link: the item itself is moved or deleted, not what
+    // it points at.
+    function resolveFsPath(project, p, principal = null, { link = false } = {}) {
       const root = fsRootFor(principal, project);
       if (!p || p === '.') return root;
-      if (isConfined(principal)) return resolve(root, '.' + sep + String(p).replace(/^[/\\]+/, ''));
+      if (isConfined(principal)) {
+        const raw = String(p);
+        const full = isAbsolute(raw) && isInsideText(root, raw) ? resolve(raw) : resolve(root, '.' + sep + raw.replace(/^[/\\]+/, ''));
+        if (!insideReal(root, full, { link })) throw Object.assign(new Error('Invalid path'), { outside: true });
+        return full;
+      }
       return isAbsolute(p) ? resolve(p) : resolve(root, p);
     }
 
@@ -7892,12 +8519,26 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
      *
      * Normalises BOTH sides. A registered project path may use forward slashes
      * on Windows while resolve() returns backslashes — comparing them raw
-     * silently reports "outside" for paths that are plainly inside.
+     * silently reports "outside" for paths that are plainly inside. For a
+     * collaborator the disk decides too, links followed.
      */
-    function isInsideRoot(principal, project, fullPath) {
-      const root = resolve(fsRootFor(principal, project));
+    function isInsideText(rootPath, fullPath) {
+      const root = resolve(rootPath);
       const pth = resolve(fullPath);
       return pth === root || pth.startsWith(root + sep);
+    }
+    function isInsideRoot(principal, project, fullPath, { link = false } = {}) {
+      const root = fsRootFor(principal, project);
+      return isInsideText(root, fullPath) && (!isConfined(principal) || insideReal(root, fullPath, { link }));
+    }
+    /**
+     * A path this person may change (write, upload, make, rename, move, delete): inside, as above, and for a
+     * collaborator never a .git, in any case or through a link (F182). Their worktree's .git file is what holds
+     * git to their branch; with another worktree's line in it they would act on that branch.
+     */
+    function mayChange(principal, project, fullPath, { link = false } = {}) {
+      return isInsideRoot(principal, project, fullPath, { link })
+        && (!isConfined(principal) || !gitTarget(fsRootFor(principal, project), fullPath, { link }));
     }
 
     if (path === '/api/files/list' && req.method === 'GET') {
@@ -7915,10 +8556,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       try {
         const entries = readdirSync(fullPath, { withFileTypes: true })
           .map(e => {
-            const type = e.isDirectory() ? 'dir' : 'file';
-            let size = 0;
-            if (type === 'file') { try { size = statSync(join(fullPath, e.name)).size; } catch {} }
-            return { name: e.name, type, size, path: join(fullPath, e.name) };
+            // A link is listed as what it leads to (FI15): a link to a folder opens as a folder.
+            // Opening it still goes through resolveFsPath, so a collaborator's link out is refused there.
+            let st = null;
+            const leadsOut = e.isSymbolicLink() && isConfined(principal) && !insideReal(fsRootFor(principal, project), join(fullPath, e.name));
+            if (!leadsOut && (e.isSymbolicLink() || !e.isDirectory())) { try { st = statSync(join(fullPath, e.name)); } catch { st = null; } }
+            const type = e.isDirectory() || (e.isSymbolicLink() && st?.isDirectory()) ? 'dir' : 'file';
+            const size = type === 'file' && st ? st.size : 0;
+            return { name: e.name, type, size, path: join(fullPath, e.name), ...(e.isSymbolicLink() ? { link: true } : {}) };
           })
           .sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1);
         const parent = dirname(fullPath);
@@ -7952,53 +8597,112 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
       if (!q) return json(res, { ok: true, entries: [], truncated: false, gitignoreApplied: false });
       const CAP = 400;
+      // The person's request gone (they typed on, or left): git and the walk stop (F199).
+      const searchGone = new AbortController();
+      res.once('close', () => { if (!res.writableFinished) searchGone.abort(); });
       try {
-        const root = project.path;
-        let isGit = false;
-        try { isGit = gitExec(root, ['rev-parse', '--is-inside-work-tree']).trim() === 'true'; } catch { isGit = false; }
-        // Collect candidate {rel, type} entries (files + their ancestor folders).
-        const seen = new Set(); // rel paths already added
-        const items = []; // { rel, type }
-        const addFile = (rel) => {
-          rel = rel.replace(/\\/g, '/').replace(/\/+$/, '');
-          if (!rel) return;
-          const parts = rel.split('/');
-          let acc = '';
-          for (let i = 0; i < parts.length; i++) {
-            acc = acc ? acc + '/' + parts[i] : parts[i];
-            const type = i === parts.length - 1 ? 'file' : 'dir';
-            if (!seen.has(acc)) { seen.add(acc); items.push({ rel: acc, type }); }
-          }
-        };
-        if (isGit) {
-          // Tracked + untracked, excluding everything .gitignore (and friends) ignore.
-          const out = gitExec(root, ['ls-files', '--cached', '--others', '--exclude-standard']);
-          for (const line of out.split('\n')) { if (line.trim()) addFile(line.trim()); }
-        } else {
-          // No git: plain recursive walk (skip .git only).
-          const walk = (dir, rel) => {
-            if (items.length > CAP * 20) return;
-            let ents = [];
-            try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-            for (const e of ents) {
-              if (e.name === '.git') continue;
-              const childRel = rel ? rel + '/' + e.name : e.name;
-              if (e.isDirectory()) { if (!seen.has(childRel)) { seen.add(childRel); items.push({ rel: childRel, type: 'dir' }); } walk(join(dir, e.name), childRel); }
-              else { if (!seen.has(childRel)) { seen.add(childRel); items.push({ rel: childRel, type: 'file' }); } }
+        // From the caller's root (a collaborator's worktree), git's own list with -z (names as
+        // they are, accents and all), and every repository inside: the root one, nested ones,
+        // submodules. Folders outside any repository are walked, skipping .git.
+        const root = fsRootFor(principal, project);
+        const roots = gitRoutes.worktreeRoots().filter((r) => { const rr = resolve(r); return !(resolve(root) === rr || resolve(root).startsWith(rr + sep)); });
+        // A collaborator (F9): git only in their own worktree when its .git really is one of the
+        // project's worktrees, and no walk for repositories inside it; else a plain walk, no git at all.
+        let found;
+        if (isConfined(principal)) {
+          const owner = getProjectUnscoped(alias);
+          const ok = !(await confineCollaborator(root, owner && owner.path ? owner.path : null, hideFromCollaborators()));
+          found = { repos: ok ? [{ dir: root, kind: 'root', above: false }] : [] };
+        } else found = await findRepos(root, { skip: roots, signal: searchGone.signal }).catch(() => ({ repos: [] }));
+        if (searchGone.signal.aborted) return;
+        const repoDirs = found.repos.filter((r) => !r.above).map((r) => resolve(r.dir));
+        const isGit = found.repos.length > 0;
+        // Matches are collected per source (each repository's own list, and the walk outside them),
+        // up to CAP each, then shared out fairly (F22): a large root no longer crowds out the
+        // repositories after it. truncated says when anything was left out.
+        const seen = new Set(); // rel paths already looked at, files and their folders
+        const sources = []; // [{ rel, type }] per source
+        let cut = false;
+        const collector = () => {
+          const list = [];
+          sources.push(list);
+          return (rel, type) => {
+            rel = rel.replace(/\\/g, '/').replace(/\/+$/, '');
+            if (!rel) return;
+            const parts = rel.split('/');
+            let acc = '';
+            for (let i = 0; i < parts.length; i++) {
+              acc = acc ? acc + '/' + parts[i] : parts[i];
+              if (seen.has(acc)) continue;
+              seen.add(acc);
+              if (!parts[i].toLowerCase().includes(q)) continue;
+              if (list.length >= CAP) { cut = true; continue; }
+              list.push({ rel: acc, type: i === parts.length - 1 ? type : 'dir' });
             }
           };
-          walk(root, '');
-        }
-        const matches = [];
-        for (const it of items) {
-          const base = it.rel.split('/').pop().toLowerCase();
-          if (base.includes(q)) {
-            matches.push({ name: it.rel.split('/').pop(), rel: it.rel, type: it.type, path: join(root, it.rel) });
-            if (matches.length >= CAP) break;
+        };
+        const repoAt = new Set(repoDirs);
+        for (const r of found.repos) {
+          // A repository above the root lists from the root down; the others from their own top.
+          const cwd = r.above ? root : r.dir;
+          let out = '';
+          if (searchGone.signal.aborted) return;
+          try { out = (await runGit(cwd, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { signal: searchGone.signal })).stdout; } catch { continue; }
+          const add = collector();
+          const names = out.split('\0');
+          out = '';
+          for (let ni = 0; ni < names.length; ni++) {
+            // A repository of many files gives the server back now and then, and stops when nobody waits (F199).
+            if (ni % 4096 === 4095) { await new Promise((r) => setImmediate(r)); if (searchGone.signal.aborted) return; }
+            const name = names[ni];
+            if (!name || name.endsWith('/')) continue;
+            const full = resolve(cwd, name);
+            if (full !== resolve(cwd) && repoAt.has(full)) continue; // a submodule's folder is its own repository
+            const rel = relative(root, full).split(sep).join('/');
+            if (rel && !rel.startsWith('..')) add(rel, 'file');
           }
         }
+        if (!found.repos.some((r) => r.kind === 'root')) {
+          // No repository at the root: walk what is outside the repositories (skip .git only), up to a limit.
+          // Asynchronously, folder by folder and nearest first, giving the server back between folders, and
+          // stopped as soon as the person's request is gone (F199): a big folder holds nobody else up.
+          const add = collector();
+          let visited = 0;
+          const LIMIT = 200000;
+          const queue = [[root, '']];
+          for (let qi = 0; qi < queue.length; qi++) {
+            if (searchGone.signal.aborted) return;
+            if (qi % 64 === 63) await new Promise((r) => setImmediate(r));
+            const [dir, rel] = queue[qi];
+            queue[qi] = null;
+            let ents = [];
+            try { ents = await fsPromises.readdir(dir, { withFileTypes: true }); } catch { continue; }
+            for (const e of ents) {
+              if (++visited > LIMIT) { cut = true; break; }
+              if (e.name === '.git') continue;
+              const childRel = rel ? rel + '/' + e.name : e.name;
+              const childAbs = join(dir, e.name);
+              if (e.isDirectory()) {
+                add(childRel, 'dir');
+                if (!repoAt.has(resolve(childAbs))) queue.push([childAbs, childRel]);
+              } else add(childRel, 'file');
+            }
+            if (cut && visited > LIMIT) break;
+          }
+        }
+        // A fair share of CAP for each source, what one leaves unused going to the others.
+        const take = sources.map(() => 0);
+        let left = CAP;
+        while (left > 0) {
+          const open = sources.map((l, i) => i).filter((i) => take[i] < sources[i].length);
+          if (!open.length) break;
+          const share = Math.max(1, Math.floor(left / open.length));
+          for (const i of open) { const n = Math.min(share, sources[i].length - take[i], left); take[i] += n; left -= n; if (!left) break; }
+        }
+        if (sources.some((l, i) => take[i] < l.length)) cut = true;
+        const matches = sources.flatMap((l, i) => l.slice(0, take[i])).map((it) => ({ name: it.rel.split('/').pop(), rel: it.rel, type: it.type, path: join(root, it.rel) }));
         matches.sort((a, b) => a.type === b.type ? a.rel.localeCompare(b.rel) : a.type === 'dir' ? -1 : 1);
-        return json(res, { ok: true, entries: matches, truncated: matches.length >= CAP, gitignoreApplied: isGit });
+        return json(res, { ok: true, entries: matches, truncated: cut, gitignoreApplied: isGit });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
 
@@ -8036,9 +8740,21 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!existsSync(fullPath)) return json(res, { ok: false, error: 'File not found' }, 404);
       try {
         const st = statSync(fullPath);
-        if (st.size > 1024 * 1024) return json(res, { ok: false, error: 'File too large (>1MB)' });
-        const content = readFileSync(fullPath, 'utf-8');
-        return json(res, { ok: true, content, size: st.size });
+        // Too large to send: code too-large, with its size and (up to 64 MB) its rev, so a save can still
+        // be asked about and guarded (F208).
+        if (st.size > 1024 * 1024) {
+          let big = '';
+          if (st.size <= 64 * 1024 * 1024) {
+            big = await new Promise((done) => {
+              const h = createHash('sha256');
+              createReadStream(fullPath).on('data', (c) => h.update(c)).on('end', () => done(h.digest('hex').slice(0, 16))).on('error', () => done(''));
+            });
+          }
+          return json(res, { ok: false, code: 'too-large', error: 'File too large (>1MB)', size: st.size, ...(big ? { rev: big } : {}) });
+        }
+        const buf = readFileSync(fullPath);
+        // rev (files-guard): what a save sends back as `base`, so a newer copy on disk is never written over.
+        return json(res, { ok: true, content: buf.toString('utf-8'), size: st.size, rev: fileRev(buf) });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
 
@@ -8052,10 +8768,24 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // has no separator boundary, so a sibling directory sharing the project's
       // name as a prefix would pass.
       const fullPath = resolveFsPath(project, body.file || '', principal);
-      if (!isInsideRoot(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (!mayChange(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      const bytes = Buffer.from(typeof body.content === 'string' ? body.content : '', 'utf-8');
       try {
-        writeFileSync(fullPath, body.content || '', 'utf-8');
-        return json(res, { ok: true });
+        // base (files-guard): the rev the person's copy came from. Checked and written with no
+        // await in between, so nothing on this server writes in the gap. 'none': only a new file.
+        if (body.base === 'none') {
+          try { writeFileSync(fullPath, bytes, { flag: 'wx' }); }
+          catch (e) { if (e.code === 'EEXIST') return json(res, { ok: false, code: 'stale', error: 'A file of this name was made since you opened it' }, 409); throw e; }
+          return json(res, { ok: true, rev: fileRev(bytes) });
+        }
+        if (typeof body.base === 'string' && body.base) {
+          let now;
+          try { now = readFileSync(fullPath); }
+          catch (e) { if (e.code === 'ENOENT') return json(res, { ok: false, code: 'gone', error: 'The file was deleted since you opened it' }, 409); throw e; }
+          if (fileRev(now) !== body.base) return json(res, { ok: false, code: 'stale', error: 'The file changed since you opened it', rev: fileRev(now) }, 409);
+        }
+        writeFileSync(fullPath, bytes);
+        return json(res, { ok: true, rev: fileRev(bytes) });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
 
@@ -8076,7 +8806,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       try { if (!statSync(dir).isDirectory()) return json(res, { ok: false, error: 'Folder not found' }, 404); }
       catch { return json(res, { ok: false, error: 'Folder not found' }, 404); }
       const fullPath = join(dir, name);
-      if (!isInsideRoot(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (!mayChange(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
       try {
         writeFileSync(fullPath, '', { flag: 'wx' });   // wx: fails if anything is there
         return json(res, { ok: true, path: fullPath });
@@ -8084,6 +8814,30 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (err.code === 'EEXIST') return json(res, { ok: false, error: '“' + name + '” already exists' }, 409);
         return json(res, { ok: false, error: err.message });
       }
+    }
+
+    // A new folder { project, dir, name }, and another name for a file or folder { project, file, name } (capability
+    // files-rename). Both answer { ok, path } and refuse a taken name (409).
+    if (path === '/api/files/mkdir' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      const project = getProject(body.project);
+      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
+      const dir = resolveFsPath(project, body.dir || '', principal);
+      if (!isInsideRoot(principal, project, dir)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (!mayChange(principal, project, join(dir, String(body.name ?? '')))) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      const { status, ...r } = makeFolder(dir, body.name);
+      return json(res, r, status || 200);
+    }
+
+    if (path === '/api/files/rename' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      const project = getProject(body.project);
+      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
+      const src = resolveFsPath(project, body.file || '', principal, { link: true });
+      if (!mayChange(principal, project, src, { link: true })) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (!mayChange(principal, project, join(dirname(src), String(body.name ?? '')), { link: true })) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      const { status, ...r } = renameItem(src, body.name, { protect: [project.path, fsRootFor(principal, project)] });
+      return json(res, r, status || 200);
     }
 
     if (path === '/api/files/download' && req.method === 'GET') {
@@ -8099,7 +8853,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const fname = basename(fullPath);
         res.writeHead(200, {
           'Content-Type': 'application/octet-stream',
-          'Content-Disposition': 'attachment; filename="' + fname.replace(/"/g, '\\"') + '"',
+          'Content-Disposition': contentDisposition('attachment', fname),
           'Content-Length': st.size,
         });
         createReadStream(fullPath).pipe(res);
@@ -8124,14 +8878,23 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
       const relDir = body.dir || '.';
       const targetDir = resolveFsPath(project, relDir, principal);
-      if (!isInsideRoot(principal, project, targetDir)) return json(res, { ok: false, error: 'Invalid path' }, 403);
-      if (!body.name || !body.data) return json(res, { ok: false, error: 'Missing name or data' }, 400);
+      if (!mayChange(principal, project, targetDir)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      // An empty file is data '' (FI9); only a missing data is incomplete.
+      if (!body.name || typeof body.data !== 'string') return json(res, { ok: false, error: 'Missing name or data' }, 400);
       try {
         if (!existsSync(targetDir)) mkdirSync(targetDir, { recursive: true });
         const filePath = join(targetDir, basename(body.name));
-        if (!isInsideRoot(principal, project, filePath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+        if (!mayChange(principal, project, filePath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
         const buf = Buffer.from(body.data, 'base64');
-        writeFileSync(filePath, buf);
+        // A folder with that name is no file to replace: said as such, without code exists, so nobody is
+        // asked to replace it (F210).
+        let isFolder = false; try { isFolder = statSync(filePath).isDirectory(); } catch { /* not there */ }
+        if (isFolder) return json(res, { ok: false, code: 'folder', error: `A folder is already called “${basename(body.name)}”` }, 409);
+        // fresh (files-guard): never over a file that is there, even one the client has not listed (F69).
+        if (body.fresh === true) {
+          try { writeFileSync(filePath, buf, { flag: 'wx' }); }
+          catch (e) { if (e.code === 'EEXIST') return json(res, { ok: false, code: 'exists', error: `“${basename(body.name)}” is already there` }, 409); throw e; }
+        } else writeFileSync(filePath, buf);
         return json(res, { ok: true, size: buf.length });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
@@ -8167,7 +8930,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const editions = whatsNew.listEditions(WHATSNEW_DIR);
         const state = whatsNew.loadState(WHATSNEW_STATE(), { usedBefore: true });
         const p = whatsNew.plan({ editions, current: APP_VERSION, channel: serverUpdate.getChannel(), state, all: url.searchParams.get('all') === '1' });
-        return json(res, { ok: true, version: APP_VERSION, steps: p.steps });
+        return json(res, { ok: true, version: APP_VERSION, steps: p.steps, palette: whatsNew.PALETTE });
       } catch (err) { return json(res, { ok: false, error: err.message, steps: [] }); }
     }
     // The phone says what happened to an urgent alert (alert-user.js answer):
@@ -8194,10 +8957,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const op = body.op === 'move' ? 'move' : body.op === 'copy' ? 'copy' : '';
       if (!op) return json(res, { ok: false, error: 'Unknown operation' }, 400);
       const destDir = resolveFsPath(project, body.to || '.', principal);
-      if (!isInsideRoot(principal, project, destDir)) return json(res, { ok: false, error: 'Invalid destination' }, 403);
-      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 200).map((f) => resolveFsPath(project, String(f || ''), principal));
+      if (!mayChange(principal, project, destDir)) return json(res, { ok: false, error: 'Invalid destination' }, 403);
+      const asked = Array.isArray(body.items) ? body.items : [];
+      // More than a batch is refused, never cut (F72): the clients send batches of 200.
+      if (asked.length > 200) return json(res, { ok: false, code: 'too-many', error: 'At most 200 items at a time' }, 400);
+      const items = asked.map((f) => resolveFsPath(project, String(f || ''), principal, { link: true }));
       if (!items.length) return json(res, { ok: false, error: 'Nothing to ' + op }, 400);
-      if (items.some((f) => !isInsideRoot(principal, project, f))) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      if (items.some((f) => !mayChange(principal, project, f, { link: true }) || !mayChange(principal, project, join(destDir, basename(f)), { link: true }))) return json(res, { ok: false, error: 'Invalid path' }, 403);
       try { return json(res, transferFiles({ sources: items, destDir, op, protect: [resolve(project.path), resolve(fsRootFor(principal, project))] })); }
       catch (err) { return json(res, { ok: false, error: err.message }); }
     }
@@ -8206,13 +8972,16 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const body = JSON.parse(await readBody(req));
       const project = getProject(body.project);
       if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      const fullPath = resolveFsPath(project, body.file || '', principal);
-      if (!isInsideRoot(principal, project, fullPath)) return json(res, { ok: false, error: 'Invalid path' }, 403);
+      const fullPath = resolveFsPath(project, body.file || '', principal, { link: true });
+      if (!mayChange(principal, project, fullPath, { link: true })) return json(res, { ok: false, error: 'Invalid path' }, 403);
       if (fullPath === resolve(project.path)) return json(res, { ok: false, error: 'Cannot delete project root' }, 403);
-      if (!existsSync(fullPath)) return json(res, { ok: false, error: 'Not found' }, 404);
+      // lstat: a link whose target is gone is still there to delete (FI12); the link goes, never its target.
+      let lst = null;
+      try { lst = lstatSync(fullPath); } catch { lst = null; }
+      if (!lst) return json(res, { ok: false, error: 'Not found' }, 404);
       try {
-        const { rmSync } = await import('node:fs');
-        rmSync(fullPath, { recursive: true, force: true });
+        if (lst.isSymbolicLink()) unlinkSync(fullPath);
+        else rmSync(fullPath, { recursive: true, force: true });
         return json(res, { ok: true });
       } catch (err) { return json(res, { ok: false, error: err.message }); }
     }
@@ -8234,9 +9003,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         else if (type === 'todo') linkFilter = { type: 'todo', taskId: sp.get('taskId'), todoId: sp.get('todoId') };
         else if (type === 'node') linkFilter = { type: 'node', nodeId: sp.get('nodeId') };
       }
+      // A collaborator sees their own project's media only: never the general shelf or another project's.
+      if (isConfined(principal) && !project) return json(res, { ok: true, items: [] });
       const items = media.listMedia({
         project,
-        includeGeneral: sp.get('includeGeneral') === '1',
+        includeGeneral: !isConfined(principal) && sp.get('includeGeneral') === '1',
         linkFilter,
       }).map(enrichMedia);
       return json(res, { ok: true, items });
@@ -8247,6 +9018,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const body = JSON.parse(await readBody(req));
       if (!body.name || !body.data) return json(res, { ok: false, error: 'Missing name or data' }, 400);
       let project = body.project || null;
+      if (isConfined(principal) && (!project || aliasDenied(project))) return json(res, { ok: false, error: 'Unknown project' }, 403);
       // A link to a kanban task/todo forces the item's project to that task's
       // project; a node link forces it to the node's effective project.
       const link = body.link || null;
@@ -8258,6 +9030,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           const n = mindmap.getNode(link.nodeId);
           if (!n) return json(res, { ok: false, error: 'Linked idea not found' }, 404);
           project = n.effectiveProject || null;
+          if (isConfined(principal) && (!project || aliasDenied(project))) return json(res, { ok: false, error: 'Linked idea not found' }, 404);
         }
         const buf = Buffer.from(body.data, 'base64');
         const r = media.addMediaFromBuffer({ name: body.name, buffer: buf, project, link });
@@ -8269,6 +9042,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
     if (path === '/api/media/delete' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
+      if (isConfined(principal)) {
+        const it = media.getMedia(body.id);
+        if (!it || !it.project || aliasDenied(it.project)) return json(res, { ok: false, error: 'Not found' }, 404);
+      }
       const r = media.deleteMedia(body.id);
       if (r.ok) broadcastMedia();
       return json(res, r);
@@ -8282,14 +9059,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const item = media.getMedia(id);
       const fp = item && media.mediaFilePath(item);
       if (!item || !fp || !existsSync(fp)) { res.writeHead(404); res.end('Not found'); return; }
+      if (isConfined(principal) && (!item.project || aliasDenied(item.project))) { res.writeHead(404); res.end('Not found'); return; }
       try {
         const st = statSync(fp);
         const download = url.searchParams.get('download') === '1';
-        const fname = item.originalName.replace(/"/g, '\\"');
         res.writeHead(200, {
           'Content-Type': download ? 'application/octet-stream' : item.mime,
           'Content-Length': st.size,
-          'Content-Disposition': (download ? 'attachment' : 'inline') + '; filename="' + fname + '"',
+          'Content-Disposition': contentDisposition(download ? 'attachment' : 'inline', item.originalName),
           'Cache-Control': 'private, max-age=3600',
           'Access-Control-Allow-Origin': '*',
         });
@@ -8298,168 +9075,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       return;
     }
 
-    // ─── Git ───
-
-    function gitExec(cwd, args) {
-      return execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 15000, windowsHide: true, maxBuffer: 5 * 1024 * 1024 }).trimEnd();
-    }
-
-    if (path === '/api/git/info' && req.method === 'GET') {
-      const alias = url.searchParams.get('project');
-      const project = getProject(alias);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try {
-        try { gitExec(project.path, ['update-index', '--refresh']); } catch {}
-        const branch = gitExec(project.path, ['rev-parse', '--abbrev-ref', 'HEAD']);
-        const statusRaw = gitExec(project.path, ['status', '--porcelain', '-u']);
-        const files = [];
-        if (statusRaw) for (const line of statusRaw.split('\n')) {
-          if (line.length < 4) continue;
-          const x = line[0], y = line[1];
-          let fStart = 2;
-          while (fStart < line.length && line[fStart] === ' ') fStart++;
-          const file = line.slice(fStart);
-          if (x !== ' ' && x !== '?') {
-            const st = x === 'A' ? 'added' : x === 'D' ? 'deleted' : x === 'R' ? 'renamed' : 'modified';
-            files.push({ file, xy: x + y, staged: true, status: st });
-          }
-          if (y !== ' ' || x === '?') {
-            const st = x === '?' ? 'untracked' : y === 'D' ? 'deleted' : 'modified';
-            files.push({ file, xy: x + y, staged: false, status: st });
-          }
-        }
-        const parseNumstat = (raw, map) => {
-          if (raw) for (const l of raw.split('\n')) {
-            const m = l.match(/^(\d+|-)\t(\d+|-)\t(.+)$/);
-            if (m) map[m[3]] = { add: m[1] === '-' ? 0 : +m[1], del: m[2] === '-' ? 0 : +m[2] };
-          }
-        };
-        const unstagedStats = {}, stagedStats = {};
-        try { parseNumstat(gitExec(project.path, ['diff', '--numstat']), unstagedStats); } catch {}
-        try { parseNumstat(gitExec(project.path, ['diff', '--cached', '--numstat']), stagedStats); } catch {}
-        for (const f of files) {
-          const s = f.staged ? stagedStats[f.file] : unstagedStats[f.file];
-          if (s) { f.add = s.add; f.del = s.del; }
-        }
-        let ahead = 0, behind = 0;
-        try {
-          const ab = gitExec(project.path, ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}']);
-          const p = ab.split(/\s+/); ahead = +p[0] || 0; behind = +p[1] || 0;
-        } catch {}
-        return json(res, { ok: true, branch, files, ahead, behind });
-      } catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/diff' && req.method === 'GET') {
-      const alias = url.searchParams.get('project');
-      const file = url.searchParams.get('file');
-      const cached = url.searchParams.get('cached') === '1';
-      const project = getProject(alias);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try {
-        const args = cached ? ['diff', '--cached', '--', file] : ['diff', '--', file];
-        const diff = gitExec(project.path, args);
-        let oldContent = '', newContent = '';
-        if (cached) {
-          try { oldContent = gitExec(project.path, ['show', `HEAD:${file}`]); } catch {}
-          try { newContent = gitExec(project.path, ['show', `:${file}`]); } catch {}
-        } else {
-          try { oldContent = gitExec(project.path, ['show', `:${file}`]); } catch {
-            try { oldContent = gitExec(project.path, ['show', `HEAD:${file}`]); } catch {}
-          }
-          try { newContent = readFileSync(join(project.path, file), 'utf-8'); } catch {}
-        }
-        return json(res, { ok: true, diff, old: oldContent, new: newContent, file });
-      } catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/stage' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { gitExec(project.path, ['add', '--', ...(body.files || [])]); return json(res, { ok: true }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/unstage' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try {
-        gitExec(project.path, ['restore', '--staged', '--', ...(body.files || [])]);
-        return json(res, { ok: true });
-      } catch {
-        try { gitExec(project.path, ['reset', 'HEAD', '--', ...(body.files || [])]); return json(res, { ok: true }); }
-        catch (err) { return json(res, { ok: false, error: err.message }); }
-      }
-    }
-
-    if (path === '/api/git/commit' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project || !body.message) return json(res, { ok: false, error: 'Missing project or message' }, 400);
-      try { gitExec(project.path, ['commit', '-m', body.message]); return json(res, { ok: true }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/push' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { gitExec(project.path, ['push']); return json(res, { ok: true }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/pull' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { const out = gitExec(project.path, ['pull']); return json(res, { ok: true, output: out }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/discard' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try {
-        const status = gitExec(project.path, ['status', '--porcelain', '--', body.file]);
-        if (status.startsWith('??')) {
-          const fullPath = resolve(project.path, body.file);
-          if (existsSync(fullPath)) { const { rmSync } = await import('node:fs'); rmSync(fullPath, { recursive: true, force: true }); }
-        } else {
-          gitExec(project.path, ['checkout', 'HEAD', '--', body.file]);
-        }
-        return json(res, { ok: true });
-      } catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/stageHunk' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req));
-      const project = getProject(body.project);
-      if (!project || !body.patch) return json(res, { ok: false, error: 'Missing project or patch' }, 400);
-      try {
-        execFileSync('git', ['apply', '--cached', '--recount', '--allow-empty', '-'], {
-          cwd: project.path, input: body.patch, encoding: 'utf8', timeout: 15000, windowsHide: true,
-        });
-        return json(res, { ok: true });
-      } catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    // History (read-only): the phone's Git tab lists commits and opens one.
-    if (path === '/api/git/log' && req.method === 'GET') {
-      const project = getProject(url.searchParams.get('project'));
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { return json(res, { ok: true, ...gitLog(project.path, { limit: url.searchParams.get('limit'), skip: url.searchParams.get('skip') }) }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
-
-    if (path === '/api/git/show' && req.method === 'GET') {
-      const project = getProject(url.searchParams.get('project'));
-      if (!project) return json(res, { ok: false, error: 'Project not found' }, 404);
-      try { return json(res, { ok: true, commit: gitShow(project.path, url.searchParams.get('hash')) }); }
-      catch (err) { return json(res, { ok: false, error: err.message }); }
-    }
+    // ─── Git (src/git-routes.js, on the engine in src/git/) ───
+    if (path.startsWith('/api/git/') && await gitRoutes.handle(req, res, { path, url, principal, getProject, ownerProject: (a) => getProjectUnscoped(a) })) return;
 
     // ─── Internal MCP dispatch (from stdio MCP servers) ───
     // Cru's tools, called by Claude Code through voice/mcp-cru.js (the Claude
@@ -8532,7 +9149,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
         // Their own projects, whatever alias the caller put in the args. The
         // alias is a client-supplied default from .mcp.json, never a check.
-        const allowed = collaborators.liveByIdentity(mcpCollabKey).map(c => c.project);
+        const allowed = collaborators.accessesOf(mcpCollabKey).map(c => c.project);
         const want = String(a.alias || '').toLowerCase();
         if (!want) a.alias = allowed[0];
         else if (!allowed.includes(want)) {
@@ -8547,6 +9164,19 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         // The browser drawer is the owner's own browser in the desktop app,
         // signed in as them: not something a collaborator's Claude may drive.
         a._noDrawer = true;
+        // On the server, wherever it asks: a page on one of the owner's PCs would be in his network, and at his desk.
+        if (body.tool === 'browser_open') { a.on = 'server'; a.by = mcpCollabKey; }
+        // Every browser tool but these two names its browser by key, and a key can name any project's.
+        if (String(body.tool).startsWith('browser_') && !['browser_open', 'browser_list'].includes(body.tool) && !theirBrowser(mcpCollabKey, allowed, a.key)) {
+          return json(res, { ok: false, error: `No browser found with key '${String(a.key || '')}'.` }, 403);
+        }
+        if ((body.tool === 'browser_open' || body.tool === 'browser_navigate') && a.url && !isWebAddress(a.url)) {
+          return json(res, { ok: false, error: 'Only a web address (http or https) can be opened here.' }, 403);
+        }
+        // An idea is named by its id alone, whosever it is.
+        if (String(body.tool).startsWith('mindmap_') && [a.id, a.parentId].some(id => id && !allowed.includes(mindmap.projectOfNode(id)))) {
+          return json(res, { ok: false, error: 'No such idea in this project' }, 403);
+        }
         // Service keys are `alias:name` and can name any project's service.
         if (['start_service', 'stop_service', 'restart_service', 'get_service_logs', 'delete_service'].includes(body.tool)
             && !allowed.includes(String(a.key || '').split(':')[0].toLowerCase())) {
@@ -8561,7 +9191,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         }
         // Registering runs a command outside every sandbox this session has.
         if (body.tool === 'register_service') {
-          const inv = collaborators.liveByIdentity(mcpCollabKey).find(c => c.project === String(a.alias).toLowerCase());
+          const inv = collaborators.accessesOf(mcpCollabKey).find(c => c.project === String(a.alias).toLowerCase());
           const home = inv ? resolve(inv.worktreePath) : '';
           // Their worktree or any folder inside it; a relative cwd ("frontend")
           // is taken from the worktree, not from the server's directory.
@@ -8603,7 +9233,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (body.tool === 'request_owner_command') {
           const command = String(a.command || '').trim();
           if (!command) return json(res, { ok: false, error: 'command is required' }, 400);
-          const invs = collaborators.liveByIdentity(mcpCollabKey);
+          const invs = collaborators.accessesOf(mcpCollabKey);
           const inv = invs.find(c => c.project === String(a.alias || '').toLowerCase()) || invs[0] || null;
           if (!inv) return json(res, { ok: false, error: 'Unknown project' }, 403);
           // The chat to post the output into: the one this request came from.
@@ -8832,14 +9462,18 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             if (r.ok) r.tasks.forEach(t => { t.mindmapCount = mindmap.getNodesForTask(alias, t.id).length; });
             break;
           }
-          case 'kanban_add_task': r = kanban.addTask(alias, { title: a.title, description: a.description, status: a.status, todos: a.todos }); break;
-          case 'kanban_update_task': r = kanban.updateTask(alias, a.taskId, { title: a.title, description: a.description, status: a.status }); break;
+          case 'kanban_add_task': {
+            const c = kanban.checkAddArgs(a);
+            r = c.ok ? onBoard(!!mcpCollabKey, () => kanban.addTask(alias, c.task)) : c;
+            break;
+          }
+          case 'kanban_update_task': r = onBoard(!!mcpCollabKey, () => kanban.updateTask(alias, a.taskId, { title: a.title, description: a.description, status: a.status })); break;
           case 'kanban_move_task':
-            r = kanban.moveTask(alias, a.taskId, a.status, a.index);
+            r = onBoard(!!mcpCollabKey, () => kanban.moveTask(alias, a.taskId, a.status, a.index));
             if (r.ok) { const gt = kanban.getTask(alias, a.taskId); notifyEvent('kanbanTask', `📋 Task "${gt.ok ? gt.task.title : a.taskId}" → ${a.status}${alias ? ` (${alias})` : ''}.`); }
             break;
           case 'kanban_delete_task': r = kanban.deleteTask(alias, a.taskId); break;
-          case 'kanban_restore_task': r = kanban.restoreTask(alias, a.taskId); break;
+          case 'kanban_restore_task': r = onBoard(!!mcpCollabKey, () => kanban.restoreTask(alias, a.taskId)); break;
           case 'kanban_add_todo': r = kanban.addTodo(alias, a.taskId, a.text); break;
           case 'kanban_update_todo':
             r = kanban.updateTodo(alias, a.taskId, a.todoId, { text: a.text, done: a.done });
@@ -8883,6 +9517,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           default: return json(res, { ok: false, error: `Unknown mindmap tool: ${body.tool}` }, 404);
         }
         const mindmapReadOnly = ['mindmap_list', 'mindmap_search', 'mindmap_get_subtree', 'mindmap_get_children', 'mindmap_get_ancestors'].includes(body.tool);
+        if (r.ok && !mindmapReadOnly && mcpCollabKey) mindmap.keepInProject(a.id, a.alias);
         if (r.ok && !mindmapReadOnly) broadcastMindmap();
         return json(res, r);
       }
@@ -9243,7 +9878,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // Delegate to external dispatch handler (for browser, screenshots, etc.)
       if (mcpDispatch) {
         try {
+          if (!mcpCollabKey) delete (body.args || {}).by;   // whose a browser is, is said here and not by the caller
           const result = await mcpDispatch(body.tool, body.args || {});
+          // Which PCs the owner has is not told to a collaborator's Claude.
+          // Nor what he has open on them: the list is the one their page gets (GET /api/browsers).
+          if (mcpCollabKey && body.tool === 'browser_list' && result) {
+            for (const k of Object.keys(result)) if (!['ok', 'error', 'browsers'].includes(k)) delete result[k];
+            result.browsers = (result.browsers || []).filter(b => theirBrowser(mcpCollabKey, mcpAllowedProjects || [], b.key));
+          }
           return json(res, result);
         } catch (err) {
           return json(res, { ok: false, error: err.message });
@@ -9295,6 +9937,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           return;
         }
         voiceWss.handleUpgrade(req, socket, head, (ws) => {
+          ws.family = tokens.get(extractToken(req))?.familyId || '';   // the sign-in it goes with (revokeFamily)
           // An open voice screen: reports are said here.
           voiceListeners.add(ws);
           ws.on('close', () => voiceListeners.delete(ws));
@@ -9359,6 +10002,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // whole server log.
       const principal = req ? validateToken(req) : null;
       const confined = isConfined(principal);
+      ws.family = (req && tokens.get(extractToken(req))?.familyId) || '';   // the sign-in it goes with (revokeFamily)
       // The owner's pages hear about workers changing, and may open a
       // terminal on one of his PCs (relayed by src/workers.js).
       const workerTerms = confined ? null : workers.uiTerminals((m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); });
@@ -9368,12 +10012,20 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         desktopSockets.add(ws);
         ws.on('close', () => desktopSockets.delete(ws));
       }
+      // A collaborator's ends with their access, to the second, as their event stream does: one that asks for nothing
+      // would hear their chat until the sweep closes it. A longer access is seen when the old end comes.
+      if (confined) {
+        let end = null;
+        const arm = () => {
+          const now = collaboratorPrincipal(principal.collabKey, principal.username);
+          if (!now) { ws.close(); return; }
+          if (Number.isFinite(now.expiresAt)) { end = setTimeout(arm, Math.min(2 ** 31 - 1, Math.max(0, now.expiresAt - Date.now()) + 50)); if (end.unref) end.unref(); }
+        };
+        arm();
+        ws.on('close', () => clearTimeout(end));
+      }
       /** A chat this caller is allowed to watch. */
-      const ownsUiSession = (sid) => {
-        if (!confined) return true;
-        const sess = claudeUi ? claudeUi.list().find(x => x.id === sid) : null;
-        return !!sess && principal.projects.includes(String(sess.project || '').toLowerCase());
-      };
+      const ownsUiSession = (sid) => !confined || !!ownChatOf(principal, sid);
       // One socket can watch several terminals at once: id → output handler.
       const subs = new Map();
       // …and several chat sessions: id → event handler.
@@ -9537,9 +10189,14 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           if (!ownsUiSession(sid)) return;
           // Replay the conversation so a reconnecting client re-renders it, and
           // so any prompt parked while the client was away is re-armed.
-          const h = claudeUi.history(sid);
+          // A collaborator's own view of their chat: Bypass checks is there,
+          // greyed with why (O7); only the owner can switch it on (403).
+          const forViewer = (o) => (confined && o && o.bypass && o.bypass.ok ? { ...o, bypass: { ok: false, why: 'Only the owner can turn this on' } } : o);
+          const h = forViewer(claudeUi.history(sid));
           if (h) ws.send(JSON.stringify({ type: 'ui-history', id: sid, session: h }));
           const handler = (ev) => {
+            if (ev && ev.type === 'history' && ev.session) ev = { ...ev, session: forViewer(ev.session) };
+            else ev = forViewer(ev);
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ui-event', id: sid, event: ev }));
           };
           uiSubs.set(sid, handler);
@@ -9638,6 +10295,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
 
       const onRequest = (req, res) => {
         handleRequest(req, res).catch(err => {
+          if (err && err.outside) { try { json(res, { ok: false, error: err.message }, 403); } catch { /* ignore */ } return; }
           console.error('[webapp] Request error:', err.message);
           try { json(res, { error: 'Internal error' }, 500); } catch { /* ignore */ }
         });
@@ -9702,6 +10360,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           server.listen(listenPort, bindHost, () => {
             port = server.address().port;
             console.log(`[webapp] HTTP server on ${bindHost}:${port}`);
+            if (stylePageEnabled()) console.log(`[crundi] DEV mode: style page at http://127.0.0.1:${port}/dev/style`);
             resolve();
           });
           server.on('error', reject);
@@ -9746,32 +10405,51 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         // the same thing, which is both redundant and a wider door than the one
         // the user chose to open.
         console.log(`[webapp] Reachable at https://${config.tlsDomain} — not starting a tunnel`);
-      } else if (config.tunnelToken) {
-        const tunnelResult = startNamedTunnel(TUNNEL_KEY, config.tunnelToken, config.tunnelUrl);
-        if (!tunnelResult.ok) {
-          console.warn('[webapp] Named tunnel failed:', tunnelResult.error, '— running on localhost only');
-        } else {
-          try {
-            await waitForTunnel(TUNNEL_KEY, 30000);
-            tunnelUrl = config.tunnelUrl || null;
-            console.log(`[webapp] Named tunnel connected${tunnelUrl ? `: ${tunnelUrl}` : ''}`);
-          } catch (err) {
-            console.warn('[webapp] Named tunnel not ready:', err.message, '— running on localhost only');
-            stopTunnel(TUNNEL_KEY);
-          }
-        }
       } else {
-        const tunnelResult = startTunnel(TUNNEL_KEY, port);
-        if (!tunnelResult.ok) {
-          console.warn('[webapp] Tunnel failed:', tunnelResult.error, '— running on localhost only');
-        } else {
-          try {
-            tunnelUrl = await waitForTunnel(TUNNEL_KEY, 30000);
-            console.log(`[webapp] Tunnel ready: ${tunnelUrl}`);
-          } catch (err) {
-            console.warn('[webapp] Tunnel not ready:', err.message, '— running on localhost only');
-            stopTunnel(TUNNEL_KEY);
+        // A public tunnel to a server nobody has claimed yet would hand it to
+        // whoever opens the URL first (no sign-in method: the first visitor
+        // sets one up). So the tunnel waits until a sign-in method exists:
+        // set up locally (the PC app's window, localhost), it opens then.
+        const openTunnel = async () => {
+          if (config.tunnelToken) {
+            const tunnelResult = startNamedTunnel(TUNNEL_KEY, config.tunnelToken, config.tunnelUrl);
+            if (!tunnelResult.ok) {
+              console.warn('[webapp] Named tunnel failed:', tunnelResult.error, '— running on localhost only');
+            } else {
+              try {
+                await waitForTunnel(TUNNEL_KEY, 30000);
+                tunnelUrl = config.tunnelUrl || null;
+                console.log(`[webapp] Named tunnel connected${tunnelUrl ? `: ${tunnelUrl}` : ''}`);
+              } catch (err) {
+                console.warn('[webapp] Named tunnel not ready:', err.message, '— running on localhost only');
+                stopTunnel(TUNNEL_KEY);
+              }
+            }
+          } else {
+            const tunnelResult = startTunnel(TUNNEL_KEY, port);
+            if (!tunnelResult.ok) {
+              console.warn('[webapp] Tunnel failed:', tunnelResult.error, '— running on localhost only');
+            } else {
+              try {
+                tunnelUrl = await waitForTunnel(TUNNEL_KEY, 30000);
+                console.log(`[webapp] Tunnel ready: ${tunnelUrl}`);
+              } catch (err) {
+                console.warn('[webapp] Tunnel not ready:', err.message, '— running on localhost only');
+                stopTunnel(TUNNEL_KEY);
+              }
+            }
           }
+        };
+        if (!authConfig.isOpen()) await openTunnel();
+        else {
+          console.log('[webapp] Tunnel waits until a sign-in method is set up (an unclaimed server is not published)');
+          const wait = setInterval(() => {
+            if (authConfig.isOpen()) return;
+            clearInterval(wait);
+            console.log('[webapp] A sign-in method is set up: opening the tunnel');
+            openTunnel().catch((err) => console.warn('[webapp] Tunnel failed:', err.message));
+          }, 3000);
+          wait.unref?.();
         }
       }
 
@@ -9810,7 +10488,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     },
 
     /** Write down every open pane now, so a restart brings them back parked. */
-    savePanes() { try { panes.snapshot(); } catch { /* best effort on the way down */ } },
+    savePanes() { goingDown = true; chatReports.stop(); try { panes.snapshot(); } catch { /* best effort on the way down */ } },
     stop() {
       try { widgetApi.stop(); } catch { /* shutting down anyway */ }
       panes.stop();
@@ -9848,7 +10526,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     setScheduleHooks(h) { scheduleHooks = h; },
 
     /** Regenerate the HTML cache with an updated bot username (call after bot.init). */
-    refreshHtml(botUsername) { htmlCache = getWebappHtml(botUsername, APP_VERSION); chatPageCache = ''; },
+    refreshHtml(botUsername) { htmlCache = getWebappHtml(botUsername, APP_VERSION); chatPageCache = ''; devStyleCache = ''; devLayoutCache = ''; },
 
     /** Broadcast state update to all connected SSE clients. */
     broadcastState,

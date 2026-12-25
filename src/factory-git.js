@@ -224,9 +224,9 @@ export async function workSummary(path, baseCommit) {
 // ─── The result: diff, squash merge, undo ───
 
 /** What a run changed against where it started: diff stat and per-file counts. */
-export async function diffSummary(path, base) {
-  const stat = await git(['diff', '--stat=120', `${base}..HEAD`], path);
-  const num = await git(['diff', '--numstat', `${base}..HEAD`], path);
+export async function diffSummary(path, base, to = 'HEAD') {
+  const stat = await git(['diff', '--stat=120', `${base}..${to}`], path);
+  const num = await git(['diff', '--numstat', `${base}..${to}`], path);
   const files = num.stdout.split('\n').filter(Boolean).map(l => {
     const [a, d, ...f] = l.split('\t');
     return { file: f.join('\t'), added: a === '-' ? null : +a, removed: d === '-' ? null : +d };

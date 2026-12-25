@@ -1,0 +1,19 @@
+{
+  "$comment": "A sample of \"slider\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "slider",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Slider",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "store": {"threshold":80,"level":3},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"slider","id":"threshold","label":"Threshold","min":0,"max":100,"step":5,"format":"pct"},
+        {"type":"slider","id":"level","label":"Level","min":1,"max":5,"step":1}
+      ]
+    }
+  },
+  "data": {}
+}

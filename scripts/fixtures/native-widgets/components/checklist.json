@@ -1,0 +1,34 @@
+{
+  "$comment": "A sample of \"checklist\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "checklist",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Checklist",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "checklist",
+          "items": [
+            {"id":"a","text":"Read the spec","done":true},
+            {"id":"b","text":"Write the schema","done":true},
+            {"id":"c","text":"Write the lint","done":false}
+          ]
+        },
+        {"type":"checklist","items":"demo.todos","key":"id","text":"{{row.text}}","bind":"store.ticked"},
+        {
+          "type": "checklist",
+          "items": "demo.todos",
+          "key": "id",
+          "text": "{{row.text}}",
+          "done": {"path":"row.status","eq":"completed"},
+          "action": {"kind":"emit","name":"tick","payload":{"id":"{{row.id}}"}}
+        }
+      ]
+    }
+  },
+  "data": {"demo":{"todos":[{"id":"t1","text":"Build","status":"completed"},{"id":"t2","text":"Test","status":"pending"}]}},
+  "store": {"ticked":["t1"]}
+}

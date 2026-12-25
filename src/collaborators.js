@@ -178,6 +178,33 @@ export function liveByIdentity(key) {
   return loadAll().filter(c => !isExpired(c) && identityOf(c) === key);
 }
 
+/**
+ * One person's live accesses, one for each project: what their lists, folders
+ * and chats are made from. A second access to a project is refused now
+ * (create, update), but data from before may hold two. The older one counts:
+ * it is where their chats and services have run all along. The other takes
+ * over when that one ends.
+ */
+export function accessesOf(key) {
+  const seen = new Set();
+  return liveByIdentity(key).filter(c => !seen.has(c.project) && seen.add(c.project));
+}
+
+/** The live access this person already has to a project, other than [but]; null when there is none. */
+function liveAccessTo(all, identity, project, but = '') {
+  return all.find(c => c.id !== but && !isExpired(c) && identityOf(c) === identity && c.project === project) || null;
+}
+function alreadyHas(c) {
+  const left = Math.max(1, Math.round(((c.expiresAt || 0) - Date.now()) / 3600000));
+  const until = !c.expiresAt ? '' : ` for another ${left < 48 ? `${left} ${left === 1 ? 'hour' : 'hours'}` : `${Math.round(left / 24)} days`}`;
+  return `${c.name} already has access to ${c.project}${until}, on the branch ${c.branch}. Extend that access, or end it first.`;
+}
+
+/** That person's name, for the owner; empty once they have no access. */
+export function nameOfIdentity(key) {
+  return (key && liveByIdentity(key)[0]?.name) || '';
+}
+
 // ─── Passcodes ───
 
 /** Readable rather than random-looking: these get typed, often on a phone. */
@@ -473,7 +500,11 @@ export async function pushBranch(id) {
   if (isExpired(c)) return { ok: false, error: 'That access has ended' };
   if (!c.worktreePath || !existsSync(c.worktreePath)) return { ok: false, error: 'Their worktree is gone' };
 
-  const remote = await git(['remote'], c.worktreePath);
+  // From the project's own folder, not theirs (F227): the branch is the same one there, and a push runs the
+  // pre-push hook and reads the config of the folder it starts in. In theirs, both are theirs to write.
+  const project = getProject(c.project);
+  if (!project) return { ok: false, error: 'Project not found' };
+  const remote = await git(['remote'], project.path);
   if (!remote.ok || !remote.stdout.trim()) {
     return { ok: false, error: 'This project has no git remote to push to.' };
   }
@@ -481,7 +512,8 @@ export async function pushBranch(id) {
   // Explicit src:dst, so the branch cannot land under another name, and
   // --force-with-lease is deliberately ABSENT: a collaborator does not get to
   // overwrite a remote branch, even their own.
-  const r = await git(['push', '--set-upstream', origin, `${c.branch}:${c.branch}`], c.worktreePath);
+  const ref = `refs/heads/${c.branch}`;
+  const r = await git(['-c', 'push.recurseSubmodules=no', '-c', 'submodule.recurse=false', 'push', '--set-upstream', origin, `${ref}:${ref}`], project.path);
   if (!r.ok) return { ok: false, error: (r.stderr || r.error).split('\n').slice(0, 3).join(' ').slice(0, 300) };
   return { ok: true, branch: c.branch, remote: origin, output: (r.stderr || r.stdout).slice(0, 500) };
 }
@@ -607,6 +639,8 @@ export async function createMany({ name, projects = [], days, hours, telegram = 
   return { ok: true, collaborators: made, passcode, failed, needsGit };
 }
 
+const beingMade = new Set();   // "person project" of the accesses being created right now
+
 export async function create({ name, project, days, hours, telegram = '', withPasscode = true, tokenLimit } = {}) {
   const nm = String(name || '').trim();
   if (!nm) return { ok: false, error: 'A name is required' };
@@ -615,15 +649,24 @@ export async function create({ name, project, days, hours, telegram = '', withPa
   if (!tg && !withPasscode) return { ok: false, error: 'Give them a Telegram username, a passcode, or both — otherwise there is no way in.' };
 
   const ttl = toHours({ hours, days });
-
-  const wt = await provisionWorktree(project, nm);
+  const alias = String(project).toLowerCase();
+  const identity = tg ? `tg:${tg}` : `pc:${nm.toLowerCase()}`;
+  // One access to a project for one person: a second is a second branch of
+  // the same work, and everything they see would have the project twice.
+  const had = liveAccessTo(loadAll(), identity, alias);
+  if (had) return { ok: false, exists: had.id, error: alreadyHas(had) };
+  // Making the branch takes a moment: the same request sent twice meanwhile is one.
+  const making = `${identity} ${alias}`;
+  if (beingMade.has(making)) return { ok: false, error: `${nm}'s access to ${alias} is being created already.` };
+  beingMade.add(making);
+  let wt;
+  try { wt = await provisionWorktree(project, nm); } finally { beingMade.delete(making); }
   if (!wt.ok) return wt;
 
   // A person invited to a second project keeps the passcode they already
   // have. Issuing a new one per project would mean handing someone three
   // phrases for three folders and hoping they file them correctly, and any of
   // them would reach all three anyway — the session is bound to the person.
-  const identity = tg ? `tg:${tg}` : `pc:${nm.toLowerCase()}`;
   const sibling = loadAll().find(c => !isExpired(c) && identityOf(c) === identity && c.passHash);
   let passcode = '';
   let pass = { salt: '', hash: '' };
@@ -637,7 +680,7 @@ export async function create({ name, project, days, hours, telegram = '', withPa
   const rec = {
     id: genId(),
     name: nm,
-    project: String(project).toLowerCase(),
+    project: alias,
     telegram: tg,
     passSalt: pass.salt,
     passHash: pass.hash,
@@ -684,6 +727,7 @@ export function update(id, patch = {}) {
   const all = loadAll();
   const c = all.find(x => x.id === id);
   if (!c) return { ok: false, error: 'No such collaborator' };
+  const was = { live: !isExpired(c), who: identityOf(c) };
   if (patch.name !== undefined) c.name = String(patch.name).trim() || c.name;
   if (patch.telegram !== undefined) c.telegram = String(patch.telegram).trim().replace(/^@/, '').toLowerCase();
   if (patch.days !== undefined || patch.hours !== undefined) {
@@ -695,6 +739,11 @@ export function update(id, patch = {}) {
     c.ttlHours = ttl;
   }
   if (patch.revoked !== undefined) c.revoked = !!patch.revoked;
+  // Given back or given longer after it ended, or made somebody else's: not while that person has another one.
+  if (!isExpired(c) && (!was.live || was.who !== identityOf(c))) {
+    const had = liveAccessTo(all, identityOf(c), c.project, c.id);
+    if (had) return { ok: false, exists: had.id, error: alreadyHas(had) };
+  }
   if (patch.tokenLimit !== undefined) {
     // The limit belongs to the person, so it moves on every invitation they hold.
     const lim = Math.max(0, Math.round(Number(patch.tokenLimit) || 0));

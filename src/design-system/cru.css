@@ -1,0 +1,373 @@
+/* Cru's insides (docs/build/redesign-5.md, 3.2 to 3.10; docs/design-system.md, Brand and Cru).
+ *
+ * Every selector starts with .crv (the root that app/vendor/crundi-voice.js draws into the host it is given) or a
+ * crv- class. The shell owns the frames (shl-cru-float, shl-cru-dock, shl-cru-phone in shell.css): a frame is a
+ * positioned box, and Cru draws its own background, edge, radius and shadow for the form it is in (crv--float,
+ * crv--dock, crv--phone). Without a host (an older caller) the root is a fixed layer (crv--layer).
+ *
+ * Nothing here moves on its own: no endless animation but the speaking head's waves while Cru says that reply (a
+ * running step's spinner is the shared ds-spin); the open fade plays once, the state colours cross-fade in 240 ms. The field and the mic's rings are drawn by the script's
+ * one frame loop, only while something moves. Kid mode keeps its own look (crundi-voice.js, KID_CSS).
+ */
+
+@property --crv-a { syntax: '<color>'; inherits: true; initial-value: #38bdf8; }
+@property --crv-b { syntax: '<color>'; inherits: true; initial-value: #818cf8; }
+
+.crv {
+  --crv-a: var(--cru-listen); --crv-b: var(--brand-1);
+  position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--bg0); color: var(--t1); font: 400 13px/1.5 var(--sans); z-index: 1;
+  transition: --crv-a 240ms linear, --crv-b 240ms linear;
+}
+.crv *, .crv *::before, .crv *::after { box-sizing: border-box; }
+.crv[hidden] { display: none; }
+
+/* The state's two colours (Cru is the one place with full colour). */
+.crv[data-st="think"] { --crv-a: var(--cru-think); --crv-b: var(--brand-2); }
+.crv[data-st="speak"] { --crv-a: var(--cru-speak); --crv-b: var(--cru-listen); }
+.crv[data-st="start"] { --crv-a: var(--brand-1); --crv-b: var(--brand-2); }
+.crv[data-st="ended"] { --crv-a: var(--t3); --crv-b: var(--t3); }
+.crv[data-st="offline"] { --crv-a: var(--warn); --crv-b: var(--warn); }
+.crv[data-st="problem"] { --crv-a: var(--bad); --crv-b: var(--bad); }
+
+/* ─── The forms ─── */
+
+/* In a host the shell's frame draws the edge, radius, shadow and safe areas (shl-cru-float, -dock, -phone): Cru only
+   fills it, and docked it lets the frame's --bg1 through. Without a host (crv--layer) Cru draws its own frame. */
+.crv--dock { background: transparent; }
+.crv--layer.crv--float { border: 1px solid var(--line-2); border-radius: var(--r-sheet); box-shadow: var(--shadow-cru); }
+.crv--layer.crv--dock { background: var(--bg1); border-left: 1px solid var(--line); }
+.crv--layer.crv--phone { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+/* Opened (floating and phone): the 180 ms fade and 4 px drop, once. */
+.crv--float.is-in, .crv--phone.is-in { animation: crv-in var(--t-enter) var(--ease); }
+@keyframes crv-in { from { opacity: 0; transform: translateY(-4px); } }
+/* No host given (an older caller): a fixed layer under the top bar, or the whole phone. */
+.crv--layer { position: fixed; z-index: 9000; }
+.crv--layer.crv--float { inset: auto; left: 10px; top: 52px; width: 400px; height: min(600px, calc(100vh - 60px)); }
+.crv--layer.crv--phone { inset: 0; }
+/* Floating with Cru's screen up: grows to 580 x 760 (O9); Full view wider still, as today. */
+.crv--layer.crv--float.has-scr { width: min(580px, calc(100vw - 20px)); height: min(760px, calc(100vh - 60px)); }
+.crv--layer.crv--float.full { width: min(1000px, calc(100vw - 20px)); height: calc(100vh - 60px); }
+
+/* ─── Header (48; 12 16 0 16) ─── */
+
+.crv-head { position: relative; display: flex; align-items: center; flex: none; gap: var(--s-2); height: 48px; padding: 12px 16px 0 16px; }
+.crv-mark { display: inline-flex; flex: none; width: 20px; height: 20px; }
+.crv-mark svg { width: 20px; height: 20px; display: block; }
+.crv-name { flex: none; font-size: 13px; font-weight: 500; color: var(--t1); }
+.crv-state { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--t2); white-space: nowrap; overflow: hidden; }
+.crv-state__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--crv-a); }
+.crv-state__w { overflow: hidden; text-overflow: ellipsis; }
+.crv-sp { flex: 1 1 auto; min-width: 0; }
+/* The parent's kid mode note (crundi-kid.js): only where Cru covers the page's own card. */
+.crv-kidnote { display: none; flex: none; }
+.crv--phone .crv-kidnote { display: block; }
+.crv-head .ds-ib[hidden], .crv-head .ds-btn[hidden] { display: none; }
+/* Admin mode: the shield in --bad (today's red meaning); a tap shows the tip. */
+.crv-admin { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: var(--r-ctl); color: var(--bad); cursor: pointer; }
+.crv-admin[hidden] { display: none; }
+.crv-admin .ic { width: 14px; height: 14px; }
+.crv-admin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Cru's voice off on this device: a quiet mark, the switch is in the menu. */
+.crv-voff { display: inline-flex; flex: none; color: var(--t3); }
+.crv-voff[hidden] { display: none; }
+.crv-voff .ic { width: 14px; height: 14px; }
+.crv-tip { display: none; position: absolute; top: 34px; right: 0; z-index: 30; width: 240px; padding: var(--s-2) 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); box-shadow: var(--shadow-float); color: var(--t1); font-size: 12px; line-height: 1.45; text-align: left; white-space: normal; }
+.crv-admin.is-tip .crv-tip { display: block; }
+@media (hover: hover) { .crv-admin:hover .crv-tip { display: block; } }
+/* The phone: the Back arrow top left in place of close, no dock; the header starts after it. A page that frames the phone form draws Back itself, so Cru hides its own there (hidden). */
+.crv-back { display: none; position: absolute; left: 10px; top: 10px; z-index: 5; width: 40px; height: 40px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--t1); cursor: pointer; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
+.crv-back .ic { width: 20px; height: 20px; }
+.crv-back:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.crv--phone .crv-back { display: inline-flex; }
+.crv--phone .crv-back[hidden] { display: none; }
+.crv--phone .crv-head { padding-left: 56px; }
+.crv--phone .crv-close, .crv--phone .crv-dockb { display: none; }
+
+/* Compact's inline confirm, under the header. */
+.crv-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); flex: none; margin: var(--s-2) 16px 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); font-size: 12.5px; color: var(--t1); }
+.crv-confirm[hidden] { display: none; }
+.crv-confirm__t { flex: 1 1 180px; min-width: 0; }
+
+/* ─── The field ─── */
+
+.crv-field { position: relative; flex: 1 1 auto; min-height: 220px; overflow: hidden; }
+.crv-field > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.crv-cells { position: absolute; inset: 0; pointer-events: none; }
+.crv-cell { position: absolute; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 20px; margin: -10px 0 0 -14px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg2); color: var(--t2); font: 500 10px/1 var(--mono); letter-spacing: .02em; }
+.crv-cell__dot { position: absolute; top: -3px; right: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg0); }
+.crv--dock .crv-cell__dot { box-shadow: 0 0 0 2px var(--bg1); }
+.crv-cell__dot.is-ok { background: var(--ok); }
+.crv-cell__dot.is-warn { background: var(--warn); }
+.crv-cell__dot.is-bad { background: var(--bad); }
+.crv-cell__dot.is-none { display: none; }
+/* The disc: 104, --bg0, a hairline edge, the two rings and the mark 48 inside; a click opens the usage meters. */
+.crv-disc { position: absolute; left: 50%; top: 50%; width: 104px; height: 104px; margin: -52px 0 0 -52px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--bg0); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.crv-disc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.crv-disc > svg { position: absolute; inset: -1px; width: 104px; height: 104px; display: block; overflow: visible; }
+.crv-disc__mark { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; pointer-events: none; }
+.crv-disc__mark svg { width: 48px; height: 48px; display: block; }
+
+/* ─── Words (the voice view) ─── */
+
+.crv-words { flex: none; max-height: 40%; overflow: auto; padding: var(--s-3) var(--s-6) var(--s-4); text-align: center; }
+/* The scrolling words and conversation fade out at both edges (12 at the field, 16 at the bar), so what scrolls past
+   reads as scrolled away, never as a bar under the field or text running under the mic (18 Dec, the owner). */
+.crv-words, .crv-chat {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 16px), transparent);
+}
+.crv-heard { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 19.5px; font-size: 13px; color: var(--t3); }
+.crv-ht { min-width: 0; }
+.crv-cx[hidden] { display: none; }
+.crv-q { margin-top: var(--s-1); font-size: 12px; color: var(--t2); }
+.crv-q[hidden] { display: none; }
+.crv-reply { margin-top: 6px; font-size: 16px; line-height: 1.5; color: var(--t1); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.crv-reply:empty { display: none; }
+.crv--phone .crv-reply { font-size: 17px; }
+.crv-over { margin-top: var(--s-1); }
+.crv-over[hidden] { display: none; }
+/* The written detail: folded under the spoken reply to one row in the Workings row's style (chevron 13, Details,
+   how long in mono --t3), opened in place into its box. */
+.crv-detail { margin-top: var(--s-2); text-align: center; }
+.crv-detail > .crv-dt { display: inline-flex; margin-left: 0; }
+.crv-detail__b { margin-top: var(--s-1); padding: 10px var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg2); font-size: 13px; line-height: 1.5; color: var(--t1); text-align: left; overflow-wrap: anywhere; }
+/* The voice view's detail box: 240 at most; what is in it scrolls on its own and fades out at its foot (16), the
+   box's edge staying whole. */
+.crv-detail > .crv-detail__b { display: flex; flex-direction: column; max-height: 240px; padding-bottom: 0; }
+.crv-detail__b > .crv-md { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--s-4);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent); }
+.crv-md--plain { white-space: pre-wrap; }
+.crv-detail__b p, .crv-detail__b ul, .crv-detail__b ol, .crv-detail__b pre { margin: 0 0 6px; }
+.crv-detail__b ul, .crv-detail__b ol { padding-left: 20px; }
+.crv-detail__b > :last-child { margin-bottom: 0; }
+.crv-dt.crv-wk__h { width: auto; max-width: 100%; margin-left: calc(-1 * var(--s-1)); }
+.crv-m .crv-dt { margin-top: var(--s-1); white-space: normal; }
+.crv-m .crv-dt + .d { margin-top: 2px; }
+.crv-detail[hidden] { display: none; }
+.crv-note { margin-top: var(--s-2); font-size: 12.5px; color: var(--t2); }
+.crv-note[hidden] { display: none; }
+/* A turn that was lost: Resend, under the note (the voice view) or beside it (the conversation). */
+.crv-again { display: flex; align-items: center; justify-content: center; gap: var(--s-2); margin-top: var(--s-2); }
+.crv-again[hidden] { display: none; }
+.crv-again > .crv-note { margin-top: 0; }
+.crv-msgs > .crv-again { justify-content: flex-start; margin-top: 0; }
+.crv-yesno { display: flex; align-items: center; justify-content: center; gap: var(--s-2); margin-top: var(--s-2); font-size: 12.5px; color: var(--t2); }
+.crv-yesno[hidden] { display: none; }
+.crv-hint { flex: none; padding: 10px 16px var(--s-2); font-size: 12px; color: var(--t3); text-align: center; }
+.crv-hint .ds-kbd { margin: 0 2px; }
+.crv-hint__ptt[hidden], .crv-hint[hidden], .crv-hint__w[hidden], .crv-hint__hold[hidden] { display: none; }
+.crv-hint__hold { color: var(--t2); }
+.crv-hint__hold.is-cancel { color: var(--bad); }
+
+/* ─── The chat view: the conversation ─── */
+
+.crv-chat { display: none; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-3) 16px var(--s-4); }
+/* A short conversation starts right under the header (as the phone app); a new message still scrolls the newest into view (toBottom). */
+.crv-msgs { display: flex; flex-direction: column; gap: var(--s-2); }
+.crv-more { align-self: center; }
+.crv-more[hidden] { display: none; }
+.crv-day { align-self: center; padding: var(--s-1) 0; font: 500 11px/1 var(--mono); color: var(--t3); }
+.crv-m { max-width: 88%; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.crv-m.me { align-self: flex-end; padding: var(--s-2) var(--s-3); border-radius: 12px; background: var(--bg3); color: var(--t1); font-size: 13px; }
+/* Cru's reply takes the column, as on the phone: its speaker sits at the column's right edge. */
+.crv-m.cru { align-self: stretch; max-width: none; color: var(--t1); }
+.crv-m.live { opacity: .6; }
+.crv-m .d { display: block; margin-top: 6px; font-size: 13px; color: var(--t2); }
+.crv-m time { display: block; margin-top: 2px; font: 400 11px/1.4 var(--mono); color: var(--t3); }
+.crv-m .att { display: inline-flex; align-items: center; gap: var(--s-1); margin: 2px 0; padding: 2px var(--s-2); border-radius: 6px; background: var(--bg2); font-size: 12px; }
+/* A reply's meta line: its time, and the speaking head at the reply's right edge. */
+.crv-meta { display: flex; align-items: center; gap: var(--s-2); min-height: var(--h-pill); margin-top: 2px; }
+.crv-m .crv-meta time { margin-top: 0; }
+.crv-say { flex: none; margin-left: auto; color: var(--t3); }
+.crv-say > .ic { stroke-width: 1.5; }
+.crv-say.is-on { color: var(--cru-speak); }
+/* The speaking head's waves (its 2nd and 3rd strokes) move only while Cru says that reply (is-on), and not under reduced motion. */
+.crv-say.is-on .ic > :nth-child(2), .crv-say.is-on .ic > :nth-child(3) { animation: crv-wave 1.2s ease-in-out infinite; }
+.crv-say.is-on .ic > :nth-child(3) { animation-delay: .2s; }
+@keyframes crv-wave { 0%, 100% { opacity: .25; } 35% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .crv-say.is-on .ic > :nth-child(2), .crv-say.is-on .ic > :nth-child(3) { animation: none; } }
+.crv-lw { align-self: flex-end; display: flex; align-items: center; gap: 6px; max-width: 88%; }
+.crv-lw .crv-m { max-width: none; min-width: 0; }
+.crv-typing { align-self: flex-start; display: inline-flex; gap: 4px; padding: var(--s-2) 0; }
+.crv-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--t3); }
+.crv-msgs > .crv-note, .crv-msgs > .crv-yesno { align-self: flex-start; }
+.crv-empty { align-self: center; padding: var(--s-4) 0; font-size: 12.5px; color: var(--t3); }
+.crv-mm { align-self: flex-start; display: flex; flex-direction: column; gap: var(--s-2); max-width: 100%; min-width: 0; }
+.crv-mm time { font: 400 11px/1.4 var(--mono); color: var(--t3); }
+.crv-mm-x { max-width: 100%; min-width: 0; font-size: 12.5px; color: var(--t3); }
+.crv-card { display: flex; flex-direction: column; gap: 10px; max-width: 560px; min-width: 0; overflow-x: auto; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg2); font-size: 13px; line-height: 1.5; }
+.crv-card-t { font-size: 13px; font-weight: 500; color: var(--t2); }
+.crv-m .crv-md { white-space: normal; }
+.crv-m .crv-md ul, .crv-m .crv-md ol { margin: 0 0 6px; padding-left: 20px; }
+.crv-m.cru .crv-md p { margin: 0 0 6px; }
+.crv-m.cru .crv-md p:last-child { margin-bottom: 0; }
+
+/* Workings (C2, O7): one row per turn, folded; opened, a ds-row per step. */
+/* No rule on its left: its chevron sits at the x of a reply's Details chevron (both rows pulled out by their padding). */
+.crv-wk { align-self: stretch; display: flex; flex-direction: column; margin-left: calc(-1 * var(--s-1)); }
+.crv-wk__h { display: flex; align-items: center; gap: 6px; width: 100%; height: var(--h-sm); margin: 0; padding: 0 var(--s-1); border: 0; border-radius: var(--r-ctl); background: none; color: var(--t2); font: 500 12px/1 var(--sans); text-align: left; cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; transition: background-color var(--t-fast) var(--ease); }
+.crv-wk__h > .ic { width: 13px; height: 13px; color: var(--t3); transition: transform var(--t-fast) var(--ease); }
+.crv-wk__h[aria-expanded="true"] > .ic { transform: rotate(90deg); }
+.crv-wk__h > .ds-spin { width: 11px; height: 11px; margin: 0 1px; }
+.crv-wk__n { font: 400 12px/1 var(--mono); color: var(--t3); }
+.crv-wk__now { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--t2); }
+.crv-wk__t { flex: none; margin-left: auto; font: 400 12px/1 var(--mono); color: var(--t3); }
+@media (hover: hover) { .crv-wk__h:hover, .crv-wk__s:hover { background: var(--bg3); } }
+.crv-wk__h:focus-visible, .crv-wk__s:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.crv-wk__steps { display: flex; flex-direction: column; }
+.crv-wk__s { height: var(--h-sm); cursor: pointer; -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; transition: background-color var(--t-fast) var(--ease); }
+.crv-wk__s .ds-row__name { font-size: 12.5px; }
+.crv-wk__s .ds-row__value { font-family: var(--mono); }
+.crv-wk__s .ds-row__value.is-bad { color: var(--bad); }
+.crv-wk__r { margin: 0 0 var(--s-1) 25px; padding: 6px var(--s-2); max-height: calc(12 * 1.5em + 12px); overflow: auto; border-radius: var(--r-ctl); background: var(--bg2); font: 400 12px/1.5 var(--mono); color: var(--t2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ─── Attachments, the bottom bar ─── */
+
+.crv-att { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; flex: none; padding: var(--s-2) 16px 0; }
+.crv-att[hidden] { display: none; }
+.crv-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; height: var(--h-sm); padding: 0 var(--s-1) 0 var(--s-2); border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); color: var(--t1); font-size: 12px; }
+.crv-chip img { width: 20px; height: 20px; object-fit: cover; border-radius: 4px; }
+.crv-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crv-chip.is-up { opacity: .6; }
+.crv-chip.is-bad { border-color: var(--bad); }
+.crv-chip .ds-ib { width: 20px; height: 20px; }
+
+.crv-bot { position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--s-2); flex: none; padding: var(--s-2) 12px 16px; }
+.crv-bl, .crv-br { display: flex; align-items: center; gap: var(--s-1); min-width: 0; }
+.crv-br { justify-content: flex-end; }
+.crv-bot .ds-ib[hidden], .crv-bot .ds-btn[hidden] { display: none; }
+@media (pointer: coarse) { .crv-bot .ds-ib::after { content: ""; position: absolute; inset: -8px; } }
+.crv-ib.is-on { color: var(--t1); background: var(--bg3); }
+.crv-dockb[aria-disabled="true"] { opacity: .4; cursor: default; }
+/* Unread news from Cru: a dot on "…" and on its Chat view row (the page's mark has its own). */
+.crv-menub { position: relative; }
+.crv-menub.is-new::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--cru-listen); box-shadow: 0 0 0 2px var(--bg0); }
+.crv--dock .crv-menub.is-new::after { box-shadow: 0 0 0 2px var(--bg1); }
+.crv-dot { flex: none; align-self: center; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--cru-listen); box-shadow: 0 0 0 2px var(--bg2); }
+/* The spending line: the sans at 12 in --t2, the amounts alone in mono tabular figures. */
+.crv-spend { font: 400 12px/1.5 var(--sans); color: var(--t2); }
+.crv-spend__n { font-size: 12px; }
+/* Stop listening while the mic sleeps: in its place, unavailable. */
+.crv-sleepb.is-off { opacity: .4; cursor: default; }
+/* Cru's "…" menu and sheet (moved to <body> by the shared script) open over Cru, whatever its frame's layer. */
+.crv-menu.ds-menu, .crv-menu.ds-sheet { z-index: 9102; }
+.crv-scrim.ds-scrim { z-index: 9101; }
+.crv-typebox { display: none; grid-column: 2; align-items: flex-end; gap: var(--s-1); min-width: 0; min-height: var(--h-field); height: auto; padding: 5px 6px 5px var(--s-3); }
+.crv-type { flex: 1 1 auto; min-width: 0; height: 28px; max-height: calc(4 * 1.5em + 8px); padding: 4px 0; resize: none; overflow-y: auto; font: 400 13px/1.5 var(--sans); line-height: 1.5; }
+.crv-send { flex: none; }
+/* The mic: 56 round, a radial fill in the state's colours, two soft rings (6 and 12 out) that follow the level. */
+.crv-mic { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--crv-a) 78%, #fff 22%), var(--crv-b) 72%); color: #fff; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; transition: opacity var(--t-fast) var(--ease); }
+.crv-mic > .ic { position: relative; z-index: 1; width: 22px; height: 22px; stroke-width: 1.75; }
+.crv-mic__r { position: absolute; border-radius: 50%; pointer-events: none; }
+.crv-mic__r1 { inset: -6px; background: color-mix(in srgb, var(--crv-a) 12%, transparent); }
+.crv-mic__r2 { inset: -12px; background: color-mix(in srgb, var(--crv-a) 7%, transparent); }
+.crv-mic.is-press { transform: scale(.96); }
+.crv-mic.is-hold .crv-mic__r1 { background: color-mix(in srgb, var(--crv-a) 22%, transparent); }
+.crv-mic.is-off { opacity: .4; }
+.crv-mic:focus-visible { outline: 2px solid var(--accent); outline-offset: 14px; }
+/* Keyboard mode: the bar becomes the text field (mic back to voice and Attach on its left, Send on its right). */
+.crv.kb .crv-bot { grid-template-columns: auto 1fr; }
+.crv.kb .crv-mic, .crv.kb .crv-br, .crv.kb .crv-kbb { display: none; }
+.crv.kb .crv-typebox { display: flex; }
+.crv:not(.kb) .crv-voiceb { display: none; }
+
+/* ─── Views and forms ─── */
+
+/* The voice view (floating and phone): the field, the words, the hint. The chat view: the field 160 high and the conversation. */
+.crv.chat .crv-chat { display: flex; }
+.crv.chat .crv-words, .crv.chat .crv-hint { display: none; }
+.crv.chat .crv-field { flex: none; height: 160px; min-height: 0; }
+/* Docked: the field 300 high, then always the conversation; heard and reply are its last messages; the hint under the field. */
+.crv.crv--dock .crv-field { flex: none; height: 300px; min-height: 0; }
+/* The chat view, in every form (docked is always one): no field; the chat starts under the header, the usage is two
+   bars in the header and the state a glow behind it (the owner, 18 Dec; design-system.md, "Cru's chat view"). */
+.crv.chat:not(.locked):not(.kid) .crv-field, .crv.crv--dock:not(.locked):not(.kid) .crv-field { display: none; }
+.crv-ubars { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; height: var(--h-sm); margin: 0; padding: 0 var(--s-1); border: 0; border-radius: var(--r-ctl); background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.crv-ubars[hidden], .crv:not(.chat):not(.crv--dock) .crv-ubars, .crv.locked .crv-ubars, .crv.kid .crv-ubars { display: none; }
+.crv-ubars__s { display: block; overflow: visible; }
+.crv-ubars:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+@media (hover: hover) { .crv-ubars:hover { background: var(--bg3); } }
+@media (pointer: coarse) { .crv-ubars::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; margin-top: -22px; } }
+/* The glow: an ellipse at the header's top middle, the panel's width and 96 high, the state's colour at 22% fading to
+   nothing, under the header's content. It follows --crv-a, which cross-fades in 240 ms on a change (none under reduced
+   motion) and is still otherwise. */
+.crv.chat:not(.locked):not(.kid) .crv-head::before, .crv.crv--dock:not(.locked):not(.kid) .crv-head::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 96px; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 50% 96px at 50% 0, color-mix(in srgb, var(--crv-a) 22%, transparent), transparent);
+}
+.crv--dock .crv-chat { display: flex; }
+.crv--dock .crv-words { display: none; }
+/* The hint (and the hold words) just above the bottom bar, beside the mic, as in the voice view and on the phone app. */
+.crv--dock .crv-hint { display: block; }
+.crv--dock .crv-chatb { display: none; }
+.crv--dock.chat .crv-hint { display: block; }
+/* Typing: no mic to hold and no "Hey Cru" (the wake word stays off while Cru types), so no hint. */
+.crv.kb .crv-hint, .crv--dock.chat.kb .crv-hint { display: none; }
+/* Unavailable or Offline: no mic to hold, so no hint, docked as in the other forms (and as the phone app). */
+.crv--dock[data-st=problem] .crv-hint, .crv--dock[data-st=offline] .crv-hint { display: none; }
+/* The mic held: the hint line says what letting go does, in the chat view too. */
+.crv.chat .crv-hint.is-hold { display: block; }
+/* The PC lock: Cru works as always; its history and files stay out of view. */
+.crv.locked .crv-chat, .crv.locked .crv-att, .crv.locked .crv-attb, .crv.locked .crv-chatb { display: none; }
+
+/* ─── Cru's screen (cards, frames, kid games): in place of the field; the whole height in Full view ─── */
+
+.crv-scr { display: none; position: relative; flex: 1 1 auto; min-height: 200px; flex-direction: column; padding: var(--s-2) 16px 0; }
+.crv.has-scr .crv-scr { display: flex; }
+.crv.has-scr .crv-field { display: none; }
+.crv.chat .crv-scr { flex: none; max-height: 42vh; min-height: 0; }
+.crv.chat.scr-min .crv-scr-b { display: none; }
+.crv--dock.has-scr .crv-scr { flex: none; height: 300px; max-height: none; }
+.crv-scr-h { display: flex; align-items: center; gap: var(--s-1); padding: 0 0 6px; }
+.crv-scr-t { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crv:not(.chat) .crv-scr-min { display: none; }
+.crv-scr-full[hidden] { display: none; }
+.crv-scr-b { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg2); font-size: 13px; line-height: 1.5; }
+.crv-scr-b.frame { padding: 0; overflow: hidden; }
+.crv-scr-b iframe { flex: 1; width: 100%; min-height: 240px; border: 0; border-radius: var(--r-card); background: transparent; }
+.crv-b-h { font-size: 15px; font-weight: 500; }
+.crv-b-t { white-space: pre-wrap; }
+.crv-b-l { margin: 0; padding-left: 20px; }
+.crv-b-c { list-style: none; margin: 0; padding: 0; }
+.crv-b-c li { display: flex; gap: var(--s-2); align-items: flex-start; margin: 3px 0; }
+.crv-b-c i { flex: none; width: 13px; height: 13px; margin-top: 3px; border: 1px solid var(--t3); border-radius: 4px; }
+.crv-b-c li.d i { background: var(--ok); border-color: var(--ok); }
+.crv-b-c li.d span { color: var(--t2); text-decoration: line-through; }
+.crv-b-tb { border-collapse: collapse; width: 100%; }
+.crv-b-tb td, .crv-b-tb th { padding: var(--s-1) var(--s-2); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.crv-b-tb th { color: var(--t2); font-weight: 500; }
+.crv-b-tb td:first-child { color: var(--t2); }
+.crv-b-p { display: flex; flex-direction: column; gap: var(--s-1); }
+.crv-b-p span { font-size: 12px; color: var(--t2); }
+.crv-b-p div { height: 6px; border-radius: 3px; background: var(--bg3); overflow: hidden; }
+.crv-b-p b { display: block; height: 100%; background: var(--t2); }
+.crv-scr-pre { padding: 10px 12px; }
+.crv-b-i { max-width: 100%; border-radius: var(--r-ctl); }
+.crv-b-ch { display: flex; flex-wrap: wrap; gap: 6px; }
+.crv-b-ch span { padding: 2px var(--s-2); border: 1px solid var(--line-2); border-radius: 6px; font-size: 12px; }
+.crv-b-ch .is-ok { color: var(--ok); } .crv-b-ch .is-warn { color: var(--warn); } .crv-b-ch .is-bad { color: var(--bad); } .crv-b-ch .is-info { color: var(--cru-listen); } .crv-b-ch .is-muted { color: var(--t3); }
+/* Full view: Cru's screen over the content; the field, the chat and the panel's own header make way. */
+.crv-fullx[hidden] { display: none; }
+.crv.full .crv-field, .crv.full .crv-chat, .crv.full .crv-scr-h, .crv.full .crv-heard, .crv.full .crv-detail, .crv.full .crv-yesno, .crv.full .crv-hint { display: none; }
+.crv.full .crv-scr { display: flex; flex: 1 1 auto; max-height: none; height: auto; min-height: 0; padding: 10px 12px 0; }
+.crv.full.scr-min .crv-scr-b { display: flex; }
+.crv.full .crv-scr-b.frame { border: 0; border-radius: 0; background: transparent; }
+.crv.full .crv-scr-b iframe { border-radius: 0; min-height: 0; }
+.crv.full .crv-words { display: block; flex: none; max-height: 66px; padding: var(--s-1) 18px 0; }
+.crv.full .crv-words { -webkit-mask-image: none; mask-image: none; }
+.crv.full .crv-reply { margin-top: 2px; font-size: 13px; color: var(--t2); }
+.crv.full .crv-chatb { display: none; }
+/* Its header holds the way back ("Normal view"): the chat view's usage bars make room, and on the narrowest phone the state is its dot. */
+.crv.full .crv-ubars { display: none; }
+@media (max-width: 359px) { .crv.full .crv-state__w { display: none; } }
+
+/* A file dragged over Cru. */
+.crv.is-drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.crv-talk, .crv-fs, .crv-lock, .crv-mute { display: none; }
+
+/* Reduced motion: the state colours change at once, and no control eases (the open fade is already none there). */
+@media (prefers-reduced-motion: reduce) {
+  .crv, .crv-wk__h > .ic, .crv-wk__s { transition: none; }
+  .crv--layer.crv--float.is-in, .crv--layer.crv--phone.is-in { animation: none; }
+}

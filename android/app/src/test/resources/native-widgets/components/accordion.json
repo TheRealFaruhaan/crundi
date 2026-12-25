@@ -1,0 +1,20 @@
+{
+  "$comment": "A sample of \"accordion\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "accordion",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Accordion",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "accordion",
+      "multiple": false,
+      "items": [
+        {"title":"Build","sub":"Passed in 4m 12s","open":true,"view":[{"type":"text","text":"Every step passed."}]},
+        {"title":"Deploy","sub":"Waiting","view":[{"type":"text","text":"Waiting for approval."}]},
+        {"title":"Checks","view":[{"type":"text","text":"No checks."}]}
+      ]
+    }
+  },
+  "data": {}
+}

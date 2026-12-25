@@ -2,6 +2,8 @@ package mv.obitech.crundi.api
 
 import kotlinx.serialization.json.JsonObject
 import mv.obitech.crundi.api.model.Attachment
+import mv.obitech.crundi.api.model.ChatDefaults
+import mv.obitech.crundi.api.model.ChatModels
 import mv.obitech.crundi.api.model.ChatPreflight
 import mv.obitech.crundi.api.model.ChatSchedule
 import mv.obitech.crundi.api.model.ChatScheduleItem
@@ -10,6 +12,9 @@ import mv.obitech.crundi.api.model.NewChat
 import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.model.ResumableSession
 import mv.obitech.crundi.api.model.SendResult
+import mv.obitech.crundi.api.model.ChatSettingChange
+import mv.obitech.crundi.api.model.ClaudeAutocompact
+import mv.obitech.crundi.api.model.autocompactOf
 import java.io.InputStream
 
 /**
@@ -96,6 +101,99 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
 
     suspend fun setModel(id: String, model: String): String = rpc.post(at(id, "model"), mapOf("model" to model)).str("model") ?: model
 
+    // ─── Phase 3 (build spec 3, section 2). Each route is optional: an older server answers 404 or 405, which
+    // routeMissing reads as "This server does not support it"; check the capability first. ───
+
+    /** The model, as [setModel], with whether it applies from the next turn (a turn is running). */
+    suspend fun changeModel(id: String, model: String): ChatSettingChange {
+        val o = rpc.post(at(id, "model"), mapOf("model" to model))
+        return ChatSettingChange(o.str("model") ?: model, o.bool("nextTurn") == true)
+    }
+
+    /** The effort: low, medium, high, xhigh or max (capability [Caps.EFFORT]). Sent at once; mid-turn it applies from the next request. */
+    suspend fun setEffort(id: String, effort: String): ChatSettingChange {
+        val o = rpc.post(at(id, "effort"), mapOf("effort" to effort))
+        return ChatSettingChange(o.str("effort") ?: effort, o.bool("nextTurn") == true)
+    }
+
+    /** Ultracode on or off (capability [Caps.ULTRACODE]). 409 "Not available on this model" where the model has none. */
+    suspend fun setUltracode(id: String, on: Boolean): ChatSettingChange {
+        val o = rpc.post(at(id, "ultracode"), mapOf("on" to on))
+        return ChatSettingChange((o.bool("ultracode") ?: on).toString(), o.bool("nextTurn") == true)
+    }
+
+    /**
+     * The chat's auto-compact window (capability [Caps.AUTOCOMPACT]): "auto" or
+     * a size in tokens (100000 to 1000000). Without [live] (or on a server
+     * without [Caps.AUTOCOMPACT_LIVE]) it is stored for the chat and answers
+     * [ChatSettingChange.from] "next-start". With [live] (build spec 4, 2.4)
+     * the server sends Claude Code's /autocompact to the chat: "now" with
+     * Claude Code's reply in [ChatSettingChange.said], or "turn-end" while a
+     * turn runs. It becomes Claude Code's setting for the chat's model; the
+     * owner's only (403 "Only the owner can change this"), 409 when the
+     * server's CLAUDE_CODE_AUTO_COMPACT_WINDOW wins.
+     */
+    suspend fun setAutocompact(id: String, window: String, live: Boolean = false): ChatSettingChange {
+        val body = mapOf("window" to (window.toLongOrNull() ?: window), "live" to (if (live) true else null))
+        val o = rpc.post(at(id, "autocompact"), body)
+        return ChatSettingChange(autocompactOf(o["autocompact"]).ifEmpty { window }, false, o.str("from") ?: "next-start", o.str("said").orEmpty())
+    }
+
+    /**
+     * Claude Code's saved auto-compact window for each of the plan's models
+     * (capability [Caps.CLAUDE_AUTOCOMPACT]; the owner's only). A settings file
+     * that is not valid JSON is an [ApiException] with the server's words.
+     */
+    suspend fun claudeAutocompact(): ClaudeAutocompact = ClaudeAutocompact.from(rpc.get(CLAUDE_AUTOCOMPACT))
+
+    /** Save [value] ("auto" or a size's digits) as Claude Code's auto-compact window for the model [full]. Answers the list now. */
+    suspend fun setClaudeAutocompact(full: String, value: String): ClaudeAutocompact =
+        ClaudeAutocompact.from(rpc.post(CLAUDE_AUTOCOMPACT, mapOf("model" to full, "value" to (value.toLongOrNull() ?: value))))
+
+    /** The chat's icon (capability [Caps.ICONS]): a ChatIcons name, or "" for none; [color] "" for the text's own. */
+    suspend fun setIcon(id: String, name: String, color: String = "") { rpc.post(at(id, "icon"), mapOf("name" to name, "color" to color)) }
+
+    /** The plan's models for the model menu (capability [Caps.MODELS]). */
+    suspend fun models(): ChatModels = rpc.read(rpc.get("/api/chat-models"), null)
+
+    /** The defaults for new chats (capability [Caps.DEFAULTS]; the owner's only, 403 for a collaborator). */
+    suspend fun defaults(): ChatDefaults = defaultsOf(rpc.get(DEFAULTS))
+
+    /** Change either default; null leaves it. [permissionMode] "" is Claude Code's own setting; [autocompact] "", "auto" or a size. Answers the record now. */
+    suspend fun setDefaults(permissionMode: String? = null, autocompact: String? = null): ChatDefaults =
+        defaultsOf(rpc.post(DEFAULTS, mapOf("permissionMode" to permissionMode, "autocompact" to autocompact?.let { it.toLongOrNull() ?: it })))
+
+    private fun defaultsOf(o: JsonObject) = ChatDefaults(o.str("permissionMode").orEmpty(), autocompactOf(o["autocompact"]))
+
+    /** The capabilities of build spec 3, section 2.1 (src/client-version.js). */
+    object Caps {
+        const val LAUNCH_BYPASS = "chat-launch-bypass"
+        const val DEFAULTS = "chat-defaults"
+        const val MODELS = "chat-models"
+        const val EFFORT = "chat-effort"
+        const val ULTRACODE = "chat-ultracode"
+        const val AUTOCOMPACT = "chat-autocompact"
+        /** Build spec 4, 2.1: the model menu's pick applies at once through /autocompact; context carries max, source, raisedFrom. */
+        const val AUTOCOMPACT_LIVE = "chat-autocompact-live"
+        /** Build spec 4, 2.1: GET and POST /api/claude-autocompact and the SSE event "claude-autocompact". */
+        const val CLAUDE_AUTOCOMPACT = "claude-autocompact-settings"
+        const val CONTEXT = "chat-context"
+        const val WORKING_SINCE = "chat-working-since"
+        const val WAITING_ON = "chat-waiting-on"
+        const val TIMES = "chat-times"
+        const val ICONS = "chat-icons"
+        const val HOMEPOOL_IN_CHAT = "homepool-in-chat"
+    }
+
+    companion object {
+        const val DEFAULTS = "/api/chat-defaults"
+        const val CLAUDE_AUTOCOMPACT = "/api/claude-autocompact"
+        /** The effort levels, in order (build spec 3, D12 names them Low, Medium, High, Extra high, Max). */
+        val EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
+        /** The auto-compact sizes the menu offers after Auto (D13), in tokens; only those not over the model's window are shown. */
+        val AUTOCOMPACT_SIZES = listOf(200_000L, 300_000L, 400_000L, 600_000L, 800_000L, 1_000_000L)
+    }
+
     /** Put away finished agent bubbles: these, or all with [all]. */
     suspend fun dismissAgents(id: String, toolUseIds: List<String> = emptyList(), all: Boolean = false) {
         rpc.post(at(id, "dismiss-agents"), if (all) mapOf("all" to true) else mapOf("toolUseIds" to toolUseIds))
@@ -127,11 +225,17 @@ class ChatsApi internal constructor(private val rpc: Rpc) {
 
     // ─── Messages scheduled for later (the composer's clock) ───
 
-    suspend fun scheduled(project: String): ChatSchedule = rpc.read(rpc.get("/api/chat-schedule", mapOf("project" to project)), null)
+    /** The scheduled messages of [project]; with [chat], only that chat's and the project's own (an older server lists them all). */
+    suspend fun scheduled(project: String, chat: String = ""): ChatSchedule = rpc.read(rpc.get("/api/chat-schedule", mapOf("project" to project, "chat" to chat.ifEmpty { null })), null)
 
-    /** [trigger]: "time" (with [at], ISO), "turn-end", or "limit-reset". */
-    suspend fun schedule(project: String, text: String, trigger: String, at: String? = null): ChatScheduleItem =
-        rpc.read(rpc.post("/api/chat-schedule", mapOf("project" to project, "text" to text, "trigger" to mapOf("type" to trigger, "at" to at).filterValues { it != null })), "item")
+    /**
+     * Schedule a message for [project]. [trigger]: "time" (with [at], ISO),
+     * "turn-end", or "limit-reset". [chat] the chat that sends it (a server
+     * that keeps scheduled messages per chat files it under that chat; an older
+     * one takes it for the project, as before). Empty for the project's own.
+     */
+    suspend fun schedule(project: String, text: String, trigger: String, at: String? = null, chat: String = ""): ChatScheduleItem =
+        rpc.read(rpc.post("/api/chat-schedule", mapOf("project" to project, "text" to text, "trigger" to mapOf("type" to trigger, "at" to at).filterValues { it != null }, "chat" to chat.ifEmpty { null }).filterValues { it != null }), "item")
 
     suspend fun unschedule(itemId: String) { rpc.delete("/api/chat-schedule/${seg(itemId)}") }
 }
@@ -159,6 +263,8 @@ class TerminalsApi internal constructor(private val rpc: Rpc) {
     /** "Let Claude name it" (capability "title-by"): the person gives the title back. */
     suspend fun autoTitle(id: String): mv.obitech.crundi.api.model.AutoTitle = rpc.read(rpc.post(at(id, "auto-title")), null)
     suspend fun reorder(project: String, order: List<String>) { rpc.post("/api/terminals/reorder", mapOf("project" to project, "order" to order)) }
+    /** The terminal's icon (capability "chat-icons"), as [ChatsApi.setIcon]. */
+    suspend fun setIcon(id: String, name: String, color: String = "") { rpc.post(at(id, "icon"), mapOf("name" to name, "color" to color)) }
 
     // ─── Parked panes (a chat or terminal put away, kept to resume) ───
     private fun pane(id: String, action: String) = "/api/panes/${seg(id)}/$action"

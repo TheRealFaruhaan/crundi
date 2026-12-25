@@ -116,7 +116,8 @@ ok(gateAt > 0 && gateAt < server.indexOf("// Serve web app"), 'the server checks
 ok(/refusalFor\(clientVersion\.identifyClient\(req\)\)\) \{\s+socket\.write\('HTTP\/1\.1 426/.test(server), 'and before it accepts a socket');
 const page = readFileSync(join(root, 'src', 'webapp-html.js'), 'utf8');
 ok(page.includes("opts.headers['X-Crundi-Web'] = PAGE_VERSION") && page.includes('res.status === 426'), 'the page sends its version and handles a refusal');
-ok(page.includes("const needsDev = String(body.minimum).indexOf('-') >= 0;") && page.includes("updater.setUpdateChannel('dev')") && page.includes("s.channel !== 'dev'"), 'a client on production releases, refused for want of a dev build, is offered the dev channel from the refusal screen');
+const notices = readFileSync(join(root, 'app', 'vendor', 'crundi-notices.js'), 'utf8');
+ok(notices.includes("var needsDev = String(o.needs).indexOf('-') >= 0;") && notices.includes("updater.setUpdateChannel('dev')") && notices.includes("s.channel !== 'dev'") && page.includes('CrundiNotices.outdated('), 'a client on production releases, refused for want of a dev build, is offered the dev channel from the refusal screen');
 
 // ─── The phone app signs in by pairing only ───
 const appReq = { url: '/', headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 16; wv) Chrome/154 Mobile Safari/537.36 CrundiAndroid/1.0.1 (play)' } };
@@ -153,6 +154,38 @@ ok(server.includes('entry.spentBy = renewer(req);') && /presented again by \$\{r
 ok(page.includes("APP_LOGIN) await apiFetch('/api/session-check')") && chatPage.includes("return apiFetch('/api/session-check')"), 'a reconnect inside the app checks the login instead of renewing it');
 ok(!/setTimeout\(function \(\) \{ if \(!stopped\) refreshSession\(\)/.test(chatPage) && !/retry % 3 === 0\) refreshSession\(\)/.test(chatPage), 'the bubble page does not renew on every reconnect');
 ok(/path === '\/api\/session-check'[\s\S]{0,120}validateToken\(req\)/.test(server), 'the check is a plain yes or no on the token');
+
+// ─── Phase 4's capabilities (docs/build/redesign-4.md, 2.1) ───
+for (const name of ['parked-gauge', 'chat-autocompact-live', 'claude-autocompact-settings']) {
+  ok(cv.CAPABILITIES.includes(name), 'capability ' + name + ' is listed');
+}
+ok(cv.CAPABILITIES.indexOf('parked-gauge') > cv.CAPABILITIES.indexOf('chat-rename-meta'), 'phase 4\'s names come after chat-rename-meta');
+// Phase 5 (docs/build/redesign-5.md, section 2): Cru's workings.
+ok(cv.CAPABILITIES.includes('cru-workings') && cv.CAPABILITIES.indexOf('cru-workings') > cv.CAPABILITIES.indexOf('homepool-chat-title'), 'capability cru-workings is listed, after homepool-chat-title');
+ok(cv.CAPABILITIES.includes('widget-meta') && cv.CAPABILITIES.indexOf('widget-meta') > cv.CAPABILITIES.indexOf('cru-workings'), 'capability widget-meta is listed, after cru-workings');
+// Phase 6b: widgets-native is named while native widgets are switched on (NATIVE_WIDGETS, on since the hook round),
+// after widget-meta; switched off it is not (a server that must behave as before 6b).
+{
+  const flag = await import('../src/widget-native-flag.js');
+  ok(flag.NATIVE_WIDGETS === true && !cv.CAPABILITIES.includes('widgets-native') && cv.NATIVE_CAPABILITY === 'widgets-native', 'native widgets are on as shipped; widgets-native is added by serverCapabilities, not in CAPABILITIES');
+  const on = cv.serverCapabilities();
+  ok(on.indexOf('widgets-native') > on.indexOf('widget-meta') && on.indexOf('widget-meta') >= 0, 'with native widgets on, widgets-native is listed, after widget-meta');
+  ok(cv.handshake({ headers: {}, url: '/' }, '1.0.0').server.capabilities.includes('widgets-native'), 'and the handshake names it');
+  flag.setNativeWidgetsForTests(false);
+  const off = cv.serverCapabilities();
+  flag.setNativeWidgetsForTests(true);
+  ok(!off.includes('widgets-native') && off.length === cv.CAPABILITIES.length, 'switched off, widgets-native is not listed');
+}
+
+// Phase 7a (docs/build/redesign-7a.md, 1.5.6): six names, right after factory-branches, in this order.
+{
+  const names = ['factory-finish-onward', 'factory-autocompact', 'factory-run-view', 'factory-person-permission', 'factory-dry-run', 'kanban-card-run'];
+  const at = cv.CAPABILITIES.indexOf('factory-branches');
+  ok(at >= 0 && names.every((n, i) => cv.CAPABILITIES[at + 1 + i] === n), 'phase 7a\'s six capabilities follow factory-branches, in order');
+  ok(names.every(n => cv.CAPABILITIES.indexOf(n) === cv.CAPABILITIES.lastIndexOf(n)), 'and each is listed once');
+}
+
+ok(cv.CAPABILITIES.indexOf('files-rename') > cv.CAPABILITIES.indexOf('kanban-card-run'), 'capability files-rename is listed, after kanban-card-run');
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

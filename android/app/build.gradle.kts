@@ -37,8 +37,8 @@ android {
         applicationId = "mv.obitech.crundi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 76
-        versionName = "1.1.4"
+        versionCode = 78
+        versionName = "1.1.5"
 
         // The oldest server this app can work with. The server holds the
         // mirror of this (MIN_CLIENT in src/client-version.js) and each side
@@ -137,6 +137,11 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "1g"
+            // A fresh test JVM every 40 test classes: Robolectric's drawn pictures pile up in one JVM, and the
+            // suite outgrew 1 GB (phase 2 added the shell's phone and tablet pictures; at 50, phase 5's ran out
+            // in VoiceTrainScreens; at 40, phase 7a's planning pictures ran out in ShellLiveScreens; at 30, phase 7c's in FilesWideScreens). This keeps memory
+            // flat on a shared machine instead of asking for a bigger heap.
+            it.forkEvery = 20
             // Screenshot tests always record (write the PNG), never compare:
             // there is no golden set to compare with, the images are for people.
             it.systemProperty("roborazzi.test.record", "true")
@@ -285,6 +290,8 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
+    // A native widget's camera input records video too (build spec 6, 4.7).
+    implementation("androidx.camera:camera-video:1.4.2")
     implementation("com.google.zxing:core:3.5.3")
     // Firebase brings Fragment 1.1, which predates the ActivityResult APIs the
     // pairing and scan screens use (release lint refuses it). A current one wins.

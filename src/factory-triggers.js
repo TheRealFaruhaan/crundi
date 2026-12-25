@@ -293,23 +293,23 @@ export function createTriggerStore(dataDir) {
       const all = load();
       const prev = input?.id ? all.find(t => t.id === input.id) : null;
       const t = normalizeTrigger(input, prev);
-      if (!t.project) return { ok: false, error: 'Choose a project.' };
-      if (!t.factoryId) return { ok: false, error: 'Choose a factory.' };
-      if (!t.cr.title.trim()) return { ok: false, error: 'Give the change request a title (placeholders are fine).' };
+      if (!t.project) return { ok: false, error: 'Choose a project' };
+      if (!t.factoryId) return { ok: false, error: 'Choose a factory' };
+      if (!t.cr.title.trim()) return { ok: false, error: 'Give the change request a title (placeholders are fine)' };
       cache = prev ? all.map(x => (x.id === t.id ? t : x)) : [...all, t];
       save();
       return { ok: true, trigger: t };
     },
     remove(id) {
       const all = load();
-      if (!all.some(t => t.id === id)) return { ok: false, error: 'Trigger not found.' };
+      if (!all.some(t => t.id === id)) return { ok: false, error: 'Trigger not found' };
       cache = all.filter(t => t.id !== id);
       save();
       return { ok: true };
     },
     rotateKey(id, which = 'key') {
       const t = load().find(x => x.id === id);
-      if (!t) return { ok: false, error: 'Trigger not found.' };
+      if (!t) return { ok: false, error: 'Trigger not found' };
       if (which === 'secret') t.webhook.secret = newKey(); else t.webhook.key = newKey();
       save();
       return { ok: true, trigger: t };
@@ -336,13 +336,13 @@ export function createTriggerStore(dataDir) {
  * @param {(project:string) => object|null} o.activeRunFor
  * @param {(msg:string, trigger:object, result:object) => void} [o.notify]
  */
-export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun = null, cardsIn = null, notify = () => {} }) {
+export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun = null, cardsIn = null, cardStatus = null, notify = () => {} }) {
   /** Why it should not start now (the column it needs is empty), or ''. */
   function lacking(t) {
     if (!t.needsCards || !cardsIn) return '';
     let n = 1;
     try { n = cardsIn(t.project, t.needsCards); } catch { n = 1; }
-    return n > 0 ? '' : `${COLUMN_TITLES[t.needsCards] || t.needsCards} is empty: nothing to do.`;
+    return n > 0 ? '' : `${COLUMN_TITLES[t.needsCards] || t.needsCards} is empty: nothing to do`;
   }
   /**
    * A trigger fired. Runs it, or, when its project is busy: hands it to the
@@ -369,10 +369,10 @@ export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun
         return { ok: true, queued: true };
       }
       if (t.ifBusy === 'skip') {
-        store.touch(t.id, x => { x.lastFired = new Date().toISOString(); record(x, { outcome: 'skipped', source, note: 'A run was already going in this project.' }); });
-        return { ok: false, skipped: true, error: 'A run is already going in this project; skipped.' };
+        store.touch(t.id, x => { x.lastFired = new Date().toISOString(); record(x, { outcome: 'skipped', source, note: 'A run was already going in this project' }); });
+        return { ok: false, skipped: true, error: 'A run is already going in this project; skipped' };
       }
-      store.touch(t.id, x => { x.lastFired = new Date().toISOString(); enqueue(x, { cr, source, cardId, request, idem }); record(x, { outcome: 'queued', source, title: cr.title, ...(t.ifBusy === 'manager' ? { note: 'The run going is of another factory.' } : {}) }); });
+      store.touch(t.id, x => { x.lastFired = new Date().toISOString(); enqueue(x, { cr, source, cardId, request, idem }); record(x, { outcome: 'queued', source, title: cr.title, ...(t.ifBusy === 'manager' ? { note: 'The run going is of another factory' } : {}) }); });
       return { ok: true, queued: true };
     }
     return start(t, cr, source, cardId, request, idem);
@@ -385,7 +385,7 @@ export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun
     const r = await startRun({ project: t.project, factoryId: t.factoryId, cr: crIn, files, mergeMode: t.mergeMode || undefined, ignoreMissingSkills: true, trigger: { id: t.id, name: t.name, source, ...(cardId ? { cardId } : {}), ...(idem ? { key: idem } : {}) } });
     store.touch(t.id, x => {
       x.lastFired = new Date().toISOString();
-      record(x, r.ok ? { outcome: 'started', source, runId: r.run.id, title: cr.title } : { outcome: 'failed', source, title: cr.title, note: r.error || 'It could not start.' });
+      record(x, r.ok ? { outcome: 'started', source, runId: r.run.id, title: cr.title } : { outcome: 'failed', source, title: cr.title, note: r.error || 'It could not start' });
     });
     notify(r.ok ? `Trigger "${t.name}" started a factory run in ${t.project}: ${cr.title}` : `Trigger "${t.name}" could not start a run in ${t.project}: ${r.error}`, t, r);
     return r;
@@ -401,6 +401,17 @@ export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun
         if (!t.enabled || !(t.queue || []).length || activeRunFor(t.project)) continue;
         const next = t.queue[0];
         store.touch(t.id, x => { x.queue = x.queue.slice(1); });
+        // A card firing waits in the queue: if the card has since left the
+        // column (moved back, deleted), the owner no longer wants it run.
+        if (next.cardId && t.kind === 'kanban' && cardStatus) {
+          let now = t.kanban.status;
+          try { now = cardStatus(t.project, next.cardId); } catch { now = t.kanban.status; }
+          if (now !== t.kanban.status) {
+            const col = COLUMN_TITLES[t.kanban.status] || t.kanban.status;
+            store.touch(t.id, x => { record(x, { outcome: 'skipped', source: next.source + ' (queued)', title: next.cr && next.cr.title, note: now ? `The card left ${col} while it waited` : 'The card was deleted while it waited' }); });
+            continue;
+          }
+        }
         const why = lacking(t);
         if (why) {
           // Nothing to do: drop the rest too, they would find the same.
@@ -440,7 +451,7 @@ export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun
         store.touch(t.id, x => {
           const cutoff = Date.now() - SEEN_TTL_MS;
           x.seen = (x.seen || []).filter(s2 => Date.parse(s2.at) >= cutoff);
-          if (x.seen.some(s2 => s2.key === idem)) { dup = true; record(x, { outcome: 'duplicate', source: 'webhook', key: idem, note: 'Already had this one; not processed again.' }); return; }
+          if (x.seen.some(s2 => s2.key === idem)) { dup = true; record(x, { outcome: 'duplicate', source: 'webhook', key: idem, note: 'Already had this one; not processed again' }); return; }
           x.seen = [...x.seen, { key: idem, at: new Date().toISOString() }].slice(-SEEN_MAX);
         });
         if (dup) return { ok: true, duplicate: true };
@@ -456,7 +467,7 @@ export function createTriggerDispatcher({ store, startRun, activeRunFor, tellRun
     /** "Run now" from the UI: fires as if it had just happened (no card or body). */
     async runNow(id) {
       const t = store.get(id);
-      if (!t) return { ok: false, error: 'Trigger not found.' };
+      if (!t) return { ok: false, error: 'Trigger not found' };
       return fire(t, varsFor(t.kind, {}), { source: 'run now' });
     },
     /** What the change request would look like, for the editor. */

@@ -8,7 +8,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import mv.obitech.crundi.api.model.HpKeyInput
 import mv.obitech.crundi.ui.operations.homepoolStatusLine
 import mv.obitech.crundi.ui.operations.logWords
-import mv.obitech.crundi.ui.operations.nodeState
 import mv.obitech.crundi.homepool.NodePhase
 import mv.obitech.crundi.homepool.NodeSnapshot
 import org.junit.Assert.assertEquals
@@ -38,8 +37,7 @@ class HomepoolApiTest {
         assertTrue(docker.up)
         assertEquals("Ethernet", docker.info!!.network)
         assertEquals("203.0.113.17", docker.info!!.publicIp)
-        assertEquals("up" to mv.obitech.crundi.ui.components.BadgeKind.Good, nodeState(docker))
-        assertEquals("down", nodeState(ov.nodes.first { !it.up }).first)
+        assertTrue(ov.nodes.any { !it.up })
 
         val block = ov.keys.first { it.name == "scraper-sim" }
         assertTrue(block.portBlock)

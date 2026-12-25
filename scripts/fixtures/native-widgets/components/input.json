@@ -1,0 +1,36 @@
+{
+  "$comment": "A sample of \"input\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "input",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Input",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"input","id":"title","label":"Title","placeholder":"A short title","maxLength":80,"required":true},
+        {
+          "type": "input",
+          "id": "count",
+          "kind": "number",
+          "label": "Count",
+          "min": 0,
+          "max": 100,
+          "labelAt": {"wide":"start","narrow":"top"}
+        },
+        {
+          "type": "input",
+          "id": "email",
+          "kind": "email",
+          "label": "Email",
+          "pattern": "^[^@\\s]+@[^@\\s]+$",
+          "error": "Enter an email address"
+        },
+        {"type":"input","id":"site","kind":"url","label":"Site"},
+        {"type":"input","id":"notes","kind":"multiline","label":"Notes","placeholder":"Anything else"}
+      ]
+    }
+  },
+  "data": {}
+}

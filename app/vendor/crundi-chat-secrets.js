@@ -4,11 +4,14 @@
  * Shared by the workbench (src/webapp-html.js) and the compact chat page
  * (/chat/<id>, crundi-chat-page.js), so both offer the same thing:
  *
- *   - a dialog (open(sid)): what is pre-authorised for this chat (names and
+ *   - a popover (open(sid, { trigger })): what is pre-authorised for this chat (names and
  *     when each runs out, never a value or a PIN), revoke one or all, and
  *     pre-authorise more: pick secrets, a duration, type each PIN once;
- *   - the "Allow for this chat" choice under a PIN prompt (allowRow()),
- *     whose answer goes with the approval as allowForChat.
+ *   - the cards of what Claude asks for (requests()): who, what for, the command,
+ *     the PIN or passphrase, "Allow for this chat", Reject and Allow. The same card
+ *     floats over the workbench, stands in the Secrets tab and over the compact chat.
+ *
+ * Styles: src/design-system/chat-log.css (cc-sec, cc-req, cc-dots).
  *
  * The server keeps the PINs in memory only (src/chat-secrets.js). A
  * pre-authorised secret is used by that chat's secret_run without asking;
@@ -28,7 +31,6 @@
     { key: '8h', label: '8 hours' },
     { key: 'chat', label: 'Until this chat ends' },
   ];
-  var LOCK = '<svg class="ccs-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
   var UNSUPPORTED = 'This server does not support this yet. Update the server to use it.';
 
   var host = { apiFetch: null, toast: function () {} };
@@ -42,7 +44,6 @@
     if (o.apiFetch) host.apiFetch = o.apiFetch;
     if (o.toast) host.toast = o.toast;
     if (SL()) SL().configure(o);
-    injectCss();
   }
   // How a lock is typed (6-digit PIN or passphrase) and the upgrade prompt:
   // crundi-secret-lock.js, loaded first. Without it, PINs as before.
@@ -105,9 +106,8 @@
   }
   function onChange(cb) { if (typeof cb === 'function') listeners.push(cb); }
   function notify(sid) { listeners.forEach(function (cb) { try { cb(sid); } catch (e) { /* one listener must not stop the rest */ } }); if (dlg && (!sid || sid === dlg.sid)) drawList(); }
-  // Timed grants run out on the server, which says so; this also redraws the
-  // times shown ("in 12 min") and drops anything the clock has passed.
-  setInterval(function () { if (Object.keys(byChat).length) notify(''); }, 30000);
+  // Timed grants run out on the server, which says so (a 'chat-secrets' event); the times shown are worked out
+  // when they are drawn, so nothing here runs on a clock (rule 2, 3.7.3).
 
   function describe(g) {
     if (!g || !g.expiresAt) return 'until this chat ends';
@@ -125,95 +125,239 @@
    * Returns the element. The approval then sends allowForChat(state).
    */
   function allowRow(state, onChange) {
-    var row = document.createElement('div'); row.className = 'ccs-allow';
-    var lab = document.createElement('label');
-    var box = document.createElement('input'); box.type = 'checkbox'; box.checked = !!state.on;
+    var DS = window.CrundiDS, row = el('div', 'cc-sec-allow');
+    var lab = el('label', 'ds-check');
+    var box = document.createElement('input'); box.type = 'checkbox'; box.className = 'ds-check__input'; box.checked = !!state.on;
     lab.appendChild(box);
-    var txt = document.createElement('span'); txt.textContent = 'Allow for this chat'; lab.appendChild(txt);
+    var tick = el('span', 'ds-check__box'); tick.innerHTML = ic('check'); lab.appendChild(tick);
+    lab.appendChild(el('span', 'ds-check__t', 'Allow for this chat'));
     row.appendChild(lab);
-    var sel = document.createElement('select'); sel.setAttribute('aria-label', 'For how long');
-    PRESETS.forEach(function (p) { var o = document.createElement('option'); o.value = p.key; o.textContent = p.label; sel.appendChild(o); });
-    sel.value = state.duration || '1h';
-    sel.disabled = !state.on;
+    var sel = DS.select({ label: 'For how long', size: 28, value: state.duration || '1h', disabled: !state.on, options: PRESETS.map(function (p) { return [p.key, p.label]; }) });
     row.appendChild(sel);
-    var hint = document.createElement('div'); hint.className = 'ccs-hint';
-    hint.textContent = 'This chat may then run commands with this secret without asking, until then. Its value is never shown.';
-    hint.style.display = state.on ? '' : 'none';
+    var hint = el('div', 'cc-sec-hint', 'It may then run commands with this secret without asking. The value is never shown.');
+    hint.hidden = !state.on;
     row.appendChild(hint);
-    box.onchange = function () { state.on = box.checked; sel.disabled = !box.checked; hint.style.display = box.checked ? '' : 'none'; if (onChange) onChange(state); };
-    sel.onchange = function () { state.duration = sel.value; if (onChange) onChange(state); };
+    box.onchange = function () { state.on = box.checked; sel.disabled = !box.checked; hint.hidden = !box.checked; if (onChange) onChange(state); };
+    sel.addEventListener('change', function () { state.duration = sel.value; if (onChange) onChange(state); });
     return row;
   }
   function allowForChat(state) { return state && state.on ? { duration: state.duration || '1h' } : null; }
 
-  // ─── The dialog ───
+  // ─── What Claude asks for: the request cards ───
+  //
+  //   requests(root, { who(r) -> words, canAllow(r) -> bool, post(body) -> Promise, onDone() }) -> { set(list), clear() }
+  //
+  // The same card floats over the workbench, stands in the Secrets tab and over the compact chat. One card is ready to
+  // be answered: its lock field is open, so typing the PIN and Enter is the answer. The first one is, by itself and
+  // without taking the keyboard; Allow on another moves it there. set() again changes only what differs, so digits half
+  // typed, the focus and the scroll of a long command stay.
+  function requests(root, o) {
+    var cards = {}, armed = '', byHand = false, list = [];
+    function post1(body) { return (o.post || function (b) { return SL() ? SL().post(b) : Promise.resolve({ ok: false, error: 'Not ready' }); })(body).catch(function (e) { return { ok: false, error: e.message }; }); }
+    function arm(id, hand) {
+      if (armed === id) return;
+      armed = id; byHand = !!hand;
+      Object.keys(cards).forEach(function (k) { cards[k].arm(k === id); });
+    }
+    function make(r) {
+      var run = r.kind === 'run', DS = window.CrundiDS, lock = SL() ? SL().kindOf(r) : 'pin', allow = { on: false, duration: '1h' };
+      var card = el('section', 'cc-req'); card.setAttribute('aria-label', 'A secret Claude asks for: ' + r.secretName);
+      var head = el('div', 'cc-req__h'); head.innerHTML = ic('key');
+      var ht = el('span', '', run ? 'Run a command with ' : 'Read '); ht.appendChild(el('b', 'ds-mono', r.secretName)); head.appendChild(ht); card.appendChild(head);
+      var who = el('div', 'cc-req__who'); card.appendChild(who);
+      if (r.reason) card.appendChild(el('div', 'cc-req__why', r.reason));
+      if (run) {
+        card.appendChild(DS.pre({ text: r.command, label: 'The command', copy: false }));
+        card.appendChild(el('div', 'cc-req__note', 'It has the value as $' + (r.envName || 'SECRET') + '. Claude does not see it.'));
+      } else card.appendChild(el('div', 'cc-req__note cc-req__note--warn', 'Claude will be able to read this value.'));
+      var foot = el('div', 'cc-req__f'), field = null, extra = null, err = el('div', 'cc-req__e'); err.setAttribute('role', 'alert'); err.hidden = true;
+      var no = btn('ds-btn', 'Reject'), yes = btn('ds-btn ds-btn--primary', 'Allow');
+      foot.appendChild(no); foot.appendChild(yes); card.appendChild(foot); card.appendChild(err);
+      function say(t) { err.textContent = t || ''; err.hidden = !t; if (field) field.classList.toggle('is-invalid', !!t); }
+      function busy(on) { yes.disabled = no.disabled = on; if (field) field.input.disabled = on; }
+      function send() {
+        if (!field) { arm(r.id, true); return; }
+        var v = field.input.value;
+        if (!lockOk({ lock: lock }, v)) { say(SL() ? SL().askText(lock) : 'Enter a 6-digit PIN'); field.input.focus(); return; }
+        var forChat = extra && allowForChat(allow);
+        say(''); busy(true);
+        post1(Object.assign({ action: 'approve', reqId: r.id, pin: v }, forChat ? { allowForChat: forChat } : {})).then(function (d) {
+          busy(false);
+          // A wrong lock leaves the request waiting, so the card stays and says why.
+          if (!d || !d.ok) { say((d && d.error) || 'Wrong PIN'); if (field) { field.input.focus(); field.input.select(); } return; }
+          drop(r.id);
+          host.toast(forChat && d.preauthorised ? 'Allowed, and for this chat from now on' : 'Allowed', 'success');
+          if (SL() && (d.needsUpgrade || r.needsUpgrade)) SL().upgrade({ id: r.secretId, name: r.secretName, lock: r.lock, pin: v, onUpdated: o.onDone });
+          if (o.onDone) o.onDone();
+        });
+      }
+      yes.onclick = send;
+      no.onclick = function () {
+        busy(true);
+        post1({ action: 'deny', reqId: r.id }).then(function (d) {
+          busy(false);
+          if (!d || !d.ok) { say((d && d.error) || 'Could not reject it'); return; }
+          drop(r.id); host.toast('Rejected', 'success'); if (o.onDone) o.onDone();
+        });
+      };
+      return {
+        el: card,
+        // Who asks can become known later (the chat's own title), and whether it may be allowed for the chat.
+        draw: function (q) {
+          var w = o.who ? o.who(q) : q.project ? 'Project ' + q.project : '';
+          if (who.textContent !== w) who.textContent = w;
+          who.hidden = !w;
+          var can = !!field && !!(o.canAllow && o.canAllow(q));
+          if (can && !extra) { extra = allowRow(allow); card.insertBefore(extra, foot); }
+          if (!can && extra) { extra.remove(); extra = null; }
+        },
+        arm: function (on) {
+          if (on === !!field) return;
+          if (!on) { field.remove(); field = null; if (extra) { extra.remove(); extra = null; } say(''); return; }
+          field = DS.field(Object.assign(SL() ? SL().lockField(lock) : { kind: 'secret', numeric: true, max: 6 }, { label: lock === 'passphrase' ? 'Passphrase' : '6-digit PIN', placeholder: lock === 'passphrase' ? 'Passphrase' : 'PIN' }));
+          foot.insertBefore(field, foot.firstChild);
+          field.input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); }
+            if (e.key === 'Escape') { e.stopPropagation(); say(''); field.input.blur(); }     // the request stays waiting
+          });
+          field.input.addEventListener('input', function () { if (!err.hidden) say(''); });
+          this.draw(r);
+          if (byHand) field.input.focus();
+        },
+      };
+    }
+    function drop(id) { set(list.filter(function (x) { return x.id !== id; })); }
+    function set(next) {
+      list = next || [];
+      var keep = {};
+      list.forEach(function (r) { keep[r.id] = true; });
+      Object.keys(cards).forEach(function (k) { if (!keep[k]) { cards[k].el.remove(); delete cards[k]; } });
+      if (!keep[armed]) armed = '';
+      list.forEach(function (r, i) {
+        var c = cards[r.id] || (cards[r.id] = make(r));
+        if (root.children[i] !== c.el) root.insertBefore(c.el, root.children[i] || null);
+      });
+      if (!armed && list.length) arm(list[0].id, false);
+      list.forEach(function (r) { cards[r.id].draw(r); });
+    }
+    return { set: set, clear: function () { set([]); } };
+  }
+
+  // ─── The popover "Secrets for this chat" (docs/build/redesign-3.md 3.7.3) ───
+  // A ds-pop under the header's key button (a bottom sheet on a phone, or with no trigger in view): a row per
+  // pre-authorised secret (key, the name, until when, Revoke), "Revoke all" as the head's action when more than
+  // one, then "Pre-authorise a secret", which opens the form in the same popover: the secrets to tick, the PIN or
+  // passphrase of each, "For how long" as a ds-seg, Pre-authorise. The times are worked out when it draws: no clock.
   var dlg = null;
+  function ic(name) { return window.CrundiDS && CrundiDS.ic ? CrundiDS.ic(name) : ''; }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function btn(cls, text, icon) { var b = el('button', cls); b.type = 'button'; if (icon) b.innerHTML = ic(icon); if (text) b.appendChild(document.createTextNode(text)); return b; }
   function close() {
     if (!dlg) return;
-    // The PINs typed are in these inputs only: cleared with them.
-    dlg.root.querySelectorAll('input').forEach(function (i) { i.value = ''; });
-    dlg.root.remove();
-    document.removeEventListener('keydown', dlg.onKey);
+    var d = dlg;
     dlg = null;
+    // The PINs typed are in these inputs only: cleared with them.
+    d.root.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+    if (d.watch) d.watch.disconnect();
+    if (window.CrundiDS && CrundiDS.popOpen && CrundiDS.popOpen(d.root)) CrundiDS.closePop();
+    d.root.remove();
   }
-  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  // When the until-time is, in short (mono, --t3): "until 14:05", "until it ends".
+  function until(g) {
+    if (!g || !g.expiresAt) return 'until it ends';
+    var when = new Date(Date.parse(g.expiresAt));
+    return 'until ' + String(when.getHours()).padStart(2, '0') + ':' + String(when.getMinutes()).padStart(2, '0');
+  }
 
   function drawList() {
     if (!dlg) return;
     var box = dlg.list; box.textContent = '';
     var list = grants(dlg.sid);
-    if (!list.length) { box.appendChild(el('div', 'ccs-empty', 'Nothing is pre-authorised for this chat.')); return; }
+    dlg.all.hidden = list.length < 2;
+    // The design's words (mockups/workbench-alt-controls.html #secrets); the rows say how many.
+    var desc = 'Claude can use these here without asking each time. Values stay hidden.';
+    if (dlg.desc.textContent !== desc) dlg.desc.textContent = desc;
+    if (!list.length) { box.appendChild(el('div', 'cc-sec-empty', 'Nothing is pre-authorised for this chat.')); return; }
     list.forEach(function (g) {
-      var row = el('div', 'ccs-grant');
-      var info = el('div', 'ccs-grant-info');
-      info.appendChild(el('div', 'ccs-name', g.name || 'A secret'));
-      info.appendChild(el('div', 'ccs-when', describe(g)));
-      row.appendChild(info);
-      var b = el('button', 'ccs-btn', 'Revoke'); b.type = 'button';
-      b.onclick = function () { b.disabled = true; post({ action: 'revoke', sessionId: dlg.sid, secretId: g.secretId }).then(function (d) { if (d && d.ok) { setGrants(dlg.sid, d.grants); host.toast('Revoked ' + (g.name || 'the secret')); } else { b.disabled = false; host.toast((d && d.error) || 'Could not revoke it', 'error'); } }); };
+      var row = el('div', 'ds-row cc-sec-grant');
+      row.title = (g.name || 'A secret') + ', ' + describe(g);
+      row.insertAdjacentHTML('beforeend', ic('key'));
+      row.appendChild(el('span', 'ds-row__name ds-mono', g.name || 'A secret'));
+      row.appendChild(el('span', 'ds-row__value ds-mono', until(g)));
+      var b = btn('ds-ib ds-ib--row', '', 'x');
+      b.setAttribute('aria-label', 'Revoke ' + (g.name || 'the secret')); b.title = 'Revoke';
+      b.onclick = function () {
+        b.disabled = true;
+        post({ action: 'revoke', sessionId: dlg.sid, secretId: g.secretId }).then(function (d) {
+          if (d && d.ok) { setGrants(dlg ? dlg.sid : '', d.grants); host.toast('Revoked ' + (g.name || 'the secret')); }
+          else { b.disabled = false; host.toast((d && d.error) || 'Could not revoke it', 'error'); }
+        });
+      };
       row.appendChild(b);
       box.appendChild(row);
     });
-    if (list.length > 1) {
-      var all = el('button', 'ccs-btn ccs-danger', 'Revoke all'); all.type = 'button';
-      all.onclick = function () { all.disabled = true; post({ action: 'revokeAll', sessionId: dlg.sid }).then(function (d) { if (d && d.ok) { setGrants(dlg.sid, d.grants); host.toast('Revoked all for this chat'); } else { all.disabled = false; host.toast((d && d.error) || 'Could not revoke them', 'error'); } }); };
-      var w = el('div', 'ccs-right'); w.appendChild(all); box.appendChild(w);
-    }
   }
-
-  function drawPick() {
-    var box = dlg.pick; box.textContent = '';
-    if (dlg.secrets === null) { box.appendChild(el('div', 'ccs-empty', 'Loading the secrets…')); return; }
-    if (!dlg.secrets.length) { box.appendChild(el('div', 'ccs-empty', 'There are no secrets yet. Add them under Secrets.')); return; }
-    dlg.secrets.forEach(function (s) {
-      var row = el('div', 'ccs-pick-row');
-      var lab = el('label', 'ccs-pick');
-      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!dlg.chosen[s.id];
-      lab.appendChild(cb); lab.appendChild(el('span', 'ccs-name', s.name));
-      row.appendChild(lab);
-      if (dlg.chosen[s.id]) {
-        var pin = document.createElement('input');
-        pin.className = 'ccs-pin'; pin.setAttribute('inputmode', 'numeric'); pin.setAttribute('maxlength', '6'); pin.setAttribute('autocomplete', 'off');
-        pin.type = 'password'; pin.placeholder = 'PIN'; pin.setAttribute('aria-label', 'PIN for ' + s.name); pin.setAttribute('data-sid', s.id);
-        var pass = s.lock === 'passphrase' && SL();
-        if (pass) { SL().field(pin, 'passphrase', s.name); pin.classList.add('ccs-pass'); }
-        pin.value = dlg.pins[s.id] || '';
-        pin.oninput = function () { if (!pass) pin.value = pin.value.replace(/[^0-9]/g, '').slice(0, 6); dlg.pins[s.id] = pin.value; };
-        pin.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
-        row.appendChild(pin);
-        if (dlg.bad === s.id) row.classList.add('ccs-bad');
-      }
-      cb.onchange = function () {
-        if (cb.checked) dlg.chosen[s.id] = true; else { delete dlg.chosen[s.id]; delete dlg.pins[s.id]; }
-        drawPick();
-        if (cb.checked) { var mine = dlg.pick.querySelector('[data-sid="' + s.id + '"]'); if (mine) mine.focus(); }
-      };
-      box.appendChild(row);
+  function revokeAll() {
+    if (!dlg) return;
+    var all = dlg.all; all.disabled = true;
+    post({ action: 'revokeAll', sessionId: dlg.sid }).then(function (d) {
+      all.disabled = false;
+      if (d && d.ok) { setGrants(dlg ? dlg.sid : '', d.grants); host.toast('Revoked all for this chat'); }
+      else host.toast((d && d.error) || 'Could not revoke them', 'error');
     });
   }
 
+  function drawPick() {
+    if (!dlg) return;
+    var box = dlg.pick; box.textContent = '';
+    if (dlg.secrets === null) { box.appendChild(el('div', 'cc-sec-empty', 'Loading the secrets…')); return; }
+    if (!dlg.secrets.length) { box.appendChild(el('div', 'cc-sec-empty', 'There are no secrets yet. Add them under Secrets.')); return; }
+    dlg.secrets.forEach(function (s) {
+      var on = !!dlg.chosen[s.id];
+      var row = el('div', 'ds-row cc-sec-pick');
+      row.insertAdjacentHTML('beforeend', ic('key'));
+      var name = el('span', 'ds-row__name ds-mono', s.name); row.appendChild(name);
+      var sw = btn('ds-switch', ''); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.setAttribute('aria-label', 'Pre-authorise ' + s.name);
+      sw.appendChild(el('span', 'ds-switch__knob'));
+      row.appendChild(sw);
+      var toggle = function () {
+        if (dlg.chosen[s.id]) { delete dlg.chosen[s.id]; delete dlg.pins[s.id]; } else dlg.chosen[s.id] = true;
+        drawPick();
+        if (dlg.chosen[s.id]) { var mine = dlg.pick.querySelector('[data-sid="' + s.id + '"]'); if (mine) mine.focus(); }
+        else { var back = dlg.pick.querySelector('[aria-label="Pre-authorise ' + s.name.replace(/"/g, '') + '"]'); if (back) back.focus(); }
+      };
+      sw.onclick = toggle;
+      name.onclick = toggle;
+      box.appendChild(row);
+      if (!on) return;
+      var field = el('label', 'ds-field cc-sec-pinf' + (dlg.bad === s.id ? ' is-invalid' : ''));
+      var pin = document.createElement('input');
+      pin.className = 'ds-field__input cc-sec-pin'; pin.setAttribute('inputmode', 'numeric'); pin.setAttribute('maxlength', '6'); pin.setAttribute('autocomplete', 'off');
+      pin.type = 'password'; pin.placeholder = 'PIN'; pin.setAttribute('aria-label', 'PIN for ' + s.name); pin.setAttribute('data-sid', s.id);
+      var pass = s.lock === 'passphrase' && SL();
+      if (pass) { SL().field(pin, 'passphrase', s.name); pin.classList.add('cc-sec-pass'); }
+      if (dlg.bad === s.id) pin.setAttribute('aria-invalid', 'true');
+      pin.value = dlg.pins[s.id] || '';
+      pin.oninput = function () { if (!pass) pin.value = pin.value.replace(/[^0-9]/g, '').slice(0, 6); dlg.pins[s.id] = pin.value; };
+      pin.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+      field.appendChild(pin);
+      box.appendChild(field);
+    });
+  }
+
+  function showForm(on) {
+    if (!dlg) return;
+    dlg.form.hidden = !on;
+    dlg.add.hidden = on;
+    dlg.err.textContent = '';
+    if (!on) { dlg.chosen = {}; dlg.pins = {}; dlg.bad = ''; drawPick(); dlg.add.focus(); return; }
+    if (dlg.ready === false) { dlg.err.textContent = UNSUPPORTED; dlg.go.disabled = true; }
+    drawPick();
+    var first = dlg.pick.querySelector('input, .ds-switch'); if (first) first.focus();
+  }
+
   function submit() {
-    if (!dlg || dlg.busy) return;
+    if (!dlg || dlg.busy || dlg.form.hidden) return;
     var ids = Object.keys(dlg.chosen);
     dlg.err.textContent = '';
     if (!ids.length) { dlg.err.textContent = 'Choose at least one secret.'; return; }
@@ -243,114 +387,82 @@
           if (s && dlg.pins[id]) SL().upgrade({ id: id, name: s.name, lock: s.lock, pin: dlg.pins[id] });
         });
       }
-      dlg.chosen = {}; dlg.pins = {}; dlg.bad = '';
-      drawPick();
+      showForm(false);
     });
   }
 
-  /** The dialog for one chat. opts.preselect: a secret id to tick. */
+  /**
+   * The popover for one chat. opts.trigger: the button it opens under (the header's key); without one in view,
+   * or on a phone, it is a bottom sheet. opts.preselect: a secret id to tick (the form opens with it).
+   */
   function open(sid, opts) {
     opts = opts || {};
+    var DS = window.CrundiDS;
+    if (dlg && dlg.sid === sid && DS && DS.popOpen(dlg.root)) { close(); return; }
     close();
-    injectCss();
-    var root = el('div', 'ccs-scrim');
-    root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Secrets for this chat');
-    var card = el('div', 'ccs-card');
-    var head = el('div', 'ccs-head');
-    var ic = el('span', 'ccs-lock'); ic.innerHTML = LOCK; head.appendChild(ic);
-    head.appendChild(el('div', 'ccs-title', 'Secrets for this chat'));
-    var x = el('button', 'ccs-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.onclick = close; head.appendChild(x);
-    card.appendChild(head);
-    card.appendChild(el('div', 'ccs-hint', 'A pre-authorised secret lets this chat run commands with it without asking for the PIN or passphrase. Only to run: its value is never shown, and Claude reading a value still asks you every time. They are kept in the server’s memory only, for this chat only.'));
-    card.appendChild(el('div', 'ccs-sec', 'Pre-authorised now'));
-    var list = el('div', 'ccs-list'); card.appendChild(list);
-    card.appendChild(el('div', 'ccs-sec', 'Pre-authorise'));
-    var pick = el('div', 'ccs-pickbox'); card.appendChild(pick);
-    var durRow = el('div', 'ccs-durs');
+    var root = el('div', 'ds ds-pop cc-sec-pop');
+    root.setAttribute('role', 'dialog'); root.setAttribute('aria-labelledby', 'cc-sec-title'); root.tabIndex = -1; root.hidden = true;
+    var head = el('div', 'ds-pop__head');
+    var title = el('div', 'ds-pop__title', 'Secrets for this chat'); title.id = 'cc-sec-title'; head.appendChild(title);
+    var desc = el('div', 'ds-pop__desc'); head.appendChild(desc);
+    var all = btn('ds-btn ds-btn--ghost ds-btn--sm ds-pop__act cc-sec-all', 'Revoke all'); all.hidden = true; all.onclick = revokeAll; head.appendChild(all);
+    root.appendChild(head);
+    var body = el('div', 'ds-pop__body');
+    var list = el('div', 'cc-sec-list'); body.appendChild(list);
+    var add = btn('ds-btn ds-btn--sm cc-sec-add', 'Pre-authorise a secret', 'plus'); add.onclick = function () { showForm(true); }; body.appendChild(add);
+    var form = el('div', 'cc-sec-form'); form.hidden = true;
+    form.appendChild(el('div', 'ds-sheet__grp cc-sec-grp', 'Pre-authorise'));
+    var pick = el('div', 'cc-sec-pickbox'); form.appendChild(pick);
+    form.appendChild(el('div', 'ds-sheet__grp cc-sec-grp', 'For how long'));
+    var seg = el('div', 'ds-seg cc-sec-durs'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'For how long');
     PRESETS.forEach(function (p) {
-      var b = el('button', 'ccs-chip', p.label); b.type = 'button'; b.dataset.key = p.key;
-      b.onclick = function () { dlg.duration = p.key; durRow.querySelectorAll('.ccs-chip').forEach(function (c) { c.classList.toggle('on', c.dataset.key === p.key); }); };
-      durRow.appendChild(b);
+      var b = btn('ds-seg__item', p.key === 'chat' ? 'Until it ends' : p.label.replace(' minutes', ' min')); b.dataset.key = p.key;
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', p.key === '1h' ? 'true' : 'false'); b.title = p.label; b.tabIndex = p.key === '1h' ? 0 : -1;
+      b.onclick = function () { dlg.duration = p.key; seg.querySelectorAll('.ds-seg__item').forEach(function (c) { var on = c.dataset.key === p.key; c.setAttribute('aria-checked', on ? 'true' : 'false'); c.tabIndex = on ? 0 : -1; }); };
+      seg.appendChild(b);
     });
-    card.appendChild(durRow);
-    var err = el('div', 'ccs-err'); card.appendChild(err);
-    var foot = el('div', 'ccs-right');
-    var cancel = el('button', 'ccs-btn', 'Close'); cancel.type = 'button'; cancel.onclick = close; foot.appendChild(cancel);
-    var go = el('button', 'ccs-btn ccs-go', 'Pre-authorise'); go.type = 'button'; go.onclick = submit; foot.appendChild(go);
-    card.appendChild(foot);
-    root.appendChild(card);
-    root.addEventListener('click', function (e) { if (e.target === root) close(); });
+    if (DS && DS.roving) DS.roving(seg);
+    form.appendChild(seg);
+    var err = el('div', 'cc-sec-err'); err.setAttribute('role', 'alert'); form.appendChild(err);
+    var foot = el('div', 'cc-sec-foot');
+    var cancel = btn('ds-btn ds-btn--ghost ds-btn--sm', 'Cancel'); cancel.onclick = function () { showForm(false); }; foot.appendChild(cancel);
+    var go = btn('ds-btn ds-btn--primary ds-btn--sm', 'Pre-authorise'); go.onclick = submit; foot.appendChild(go);
+    form.appendChild(foot);
+    body.appendChild(form);
+    root.appendChild(body);
+    root.appendChild(el('div', 'ds-menu__sep'));
+    root.appendChild(el('p', 'ds-pop__note', 'Only to run: a value is never shown, and Claude reading one still asks you every time. Kept in the server’s memory only, for this chat only.'));
     document.body.appendChild(root);
-    dlg = { sid: sid, root: root, list: list, pick: pick, err: err, go: go, secrets: null, chosen: {}, pins: {}, bad: '', duration: '1h', busy: false };
-    dlg.onKey = function (e) { if (e.key === 'Escape') close(); };
-    document.addEventListener('keydown', dlg.onKey);
-    durRow.querySelector('[data-key="1h"]').classList.add('on');
-    if (opts.preselect) dlg.chosen[opts.preselect] = true;
+    dlg = { sid: sid, root: root, list: list, pick: pick, form: form, add: add, all: all, desc: desc, err: err, go: go, secrets: null, chosen: {}, pins: {}, bad: '', duration: '1h', busy: false, ready: null };
+    // Esc, a press outside or the sheet's swipe close it (CrundiDS hides it): then it goes, PINs and all.
+    var mine = dlg;
+    if (window.MutationObserver) {
+      mine.watch = new MutationObserver(function () { if (root.hidden && dlg === mine) close(); });
+      mine.watch.observe(root, { attributes: true, attributeFilter: ['hidden'] });
+    }
     drawList();
-    drawPick();
+    var trigger = opts.trigger && opts.trigger.offsetParent !== null ? opts.trigger : null;
+    if (DS && DS.openPop) DS.openPop(trigger, root, { align: 'end', sheet: trigger ? undefined : true });
+    else root.hidden = false;
+    if (opts.preselect) { dlg.chosen[opts.preselect] = true; showForm(true); }
     supported().then(function (yes) {
-      if (!dlg || dlg.sid !== sid) return;
-      if (!yes) { err.textContent = UNSUPPORTED; go.disabled = true; return; }
-      load(sid).then(function (d) { if (d && !d.ok && dlg) err.textContent = d.error || ''; });
+      if (dlg !== mine) return;
+      mine.ready = yes;
+      if (!yes) { add.disabled = true; add.title = UNSUPPORTED; if (!form.hidden) { err.textContent = UNSUPPORTED; go.disabled = true; } return; }
+      load(sid).then(function (d) { if (d && !d.ok && dlg === mine) { showForm(true); err.textContent = d.error || ''; } });
       api('/api/secrets').then(function (d) {
-        if (!dlg || dlg.sid !== sid) return;
+        if (dlg !== mine) return;
         dlg.secrets = d && d.ok ? (d.secrets || []).map(function (s) { return { id: s.id, name: s.name, lock: s.lock === 'passphrase' ? 'passphrase' : 'pin', needsUpgrade: !!s.needsUpgrade }; }) : [];
         drawPick();
-      }).catch(function () { if (dlg) { dlg.secrets = []; drawPick(); } });
+      }).catch(function () { if (dlg === mine) { dlg.secrets = []; drawPick(); } });
     });
-  }
-
-  var cssDone = false;
-  function injectCss() {
-    if (cssDone || !document.head) return;
-    cssDone = true;
-    var s = document.createElement('style');
-    s.textContent = [
-      '.ccs-scrim{position:fixed;inset:0;z-index:600;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px}',
-      '.ccs-card{width:100%;max-width:460px;max-height:calc(100vh - 32px);overflow:auto;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius,10px);box-shadow:var(--shadow-lg,0 10px 30px rgba(0,0,0,.4));padding:16px 18px;display:flex;flex-direction:column;gap:10px;color:var(--text-primary)}',
-      '.ccs-head{display:flex;align-items:center;gap:8px}',
-      '.ccs-lock{display:inline-flex;color:var(--accent-hover,var(--accent))}',
-      '.ccs-ic{width:16px;height:16px;display:block;pointer-events:none}',
-      '.ccs-title{flex:1;font-weight:650;font-size:15px}',
-      '.ccs-x{border:0;background:transparent;color:var(--text-secondary);font-size:20px;line-height:1;cursor:pointer;padding:2px 6px}',
-      '.ccs-hint{font-size:12.5px;color:var(--text-secondary);line-height:1.45}',
-      '.ccs-sec{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--text-secondary);margin-top:4px}',
-      '.ccs-list,.ccs-pickbox{display:flex;flex-direction:column;gap:6px}',
-      '.ccs-pickbox{max-height:240px;overflow:auto}',
-      '.ccs-empty{font-size:13px;color:var(--text-muted)}',
-      '.ccs-grant{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm,6px);background:var(--bg-primary)}',
-      '.ccs-grant-info{flex:1;min-width:0}',
-      '.ccs-name{font-family:var(--mono,monospace);font-size:13px;word-break:break-word}',
-      '.ccs-when{font-size:12px;color:var(--text-secondary)}',
-      '.ccs-pick-row{display:flex;align-items:center;gap:8px;padding:4px 2px;border-radius:var(--radius-sm,6px)}',
-      '.ccs-pick-row.ccs-bad .ccs-pin{border-color:var(--red)}',
-      '.ccs-pick{flex:1;display:flex;align-items:center;gap:8px;cursor:pointer;min-width:0}',
-      '.ccs-pin{width:110px;padding:7px 9px;border-radius:var(--radius-sm,6px);border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font-family:var(--mono,monospace);font-size:15px;letter-spacing:.25em;text-align:center}',
-      '.ccs-pin:focus{outline:none;border-color:var(--accent)}',
-      '.ccs-pin.ccs-pass{width:150px;letter-spacing:normal;font-family:inherit;text-align:left}',
-      '.ccs-durs{display:flex;flex-wrap:wrap;gap:6px}',
-      '.ccs-chip{padding:6px 11px;border-radius:99px;border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:12.5px;cursor:pointer}',
-      '.ccs-chip.on{background:var(--accent-dim,var(--bg-hover));border-color:var(--accent);color:var(--accent-hover,var(--text-primary))}',
-      '.ccs-err{font-size:12.5px;color:var(--red);min-height:0}',
-      '.ccs-err:empty{display:none}',
-      '.ccs-right{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}',
-      '.ccs-btn{padding:7px 14px;border-radius:var(--radius-sm,6px);border:1px solid var(--border);background:var(--bg-tertiary);color:var(--text-primary);font-size:13px;cursor:pointer}',
-      '.ccs-btn:disabled{opacity:.6;cursor:default}',
-      '.ccs-go{background:var(--accent);border-color:var(--accent);color:#fff}',
-      '.ccs-danger{color:var(--red)}',
-      '.ccs-allow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;font-size:13px}',
-      '.ccs-allow label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}',
-      '.ccs-allow select{padding:4px 6px;border-radius:var(--radius-sm,6px);border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);font:inherit;font-size:12.5px}',
-      '.ccs-allow .ccs-hint{flex-basis:100%}',
-    ].join('');
-    document.head.appendChild(s);
   }
 
   window.CrundiChatSecrets = {
-    CAPABILITY: CAP, PRESETS: PRESETS, LOCK_SVG: LOCK,
+    CAPABILITY: CAP, PRESETS: PRESETS,
     configure: configure, supported: supported, isSupported: isSupported,
     load: load, grants: grants, handleEvent: handleEvent, onChange: onChange,
     open: open, close: close, describe: describe,
-    allowRow: allowRow, allowForChat: allowForChat,
+    allowRow: allowRow, allowForChat: allowForChat, requests: requests,
   };
 })();

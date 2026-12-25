@@ -592,10 +592,12 @@ fn reveals_nothing(shown: &Bounds<Pixels>, recorded: &Bounds<Pixels>, ext: &Boun
 }
 
 /// crundi patch (e): a cached view drawn inside one that is rendering: when
-/// its scene holds less than its bounds, the one around it records only
-/// what is shown.
-fn note_recorded(window: &mut Window, recorded: &Bounds<Pixels>, bounds: &Bounds<Pixels>) {
-    if !inside(recorded, bounds) { window.spoil_recorded(); }
+/// its scene holds less than what its own mask lets through of its bounds,
+/// the one around it records only what is shown. (What a clip inside the
+/// one around it cuts away stays cut as the two move together, F213.)
+fn note_recorded(window: &mut Window, recorded: &Bounds<Pixels>, bounds: &Bounds<Pixels>, mask: &Bounds<Pixels>) {
+    let b = bounds.intersect(mask);
+    if !b.is_empty() && !inside(recorded, &b) { window.spoil_recorded(); }
 }
 
 /// crundi patch (b): `b` and `mask` share no area.
@@ -646,10 +648,15 @@ fn prepaint_view(
                 // (Its bounds are part of its extent: only a view whose bounds
                 // are outside its clip is looked at further, so the common
                 // case costs two comparisons.)
+                // (crundi patch (e), F213: a view is skipped only wholly
+                // outside what is recorded, its content mask (under a wide
+                // clip the clip and its margin): one in the margin is
+                // recorded too, so coming into view it is replayed moved.)
+                let skip_mask = content_mask.bounds;
                 if let Some(st) = element_state.as_mut()
                     && !window.refreshing
                     && st.cache_key.bounds.size == bounds.size
-                    && outside(&shown, &bounds)
+                    && outside(&skip_mask, &bounds)
                 {
                     let local = match st.skipped {
                         Some(local) => Some(local),
@@ -664,7 +671,7 @@ fn prepaint_view(
                         None => None,
                     };
                     if let Some(local) = local
-                        && outside(&shown, &Bounds { origin: local.origin + bounds.origin, size: local.size })
+                        && outside(&skip_mask, &Bounds { origin: local.origin + bounds.origin, size: local.size })
                     {
                         let at = window.prepaint_index();
                         st.skipped = Some(local);
@@ -675,7 +682,8 @@ fn prepaint_view(
                         st.cache_key.cut_depth = cut_depth;
                         st.moved = false;
                         st.paint_offset = None;
-                        window.spoil_recorded();
+                        // (Wholly outside its mask: nothing of it would be
+                        // recorded, so the one around it stays whole.)
                         return (None, element_state.unwrap());
                     }
                 }
@@ -738,7 +746,7 @@ fn prepaint_view(
                             .extend_accessed(element_state.accessed_entities.iter().copied());
                         let prepaint_end = window.prepaint_index();
                         element_state.prepaint_range = prepaint_start..prepaint_end;
-                        note_recorded(window, &element_state.recorded, &bounds);
+                        note_recorded(window, &element_state.recorded, &bounds, &content_mask.bounds);
 
                         return (None, element_state);
                     }
@@ -787,7 +795,7 @@ fn prepaint_view(
                         element_state.recorded = Bounds { origin: rec.origin + delta, size: rec.size }.intersect(&content_mask.bounds);
                         element_state.moved = settle;
                         if settle { window.note_unsettled(entity_id, cx); }
-                        note_recorded(window, &element_state.recorded, &bounds);
+                        note_recorded(window, &element_state.recorded, &bounds, &content_mask.bounds);
 
                         return (None, element_state);
                     }
@@ -800,7 +808,7 @@ fn prepaint_view(
                 let refreshing = window.refreshing;
                 let prepaint_start = window.prepaint_index();
                 // (crundi patch (e): whether a cached view inside it records
-                // less than its bounds, or was skipped.)
+                // less than its mask lets through of its bounds.)
                 window.rec_spoiled.push(false);
                 let (element, accessed_entities) = cx.detect_accessed_entities(|cx| {
                     let mut element = render(window, cx);
@@ -813,12 +821,12 @@ fn prepaint_view(
                 window.refreshing = refreshing;
                 // crundi patch (e), PATCH.md: its scene is whole under its
                 // content mask (a wide clip's wider mask), unless a cached
-                // view inside it was skipped (wholly outside the real clip:
-                // nothing of it recorded) or holds less than its bounds;
-                // then only what is shown is.
+                // view inside it holds less than its own mask lets through
+                // of its bounds (it was drawn cut to what was shown); then
+                // only what is shown is.
                 let spoiled = window.rec_spoiled.pop().unwrap_or(false);
                 let recorded = if spoiled { shown } else { content_mask.bounds };
-                note_recorded(window, &recorded, &bounds);
+                note_recorded(window, &recorded, &bounds, &content_mask.bounds);
 
                 (
                     Some(element),

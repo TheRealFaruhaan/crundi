@@ -18,3 +18,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 # The GPU path's readback of CEF's shared texture (gpu.rs; the same windows
 # crate GPUI's renderer uses, so nothing more is compiled).
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+
+# The slots' surfaces cross as mach ports on macOS (mach.rs): the mach2 the
+# lock already has (GPUI's macOS renderer uses it).
+[target.'cfg(target_os = "macos")'.dependencies]
+mach2 = "0.6"

@@ -1,0 +1,135 @@
+{
+  "$comment": "A sample of \"chart\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "chart",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Chart",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "grid",
+      "columns": {"wide":2,"narrow":1},
+      "gap": 16,
+      "children": [
+        {
+          "type": "chart",
+          "id": "cpu",
+          "kind": "line",
+          "items": "demo.trend",
+          "x": "day",
+          "xType": "time",
+          "xFormat": "date",
+          "series": [{"name":"CPU","y":"cpu"},{"name":"Memory","y":"mem"}],
+          "format": "pct",
+          "yMin": 0,
+          "yMax": 100,
+          "ref": [{"value":80,"label":"Limit"}],
+          "lastPoint": true
+        },
+        {
+          "type": "chart",
+          "kind": "area",
+          "items": "demo.trend",
+          "x": "day",
+          "xType": "time",
+          "series": [{"name":"CPU","y":"cpu"},{"name":"Memory","y":"mem"}],
+          "stacked": true,
+          "height": "sm",
+          "legend": "bottom"
+        },
+        {
+          "type": "chart",
+          "kind": "bar",
+          "items": "demo.langs",
+          "x": "lang",
+          "series": [{"name":"2025","y":"y25"},{"name":"2026","y":"y26"}],
+          "format": "int"
+        },
+        {
+          "type": "chart",
+          "kind": "bar",
+          "items": "demo.langs",
+          "x": "lang",
+          "series": [{"name":"Lines","y":"y26"}],
+          "horizontal": true,
+          "format": "compact"
+        },
+        {
+          "type": "chart",
+          "kind": "bar",
+          "items": "demo.builds",
+          "x": "day",
+          "series": [{"name":"Passed","y":"ok","tone":"ok"},{"name":"Failed","y":"bad","tone":"bad"}],
+          "stacked": true
+        },
+        {
+          "type": "chart",
+          "kind": "pie",
+          "slices": [
+            {"label":"JavaScript","value":"demo.share.js"},
+            {"label":"Kotlin","value":"demo.share.kt"},
+            {"label":"Rust","value":"demo.share.rs"}
+          ],
+          "total": true,
+          "legend": "end",
+          "format": "pct"
+        },
+        {
+          "type": "chart",
+          "kind": "scatter",
+          "items": "demo.points",
+          "x": "size",
+          "xType": "number",
+          "series": [{"name":"Build time","y":"ms"}],
+          "format": "duration"
+        },
+        {
+          "type": "row",
+          "children": [
+            {"type":"text","text":"Spark","tone":"meta"},
+            {"type":"chart","kind":"spark","series":[{"values":"demo.spark"}],"width":"fill"}
+          ]
+        },
+        {
+          "type": "chart",
+          "kind": "line",
+          "items": "demo.none",
+          "x": "day",
+          "series": [{"name":"Nothing","y":"v"}],
+          "empty": "No data yet"
+        }
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "trend": [
+        {"day":"2026-12-13","cpu":12,"mem":40,"disk":60},
+        {"day":"2026-12-14","cpu":18,"mem":43,"disk":61},
+        {"day":"2026-12-15","cpu":15,"mem":46,"disk":62},
+        {"day":"2026-12-16","cpu":22,"mem":49,"disk":60},
+        {"day":"2026-12-17","cpu":30,"mem":52,"disk":61},
+        {"day":"2026-12-18","cpu":26,"mem":55,"disk":62},
+        {"day":"2026-12-19","cpu":34,"mem":58,"disk":60}
+      ],
+      "langs": [
+        {"lang":"JavaScript","y25":41000,"y26":52000},
+        {"lang":"Kotlin","y25":30000,"y26":38000},
+        {"lang":"Rust","y25":9000,"y26":21000}
+      ],
+      "builds": [
+        {"day":"12-13","ok":5,"bad":0},
+        {"day":"12-14","ok":6,"bad":1},
+        {"day":"12-15","ok":7,"bad":0},
+        {"day":"12-16","ok":5,"bad":1},
+        {"day":"12-17","ok":6,"bad":0},
+        {"day":"12-18","ok":7,"bad":1},
+        {"day":"12-19","ok":5,"bad":0}
+      ],
+      "share": {"js":48,"kt":34,"rs":18},
+      "points": [{"size":12,"ms":42000},{"size":30,"ms":61000},{"size":55,"ms":130000},{"size":80,"ms":190000}],
+      "spark": [12,18,15,22,30,26,34],
+      "none": []
+    }
+  }
+}

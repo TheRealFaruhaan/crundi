@@ -93,19 +93,19 @@ data class InboxItem(
             "alert" -> "bell"
             "question" -> "help-circle"
             "permission" -> "shield-alert"
-            "report" -> "file-text"
+            "report" -> "mic"
             "schedule" -> "clock"
-            "system" -> "server"
-            else -> "info"
+            "system" -> "info"
+            else -> "message-square"
         }
 
         fun kindLabel(kind: String): String = when (kind) {
             "message" -> "Message"
-            "photo" -> "Photo"
+            "photo" -> "Picture"
             "file" -> "File"
             "alert" -> "Alert"
             "question" -> "Question"
-            "permission" -> "Permission request"
+            "permission" -> "Permission"
             "report" -> "Report"
             "schedule" -> "Scheduled job"
             "system" -> "Crundi"
@@ -148,8 +148,8 @@ data class InboxThread(
             "chat" -> "message-square"
             "project" -> "folder"
             "cru" -> "mic"
-            "system" -> "server"
-            else -> "info"
+            "system" -> "info"
+            else -> "mail"
         }
     }
 }

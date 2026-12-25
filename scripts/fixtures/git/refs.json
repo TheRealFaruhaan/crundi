@@ -1,0 +1,116 @@
+{
+ "ok": true,
+ "rev": "rev-1",
+ "head": {
+  "branch": "dev",
+  "detached": false,
+  "hash": "ad5ed500ec5ca3dd330eb5555b18b264c9943d0d",
+  "short": "ad5ed50",
+  "unborn": false
+ },
+ "branches": [
+  {
+   "name": "dev",
+   "hash": "ad5ed500ec5ca3dd330eb5555b18b264c9943d0d",
+   "short": "ad5ed50",
+   "subject": "Ignore the helper",
+   "date": "2026-01-01T09:13:00Z",
+   "current": true,
+   "upstream": "origin/dev",
+   "gone": false,
+   "ahead": 4,
+   "behind": 0,
+   "merged": false,
+   "worktree": null
+  },
+  {
+   "name": "feature/old",
+   "hash": "1c88a996fa757d015d3cd61ba2118571167c81a7",
+   "short": "1c88a99",
+   "subject": "First commit",
+   "date": "2026-01-01T09:03:00Z",
+   "current": false,
+   "upstream": null,
+   "gone": false,
+   "ahead": 0,
+   "behind": 0,
+   "merged": true,
+   "worktree": null
+  },
+  {
+   "name": "feature/x",
+   "hash": "e043dc2d4e095816b4a276e697a8e6a193934d5a",
+   "short": "e043dc2",
+   "subject": "Add the login form",
+   "date": "2026-01-01T09:05:00Z",
+   "current": false,
+   "upstream": "origin/feature/x",
+   "gone": false,
+   "ahead": 0,
+   "behind": 0,
+   "merged": true,
+   "worktree": null
+  },
+  {
+   "name": "fix/login",
+   "hash": "9ad362aa296235df1565228db341b8bd3afa450a",
+   "short": "9ad362a",
+   "subject": "Fix the sign-in loop",
+   "date": "2026-01-01T09:11:00Z",
+   "current": false,
+   "upstream": null,
+   "gone": false,
+   "ahead": 0,
+   "behind": 0,
+   "merged": false,
+   "worktree": {
+    "dir": "/home/me/demo-fix",
+    "short": "../demo-fix",
+    "name": "demo-fix"
+   }
+  }
+ ],
+ "remotes": [
+  {
+   "name": "origin",
+   "url": "/home/me/demo-origin.git",
+   "fetchedAt": "2026-01-01T12:00:00.000Z",
+   "branches": [
+    {
+     "name": "origin/dev",
+     "hash": "ef23cc13a559ee03b6c3f46fd65165c7a937fe33",
+     "short": "ef23cc1",
+     "subject": "Merge feature/x into dev",
+     "date": "2026-01-01T09:07:00Z",
+     "local": "dev"
+    },
+    {
+     "name": "origin/feature/x",
+     "hash": "e043dc2d4e095816b4a276e697a8e6a193934d5a",
+     "short": "e043dc2",
+     "subject": "Add the login form",
+     "date": "2026-01-01T09:05:00Z",
+     "local": "feature/x"
+    }
+   ]
+  }
+ ],
+ "tags": [
+  {
+   "name": "v1.1",
+   "hash": "ef23cc13a559ee03b6c3f46fd65165c7a937fe33",
+   "short": "ef23cc1",
+   "annotated": true,
+   "message": "Version 1.1",
+   "date": "2026-01-01T09:07:00Z"
+  },
+  {
+   "name": "v1.0",
+   "hash": "1c88a996fa757d015d3cd61ba2118571167c81a7",
+   "short": "1c88a99",
+   "annotated": false,
+   "message": "",
+   "date": "2026-01-01T09:03:00Z"
+  }
+ ]
+}

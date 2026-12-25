@@ -35,6 +35,7 @@ import mv.obitech.crundi.ui.operations.SecretLocks
 import mv.obitech.crundi.ui.operations.SecretPromptDock
 import mv.obitech.crundi.ui.operations.SecretPromptRoute
 import mv.obitech.crundi.ui.operations.SecretPromptState
+import mv.obitech.crundi.ui.operations.SecretPromptUi
 import mv.obitech.crundi.ui.shell.AppServices
 import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.ShellSource
@@ -66,9 +67,10 @@ class SecretLockTest {
         assertFalse("seven", SecretLocks.passphraseOk("abcdefg"))
         assertTrue(SecretLocks.passphraseOk("abcd1234"))
         assertTrue("any characters", SecretLocks.passphraseOk("ab cd éf"))
-        assertNull("nothing typed is not an error yet", SecretLocks.newLockProblem("", ""))
-        assertEquals("At least 8 characters, and not only digits.", SecretLocks.newLockProblem("12345678", ""))
-        assertEquals("The two do not match.", SecretLocks.newLockProblem("abcd1234", "abcd12"))
+        assertNull("nothing typed is not an error yet", SecretLocks.newLockProblem(""))
+        assertEquals("At least 8 characters, and not only digits.", SecretLocks.newLockProblem("12345678"))
+        assertNull(SecretLocks.againProblem("abcd1234", ""))
+        assertEquals("The two do not match.", SecretLocks.againProblem("abcd1234", "abcd12"))
         assertTrue(SecretLocks.newLockReady("abcd1234", "abcd1234"))
         assertFalse(SecretLocks.newLockReady("abcd1234", "abcd1235"))
     }
@@ -98,12 +100,13 @@ class SecretLockTest {
 
     @Test fun theEditFormIsReadyOnlyWithWhatEachChangeNeeds() {
         val s = Secret("s1", "DEPLOY", "d", lock = "pin")
-        assertFalse("nothing changed", EditForm.of(s).ready(s))
-        assertTrue("a rename needs no lock", EditForm.of(s).copy(name = "DEPLOY 2").ready(s))
-        assertFalse("a new value needs the current PIN", EditForm.of(s).copy(value = "v").ready(s))
-        assertTrue(EditForm.of(s).copy(value = "v", current = "123456").ready(s))
-        assertFalse("a new lock must meet the rule", EditForm.of(s).copy(relock = true, a = "12345678", b = "12345678", current = "123456").ready(s))
-        assertTrue(EditForm.of(s).copy(relock = true, a = "abcd1234", b = "abcd1234", current = "123456").ready(s))
+        assertFalse("nothing changed: Save only closes", EditForm.of(s).changed(s))
+        assertFalse("a name is needed", EditForm.of(s).copy(name = " ").ready())
+        EditForm.of(s).copy(name = "DEPLOY 2").let { assertTrue("a rename needs no lock", it.ready() && it.changed(s) && !it.needsLock()) }
+        assertFalse("a new value needs the current PIN", EditForm.of(s).copy(value = "v").ready())
+        assertTrue(EditForm.of(s).copy(value = "v", current = "123456").ready())
+        assertFalse("a new lock must meet the rule", EditForm.of(s).copy(relock = true, a = "12345678", b = "12345678", current = "123456").ready())
+        assertTrue(EditForm.of(s).copy(relock = true, a = "abcd1234", b = "abcd1234", current = "123456").ready())
     }
 
     // ─── Saved locks ───
@@ -157,11 +160,11 @@ class SecretLockTest {
         compose.setContent {
             CrundiTheme {
                 var st by remember { mutableStateOf(SecretPromptState(armed = "r1")) }
-                SecretPromptDock(listOf(passReq), st, onPin = { st = st.copy(pin = it) })
+                SecretPromptDock(SecretPromptUi(listOf(passReq), st, onPin = { st = st.copy(pin = it) }))
             }
         }
         compose.onNode(hasSetTextAction()).performTextInput("correct horse")
-        compose.onNode(hasText("Approve") and isEnabled()).assertExists()
+        compose.onNode(hasText("Allow") and isEnabled()).assertExists()
     }
 
     private fun services(t: mv.obitech.crundi.api.FakeTransport, caps: Set<String>) = object : AppServices {
@@ -189,8 +192,8 @@ class SecretLockTest {
         compose.setContent { CrundiTheme { CompositionLocalProvider(LocalAppServices provides services(t, setOf("secret-upgrade", "secret-passphrase", "secret-edit")), LocalPinKeeper provides k) { SecretPromptRoute() } } }
         compose.waitUntil(5000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasSetTextAction()).performTextInput("482913")
-        compose.onNodeWithText("Approve").performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Update this secret’s lock").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Allow").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("A new lock for DEPLOY").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(SecretLocks.UPGRADE_PIN).assertExists()
         compose.onNode(hasText("Update") and isEnabled()).assertDoesNotExist()
         val fields = compose.onAllNodes(hasSetTextAction())
@@ -217,6 +220,8 @@ class SecretLockTest {
         compose.setContent {
             CrundiTheme { CompositionLocalProvider(LocalAppServices provides services(t, setOf("chat-secret-preauth")), LocalPinKeeper provides k) { ChatSecretsRoute(CrundiClient(t), "c1", emptyList()) {} } }
         }
+        // The popover lists what is pre-authorised; "Pre-authorise a secret" opens the form in it (3.7.3).
+        compose.onNodeWithText("Pre-authorise a secret").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("DEPLOY").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("DEPLOY").performClick()
         compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("pin-fingerprint")).fetchSemanticsNodes().isNotEmpty() }

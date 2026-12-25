@@ -4,7 +4,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { transfer, freeName, listableDir } from '../src/file-transfer.js';
+import { transfer, freeName, listableDir, makeFolder, renameItem } from '../src/file-transfer.js';
 
 let failed = 0;
 const ok = (cond, name, detail = '') => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond || !detail ? '' : '\n      ' + detail}`); if (!cond) failed++; };
@@ -54,6 +54,22 @@ ok(listableDir(p('lost/inner/x'), p('lost/inner'), false) === t, 'a missing proj
 ok(listableDir(p('proj/gone'), p('proj'), true) === p('proj'), 'a collaborator falls back to their own root');
 ok(listableDir(p('lost/inner/x'), p('lost/inner'), true) === null, 'a collaborator whose root is missing gets nothing, never a folder above it');
 ok(listableDir('', p('proj'), true) === p('proj'), 'no folder named means the root');
+
+// ─── New folder and Rename ───
+r = makeFolder(p('proj'), 'new folder');
+ok(r.ok && r.path === p('proj/new folder') && existsSync(r.path), 'a new folder is made');
+ok(makeFolder(p('proj'), 'new folder').status === 409 && makeFolder(p('proj'), 'file.txt').status === 409, 'a taken name is refused, a file\'s too');
+ok(['', '  ', '.', '..', 'a/b', 'a\\b', 'a\0'].every((n) => makeFolder(p('proj'), n).status === 400 && renameItem(p('proj/file.txt'), n).status === 400), 'a name with a slash, a dot name or none is refused');
+ok(makeFolder(p('proj/gone'), 'x').status === 404, 'no new folder in a folder that is gone');
+writeFileSync(p('proj/other.txt'), 'other');
+r = renameItem(p('proj/file.txt'), 'other.txt');
+ok(r.status === 409 && readFileSync(p('proj/other.txt'), 'utf8') === 'other' && existsSync(p('proj/file.txt')), 'renaming onto a taken name changes nothing');
+r = renameItem(p('proj/file.txt'), 'File.txt');
+ok(r.ok && readFileSync(p('proj/File.txt'), 'utf8') === 'x', 'a change of capitals alone works, on any disk');
+r = renameItem(p('proj/new folder'), 'src2');
+ok(r.ok && existsSync(p('proj/src2')) && !existsSync(p('proj/new folder')), 'a folder is renamed');
+ok(renameItem(p('proj'), 'x', { protect: [p('proj')] }).status === 403 && existsSync(p('proj')), 'the project\'s own folder is not');
+ok(renameItem(p('proj/gone'), 'x').status === 404, 'nor something that is gone');
 
 try { rmSync(t, { recursive: true, force: true }); } catch { /* leave it */ }
 console.log(failed ? `\n${failed} FAILED` : '\nAll file-transfer checks passed.');

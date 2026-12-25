@@ -1,14 +1,13 @@
-//! 2.18: agent rows and the agent dock (the web's toolNode agent row,
+//! 2.18: agent rows and the agent panel (the web's toolNode agent row,
 //! syncBadge, openAgentList, toggleAgentPanel).
 //!
 //! The chat's records are `conv.agents` (with `conv.agent_msgs`, each
-//! agent's own transcript); their wording is crundi_core::agents'. The
-//! floating dock over the bottom right of the log holds the badges
-//! (commands, then agents), then the recap and the suggestion (suggest.rs).
-//! A badge opens its kind's list, a row opens one record's panel (its
-//! prompt, summary and transcript; a command: its own tool row, open), both
-//! as a sheet over the log. Dismissing is at once here, then POST
-//! …/dismiss-agents.
+//! agent's own transcript); their wording is crundi_core::agents'. Their
+//! counts are in the chat's header (8.1: head.rs, Agents and Background
+//! commands, each opening its list as a popover); a list row or the log's
+//! agent row opens one record's panel (its prompt, summary and transcript;
+//! a command: its own tool row, open), a sheet over the log. Dismissing is
+//! at once here, then POST …/dismiss-agents.
 
 use super::LogView;
 use crundi_core::{agents, chat::Shown};
@@ -19,12 +18,8 @@ use serde_json::{json, Value};
 
 #[derive(Default)]
 pub struct View {
-    /// The open list: Some(true) commands, Some(false) agents.
-    pub list: Option<bool>,
-    /// The open panel: (toolUseId, opened from the list: the back link).
+    /// The open panel: (toolUseId, opened from the header's list: the back link).
     pub panel: Option<(String, bool)>,
-    /// The floating dock's height as last drawn (the log's room for it).
-    pub dock_h: f32,
     pub panel_scroll: ScrollHandle,
     panel_n: usize,
 }
@@ -45,25 +40,24 @@ pub fn badges(list: &[Value]) -> ((usize, bool, String), (usize, bool, String)) 
     (one(true), one(false))
 }
 
-fn list_of(list: &[Value], task: bool) -> Vec<Value> {
+pub(crate) fn list_of(list: &[Value], task: bool) -> Vec<Value> {
     let l: Vec<Value> = list.iter().filter(|a| agents::shown(a) && agents::is_task(a) == task).cloned().collect();
     agents::sorted(&l)
 }
 
-/// The log's room at its end for the floating dock (its height + 12).
-pub fn room(v: &LogView) -> Pixels { if v.ui.agents.dock_h > 0. { px(v.ui.agents.dock_h) + T::SP_12 } else { px(0.) } }
-
+/// The driver's "agent-badge": the header's list (again: closed).
 pub fn badge_click(v: &mut LogView, task: bool, cx: &mut Context<LogView>) {
     v.ui.agents.panel = None;
-    v.ui.agents.list = if v.ui.agents.list == Some(task) { None } else { Some(task) };
     cx.notify();
+    let chat = v.chat(cx);
+    crate::head::open_agents(&chat, task, None, None, cx);
 }
 
 /// A list row: its panel with the back link; the log's agent row: its panel
 /// without one (again: closed).
 pub fn open(v: &mut LogView, tid: &str, from_list: bool, cx: &mut Context<LogView>) {
     let same = v.ui.agents.panel.as_ref().is_some_and(|(t, _)| t == tid);
-    v.ui.agents.list = None;
+    crate::head::pops(cx).update(cx, |p, cx| p.close(cx));
     v.ui.agents.panel = if same && !from_list { None } else { Some((tid.to_string(), from_list)) };
     v.ui.agents.panel_n = 0;
     cx.notify();
@@ -72,20 +66,22 @@ pub fn open(v: &mut LogView, tid: &str, from_list: bool, cx: &mut Context<LogVie
 pub fn back(v: &mut LogView, cx: &mut Context<LogView>) {
     let task = v.ui.agents.panel.as_ref().and_then(|(t, _)| v.store.read(cx).conv.agents.iter().find(|a| s(a, "toolUseId") == *t).map(agents::is_task)).unwrap_or(false);
     v.ui.agents.panel = None;
-    v.ui.agents.list = Some(task);
     cx.notify();
+    let chat = v.chat(cx);
+    crate::head::open_agents(&chat, task, None, None, cx);
 }
 
-pub fn close(v: &mut LogView, cx: &mut Context<LogView>) { v.ui.agents.list = None; v.ui.agents.panel = None; cx.notify(); }
+pub fn close(v: &mut LogView, cx: &mut Context<LogView>) {
+    v.ui.agents.panel = None;
+    cx.notify();
+    crate::head::pops(cx).update(cx, |p, cx| p.close(cx));
+}
 
 /// Dismiss some (a row's ×, Dismiss all): at once here, then POST
-/// …/dismiss-agents. The list closes when its last one goes.
+/// …/dismiss-agents. The header's list closes when its last one goes (its watch).
 pub fn dismiss(v: &mut LogView, ids: Vec<String>, cx: &mut Context<LogView>) {
     if ids.is_empty() { return; }
     for id in &ids { super::shared::local(&v.store, json!({ "type": "agent", "agent": { "toolUseId": id, "dismissed": true } }), cx); }
-    if let Some(task) = v.ui.agents.list {
-        if !v.store.read(cx).conv.agents.iter().any(|a| agents::shown(a) && agents::is_task(a) == task) { v.ui.agents.list = None; }
-    }
     cx.notify();
     let path = format!("/api/ui-sessions/{}/dismiss-agents", v.chat(cx));
     let body = json!({ "toolUseIds": ids });
@@ -97,19 +93,18 @@ pub fn dismiss(v: &mut LogView, ids: Vec<String>, cx: &mut Context<LogView>) {
 pub fn dismiss_all(v: &mut LogView, task: bool, cx: &mut Context<LogView>) {
     let ids: Vec<String> = v.store.read(cx).conv.agents.iter().filter(|a| agents::shown(a) && agents::is_task(a) == task).map(|a| s(a, "toolUseId")).collect();
     dismiss(v, ids, cx);
-    v.ui.agents.list = None;
-    cx.notify();
 }
 
-/// The dock as the driver sees it.
+/// The counts and what is open, as the driver sees them (the header's list
+/// counts as this chat's sheet "agents" or "commands").
 pub fn state(v: &LogView, cx: &App) -> Value {
     let st = v.store.read(cx);
     let ((cn, cr, ct), (an, ar, at)) = badges(&st.conv.agents);
-    let mut d = json!({ "agents": an, "agentsRunning": ar, "commands": cn, "commandsRunning": cr, "agTip": at, "cmdTip": ct, "sheet": "", "title": "", "rows": [], "dockH": v.ui.agents.dock_h });
-    if let Some(task) = v.ui.agents.list {
-        let l = list_of(&st.conv.agents, task);
-        d["sheet"] = json!(if task { "commands" } else { "agents" });
-        d["rows"] = json!(l.iter().map(|a| json!({ "id": s(a, "toolUseId"), "title": agents::label(a), "sub": agents::row_sub(a), "state": state_of(a) })).collect::<Vec<_>>());
+    let mut d = json!({ "agents": an, "agentsRunning": ar, "commands": cn, "commandsRunning": cr, "agTip": at, "cmdTip": ct, "sheet": "", "title": "", "rows": [] });
+    let pop = crate::head::pops_props(cx);
+    if pop.get("chat").and_then(|c| c.as_str()) == Some(st.id.as_str()) && matches!(pop.get("open").and_then(|o| o.as_str()), Some("agents" | "commands")) {
+        d["sheet"] = pop["open"].clone();
+        d["rows"] = pop["rows"].clone();
     } else if let Some((tid, _)) = &v.ui.agents.panel {
         if let Some(a) = st.conv.agents.iter().find(|a| s(a, "toolUseId") == *tid) {
             d["sheet"] = json!("panel");
@@ -142,49 +137,15 @@ pub fn row(v: &mut LogView, e: &Shown, fs: f32, cx: &mut Context<LogView>) -> Op
     let st = state_of(&a);
     let tid = e.tool_use_id.clone();
     let t = s(&a, "subagentType");
-    Some(w::agent_row(SharedString::from(format!("ag-row-{}", e.id)), super::tools::mark(st == "running", st == "failed", fs),
-            if t.is_empty() { "Agent".to_string() } else { t }, super::tools::one_line(&s(&a, "description")), fs)
-        .on_click(cx.listener(move |v, _, _, cx| open(v, &tid, false, cx)))
-        .into_any_element())
-}
-
-/// One badge: the pill (icon, mono count, spinner or green dot).
-fn badge(v: &LogView, task: bool, n: usize, run: bool, tip: String, on: bool, fs: f32, cx: &mut Context<LogView>) -> AnyElement {
-    let spot = v.spot(if task { "badge-cmd" } else { "badge-ag" }, cx);
-    w::dock_badge(if task { "ag-badge-cmd" } else { "ag-badge-ag" }, task, n, run, on, fs)
-        .tooltip(w::tooltip(tip))
-        .relative().children(spot)
-        .on_click(cx.listener(move |v, _, _, cx| badge_click(v, task, cx)))
-        .into_any_element()
-}
-
-/// Over the bottom right of the log: the floating dock (the badges, then
-/// the recap and the suggestion). None: nothing in it.
-pub fn dock(v: &mut LogView, _window: &mut Window, cx: &mut Context<LogView>) -> Option<AnyElement> {
-    let fs = v.fs();
-    let ((cn, cr, ct), (an, ar, at)) = badges(&v.store.read(cx).conv.agents);
-    let rest = super::suggest::view(v, cx);
-    let list = v.ui.agents.list;
-    if cn == 0 && an == 0 && rest.is_none() {
-        if v.ui.agents.dock_h != 0. { v.ui.agents.dock_h = 0.; cx.notify(); }
-        return None;
-    }
-    // Never taller than the log: it stays inside, clipped at the top.
-    let mut col = div().absolute().right(T::SP_10).bottom(T::SP_8).max_h(relative(0.9)).max_w(T::LOG_DOCK_MAX_W).overflow_hidden().flex().flex_col().justify_end().items_end().gap(T::SP_4);
-    if cn + an > 0 {
-        let mut b = div().flex().justify_end().gap(T::SP_6).occlude();
-        if cn > 0 { b = b.child(badge(v, true, cn, cr, ct, list == Some(true), fs, cx)); }
-        if an > 0 { b = b.child(badge(v, false, an, ar, at, list == Some(false), fs, cx)); }
-        col = col.child(b);
-    }
-    // Its height, for the log's room at the end (after the frame).
+    // The web's agent row: its description as the verb, its kind, "Transcript ›".
+    let kind = if t.is_empty() { "Agent".to_string() } else { t };
+    let desc = super::tools::one_line(&s(&a, "description"));
     let me = cx.entity().downgrade();
-    col = col.children(rest).child(canvas(move |b, _, cx| {
-        let h = f32::from(b.size.height);
-        let me = me.clone();
-        cx.defer(move |cx| { let _ = me.update(cx, |v, cx| if (v.ui.agents.dock_h - h).abs() > 0.5 { v.ui.agents.dock_h = h; cx.notify(); }); });
-    }, |_, _, _, _| {}).absolute().inset_0());
-    Some(col.into_any_element())
+    let mut r = w::tool_row(SharedString::from(format!("ag-row-{}", e.id)), crundi_theme::Ico::Network, if desc.is_empty() { kind.clone() } else { desc })
+        .arg(kind).go("Transcript").fs(fs)
+        .on(move |_, cx| { let tid = tid.clone(); let _ = me.update(cx, |v, cx| open(v, &tid, false, cx)); });
+    if st == "running" { r = r.busy(true); }
+    Some(div().id(SharedString::from(format!("ag-rw-{}", e.id))).tooltip(w::tooltip("Open this agent\u{2019}s transcript")).child(r).into_any_element())
 }
 
 /// The panel's entries: a command's own tool row from the chat, else the agent's transcript.
@@ -194,71 +155,52 @@ fn panel_entries(st: &crate::store::ChatStore, tid: &str) -> Vec<Shown> {
     raw.iter().filter_map(Shown::of).collect()
 }
 
-/// The sheet's head: (back link), title, sub, (Dismiss all), ×.
-fn head(back_link: Option<&'static str>, title: String, sub: String, all: Option<bool>, fs: f32, cx: &mut Context<LogView>) -> Div {
-    div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_10).py(T::SP_8).border_b_1().border_color(T::border_subtle())
-        .when_some(back_link, |d, b| d.child(w::muted_link("ag-back", b, T::TEXT_12 * fs)
-            .tooltip(w::tooltip("Back to the list")).on_click(cx.listener(|v, _, _, cx| back(v, cx)))))
-        .child(div().flex_none().max_w(relative(0.7)).truncate().text_size(T::TEXT_13 * fs).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(title))
-        .child(div().flex_1().min_w_0().truncate().font_family(T::MONO).text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(sub))
-        .when_some(all, |d, task| d.child(w::button("ag-dismiss-all", "Dismiss all").on_click(cx.listener(move |v, _, _, cx| dismiss_all(v, task, cx)))))
+/// The panel's head (the web's .cc-agpanel-head, at least 48): (‹ Agents),
+/// the title 13/500 over its line 12 `t2`, ×.
+fn head(back_link: Option<&'static str>, title: String, sub: String, fs: f32, cx: &mut Context<LogView>) -> Div {
+    div().flex().flex_none().items_center().gap(T::S_2).min_h(T::H_ROW).pt(T::S_1).pb(T::S_1).pl(T::S_3).pr(T::S_2).border_b_1().border_color(T::line())
+        .when_some(back_link, |d, b| d.child(w::small_button("ag-back", b, Some(IconName::ChevronLeft), w::Kind::Ghost)
+            .tooltip("Back to the list").on_click(cx.listener(|v, _, _, cx| back(v, cx)))))
+        .child(div().flex_1().min_w_0().flex().flex_col().line_height(relative(T::LH))
+            .child(div().truncate().text_size(T::TX * fs).font_weight(T::W_500).text_color(T::t1()).child(title))
+            .child(div().truncate().text_size(T::TX_META * fs).text_color(T::t2()).child(sub)))
         .child(w::icon_button("ag-close", IconName::X, "Close").on_click(cx.listener(|v, _, _, cx| close(v, cx))))
 }
 
 /// One entry of a panel's transcript, as the log draws it.
 fn entry_el(v: &mut LogView, e: &Shown, task: bool, fs: f32, cx: &mut Context<LogView>) -> Option<AnyElement> {
+    let line = || div().flex_1().h(px(1.)).bg(T::line());
     Some(match e.kind {
-        "user" => div().flex().justify_end().child(div().max_w(relative(0.82)).px(T::SP_12).py(T::SP_8).rounded(T::R_BUBBLE).bg(T::accent_dim()).border_1().border_color(T::accent_edge())
-            .text_size(T::TEXT_13 * fs).line_height(relative(T::LH_CHAT)).child(e.text.clone())).into_any_element(),
+        "user" => div().flex().justify_end().child(div().max_w(relative(0.85)).px(T::S_3).py(T::S_2)
+            .rounded_tl(T::R_CARD).rounded_tr(T::R_CARD).rounded_bl(T::R_CARD).rounded_br(T::S_1).bg(T::bg3())
+            .text_size(T::TX * fs).line_height(relative(T::LH)).text_color(T::t1()).child(e.text.clone())).into_any_element(),
         "assistant" => {
             let b = v.ui.md.blocks(&format!("agp-{}", e.id), &e.text);
-            div().flex().flex_col().children(super::md::draw(&b, fs, T::text())).into_any_element()
+            div().flex().flex_col().children(super::md::draw(&b, fs, T::t1())).into_any_element()
         }
         "tool" => {
-            // A command's own row, open; an agent's calls fold as in the log.
-            let open = task || v.open.contains(&e.id);
-            let k = e.id.clone();
-            let mut c = w::call_card()
-                .child(w::call_head(SharedString::from(format!("agt-{}", e.id)), super::tools::mark(e.status == "running", e.error, fs), Some((e.title.clone().into(), e.error)), super::tools::one_line(&e.detail), false, fs)
-                    .child(w::fold_chevron(open, fs).text_color(T::text_muted()))
-                    .on_click(cx.listener(move |v, _, _, cx| { if !v.open.remove(&k) { v.open.insert(k.clone()); } cx.notify(); })));
-            if open { c = c.child(div().h(px(1.)).w_full().bg(T::border_subtle())).child(super::tools::body(e, fs)); }
-            c.into_any_element()
+            // A command's own row, open; an agent's calls open as in the log.
+            let open = (task && !v.ui.shut.contains(&e.id)) || super::tools::is_open(v, e, cx);
+            super::tools::step(v, e, open, e.status == "running", fs, cx).into_any_element()
         }
-        "thinking" if !e.text.is_empty() => div().pl(T::SP_10).border_l_2().border_color(T::border()).italic().text_size(T::TEXT_12 * fs).text_color(T::text_muted()).child(e.text.clone()).into_any_element(),
+        "thinking" if !e.text.is_empty() => div().pl(T::S_3).border_l_1().border_color(T::line_2()).text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t2()).child(e.text.clone()).into_any_element(),
         "error" => super::prose::error_box(fs).child(e.text.clone()).into_any_element(),
-        "notice" => div().w_full().text_center().italic().text_size(T::TEXT_12 * fs).text_color(T::text_muted()).child(e.text.clone()).into_any_element(),
+        "notice" => div().w_full().text_center().text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t3()).child(e.text.clone()).into_any_element(),
         "result" if e.error => super::prose::error_box(fs).child(if e.text.is_empty() { "Error".to_string() } else { e.text.clone() }).into_any_element(),
-        "result" => div().w_full().border_t_1().border_color(T::border_subtle()).py(T::SP_4).text_center().text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(e.detail.clone()).into_any_element(),
+        "result" => div().w_full().flex().items_center().gap(T::S_3).whitespace_nowrap().font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3())
+            .child(line()).child(e.detail.clone()).child(line()).into_any_element(),
         _ => return None,
     })
 }
 
-/// Over the log (inset 8): the open list or panel (None: neither).
+/// Over the log (the web's .cc-agpanel: from 48 in at the left to the
+/// right edge, the whole height, a `line_2` edge on its left): the open
+/// panel (None: none).
 pub fn sheet(v: &mut LogView, _window: &mut Window, cx: &mut Context<LogView>) -> Option<AnyElement> {
     let fs = v.fs();
-    let frame = || div().id("ag-sheet").occlude().absolute().inset(T::SP_8).flex().flex_col().bg(T::bg()).border_1().border_color(T::border()).rounded(T::R_CARD).shadow_lg().overflow_hidden()
+    let frame = || div().id("ag-sheet").occlude().absolute().top_0().bottom_0().right_0().left(T::S_6 * 2.).flex().flex_col().overflow_hidden()
+        .border_l_1().border_color(T::line_2()).bg(T::bg1()).shadow(T::shadow_float())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-    if let Some(task) = v.ui.agents.list {
-        let l = list_of(&v.store.read(cx).conv.agents, task);
-        let r = l.iter().filter(|a| agents::running(a)).count();
-        let rows: Vec<AnyElement> = l.iter().map(|a| {
-            let tid = s(a, "toolUseId");
-            let (t1, t2) = (tid.clone(), tid.clone());
-            let st = state_of(a);
-            w::agent_list_row(SharedString::from(format!("ag-li-{tid}")), super::tools::mark(st == "running", st == "failed", fs), agents::label(a), agents::row_sub(a), st == "running", fs)
-                .child(w::icon_button(SharedString::from(format!("ag-x-{tid}")), IconName::X, "Dismiss").on_click(cx.listener(move |v, _, _, cx| { cx.stop_propagation(); dismiss(v, vec![t2.clone()], cx); })))
-                .on_click(cx.listener(move |v, _, _, cx| open(v, &t1, true, cx)))
-                .into_any_element()
-        }).collect();
-        let foot = if task { "A finished command leaves this list after 5 minutes. Its output stays on its row in the chat. Dismissing one does not stop it." }
-            else { "A finished agent leaves this list after 5 minutes. Its transcript stays on its Agent row in the chat." };
-        return Some(frame()
-            .child(head(None, (if task { "Commands" } else { "Agents" }).into(), agents::list_sub(r, l.len() - r), Some(task), fs, cx))
-            .child(div().id("ag-list").flex_1().min_w_0().min_h_0().overflow_y_scroll().p(T::SP_6).child(div().flex().flex_col().children(rows)))
-            .child(div().flex_none().px(T::SP_12).py(T::SP_8).border_t_1().border_color(T::border_subtle()).text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(foot))
-            .into_any_element());
-    }
     let (tid, from_list) = v.ui.agents.panel.clone()?;
     let a = v.store.read(cx).conv.agents.iter().find(|a| s(a, "toolUseId") == tid).cloned()?;
     let task = agents::is_task(&a);
@@ -266,26 +208,26 @@ pub fn sheet(v: &mut LogView, _window: &mut Window, cx: &mut Context<LogView>) -
     // New entries: to the end when the reader was near it.
     if entries.len() != v.ui.agents.panel_n {
         let h = &v.ui.agents.panel_scroll;
-        let near = f32::from(h.max_offset().y) + f32::from(h.offset().y) < f32::from(T::SP_40);
+        let near = f32::from(h.max_offset().y) + f32::from(h.offset().y) < 40.;
         if v.ui.agents.panel_n == 0 || near { v.ui.agents.panel_scroll.scroll_to_bottom(); }
         v.ui.agents.panel_n = entries.len();
     }
     let els: Vec<AnyElement> = entries.iter().filter_map(|e| entry_el(v, e, task, fs, cx)).collect();
     let prompt = s(&a, "prompt");
     let summary = s(&a, "summary");
-    let sum: Vec<AnyElement> = if summary.is_empty() { vec![] } else { let b = v.ui.md.blocks(&format!("agsum-{tid}"), &summary); super::md::draw(&b, fs, T::text()) };
-    let back = from_list.then_some(if task { "‹ Commands" } else { "‹ Agents" });
+    let sum: Vec<AnyElement> = if summary.is_empty() { vec![] } else { let b = v.ui.md.blocks(&format!("agsum-{tid}"), &summary); super::md::draw(&b, fs, T::t1()) };
+    let back = from_list.then_some(if task { "Commands" } else { "Agents" });
     let empty = els.is_empty().then(|| agents::empty_text(&a));
     Some(frame()
-        .child(head(back, agents::label(&a), agents::panel_sub(&a), None, fs, cx))
+        .child(head(back, agents::label(&a), agents::panel_sub(&a), fs, cx))
         .child(div().id("ag-panel").flex_1().min_w_0().min_h_0().overflow_y_scroll().track_scroll(&v.ui.agents.panel_scroll)
-            .child(div().flex().flex_col().gap(T::SP_10).px(T::SP_12).py(T::SP_10)
-                .when(!prompt.is_empty(), |d| d.child(div().id("ag-prompt").max_h(T::COMPOSER_MAX).overflow_y_scroll().px(T::SP_8).py(T::SP_6)
-                    .rounded(T::R_CONTROL).bg(T::bg_secondary()).border_1().border_color(T::border_subtle())
-                    .text_size(T::TEXT_12 * fs).text_color(T::text_secondary()).child(prompt)))
+            .child(div().flex().flex_col().gap(T::S_1).px(T::S_4).py(T::S_3)
+                .when(!prompt.is_empty(), |d| d.child(div().id("ag-prompt").mb(T::S_2).max_h(T::COMPOSER_MAX).overflow_y_scroll().px(T::S_3).py(T::S_2)
+                    .rounded(T::R_CTL).bg(T::bg2()).border_1().border_color(T::line())
+                    .text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t2()).child(prompt)))
                 .children(sum)
                 .children(els)
-                .when_some(empty, |d, t| d.child(div().italic().text_color(T::text_muted()).child(t)))))
+                .when_some(empty, |d, t| d.child(div().text_size(T::TX_DESC * fs).text_color(T::t3()).child(t)))))
         .into_any_element())
 }
 

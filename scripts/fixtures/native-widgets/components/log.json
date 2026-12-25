@@ -1,0 +1,40 @@
+{
+  "$comment": "A sample of \"log\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "log",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Log",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {
+          "type": "log",
+          "lines": "demo.lines",
+          "level": {"patterns":{"bad":"\\b(error|failed)\\b","warn":"\\bwarn(ing)?\\b","ok":"\\b(passed|ok)\\b"}},
+          "show": 4
+        },
+        {"type":"log","lines":"demo.entries","level":{"field":"level"},"wrap":true}
+      ]
+    }
+  },
+  "data": {
+    "demo": {
+      "lines": [
+        "> npm run check",
+        "test-widgets: 214 passed",
+        "warning: 2 skipped (no Chrome)",
+        "test-shell: error: expected \"Widgets\"",
+        "exit 1",
+        "retrying",
+        "ok"
+      ],
+      "entries": [
+        {"text":"started","level":"ok"},
+        {"text":"slow response 1.2 s","level":"warn"},
+        {"text":"connection refused","level":"bad"}
+      ]
+    }
+  }
+}

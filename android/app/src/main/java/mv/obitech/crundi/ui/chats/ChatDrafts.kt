@@ -27,8 +27,10 @@ import kotlinx.serialization.json.put
  *   can neither steal nor wipe the first one's text;
  * - a question card's half-made answer (crundi_chat_ans_<chat>_<entry>):
  *   choices, Other and notes, cleared when the card is submitted;
+ * - Cru's typed text (crundi_cru_draft, voice.CruDraft), in the same file;
  * - and all of them dropped after 30 days, since the ids they name do not
- *   outlive a restart and nothing else would ever clear them.
+ *   outlive a restart and nothing else would ever clear them (Cru's too, as
+ *   the web's pruneDrafts does).
  *
  * The main window, a Workbench pane and a bubble all run the same chat route
  * in one process, so they share one store and one set of claims.
@@ -70,7 +72,7 @@ class ChatDrafts(
     fun prune() {
         val t = now()
         val kill = kv.keys().filter { k ->
-            if (!k.startsWith(DRAFT) && !k.startsWith(ANSWER)) return@filter false
+            if (!k.startsWith(DRAFT) && !k.startsWith(ANSWER) && k != CRU_DRAFT) return@filter false
             val raw = kv.get(k) ?: return@filter false
             if (!raw.startsWith("{")) return@filter false
             val at = try { (Json.parseToJsonElement(raw).jsonObject["t"] as? JsonPrimitive)?.longOrNull } catch (e: Exception) { null }
@@ -175,14 +177,19 @@ class ChatDrafts(
         const val DRAFT = "crundi_chat_draft_"
         const val DRAFT_PROJECT = "crundi_chat_draft_p_"
         const val ANSWER = "crundi_chat_ans_"
+        /** Cru's draft (voice.CruDraft): one per server, kept and pruned with the chats'. */
+        const val CRU_DRAFT = "crundi_cru_draft"
 
         /** Which open chat owns each project's draft, for as long as the process lives (the web's CLAIMED). */
         private val CLAIMS = java.util.concurrent.ConcurrentHashMap<String, String>()
 
         /** The store for one server (by its host): a file of its own, as the web's is its origin's. */
-        fun of(ctx: Context, server: String): ChatDrafts {
+        fun of(ctx: Context, server: String): ChatDrafts = ChatDrafts(store(ctx, server), server)
+
+        /** The drafts file of one server (crundi_chat_drafts_<host>), for Cru's draft as well. */
+        fun store(ctx: Context, server: String): Store {
             val name = "crundi_chat_drafts" + server.lowercase().replace(Regex("[^a-z0-9.-]"), "_").let { if (it.isEmpty()) "" else "_$it" }
-            return ChatDrafts(Prefs(ctx.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)), server)
+            return Prefs(ctx.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE))
         }
     }
 

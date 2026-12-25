@@ -33,7 +33,7 @@ import java.io.OutputStream
  * server cannot be reached and when it answers every call with a 500, plus
  * very long names. Images are "edge-<case>-<area>".
  */
-class EdgeScreens : ScreenshotTest() {
+class EdgeScreens : RestingScreenshotTest() {
     /** Every call fails the same way. */
     private class FailingTransport(val offline: Boolean) : Transport {
         override val baseUrl = "https://dev.example.com"
@@ -58,13 +58,18 @@ class EdgeScreens : ScreenshotTest() {
         override val api: CrundiClient = CrundiClient(transport)
     }
 
-    private fun still(name: String, services: AppServices = FakeServices.default(), content: @Composable () -> Unit) =
-        shoot(name, services) { CompositionLocalProvider(LocalInspectionMode provides true) { content() } }
+    /**
+     * These screens ask the server on a background thread, so each picture is taken when its screen is
+     * at rest (RestingScreenshotTest), through a server that counts what it is asked and has answered.
+     */
+    private fun still(name: String, services: AppServices, server: CountingTransport, content: @Composable () -> Unit) =
+        shootAtRest(name, services, server) { CompositionLocalProvider(LocalInspectionMode provides true) { content() } }
 
     private fun everyArea(case: String, shell: ShellData, transport: () -> Transport) {
         for (a in Area.entries.filter { it.tab }) {
-            val s = services(shell, transport())
-            still("edge-$case-${a.key}", s) { CrundiApp(services = s, host = Host.None, openRoute = if (a == Area.Workbench) null else a.key) }
+            val server = CountingTransport(transport())
+            val s = services(shell, server)
+            still("edge-$case-${a.key}", s, server) { CrundiApp(services = s, host = Host.None, openRoute = if (a == Area.Workbench) null else a.key) }
         }
     }
 
@@ -81,8 +86,9 @@ class EdgeScreens : ScreenshotTest() {
             currentProject = longName,
             approvals = 128,
         )
-        val s = FakeServices.default(shell)
-        still("edge-long-shell", s) { CrundiApp(services = s, host = Host.None, openRoute = Area.Services.key) }
+        // The fake server with its data, counted like the failing one. (FakeServices.default is these two lines without the count.)
+        val server = CountingTransport(FakeApi.transport())
+        val s = services(shell, server)
+        still("edge-long-shell", s, server) { CrundiApp(services = s, host = Host.None, openRoute = Area.Services.key) }
     }
-
 }

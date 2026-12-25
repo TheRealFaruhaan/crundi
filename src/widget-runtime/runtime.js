@@ -10,9 +10,9 @@
 (function () {
   'use strict';
   var BOOT = window.__CRUNDI_BOOT__ || {};
-  // The top bar chip is the same panel in a frame 24px tall, showing only the
+  // The top bar chip is the same widget in a frame 24px tall, showing only the
   // element marked data-chip. Which copy this is has to be known before the
-  // body is parsed, or the whole panel flashes into that sliver, so the server
+  // body is parsed, or the whole widget flashes into that sliver, so the server
   // builds the chip's document saying so (it also sets data-frame on <html>).
   // The frame's name was tried first and was not reliable: a sandboxed frame
   // does not always keep it across the load.
@@ -24,6 +24,7 @@
   var handlers = { data: [], context: [], ready: [], store: [] };
   var started = false;
   var faultCount = 0;
+  var lastMeta = null;
 
   function post(msg) {
     msg.crundi = 1;
@@ -212,7 +213,11 @@
 
   // ── charts: SVG strings sized by viewBox, so they scale with their box ──
 
-  var SERIES = ['var(--accent)', 'var(--green)', 'var(--yellow)', 'var(--sky)', 'var(--red)', 'var(--accent-hover)'];
+  // The design system's series palette, in its fixed order (charts only; a
+  // status takes --ok, --warn, --bad instead). The fallbacks are the same
+  // colours, for a frame whose token block predates them.
+  var SERIES = ['var(--series-1, #68b2ef)', 'var(--series-2, #e5955d)', 'var(--series-3, #52bfb9)', 'var(--series-4, #e38ab5)',
+    'var(--series-5, #b699eb)', 'var(--series-6, #c0aa54)', 'var(--series-7, #7dbd7f)', 'var(--series-8, #e39096)'];
 
   function nums(values) {
     return (values || []).map(function (v) { return typeof v === 'object' && v ? Number(v.value) : Number(v); }).filter(isFinite);
@@ -227,7 +232,7 @@
       var min = Math.min.apply(null, v), max = Math.max.apply(null, v), span = max - min || 1;
       var pts = v.map(function (y, i) { return [(i / (v.length - 1)) * W, H - 2 - ((y - min) / span) * (H - 4)]; });
       var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
-      var color = o.color || 'var(--accent)';
+      var color = o.color || SERIES[0];
       return '<svg class="c-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(o.label || 'trend') + '">'
         + (o.fill === false ? '' : '<path d="' + d + ' L' + W + ' ' + H + ' L0 ' + H + ' Z" fill="' + color + '" opacity="0.14"/>')
         + '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>';
@@ -260,7 +265,7 @@
       if (!all.length) return '<svg class="c-chart" viewBox="0 0 ' + W + ' ' + H + '"></svg>';
       var min = o.min != null ? o.min : Math.min.apply(null, all), max = o.max != null ? o.max : Math.max.apply(null, all), span = max - min || 1;
       var out = '<svg class="c-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(o.label || 'chart') + '">';
-      for (var g = 0; g <= 3; g++) { var gy = pad + (g / 3) * (H - pad * 2); out += '<line x1="0" x2="' + W + '" y1="' + gy.toFixed(1) + '" y2="' + gy.toFixed(1) + '" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0.6"/>'; }
+      for (var g = 0; g <= 3; g++) { var gy = pad + (g / 3) * (H - pad * 2); out += '<line x1="0" x2="' + W + '" y1="' + gy.toFixed(1) + '" y2="' + gy.toFixed(1) + '" stroke="var(--line-2)" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0.6"/>'; }
       list.forEach(function (s, si) {
         var v = nums(s.values); if (v.length < 2) return;
         var d = v.map(function (y, i) { return (i ? 'L' : 'M') + ((i / (v.length - 1)) * W).toFixed(1) + ' ' + (H - pad - ((y - min) / span) * (H - pad * 2)).toFixed(1); }).join(' ');
@@ -275,13 +280,13 @@
       var total = list.reduce(function (a, p) { return a + Number(p.value); }, 0) || 1;
       var R = 16, C = 2 * Math.PI * R, off = 0, th = o.thickness || 5;
       var out = '<svg class="c-chart c-donut" viewBox="0 0 40 40" role="img" aria-label="' + esc(o.label || 'breakdown') + '"' + (o.size ? ' style="width:' + o.size + 'px;height:' + o.size + 'px"' : '') + '>'
-        + '<circle cx="20" cy="20" r="' + R + '" fill="none" stroke="var(--bg-tertiary)" stroke-width="' + th + '"/>';
+        + '<circle cx="20" cy="20" r="' + R + '" fill="none" stroke="var(--bg3)" stroke-width="' + th + '"/>';
       list.forEach(function (p, i) {
         var len = (Number(p.value) / total) * C;
         out += '<circle cx="20" cy="20" r="' + R + '" fill="none" stroke="' + (p.color || SERIES[i % SERIES.length]) + '" stroke-width="' + th + '" stroke-dasharray="' + len.toFixed(2) + ' ' + (C - len).toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 20 20)"><title>' + esc(p.label + ': ' + p.value) + '</title></circle>';
         off += len;
       });
-      if (o.center != null) out += '<text x="20" y="20" text-anchor="middle" dominant-baseline="central" fill="var(--text-primary)" font-size="8" font-weight="600">' + esc(o.center) + '</text>';
+      if (o.center != null) out += '<text x="20" y="20" text-anchor="middle" dominant-baseline="central" fill="var(--t1)" font-size="8" font-weight="500">' + esc(o.center) + '</text>';
       return out + '</svg>';
     },
     colors: SERIES
@@ -331,7 +336,7 @@
     /** frame ('dock'|'cell'|'tab'|'inline'|'chip'), platform ('desktop'|'mobile'), width, height, touch */
     context: {},
     isHarness: !!BOOT.harness,
-    /** True when this copy of the panel is the top bar chip, showing only [data-chip]. */
+    /** True when this copy of the widget is the top bar chip, showing only [data-chip]. */
     isChip: IS_CHIP,
 
     /** Run fn(data, changedSourceName) now if data has arrived, and on every change. */
@@ -355,8 +360,8 @@
       all: function () { return crundi.store._all; },
       /**
        * Run fn(all) when the store changes, including from ANOTHER copy of
-       * this panel. The chip in the top bar, the panel it opens and a pane in
-       * the workbench are separate frames of the same panel; this is how a
+       * this widget. The chip in the top bar, the widget it opens and a pane in
+       * the workbench are separate frames of the same widget; this is how a
        * button pressed in one reaches the others.
        */
       onChange: function (fn) { handlers.store.push(fn); return crundi.store; }
@@ -369,6 +374,18 @@
     prompt: function (text) { return call('prompt', { text: String(text || '') }); },
     openLink: function (url) { return call('openLink', { url: String(url || '') }); },
     toast: function (text, kind) { return call('toast', { text: String(text || ''), kind: kind || '' }); },
+    /**
+     * The short value beside the widget's title in its header ("3 of 4"), 80
+     * characters at most; empty clears it. The host shows the latest until the
+     * frame reloads. Sending the same text again sends nothing.
+     */
+    meta: function (text) {
+      var t = String(text == null ? '' : text).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 80);
+      if (t === lastMeta) return crundi;
+      lastMeta = t;
+      post({ t: 'meta', text: t });
+      return crundi;
+    },
     /** Ask for a specific height (inline and dock frames size to content anyway). */
     resize: function (height) { post({ t: 'height', h: Math.round(Number(height) || 0), fixed: true }); }
   };

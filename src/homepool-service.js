@@ -109,9 +109,18 @@ export function createHomepoolService({ dataDir, basePort, publicUrl = () => '',
     return out;
   }
 
+  /** The title of the chat a request or a key is for, while the server knows that chat ('homepool-chat-title'). */
+  function withChatTitle(x) {
+    if (!x || !x.chatId) return x;
+    let info = null;
+    try { info = chatInfo(x.chatId); } catch { info = null; }
+    return info && info.title ? { ...x, chatTitle: String(info.title) } : x;
+  }
+
   function overview() {
     const ov = engine.overview();
-    ov.keys = ov.keys.map(k => ({ ...k, use: keyUsage(k) }));
+    ov.keys = ov.keys.map(k => withChatTitle({ ...k, use: keyUsage(k) }));
+    if (Array.isArray(ov.requests)) ov.requests = ov.requests.map(withChatTitle);
     ov.publicUrl = publicUrl();
     return ov;
   }
@@ -188,7 +197,8 @@ export function createHomepoolService({ dataDir, basePort, publicUrl = () => '',
         return ok();
       }
       case 'request-decide': {
-        const r = store.decideRequest(String(body.id), { approve: !!body.approve, changes: body.changes || {} });
+        // by: where the owner decided ('chat' from its card in the chat; else Settings).
+        const r = store.decideRequest(String(body.id), { approve: !!body.approve, changes: body.changes || {}, by: body.by === 'chat' ? 'chat' : 'settings' });
         if (r.key) engine.keyChanged(r.key.id);
         return ok({ request: r.request });
       }
@@ -265,14 +275,13 @@ export function createHomepoolService({ dataDir, basePort, publicUrl = () => '',
       try {
         notifyOwner({
           title: 'Homepool: a chat asks for access',
-          body: `${chat.title || 'A chat'}${who.project ? ` (${who.project})` : ''} asks for ${kind === 'software' ? `a software key "${r.name || 'software'}"` : kind === 'project' ? 'access for its whole project' : 'access'} through ${nets.map(n => engine.networkName(n)).join(', ')}.${r.reason ? ` Why: ${r.reason}` : ''} Approve or refuse in Settings › Homepool.`,
+          body: `${chat.title || 'A chat'}${who.project ? ` (${who.project})` : ''} asks for ${kind === 'software' ? `a software key "${r.name || 'software'}"` : kind === 'project' ? 'access for its whole project' : 'access'} through ${nets.map(n => engine.networkName(n)).join(', ')}.${r.reason ? ` Why: ${r.reason}` : ''} Approve it in the chat, or in Homepool.`,
           chat: { id: who.chatId, project: who.project, title: chat.title || '' },
         });
       } catch { /* the request is still listed */ }
       if (args.wait === false) return { ok: true, status: 'pending', requestId: r.id, note: 'Sent to the owner. Call homepool_status later to see whether it was approved.' };
-      const t0 = Date.now();
-      while (Date.now() - t0 < REQUEST_WAIT_MS) {
-        const cur = store.requests().find(x => x.id === r.id);
+      {
+        const cur = await decided(r.id, REQUEST_WAIT_MS);
         if (!cur || cur.status !== 'pending') {
           if (!cur || cur.status === 'refused') return { ok: false, status: 'refused', error: 'The owner refused the request.' };
           const k = store.keys().find(x => x.id === cur.keyId);
@@ -287,7 +296,6 @@ export function createHomepoolService({ dataDir, basePort, publicUrl = () => '',
           }
           return out;
         }
-        await new Promise(res => setTimeout(res, 1500));
       }
       return { ok: true, status: 'pending', requestId: r.id, note: 'The owner has not answered yet. It stays in his list; call homepool_status later.' };
     }
@@ -424,6 +432,25 @@ export function createHomepoolService({ dataDir, basePort, publicUrl = () => '',
     return { ok: store.browserAllows(who.chatId, who.project), ...who };
   }
 
+  /**
+   * The request once it is decided (wherever: its card in the chat, Settings,
+   * the approvals inbox), or as it stands after `ms`. Woken by the store's
+   * change, so the tool call returns the moment it is answered; no polling.
+   */
+  function decided(id, ms) {
+    const now = () => store.requests().find(x => x.id === id) || null;
+    const cur = now();
+    if (!cur || cur.status !== 'pending') return Promise.resolve(cur);
+    return new Promise((resolve) => {
+      let off = null;
+      const timer = setTimeout(() => { if (off) off(); resolve(now()); }, ms);
+      off = store.onChange((r) => {
+        if (!r || r.id !== id || r.status === 'pending') return;
+        clearTimeout(timer); off(); resolve(now());
+      });
+    });
+  }
+
   /** A chat asks to use the drawer's homepool tabs; waits for the owner like homepool_request. */
   async function browserAsk(args = {}) {
     const who = chatOf(args);
@@ -436,22 +463,37 @@ export function createHomepoolService({ dataDir, basePort, publicUrl = () => '',
     try {
       notifyOwner({
         title: 'Homepool: a chat asks to browse through it',
-        body: `${chat.title || 'A chat'}${who.project ? ` (${who.project})` : ''} asks to use the browser drawer's homepool tabs${net ? ` (${engine.networkName(net)})` : ''}.${r.reason ? ` Why: ${r.reason}` : ''} Approve or refuse in Settings › Homepool.`,
+        body: `${chat.title || 'A chat'}${who.project ? ` (${who.project})` : ''} asks to use the browser drawer's homepool tabs${net ? ` (${engine.networkName(net)})` : ''}.${r.reason ? ` Why: ${r.reason}` : ''} Approve it in the chat, or in Homepool.`,
         chat: { id: who.chatId, project: who.project, title: chat.title || '' },
       });
     } catch { /* the request is still listed */ }
     if (args.wait === false) return { ok: false, status: 'pending', requestId: r.id, error: 'Asked the owner. Try again once he has approved it.' };
-    const t0 = Date.now();
-    while (Date.now() - t0 < REQUEST_WAIT_MS) {
-      const cur = store.requests().find(x => x.id === r.id);
+    {
+      const cur = await decided(r.id, REQUEST_WAIT_MS);
       if (!cur || cur.status === 'refused') return { ok: false, status: 'refused', error: 'The owner refused the request.' };
       if (cur.status === 'approved') return { ok: true, status: 'approved' };
-      await new Promise(res => setTimeout(res, 1500));
     }
     return { ok: false, status: 'pending', requestId: r.id, error: 'The owner has not answered yet. The request stays in his list; try again later.' };
   }
 
+  /**
+   * A request as its card in the asking chat (docs/build/redesign-3.md, 2.6):
+   * what was asked, the networks the owner may choose from, and, once
+   * decided, where and with what key.
+   */
+  function chatEntryOf(r) {
+    const k = r.keyId ? (store.keys().find((x) => x.id === r.keyId) || null) : null;
+    return {
+      requestId: r.id,
+      req: { kind: r.kind, name: r.name || '', networks: r.networks || [], reason: r.reason || '', project: r.project || '' },
+      networks: networkList(),
+      status: r.status,
+      ...(r.status !== 'pending' ? { decided: { by: r.decidedBy || 'settings', key: k ? { networks: k.networks || [], expiresAt: k.expiresAt || 0, dailyCapMb: k.dailyCapMb || 0, fallbackToServer: !!k.fallbackToServer } : null } } : {}),
+    };
+  }
+
   return {
+    chatEntryOf,
     browserStatus, browserConnect, browserAllows, browserAsk, isSelfNode,
     store, engine, handleUpgrade, handlePublic, handleApi, mcp, overview,
     start: () => engine.start(), stop: () => engine.stop(),

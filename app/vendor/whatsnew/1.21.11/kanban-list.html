@@ -1,0 +1,33 @@
+<div class="wna a-kbl">
+  <div class="bg"></div>
+  <div class="sg"><span class="bd">Board</span><span class="ls">List</span></div>
+  <div class="li">
+    <div class="sc"><b>Backlog</b><span class="m">3</span></div>
+    <div class="r"><b>Headless Chrome on Windows</b><span>Subtasks 0/3</span></div>
+    <div class="r mv"><b>Theme sizes in the PC client</b><span>Subtasks 1/4</span></div>
+    <div class="sc"><b>In progress</b><span class="m">1</span></div>
+    <div class="r"><b>What's new for 1.21.11</b><span>Factory r9 running</span></div>
+    <div class="sc"><b>Done</b><span class="m">12</span></div>
+  </div>
+  <style>
+    .a-kbl{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-kbl .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-kbl b{font-weight:500}
+    .a-kbl .m{font-family:var(--mono)}
+    .a-kbl .sg{position:absolute;left:130px;top:28px;display:flex;padding:3px;border:1px solid var(--border);border-radius:9px;background:var(--bg-secondary)}
+    .a-kbl .sg span{padding:4px 14px;border-radius:6px;color:var(--text-secondary)}
+    .a-kbl .bd{animation:kbB 5s both}.a-kbl .ls{background:var(--bg-card);color:var(--text-primary);animation:kbL 5s both}
+    .a-kbl .li{position:absolute;left:130px;right:130px;top:76px;animation:kbI 5s both}
+    .a-kbl .sc{display:flex;gap:8px;padding:8px 2px 4px;color:var(--text-secondary);font-size:12px}
+    .a-kbl .sc .m{color:var(--text-muted)}
+    .a-kbl .r{display:flex;flex-direction:column;padding:7px 12px;margin-bottom:6px;border:1px solid var(--border);border-radius:9px;background:var(--bg-card)}
+    .a-kbl .r span{color:var(--text-muted);font-size:12px}
+    .a-kbl .mv{animation:kbM 5s both;position:relative;z-index:1}
+    @keyframes kbB{0%,16%{background:var(--bg-card);color:var(--text-primary)}22%,100%{background:transparent;color:var(--text-secondary)}}
+    @keyframes kbL{0%,16%{background:transparent}22%,100%{background:var(--bg-card);color:var(--text-primary)}}
+    @keyframes kbI{0%,20%{opacity:0}30%,100%{opacity:1}}
+    @keyframes kbM{0%,46%{transform:none;border-color:var(--border)}56%,70%{transform:translateY(-3px) scale(1.02);border-color:var(--accent)}82%,100%{transform:none;border-color:var(--border)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-kbl *{animation:none !important}}
+  </style>
+</div>

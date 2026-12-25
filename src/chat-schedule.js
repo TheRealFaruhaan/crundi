@@ -110,8 +110,16 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
 
   load();
 
+  // What changed since the last emit(): each listener is told the projects and the chats whose scheduled
+  // messages were added, cancelled, sent or dropped (capability 'chat-schedule-events'), so a client
+  // refreshes the rows it shows on the event instead of asking again on a clock.
+  let touched = [];
+  function touch(it) { if (it) touched.push(it); }
   function emit() {
-    for (const fn of listeners) { try { fn(); } catch { /* ignore */ } }
+    const projects = [...new Set(touched.map((x) => x.project).filter(Boolean))];
+    const chats = [...new Set(touched.map((x) => x.chat && x.chat.id).filter(Boolean))];
+    touched = [];
+    for (const fn of listeners) { try { fn({ projects, chats }); } catch { /* ignore */ } }
   }
 
   /**
@@ -224,6 +232,7 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
       items = items.filter(x => !cull.has(x.id));
     }
     save();
+    touch(it);
     emit();
     return { ok: true, item: decorate(it) };
   }
@@ -231,6 +240,7 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
   function remove(id) {
     load();
     const before = items.length;
+    touch(items.find(it => it.id === id));
     items = items.filter(it => it.id !== id);
     if (items.length === before) return { ok: false, error: 'Not found' };
     save();
@@ -296,8 +306,10 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
     if (!chatId && !conversation) return 0;
     load();
     const before = items.length;
-    items = items.filter(it => !(it.status === 'pending' && it.chat
-      && ((chatId && it.chat.id === chatId) || (conversation && it.chat.conversation === conversation))));
+    const gone = (it) => it.status === 'pending' && it.chat
+      && ((chatId && it.chat.id === chatId) || (conversation && it.chat.conversation === conversation));
+    items.filter(gone).forEach(touch);
+    items = items.filter(it => !gone(it));
     const dropped = before - items.length;
     if (dropped) {
       save();
@@ -318,6 +330,7 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
     if (!s) { wake(it); return false; }   // asleep: wake it; busy: try again next tick
     const r = claudeUi.sendMessage(s.id, it.text);
     it.firedAt = Date.now();
+    touch(it);
     if (r && r.ok) {
       it.status = 'sent';
       console.log(`[chat-schedule] sent a ${it.trigger.type} message to "${it.project}"`);
@@ -441,6 +454,7 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
   function clearLimitReset() {
     load();
     const before = items.length;
+    items.filter(it => it.status === 'pending' && it.trigger.type === 'limit-reset').forEach(touch);
     items = items.filter(it => !(it.status === 'pending' && it.trigger.type === 'limit-reset'));
     const cleared = before - items.length;
     // The rollover itself is no longer owed to anyone.

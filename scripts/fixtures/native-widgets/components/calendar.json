@@ -1,0 +1,22 @@
+{
+  "$comment": "A sample of \"calendar\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "calendar",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Calendar",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "state": {"day":"2026-12-19"},
+    "view": {
+      "type": "calendar",
+      "month": "2026-12",
+      "marks": {"path":"demo.events","date":"row.day","tone":{"path":"row.kind","map":{"release":"ok","outage":"bad"}}},
+      "select": {"bind":"state.day"}
+    }
+  },
+  "data": {
+    "demo": {
+      "events": [{"day":"2026-12-03","kind":"release"},{"day":"2026-12-11","kind":"outage"},{"day":"2026-12-19","kind":"release"}]
+    }
+  }
+}

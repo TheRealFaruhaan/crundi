@@ -42,7 +42,8 @@ export function createOwnerMessenger({ inbox, deliver, labelOf = (id) => id } = 
     const kept = (item.media || []).find((m) => m.url);
     const file = kept ? inbox.mediaPath(item.id, kept.name) : null;
     const attach = file ? { kind: kind === 'photo' ? 'photo' : 'file', path: file.path, name: file.name, size: file.size, mime: file.mime } : null;
-    const out = channelText != null ? String(channelText) : [item.title, item.text].filter(Boolean).join('\n');
+    // A title that is only the start of the text (cut, "…") is not said twice.
+    const out = channelText != null ? String(channelText) : [item.title.endsWith('…') && item.text.includes(item.title.slice(0, -1)) ? '' : item.title, item.text].filter(Boolean).join('\n');
     let results = [];
     try {
       results = await deliver(out, {

@@ -1,0 +1,419 @@
+/* The chat panel: the transcript and its cards (src/design-system/chat-log.css).
+   One of the chat's three stylesheets, joined in src/design-system.js as CHAT_CSS and carried by every page
+   that mounts the chat (the main page, after the shell's stylesheet; the compact chat page). Region T of
+   app/vendor/claude-chat.js draws what these rules style (docs/build/redesign-3.md 3.1, 3.2, 3.10). Every class
+   is cc-; the shared parts (ds-card, ds-btn, ds-ib, ds-spin, ds-dot, ds-pill, ds-wait, ds-pull, ds-menu,
+   ds-field) are ds.css's, and the root carries .ds so the tokens apply. Nothing here runs on a clock: the
+   only endless animation is the shared spinner, shown only while something works (D16). */
+.cc-root{--cc-code:var(--bg0);--cc-t:calc(13px*var(--cc-fs,1));display:flex;flex-direction:column;height:100%;min-height:0;background:var(--bg1);font-size:var(--cc-t);line-height:1.5}
+/* On the phone and in full screen the log is the page: --bg0, code on --bg1 (3.1). */
+.cc-root.cc-full,.ds-pn--full .cc-root{--cc-code:var(--bg1);background:var(--bg0)}
+@media (max-width:640px){.cc-root{--cc-code:var(--bg1);--cc-t:calc(15px*var(--cc-fs,1));background:var(--bg0);line-height:1.6}}
+/* Holds the scrolling log plus the floating agent dock, so the dock anchors just above the composer. */
+.cc-logwrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.cc-root.cc-dropping{outline:2px dashed var(--accent);outline-offset:-2px}
+.cc-log{flex:1;overflow-y:auto;overflow-x:hidden;padding:var(--s-4);overscroll-behavior-y:contain}
+/* In full screen, and in any panel wider than that, the conversation is a column of 820, centred. */
+.cc-log{padding-left:max(var(--s-4),calc((100% - 820px) / 2));padding-right:max(var(--s-4),calc((100% - 820px) / 2))}
+/* While text in a conversation is selected, nothing else on the page can be.
+   See "Selection stays in the conversation" in mount(). The path classes
+   keep the log's own ancestors out of it: user-select:none on an ancestor
+   is inherited by everything under it that says "auto", the log included. */
+html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-webkit-user-select:none!important;user-select:none!important}
+
+/* ─── Entries: 12 apart; a run of tool rows sits together, no rail: its chevrons on the text's left edge ─── */
+.cc-log>*+*{margin-top:var(--s-3)}
+.cc-entry{min-width:0;overflow-wrap:anywhere}
+.cc-entry[data-kind="tool"]+.cc-entry[data-kind="tool"]{margin-top:0}
+/* Day markers (D17): mono 11/500 --t3, centred, 12 above and below, no hairlines. */
+.cc-day{margin:var(--s-3) 0;font-family:var(--mono);font-size:11px;font-weight:500;line-height:1.5;color:var(--t3);text-align:center;white-space:nowrap}
+
+/* ─── Yours: right, --bg3, radius 12 12 4 12 ─── */
+.cc-user{display:flex;flex-direction:column;align-items:flex-end}
+.cc-user-by{font-size:12px;line-height:1.5;color:var(--t3);margin:0 var(--s-1) 2px 0}
+.cc-user-body{box-sizing:border-box;max-width:85%;padding:var(--s-2) var(--s-3);border-radius:12px 12px 4px 12px;background:var(--bg3);color:var(--t1);white-space:pre-wrap;overflow-wrap:anywhere}
+.cc-user-body a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+
+/* ─── Claude's: plain --t1, Markdown, code in a sentence on --bg3, a block of it on --cc-code ─── */
+.cc-assistant{color:var(--t1);overflow-wrap:anywhere}
+.cc-assistant p{margin:0 0 var(--s-2)}
+.cc-assistant p:last-child,.cc-assistant ul:last-child,.cc-assistant ol:last-child,.cc-assistant pre:last-child{margin-bottom:0}
+.cc-assistant ul,.cc-assistant ol{margin:0 0 var(--s-2);padding-left:20px}
+.cc-assistant li{margin:2px 0}
+.cc-assistant li>ul,.cc-assistant li>ol{margin-bottom:0}
+.cc-assistant :is(h1,h2,h3,h4,h5,h6){margin:var(--s-3) 0 var(--s-1);font-size:calc(var(--cc-t) + 1px);line-height:1.4;font-weight:600;color:var(--t1)}
+.cc-assistant :is(h1,h2,h3,h4,h5,h6):first-child{margin-top:0}
+.cc-assistant hr{height:1px;margin:var(--s-3) 0;border:0;background:var(--line)}
+.cc-assistant a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.cc-assistant strong,.cc-assistant b{font-weight:600}
+.cc-assistant code{font-family:var(--mono);font-size:calc(12px*var(--cc-fs,1));padding:1px var(--s-1);border-radius:4px;background:var(--bg3);color:var(--t1)}
+.cc-assistant a code{color:inherit}
+.cc-assistant pre{margin:0 0 var(--s-2);padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--cc-code);overflow-x:auto}
+.cc-assistant pre code{padding:0;background:none;font-size:calc(12px*var(--cc-fs,1));line-height:1.5}
+.cc-assistant blockquote{margin:0 0 var(--s-2);padding-left:var(--s-3);border-left:1px solid var(--line-2);color:var(--t2)}
+.cc-assistant table{border-collapse:collapse;font-size:calc(12.5px*var(--cc-fs,1))}
+.cc-assistant th,.cc-assistant td{padding:var(--s-1) var(--s-2);border:1px solid var(--line);text-align:left;vertical-align:top}
+/* A heading keeps its words whole: overflow-wrap's `anywhere` (inherited) would let a narrow table cut one. */
+.cc-assistant th{font-weight:500;overflow-wrap:break-word}
+/* A path the host can open: dotted underline, so it reads as a file, not a web link. */
+.cc-path{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;overflow-wrap:anywhere}
+@media (hover:hover){.cc-path:hover{color:var(--accent);text-decoration-style:solid}}
+/* Copy on hover for code, links and paths: a row icon button that follows what it copies. */
+/* A code block's own corner Copy (cc-precopy, in the block's frame cc-pre): on touch, where nothing hovers, every
+   block shows it at rest, as Android's chat code block does: 24 on --bg2, a --line-2 hairline, 6 in at the top
+   right, a tick for 1.5 s once copied. A pointer keeps the hover copy below; a long press still opens Copy code. */
+.cc-pre,.cc-tb{position:relative;margin:0 0 var(--s-2)}
+.cc-tb>.ds-md__tb{margin:0}
+.cc-pre:last-child,.cc-tb:last-child{margin-bottom:0}
+:is(.cc-pre,.cc-tb)>.cc-precopy{display:none;position:absolute;top:6px;right:6px;width:24px;height:24px;border:1px solid var(--line-2);background:var(--bg2)}
+:is(.cc-pre,.cc-tb)>.cc-precopy>.ic{width:13px;height:13px}
+:is(.cc-pre,.cc-tb)>.cc-precopy.is-done{color:var(--ok)}
+/* A table's (cc-tb) stands 2 in at the box's corner, where its columns leave it room (Android's MarkdownTable). */
+.cc-tb>.cc-precopy{top:2px;right:2px}
+@media (hover:none){.cc-assistant :is(.cc-pre,.cc-tb)>.cc-precopy{display:inline-flex}.cc-assistant .cc-pre>pre{padding-right:36px}.cc-assistant .cc-tb table{margin-right:28px}}
+.cc-copyhint{position:fixed;z-index:60;display:none;width:24px;height:24px;border:1px solid var(--line-2);background:var(--bg2);box-shadow:var(--shadow-float)}
+.cc-copyhint.is-on{display:inline-flex}
+.cc-copyhint>.ic{width:13px;height:13px}
+.cc-copyhint.is-done{color:var(--ok)}
+/* The long press's Open / Copy menu: the shared menu, placed by CrundiDS.openMenu. */
+.cc-pressmenu[hidden]{display:none}
+
+/* ─── Thinking: a 28 row, opens to its text along a --line rule ─── */
+.cc-think{min-width:0}
+.cc-think-head{display:flex;align-items:center;gap:var(--s-2);height:28px;margin:0;padding:0;border:0;background:none;color:var(--t2);font:inherit;font-size:var(--cc-t);cursor:pointer;-webkit-appearance:none;appearance:none}
+.cc-think-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.cc-think-head .cc-chev{width:13px;height:13px;color:var(--t3);transform:rotate(90deg);transition:transform .12s ease}
+.cc-think.cc-collapsed .cc-chev{transform:none}
+.cc-think--flat{display:flex;align-items:center;gap:var(--s-2);height:28px;color:var(--t3)}
+.cc-think-body{margin:2px 0 0 6px;padding-left:var(--s-3);border-left:1px solid var(--line);font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;color:var(--t2);white-space:pre-wrap;max-height:320px;overflow-y:auto}
+.cc-collapsed .cc-think-body{display:none}
+
+/* ─── Tool rows: 28 high, the icon or chevron on the message text's left edge (as the answered-permission
+   lines); the hover and running fill reach 8 past it, into the log's padding; a running step on --bg2 ─── */
+.cc-tool,.cc-tool-wrap{min-width:0}
+.cc-trow{box-sizing:border-box;display:flex;align-items:center;gap:var(--s-2);width:calc(100% + var(--s-2) * 2);height:28px;margin:0 calc(var(--s-2) * -1);padding:0 var(--s-2);border:0;border-radius:var(--r-ctl);background:none;color:var(--t1);font:inherit;text-align:left;cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
+@media (hover:hover){.cc-trow:hover{background:var(--bg2)}}
+.cc-trow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.cc-trow.is-running{background:var(--bg2)}
+.cc-trow__ic{display:inline-flex;align-items:center;justify-content:center;flex:none;width:13px;height:13px;color:var(--t3)}
+.cc-trow__ic>.ic{width:13px;height:13px}
+.cc-trow__ic .cc-chev{transition:transform .12s ease}
+.cc-tgroup.is-open .cc-chev{transform:rotate(90deg)}
+.cc-trow__verb{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--cc-t);font-weight:500;color:var(--t1)}
+.cc-trow__arg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:calc(12px*var(--cc-fs,1));color:var(--t2)}
+.cc-tgroup__sum{font-family:inherit;font-size:var(--cc-t)}
+.cc-trow__res{flex:none;display:inline-flex;align-items:center;gap:var(--s-1);font-family:var(--mono);font-size:calc(12px*var(--cc-fs,1));color:var(--t3);white-space:nowrap}
+.cc-trow__res>.ic{width:13px;height:13px}
+.cc-trow .is-bad,.cc-trow__res.is-bad{color:var(--bad)}
+.cc-add{color:var(--ok)}
+.cc-del{color:var(--bad)}
+.cc-agentrow__go{font-family:inherit;color:var(--t2)}
+/* What a call showed (a picture, a player, a panel): under its row, also while its group is folded. */
+.cc-tmedia{padding:var(--s-1) 0 var(--s-1) var(--s-3)}
+/* A sound it showed (crundi-widgets.js soundItem; Android's AudioCard.kt): a round play button, the name, the waveform
+   and the times. The played bars are --t2, the rest --line-2 (--bg3 cannot be seen on the card). The edge is within the padding. */
+.cc-snd{box-sizing:border-box;display:flex;align-items:center;gap:var(--s-3);width:100%;max-width:440px;padding:calc(var(--s-2) - 1px) calc(var(--s-1) - 1px) calc(var(--s-2) - 1px) calc(var(--s-3) - 1px);border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg2);font-family:var(--sans)}
+.cc-snd [hidden]{display:none}
+.cc-snd__play{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:50%;background:var(--t1);color:var(--bg0);cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
+.cc-snd__play>.ic{width:18px;height:18px}
+/* The triangle's weight sits left of its box: nudged so it looks centred. */
+.cc-snd__play.is-paused>.ic{margin-left:var(--s-05)}
+.cc-snd__play>.ds-spin{width:20px;height:20px;border-color:var(--t3);border-top-color:var(--bg0)}
+.cc-snd__play:disabled{background:var(--bg3);color:var(--t3);cursor:default}
+.cc-snd__play:focus-visible,.cc-snd__wave:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cc-snd__m{flex:1 1 0;display:flex;flex-direction:column;gap:var(--s-1);min-width:0}
+.cc-snd__t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:1.5;color:var(--t1)}
+/* A finger moving up or down scrolls the chat; sideways it seeks. */
+.cc-snd__wave{height:34px;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.cc-snd__wave>canvas{display:block;width:100%;height:100%}
+.cc-snd__s{display:flex;align-items:center;justify-content:space-between;gap:var(--s-2);font:400 12px/1.5 var(--mono);font-variant-numeric:tabular-nums;color:var(--t3)}
+.cc-snd__at.is-on{color:var(--t2)}
+.cc-snd__again{margin:0;padding:0;border:0;background:none;font:400 12px/1.5 var(--sans);color:var(--bad);cursor:pointer}
+/* Download at the top, and Mute under it while it plays: it takes no room of its own, so nothing moves. */
+.cc-snd__side{flex:none;align-self:stretch;display:flex;flex-direction:column;justify-content:space-between}
+/* The detail under an opened row: input and result on --bg2, radius 8. */
+.cc-tdetail{margin:2px 0 var(--s-1) var(--s-3);padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg2);display:flex;flex-direction:column;gap:var(--s-2);min-width:0}
+.cc-tdetail__in,.cc-tdetail__out{font-size:calc(12px*var(--cc-fs,1));line-height:1.5;color:var(--t2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto}
+.cc-tdetail__out{padding-top:var(--s-2);border-top:1px solid var(--line);color:var(--t3)}
+.cc-tdetail__out.is-bad{color:var(--bad)}
+.cc-tdetail__cmd{color:var(--t1)}
+.cc-tdetail__desc{font-family:var(--sans);color:var(--t3);margin-bottom:var(--s-1)}
+/* TodoWrite: check-square --ok done, play --t2 in progress, square --t3 pending; done text --t3. */
+.cc-todos{display:flex;flex-direction:column;gap:2px;font-family:var(--sans);font-size:var(--cc-t)}
+.cc-todo{display:flex;align-items:flex-start;gap:var(--s-2);color:var(--t1);white-space:normal}
+.cc-todo>.ic{width:13px;height:13px;margin-top:.2em;color:var(--t3)}
+.cc-todo.is-now>.ic{color:var(--t2)}
+.cc-todo.is-done>.ic{color:var(--ok)}
+.cc-todo.is-done{color:var(--t3)}
+/* Diffs (D22): --bg0, radius 10, a 12 gutter; added and removed on 8% of their colour. */
+.cc-diff{border:1px solid var(--line);border-radius:10px;background:var(--bg0);overflow:hidden;font-size:calc(12px*var(--cc-fs,1));line-height:1.5}
+.cc-diff__h{display:flex;align-items:center;gap:var(--s-2);padding:var(--s-1) var(--s-3);border-bottom:1px solid var(--line);color:var(--t3)}
+.cc-diff__p{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-diff__n{flex:none}
+.cc-diff__b{max-height:420px;overflow:auto;padding:var(--s-1) 0}
+.cc-dl{display:flex;min-width:max-content;padding-right:var(--s-3);white-space:pre;color:var(--t2)}
+.cc-dl__g{flex:none;box-sizing:content-box;width:12px;padding:0 var(--s-1) 0 var(--s-2);text-align:center;color:var(--t3);-webkit-user-select:none;user-select:none}
+.cc-dl.is-add{background:color-mix(in srgb,var(--ok) 8%,transparent);color:var(--ok)}
+.cc-dl.is-add .cc-dl__g{color:var(--ok)}
+.cc-dl.is-del{background:color-mix(in srgb,var(--bad) 8%,transparent);color:var(--bad)}
+.cc-dl.is-del .cc-dl__g{color:var(--bad)}
+.cc-dl.is-head{padding-left:var(--s-3);color:var(--t3)}
+.cc-diff__all{margin:var(--s-1) var(--s-3) var(--s-2)}
+
+/* ─── Rows of the turn ─── */
+.cc-result{display:flex;align-items:center;gap:var(--s-3);font-size:12px;line-height:1.5;color:var(--t3);white-space:nowrap}
+.cc-result::before,.cc-result::after{content:"";flex:1;height:1px;background:var(--line)}
+.cc-error{padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bad-dim);color:var(--bad);font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.cc-notice{font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;color:var(--t3);text-align:center}
+.cc-activity{display:flex;align-items:center;gap:var(--s-2);height:28px;color:var(--t2);font-size:var(--cc-t)}
+/* "Goal not yet met · check 2": a --warn-dim row. */
+.cc-gv{padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--warn-dim)}
+.cc-gv-head{font-size:12px;line-height:1.5;font-weight:500;color:var(--warn)}
+.cc-gv-body{margin-top:2px;color:var(--t2);font-size:calc(12.5px*var(--cc-fs,1));white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* ─── Cards (3.2): --bg2, --line, radius 12, padding 12 ─── */
+.cc-card{box-sizing:border-box;min-width:0;padding:var(--s-3);border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg2);color:var(--t1);transition:border-color .2s ease}
+.cc-card.is-flash,.ds-card.is-flash{border-color:var(--line-2)}
+.cc-card__kicker{display:flex;align-items:center;gap:var(--s-2);font-size:12px;line-height:1.5;color:var(--t3)}
+.cc-card__title{font-size:var(--cc-t);font-weight:500;line-height:1.5;color:var(--t1);overflow-wrap:anywhere}
+.cc-card__desc{margin-top:var(--s-1);font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;color:var(--t2);overflow-wrap:anywhere}
+.cc-card__desc code{font-size:12px;color:var(--t1)}
+.cc-card__meta{margin-top:var(--s-1);font-size:12px;line-height:1.5;color:var(--t3)}
+.cc-card__pre{box-sizing:border-box;margin:var(--s-2) 0 0;padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg0);color:var(--t2);font-size:calc(12px*var(--cc-fs,1));line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:calc(12 * 1.5em + var(--s-4));overflow:auto}
+.cc-card__acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin-top:var(--s-3)}
+.cc-card [hidden]{display:none!important}
+/* An answered card: one line. */
+.cc-ansline{font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;color:var(--t2);overflow-wrap:anywhere}
+.cc-ansline__a{color:var(--t1)}
+.cc-ansline__by,.cc-ansline__n{color:var(--t3)}
+/* A command on a PC: its state pill, the command, the output's tail. */
+.cc-wj__st{gap:6px;margin-left:auto}
+.cc-wj__cmd{margin-top:var(--s-1);font-size:calc(12px*var(--cc-fs,1));color:var(--t1);overflow-wrap:anywhere}
+.cc-wj__log{max-height:220px}
+/* A factory's result. */
+.cc-fr__sum{margin-top:var(--s-2)}
+.cc-fr__files{margin-top:var(--s-2);font-size:calc(12.5px*var(--cc-fs,1));color:var(--t2)}
+.cc-fr__files>summary{display:flex;align-items:center;gap:var(--s-2);min-height:28px;cursor:pointer;list-style:none}
+.cc-fr__files>summary::-webkit-details-marker{display:none}
+.cc-fr__files>summary .cc-chev{width:13px;height:13px;color:var(--t3);transition:transform .12s ease}
+.cc-fr__files[open]>summary .cc-chev{transform:rotate(90deg)}
+.cc-fr__br{color:var(--t3)}
+.cc-fr__list{display:flex;flex-direction:column;gap:var(--s-1);margin:var(--s-1) 0 0 20px}
+.cc-fr__file{display:flex;justify-content:space-between;gap:var(--s-3);font-size:12px}
+.cc-fr__file>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-fr__fu{line-height:1.5}
+.cc-fr__fu b{font-weight:500;color:var(--t1)}
+.cc-fr__diff{margin-top:var(--s-2)}
+.cc-fr__diff:empty{display:none}
+.cc-fr__form{margin-top:var(--s-3)}
+.cc-fr__field{display:flex;height:auto}
+.cc-fr__note{min-height:72px;resize:vertical}
+
+/* ─── The question card (3.2.4): radius 16, padding 20, rows of 56 ─── */
+.cc-q{padding:20px;border-radius:16px}
+.cc-q__meta{display:flex;align-items:center;gap:var(--s-2);margin-bottom:var(--s-2);min-height:20px}
+.cc-q__back{margin-left:calc(var(--s-2) * -1)}
+.cc-q__n{font-size:12px;color:var(--t3)}
+.cc-q__hdr{font-family:var(--sans);font-size:12px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-q__title{margin:0 0 var(--s-3);font-size:20px;font-weight:600;line-height:1.3;color:var(--t1);overflow-wrap:anywhere}
+.cc-q__opt{display:flex;align-items:center;gap:var(--s-1);border-top:1px solid var(--line);flex-wrap:wrap}
+.cc-q__title+.cc-q__opt{border-top:0}
+.cc-q__key.is-box{border-color:var(--line-2);background:none}
+.cc-q__pick{flex:1;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:var(--s-3);min-height:56px;margin:0;padding:var(--s-2) 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
+.cc-q__pick:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-ctl)}
+.cc-q__key{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border:1px solid transparent;border-radius:var(--r-ctl);background:var(--bg3);color:var(--t2);font:500 14px/1 var(--mono)}
+.cc-q__key>.ic{width:14px;height:14px}
+@media (hover:hover){.cc-q__pick:hover .cc-q__key{color:var(--t1)}}
+.cc-q__opt.is-picked .cc-q__key{border-color:var(--accent);color:var(--accent)}
+.cc-q__body{flex:1;min-width:0;display:flex;flex-direction:column}
+.cc-q__label{font-size:16px;font-weight:500;line-height:1.4;color:var(--t1)}
+.cc-q__desc{font-size:14px;line-height:1.45;color:var(--t2)}
+.cc-q__prev{flex-basis:100%;box-sizing:border-box;margin-left:44px;padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg0);color:var(--t2);font-size:12px;white-space:pre-wrap;overflow-x:auto}
+.cc-q__nb{flex:none}
+.cc-q__nb.is-on{color:var(--accent)}
+.cc-q__note{flex-basis:100%;display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-2) 44px}
+.cc-q__else{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s-3);min-height:56px;border-top:1px solid var(--line)}
+.cc-q__input{flex:1;min-width:120px;height:32px;margin:0;padding:0;border:0;background:none;color:var(--t1);font:inherit;font-size:16px;outline:none}
+.cc-q__input::placeholder{color:var(--t3)}
+.cc-q__acts{display:inline-flex;align-items:center;gap:var(--s-2);margin-left:auto}
+@media (max-width:640px){.cc-q__title{font-size:22px}}
+/* Answered questions: one line each; the answer never truncates first. */
+.cc-qa-list{display:flex;flex-direction:column;gap:2px}
+.cc-qa{display:flex;flex-wrap:wrap;column-gap:var(--s-2);font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;color:var(--t2)}
+.cc-qa__q{min-width:0;overflow-wrap:anywhere}
+.cc-qa__a{color:var(--t1);overflow-wrap:anywhere}
+.cc-qa__n{color:var(--t2)}
+.cc-qa__by{color:var(--t3)}
+
+/* ─── Go to the newest: a 32 round icon button, its dot when something new came; nudged three times (D18) ─── */
+.cc-jump{position:absolute;right:var(--s-3);bottom:calc(var(--s-3) + var(--cc-over-h,0px));z-index:16;width:32px;height:32px;border:1px solid var(--line-2);border-radius:50%;background:var(--bg2);color:var(--t1);box-shadow:var(--shadow-float);opacity:0;transform:translateY(8px);pointer-events:none;visibility:hidden;transition:opacity .16s ease,transform .16s ease,visibility .16s}
+.cc-jump.is-on{visibility:visible;opacity:1;transform:none;pointer-events:auto}
+.cc-jump__ic{width:14px;height:14px}
+.cc-jump__dot{position:absolute;top:1px;right:1px;width:6px;height:6px;border-radius:50%;background:var(--accent);display:none}
+.cc-jump.is-new .cc-jump__dot{display:block}
+.cc-jump.is-on.is-new .cc-jump__ic{animation:cc-nudge 1.2s ease-in-out 3}
+.ds-still .cc-jump.is-on.is-new .cc-jump__ic{animation:none}
+@keyframes cc-nudge{0%,60%,100%{transform:none}75%{transform:translateY(3px)}90%{transform:translateY(-1px)}}
+
+/* ─── Pull up for a side question (3.10): the log makes room under its end and the hint slides out from behind
+   the composer into it (a 40 high clip at the log's bottom edge, the composer's top: never drawn over either) ─── */
+.cc-log{padding-bottom:calc(var(--s-4) + var(--cc-pull-room,0px) + var(--cc-over-h,0px))}
+.cc-log.is-pullback{transition:padding-bottom .12s ease}
+.cc-pull{position:absolute;left:0;right:0;bottom:var(--cc-over-h,0px);height:40px;overflow:hidden;z-index:15;pointer-events:none}
+.cc-pull[hidden]{display:none}
+.cc-pull>.ds-pull{transform:translateY(40px)}
+.cc-pull.is-back>.ds-pull{transition:transform .12s ease}
+
+/* ─── The plan (3.2.8): a ds-pop-look panel over the log ─── */
+.cc-plan{position:absolute;top:var(--s-2);left:var(--s-2);right:var(--s-2);bottom:var(--s-2);z-index:20;display:flex;flex-direction:column;border:1px solid var(--line-2);border-radius:var(--r-card);background:var(--bg2);box-shadow:var(--shadow-float);overflow:hidden}
+.cc-plan[hidden]{display:none}
+.cc-plan__hd{flex:none;display:flex;align-items:center;gap:var(--s-2);height:44px;padding:0 var(--s-2) 0 var(--s-4);border-bottom:1px solid var(--line)}
+.cc-plan__title{flex:none;font-size:14px;font-weight:600;color:var(--t1)}
+.cc-plan__st{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--t3)}
+.cc-plan__body{flex:1;overflow-y:auto;padding:var(--s-3) var(--s-4)}
+
+/* ─── Above the composer: recap, goal, suggestion, what it waits on (the order is the DOM's) ───
+   The recap, the goal and the suggestion lie over the foot of the log (cc-over), in the composer's column and side
+   margins (8), 4 above the field: the transcript shows behind and beside them, and only the cards have a fill.
+   Taps go through the band to the log, except on a card. The log keeps the band's height as room under its last
+   message (--cc-over-h), and the jump button and the pull hint sit above the band. The wait line has no fill and
+   stays in the flow, just over the field (cc-above). */
+.cc-over{position:absolute;left:0;right:0;bottom:0;z-index:14;box-sizing:border-box;display:flex;flex-direction:column;width:100%;max-width:calc(820px + var(--s-2) * 2);margin:0 auto;padding:0 var(--s-2);background:none;pointer-events:none}
+.cc-over>*{margin-bottom:var(--s-1)}
+.cc-over .cc-recap,.cc-over .cc-goal,.cc-over .cc-sug{pointer-events:auto}
+.cc-root>.cc-above{padding:0 var(--s-2);background:none}
+.cc-above__recap:empty,.cc-above__sug:empty{display:none}
+.cc-recap{position:relative;padding:var(--s-2) var(--s-3)}
+.cc-recap__head{display:flex;align-items:center;gap:var(--s-2);font-size:12px;line-height:1.5;color:var(--t3)}
+.cc-recap__head>.ic{width:13px;height:13px}
+.cc-recap__head>span{flex:1;min-width:0}
+.cc-recap__t{margin-top:2px;max-height:120px;overflow-y:auto;font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;color:var(--t2);white-space:pre-wrap;overflow-wrap:anywhere}
+.cc-goal{padding:var(--s-2) var(--s-3);border-radius:var(--r-ctl);background:var(--bg2)}
+.cc-goal[hidden]{display:none}
+.cc-goal__head{display:flex;align-items:center;gap:var(--s-2);min-height:24px}
+.cc-goal__tag{flex:none;font-size:12px;color:var(--t3)}
+.cc-goal__cond{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--cc-t);color:var(--t1)}
+.cc-goal__n{flex:none;font-size:12px;color:var(--t3)}
+.cc-goal__x{flex:none}
+.cc-goal__idle{margin-top:2px;font-size:12px;color:var(--t3)}
+.cc-sug-row{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0}
+.cc-sug-cap{font-size:12px;line-height:1.5;color:var(--t3);margin-right:var(--s-1)}
+.cc-sug{position:relative;box-sizing:border-box;max-width:100%;padding:var(--s-2) 32px var(--s-2) var(--s-3);border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--bg2);color:var(--t1);font-size:var(--cc-t);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;transition:background-color var(--t-fast) var(--ease)}
+@media (hover:hover){.cc-sug:hover{background:var(--bg3)}}
+.cc-sug:active{background:var(--bg3)}
+.cc-sug:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cc-sug-x{position:absolute;top:var(--s-1);right:var(--s-1)}
+/* The wait line: its ring on the message text's left edge (16), inside the field's (8). */
+.cc-wait{padding:0 var(--s-2)}
+.cc-wait[hidden]{display:none}
+.cc-wait .ds-wait__words code{font-size:12px}
+
+/* ─── A side question answered in the log (/btw) ─── */
+.cc-aside{min-width:0}
+.cc-aside__head{display:flex;align-items:center;gap:var(--s-2);font-size:12px;line-height:1.5;color:var(--t3)}
+.cc-aside__head>.ic{width:13px;height:13px}
+.cc-aside__head>span{flex:1}
+.cc-aside__q{margin-top:var(--s-1);font-size:var(--cc-t);font-weight:500;color:var(--t1);white-space:pre-wrap;overflow-wrap:anywhere}
+.cc-aside__a{margin-top:var(--s-2);color:var(--t1)}
+.cc-aside__a.is-busy{display:flex;align-items:center;gap:var(--s-2);color:var(--t2)}
+.cc-aside__note{margin-top:var(--s-2);font-size:12px;color:var(--t3)}
+
+/* ─── Secrets (app/vendor/crundi-chat-secrets.js, crundi-secret-lock.js), here because the compact page has them too ─── */
+/* A request: who asks and what for, the command, its lock field, "Allow for this chat", Reject and Allow. It floats over
+   the workbench (sec-dock), stands in the Secrets tab, and over the compact chat (#cp-ask). */
+.cc-req{box-sizing:border-box;display:flex;flex-direction:column;gap:var(--s-2);min-width:0;padding:var(--s-3);border:1px solid var(--line-2);border-radius:var(--r-card);background:var(--bg2);color:var(--t1);font:400 13px/1.5 var(--sans)}
+.cc-req [hidden]{display:none}
+.cc-req__h{display:flex;align-items:flex-start;gap:var(--s-2);font-weight:500;overflow-wrap:anywhere}
+.cc-req__h>.ic{flex:none;width:14px;height:14px;margin-top:3px;color:var(--warn)}
+.cc-req__h b{font-weight:500}
+.cc-req__who,.cc-req__note{font-size:12.5px;color:var(--t2);overflow-wrap:anywhere}
+.cc-req__why{overflow-wrap:anywhere}
+.cc-req__note--warn{color:var(--warn)}
+.cc-req .ds-pre__t{max-height:140px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cc-req__f{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s-2)}
+.cc-req__f>.ds-field{flex:1 1 120px;min-width:0}
+.cc-req__e{font-size:12px;color:var(--bad)}
+.cc-sec-allow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}
+.cc-sec-allow>.ds-check{flex:1 1 auto}
+.cc-sec-allow>.ds-field{flex:0 0 164px}
+.cc-sec-hint{flex:1 0 100%;font-size:12.5px;line-height:1.5;color:var(--t2)}
+.cc-dots{display:flex;justify-content:center;gap:var(--s-3)}
+.cc-dots>span{width:8px;height:8px;border-radius:50%;background:var(--bg3)}
+.cc-dots>.is-on{background:var(--t1)}
+@media (max-width:640px){.cc-req__f>.ds-field,.cc-req__f>.ds-btn{height:40px}.cc-req__f>.ds-field{flex-basis:100%}.cc-req__f>.ds-btn{flex:1 1 0}}
+/* "Secrets for this chat". */
+.cc-sec-pop:not(.ds-pop--sheet){width:min(340px,calc(100vw - 16px))}
+.cc-sec-list,.cc-sec-pickbox{display:flex;flex-direction:column}
+.cc-sec-pickbox{max-height:240px;overflow:auto}
+.cc-sec-grant>.ic,.cc-sec-pick>.ic{flex:none}
+.cc-sec-grant>.ds-row__name,.cc-sec-pick>.ds-row__name{flex:1 1 auto}
+.cc-sec-pick>.ds-row__name{cursor:pointer}
+.cc-sec-empty{padding:var(--s-1) var(--s-2) var(--s-2);font-size:12.5px;line-height:1.5;color:var(--t3)}
+.cc-sec-add{width:calc(100% - var(--s-2) * 2);margin:var(--s-1) var(--s-2) var(--s-1);justify-content:center}
+.cc-sec-add[hidden],.cc-sec-form[hidden],.cc-sec-all[hidden]{display:none}
+.cc-sec-grp{padding-left:var(--s-2);padding-right:var(--s-2)}
+.cc-sec-pinf{margin:0 var(--s-2) var(--s-1) calc(var(--s-2) + 13px + var(--s-2))}
+.cc-sec-pin{font-family:var(--mono);letter-spacing:.25em}
+.cc-sec-pin.cc-sec-pass{font-family:var(--sans);letter-spacing:normal}
+.cc-sec-durs{display:flex;margin:0 var(--s-2)}
+.cc-sec-durs>.ds-seg__item{flex:1 1 0;min-width:0;padding:0 var(--s-1)}
+.cc-sec-err{margin:var(--s-2) var(--s-2) 0;font-size:12.5px;line-height:1.5;color:var(--bad)}
+.cc-sec-err:empty{display:none}
+.cc-sec-foot{display:flex;justify-content:flex-end;gap:var(--s-2);margin:var(--s-3) var(--s-2) var(--s-1)}
+
+/* ─── For the agents' panel (Region A): its small spinner and dots, on the shared spinner ─── */
+
+@media (prefers-reduced-motion:reduce){
+  .cc-jump,.cc-think-head .cc-chev,.cc-trow__ic .cc-chev,.cc-fr__files>summary .cc-chev,.cc-pull.is-back>.ds-pull,.cc-log.is-pullback,.cc-card{transition:none}
+  .cc-jump.is-on.is-new .cc-jump__ic{animation:none}
+}
+
+/* ─── Bring changes back (app/vendor/crundi-pc-pull.js), on both pages: the design system's dialog,
+   a bottom sheet on the phone and a 560 card from 641 (ds-scrim, ds-sheet ds-dlg ds-dlg--form). The list
+   scrolls inside; the words over it, the totals under it and the buttons stay. Rows are ds-check; the only
+   colour is "large" (past a limit) and the end's tick. The bar moves only when the server says how far it is. ─── */
+.cc-pcp__dlg{display:flex;flex-direction:column}
+.cc-pcp__head{display:flex;align-items:center;gap:var(--s-2);padding-right:var(--s-1)}
+.cc-pcp__hic{display:inline-flex;flex:none;color:var(--t2);font-size:16px}
+.cc-pcp__title{flex:1;min-width:0;overflow-wrap:anywhere}
+.cc-pcp__x{flex:none}
+.cc-pcp__body{display:flex;flex-direction:column;overflow:hidden}
+.cc-pcp__list{flex:1 1 auto;min-height:72px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--bg1)}
+.cc-pcp__row{box-sizing:border-box;display:flex;align-items:center;gap:var(--s-2);width:100%;min-height:36px;padding:var(--s-1) var(--s-3);color:var(--t1);font-size:13px}
+.cc-pcp__row+.cc-pcp__row{border-top:1px solid var(--line)}
+.cc-pcp__row>.ds-check__input{left:var(--s-3);top:50%;margin-top:-8px}
+.cc-pcp__row>.ds-check__box{margin-top:0}
+.cc-pcp__row--fixed{padding-left:calc(var(--s-3) + 16px + var(--s-2))}
+.cc-pcp__ric{display:inline-flex;flex:none;color:var(--t3);font-size:14px}
+.cc-pcp__path{display:flex;flex-direction:column;flex:1;min-width:0;gap:1px;font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
+.cc-pcp__words{font-family:var(--sans);font-size:13px}
+.cc-pcp__sub{font-family:var(--sans);font-size:12px;color:var(--t3)}
+.cc-pcp__row--gone .cc-pcp__path>span:first-child{color:var(--t2);text-decoration:line-through}
+.cc-pcp__large{border-color:var(--warn);color:var(--warn)}
+.cc-pcp__size{flex:none;min-width:56px;text-align:right;font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--t2);white-space:nowrap}
+.cc-pcp__sum{display:flex;flex-direction:column;flex:none;gap:var(--s-05);font-size:12.5px}
+.cc-pcp__sum>div{display:flex;justify-content:space-between;gap:var(--s-3)}
+.cc-pcp__bring{color:var(--t1)}
+.cc-pcp__bring>b{font-weight:500;text-align:right}
+.cc-pcp__stay{color:var(--t2)}
+.cc-pcp__stay>span:last-child{text-align:right}
+.cc-pcp__msg{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-2) 0}
+.cc-pcp__main{font-size:13.5px;line-height:1.5;color:var(--t1);overflow-wrap:anywhere}
+.cc-pcp__wait,.cc-pcp__done{flex-direction:row;flex-wrap:wrap;align-items:center;gap:var(--s-2)}
+.cc-pcp__wait>.ds-dlg__p,.cc-pcp__done>.ds-dlg__p{flex-basis:100%}
+.cc-pcp__wait>.cc-pcp__main,.cc-pcp__done>.cc-pcp__main{flex:1 1 0;min-width:0}
+.cc-pcp__ok{display:inline-flex;flex:none;color:var(--ok);font-size:16px}
+.cc-pcp__prog{display:flex;flex-direction:column;gap:var(--s-2);padding:var(--s-2) 0}
+.cc-pcp__pline{display:flex;align-items:center;gap:var(--s-2);font-size:12px;color:var(--t2)}
+.cc-pcp__pt{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+.cc-pcp__pv{flex:none;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--t2)}
+.cc-pcp__bar{position:relative;height:4px;border-radius:2px;background:var(--bg3);overflow:hidden}
+.cc-pcp__fill{position:absolute;top:0;bottom:0;left:0;width:0;border-radius:2px;background:var(--t2);transition:width var(--t-fast) var(--ease)}
+@media (max-width:640px){.cc-pcp__row{min-height:44px}.cc-pcp__size{min-width:48px}}
+@media (prefers-reduced-motion:reduce){.cc-pcp__fill{transition:none}}
+
+/* The compact page's "Update required" (crundi-chat-page.js, note): as the main page's (around.css, ar-col), one column of
+   360, its words at the left and its button as wide. */
+.cc-gate{display:flex;flex-direction:column;gap:var(--s-3);width:360px;max-width:100%;font-size:13px;text-align:left}
+.cc-gate>.ds-btn{height:var(--h-field)}
+@media (max-width:640px){.cc-gate>.ds-btn{height:44px}}

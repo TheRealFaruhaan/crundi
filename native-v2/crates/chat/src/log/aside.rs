@@ -102,7 +102,7 @@ pub fn under(v: &mut LogView, ix: usize, r: &Row, window: &mut Window, cx: &mut 
 pub fn orphans(v: &mut LogView, window: &mut Window, cx: &mut Context<LogView>) -> Vec<AnyElement> {
     let list: Vec<Aside> = v.store.read(cx).log.asides.iter().filter(|a| a.anchor.is_empty()).cloned().collect();
     if list.is_empty() { return vec![]; }
-    vec![div().absolute().top_0().left_0().right_0().p(T::SP_16).flex().flex_col().gap(T::SP_10).children(list.iter().map(|a| card(v, a, window, cx))).into_any_element()]
+    vec![div().absolute().top_0().left_0().right_0().p(T::S_4).flex().flex_col().gap(T::S_25).children(list.iter().map(|a| card(v, a, window, cx))).into_any_element()]
 }
 
 /// A side question's card: its head (ON THE SIDE, ×), the question, then
@@ -111,18 +111,18 @@ fn card(v: &mut LogView, a: &Aside, _window: &mut Window, _cx: &mut Context<LogV
     let fs = v.fs();
     let id = a.id;
     let answer = match a.state.as_str() {
-        "done" => { let b = v.ui.md.blocks(&format!("aside-{id}"), &a.text); div().flex().flex_col().children(super::md::draw(&b, fs, T::text_secondary())).into_any_element() }
+        "done" => { let b = v.ui.md.blocks(&format!("aside-{id}"), &a.text); div().flex().flex_col().children(super::md::draw(&b, fs, T::t2())).into_any_element() }
         "error" => super::prose::error_box(fs).child(a.text.clone()).into_any_element(),
-        _ => div().flex().items_center().gap(T::SP_6).text_size(T::TEXT_13 * fs).text_color(T::text_secondary()).child(w::spinner(T::ICON_SM * fs)).child("Asking…").into_any_element(),
+        _ => div().flex().items_center().gap(T::S_15).text_size(T::TX * fs).text_color(T::t2()).child(w::spinner(T::IC_CHEV * fs)).child("Asking…").into_any_element(),
     };
     let store = v.store.clone();
-    div().flex().flex_col().px(T::SP_10).py(T::SP_8).rounded(T::R_CONTROL).border_1().border_dashed().border_color(T::border()).bg(T::bg_secondary())
-        .child(div().flex().items_center().gap(T::SP_8)
-            .child(div().flex_1().min_w_0().text_size(T::TEXT_11 * fs).font_weight(T::W_SEMIBOLD).text_color(T::text_muted()).child("ON THE SIDE"))
+    div().flex().flex_col().px(T::S_25).py(T::S_2).rounded(T::R_CTL).border_1().border_dashed().border_color(T::line_2()).bg(T::bg1())
+        .child(div().flex().items_center().gap(T::S_2)
+            .child(div().flex_1().min_w_0().text_size(T::TX_SMALL * fs).font_weight(T::W_600).text_color(T::t3()).child("ON THE SIDE"))
             .child(w::icon_button(SharedString::from(format!("aside-x-{id}")), IconName::X, "Close").on_click(move |_, _, cx| close(&store, id, cx))))
-        .child(div().mt(T::SP_4).mb(T::SP_6).text_size(T::TEXT_13 * fs).text_color(T::text()).line_height(relative(T::LH_CHAT)).child(a.question.clone()))
+        .child(div().mt(T::S_1).mb(T::S_15).text_size(T::TX * fs).text_color(T::t1()).line_height(relative(T::LH_DESC)).child(a.question.clone()))
         .child(answer)
-        .child(div().mt(T::SP_6).text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child("Not added to the conversation."))
+        .child(div().mt(T::S_15).text_size(T::TX_SMALL * fs).text_color(T::t3()).child("Not added to the conversation."))
         .into_any_element()
 }
 

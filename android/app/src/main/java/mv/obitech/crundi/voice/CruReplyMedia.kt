@@ -2,15 +2,12 @@ package mv.obitech.crundi.voice
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -42,8 +38,9 @@ import mv.obitech.crundi.ui.chats.VideoViewer
 import mv.obitech.crundi.ui.chats.queryOf
 import mv.obitech.crundi.ui.shell.AppServices
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 
 /**
  * What Cru showed in one of its replies (the server's voice/reply-media.js,
@@ -69,6 +66,9 @@ object CruReplyItems {
         if (blocks.isEmpty() && title.isBlank()) null else Card(title, blocks)
     }
 }
+
+/** A card's widest (the web's crv-card). */
+private val CARD_MAX = 560.dp
 
 /**
  * A reply's media under its bubble: its cards (the live screen's [Blocks]),
@@ -114,14 +114,12 @@ fun CruReplyMedia(items: JsonArray, services: AppServices?, modifier: Modifier =
             }
         }
     }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val shape = RoundedCornerShape(14.dp)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
         for (c in cards) Column(
-            Modifier.widthIn(max = 420.dp).clip(shape).background(CrundiColors.BgCard).border(1.dp, CrundiColors.Border, shape)
-                .horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.widthIn(max = CARD_MAX).fillMaxWidth().clip(DsDimens.ShapeCard).background(DsColors.Bg2).border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCard).padding(DsDimens.S3),
+            verticalArrangement = Arrangement.spacedBy(DsDimens.S25),
         ) {
-            if (c.title.isNotBlank()) Text(c.title, style = CrundiType.Small.copy(color = CrundiColors.TextSecondary, fontWeight = FontWeight.SemiBold))
+            if (c.title.isNotBlank()) Text(c.title, style = DsType.Label.copy(color = DsColors.T2))
             Blocks(c.blocks)
         }
         if (media.isNotEmpty() && services != null) CompositionLocalProvider(LocalAppServices provides services) {
@@ -131,7 +129,7 @@ fun CruReplyMedia(items: JsonArray, services: AppServices?, modifier: Modifier =
     val v = viewing
     if (v != null && services != null) Dialog({ viewing = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         CompositionLocalProvider(LocalAppServices provides services) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(DsColors.Ink)) {
                 if (v.kind == "video") VideoViewer(v, onSave = { download(v) }, onClose = { viewing = null })
                 else ImageViewer(v, onSave = { download(it) }, onClose = { viewing = null }, gallery = media.filter { it.kind == "image" })
             }

@@ -1,0 +1,168 @@
+{
+  "about": "The Mobile/Web example (factory-fixtures.mjs branched()) finished: every clock still, the person's merge decision waiting.",
+  "now": 1797806730000,
+  "status": "finishing",
+  "view": {
+    "short": "r7",
+    "line": "Finished, waiting for your decision",
+    "lineTone": "warn",
+    "working": false,
+    "figures": {
+      "elapsedMs": 2460000,
+      "maxMinutes": 480,
+      "handoffs": 14,
+      "maxHandoffs": 200,
+      "costUsd": 6.4
+    },
+    "tree": [
+      {
+        "id": "dir",
+        "parent": "",
+        "level": 0,
+        "kind": "director",
+        "icon": "crown",
+        "name": "Director",
+        "k": "",
+        "sub": "Finished",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_dir",
+          "nodeId": "dir"
+        }
+      },
+      {
+        "id": "dept:lead",
+        "parent": "dir",
+        "level": 1,
+        "kind": "department",
+        "icon": "crown",
+        "name": "Mobile",
+        "k": "",
+        "sub": "Finished",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "lead"
+        }
+      },
+      {
+        "id": "mgr:lead",
+        "parent": "dept:lead",
+        "level": 2,
+        "kind": "manager",
+        "icon": "crown",
+        "name": "Mobile lead",
+        "k": "manager",
+        "sub": "Finished round 1",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "chatId": "c_lead",
+          "nodeId": "lead"
+        }
+      },
+      {
+        "id": "branch:lead/backend",
+        "parent": "dept:lead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Backend",
+        "k": "round 1",
+        "sub": "Back, read",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "dParts"
+        }
+      },
+      {
+        "id": "branch:lead/ui",
+        "parent": "dept:lead",
+        "level": 2,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "UI",
+        "k": "round 1",
+        "sub": "Back, read",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "uia"
+        }
+      },
+      {
+        "id": "branch:dir/web",
+        "parent": "dir",
+        "level": 1,
+        "kind": "branch",
+        "icon": "branch",
+        "name": "Web",
+        "k": "round 1",
+        "sub": "Back, read",
+        "subTone": "",
+        "state": {
+          "dot": "idle",
+          "text": "",
+          "tick": true,
+          "tag": ""
+        },
+        "open": true,
+        "target": {
+          "nodeId": "wa"
+        }
+      }
+    ],
+    "out": [],
+    "returns": [],
+    "waiting": [
+      {
+        "kind": "finish",
+        "title": "Merge, keep or discard the work",
+        "sub": "The run finished; it waits for your decision"
+      }
+    ],
+    "departments": [
+      {
+        "nodeId": "lead",
+        "name": "Mobile",
+        "manager": "Mobile lead",
+        "state": "finished",
+        "round": 1,
+        "finishedAt": "2026-12-13T20:30:00Z",
+        "after": null
+      }
+    ]
+  }
+}

@@ -160,6 +160,27 @@ export function checkRule(text) {
   return { ok: true, rule: r.text };
 }
 
+/**
+ * The rule "Allow for this run" adds for one request (the person's answer,
+ * O11): exactly what was asked, in the shape the Director's rules take
+ * (Bash(pnpm build), WebFetch(domain:example.com), Read(path)). '' when no
+ * rule fits: a secret is answered each time, edits are free in the run's
+ * worktrees, and a rule too broad to be safe is not offered.
+ */
+export function ruleForRequest(req) {
+  if (!req || req.kind === 'secret' || WRITE_TOOLS.has(req.toolName)) return '';
+  const i = req.input || {};
+  let text = '';
+  if (req.toolName === 'WebFetch') { try { text = `WebFetch(domain:${new URL(String(i.url || '')).hostname})`; } catch { return ''; } }
+  else {
+    const v = primaryOf(req.toolName, i).trim();
+    if (!v || /\n/.test(v)) return '';
+    text = `${req.toolName}(${v})`;
+  }
+  const c = checkRule(text);
+  return c.ok ? c.rule : '';
+}
+
 // ─── Putting requests to the Director ───
 
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };

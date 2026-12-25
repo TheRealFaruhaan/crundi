@@ -29,12 +29,17 @@ class FallbackRecognizer(
     private val vocabulary: List<String>,
     /** The microphone's loudness while it listens, 0..1, for the screen. */
     private val onLevel: (Float) -> Unit,
+    /** It is between two sentences: one has just ended (its words already told), or was nothing. */
+    private val onQuiet: () -> Unit = {},
     private val emit: (ListenEvent) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var sr: SpeechRecognizer? = null
     private var active = false
     private var listening = false
+    /** Someone is in the middle of a sentence. */
+    var hearing = false
+        private set
 
     val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(ctx) ||
         (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx))
@@ -51,6 +56,7 @@ class FallbackRecognizer(
         active = false
         if (listening) runCatching { sr?.cancel() }
         listening = false
+        hearing = false
     }
 
     fun release() {
@@ -85,20 +91,24 @@ class FallbackRecognizer(
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) { emit(ListenEvent.Ready()) }
-        override fun onBeginningOfSpeech() { emit(ListenEvent.Speech) }
+        override fun onBeginningOfSpeech() { hearing = true; emit(ListenEvent.Speech) }
         override fun onRmsChanged(rmsdB: Float) { onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
         override fun onPartialResults(partial: Bundle?) {
-            partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { emit(ListenEvent.Interim(it)) }
+            partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { hearing = true; emit(ListenEvent.Interim(it)) }
         }
         override fun onResults(results: Bundle?) {
             listening = false
+            hearing = false
             results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { emit(ListenEvent.Utterance(it)) }
+            onQuiet()
             again(150)
         }
         override fun onError(error: Int) {
             listening = false
+            hearing = false
+            onQuiet()
             // No match and speech timeout are just silence; 11 (server
             // disconnected) clears up on a second try. Anything else: wait a bit.
             when (error) {

@@ -28,9 +28,14 @@ mod browsers;
 mod ctx;
 mod cru;
 mod cru_blocks;
+mod cru_bar;
+mod cru_dock;
 mod cru_field;
 mod cru_frame;
 mod cru_kid;
+mod cru_kid_ui;
+mod cru_mic;
+mod cru_news;
 mod cru_screen;
 mod cru_ui;
 mod downloads;
@@ -42,6 +47,7 @@ mod hosts;
 mod hotkeys;
 mod hpdrawer;
 mod idle;
+mod kid_card;
 mod inbox;
 mod kidlock;
 // Local mode, the edition, the setup wizard, Electron's settings taken over, this PC as a worker.
@@ -49,12 +55,15 @@ pub mod local;
 mod inbox_ui;
 mod notify;
 mod marks;
+mod page_wake;
 mod passwords;
+mod panels;
 mod pclock;
 mod pointer;
 mod pwstore;
 mod rpa;
 pub mod rules;
+mod sizes;
 mod tray;
 pub mod updater;
 mod ui;
@@ -100,11 +109,52 @@ fn views(cx: &App) -> Option<Views> { cx.try_global::<ViewsHandle>().map(|v| v.0
 /// The pump's channel's sending half (`crundi_webview::wake` sends on it).
 static WAKE: std::sync::OnceLock<futures::channel::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 
+thread_local! {
+    /// The microphone a test took (mic-take): kept until it gives it back.
+    static TEST_MIC: std::cell::RefCell<Option<crundi_core::voiceio::mic::Hold>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A file dialog of Cru's live page: none while the PC is locked or in kid mode (then or by the time it is
+/// answered); else the system's, as a page's own (the driver's pick first).
+fn cru_files(a: web::frames::FilesAsked) {
+    let shut = || pclock::on() || cru_kid::on();
+    if shut() { return web::frames::files_chosen(&a.key, a.req, vec![]); }
+    let (key, req) = (a.key.clone(), a.req);
+    ctx::bg(move |_| {
+        if let Some(p) = crundi_core::driver::take_pick() { return vec![p]; }
+        let exts: Vec<String> = a.accept.iter().filter_map(|t| t.strip_prefix('.')).map(str::to_string).collect();
+        let mut d = rfd::FileDialog::new();
+        if !a.title.is_empty() { d = d.set_title(&a.title); }
+        if !exts.is_empty() { d = d.add_filter("", &exts); }
+        let start = std::path::Path::new(&a.path);
+        match a.mode {
+            1 => d.pick_files().unwrap_or_default(),
+            2 => d.pick_folder().into_iter().collect(),
+            3 => { if let Some(n) = start.file_name() { d = d.set_file_name(n.to_string_lossy()); } d.save_file().into_iter().collect() }
+            _ => d.pick_file().into_iter().collect(),
+        }
+    }, move |paths: Vec<std::path::PathBuf>| {
+        let paths = if shut() { vec![] } else { paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect() };
+        web::frames::files_chosen(&key, req, paths);
+    });
+}
+
 /// Register the area (before the window opens): its tabs, the shell's
 /// actions, the live events it hears, the driver's actions and state.
 pub fn init(cx: &mut App) {
+    // Leaving asks in the window: shown first if it is hidden to the tray,
+    // opened again if it was closed to it (B12).
+    crundi_shell::session::set_window_opener(cx, |cx| if ctx::closed().is_some() { reopen(cx) } else if ctx::hidden() { ctx::raise() });
+    // Escape after a press on the page closes floating Cru, as the web's.
+    crundi_shell::set_esc_anywhere(cx, |_, _| cru::esc_anywhere());
+    // Cru's live page: its file dialogs are ours, and it opens no window and no dialog while the PC is locked or in kid mode.
+    web::frames::set_rule(web::frames::Rule { asks: |k| k == cru_screen::FRAME, held: |k| k == cru_screen::FRAME && (pclock::on() || cru_kid::on()), files: cru_files });
     // What a crash left switched off on the desktop (the kid lock's) comes back.
     kidlock::restore_left_over();
+    // The kid screen and the PC lock: nobody is there (the shell's presence report).
+    crundi_shell::presence::register_away(cx, |_| cru_kid::on() || pclock::on());
+    // The server is told this is the PC app, at this build's version (D11).
+    crundi_core::api::set_version(&crundi_shell::lifecycle::version());
     // Electron's settings taken over (once) before anything reads its own;
     // the edition, local mode and its server; the worker.
     local::init(cx);
@@ -128,15 +178,36 @@ pub fn init(cx: &mut App) {
     let _ = WAKE.set(tx);
     web::set_waker(|| { if let Some(t) = WAKE.get() { let _ = t.unbounded_send(()); } });
     PUMP_RX.with(|r| *r.borrow_mut() = Some(rx));
+    // The pages' frames: a task of their own, not the pump (page_wake.rs).
+    page_wake::init();
     passwords::init();
     hosts::init(cx);
     drawer::init();
     homepool::init();
+    crundi_operations::homepool::set_node_host(cx, std::rc::Rc::new(homepool::Host));
     wake::init();
+    // The client's one microphone changed hands (Cru, a chat, a widget): the wake word looks again.
+    crundi_core::voiceio::mic::on_change(|| ctx::main_thread(wake::resume));
     // Settings › Voice assistant › On this device: "Hey Cru" on this PC (F129).
     crundi_operations::register_settings_part(cx, "voice-device", wake::settings_part);
+    crundi_operations::register_settings_busy(cx, "voice-device", |_| wake::training());
+    // Widgets in a chat (the chat crate does not depend on Operations): the
+    // card under a widget_open whose slot is inline, the dock above or beside
+    // the chat, and a change of the widgets' store to draw them again.
+    crundi_chat::widgets::on_widgets(cx, crundi_chat::widgets::Hooks {
+        is_inline: std::rc::Rc::new(crundi_operations::panels::is_inline_card),
+        inline: std::rc::Rc::new(crundi_operations::panels::inline_card),
+        dock: std::rc::Rc::new(crundi_operations::panels::dock),
+        beside: std::rc::Rc::new(crundi_operations::panels::dock_beside),
+        side_width: std::rc::Rc::new(crundi_operations::panels::dock_side_width),
+    });
+    crundi_operations::on_widgets_change(cx, crundi_chat::widgets::changed);
+    // Settings › Claude › New chats (the chat crate's rows, 9.8).
+    crundi_operations::register_settings_part(cx, "chats", crundi_chat::settings::part);
     // Settings › This PC as a worker (the PC client only).
     crundi_operations::register_settings_part(cx, "pc-worker", local::worker_part);
+    // Settings › PIN and PC lock: which keys lock this PC.
+    crundi_operations::register_settings_part(cx, "pin-keys", hotkeys::settings_part);
     tray::start(false);
     // The app's own updates (8 s after launch, then daily) and the lock's system-wide keys.
     updater::start();
@@ -148,11 +219,17 @@ pub fn init(cx: &mut App) {
     // The PC lock's screen under Cru's ("Hey Cru" works while locked).
     let lock_view = cx.new(pclock::PcLockScreen::new);
     crundi_shell::register_top_overlay(cx, lock_view.clone().into());
+    // Floating she is this layer; docked the shell's column draws the same screen (cru_dock.rs).
     let cru_view = cx.new(cru_ui::CruScreen::new);
-    crundi_shell::register_top_overlay(cx, cru_view.clone().into());
+    let cru_layer = { let v = cru_view.clone(); cx.new(|_| cru_dock::CruLayer(v)) };
+    crundi_shell::register_top_overlay(cx, cru_layer.clone().into());
+    cru_dock::set_layer(cx, cru_layer);
+    cru::load_dock_prefs();
     cx.set_global(CruView(cru_view, lock_view));
     // Cru's ring and the chat's flash (show_in_crundi), over everything.
     cru_spot::init(cx);
+    // Kid mode's card in the side bar (kid_card.rs).
+    kid_card::register(cx);
     // The PC lock's keys while the window has them (app/main.js wirePcLockKeys):
     // Ctrl+Shift+L the visible lock, Super+Shift+L the full one.
     cx.bind_keys([KeyBinding::new("ctrl-shift-l", LockVisible, None), KeyBinding::new("super-shift-l", LockFull, None)]);
@@ -165,15 +242,18 @@ pub fn init(cx: &mut App) {
         // The project bar's Browser button: the drawer's own open (page and host).
         .action("browser", |_, _, _| { if ctx::project().is_empty() { ctx::toast_error("Select a project first") } else { drawer::open() } })
         .action("cru", |_, _, _| cru::click())
+        // Settings, Kid mode started it: its screen opens on this PC.
+        .action("kid-here", |_, _, _| { cru_kid::test_mark(true); cru_kid::load(); })
         // The window's × (crundi_shell::close_window, F113): kept while the kid
         // screen is locked; hidden to the tray while it is up; else quit.
         .action("window-close", |_, window, cx| {
             if crate::cru_kid::on() || pclock::on() { return; }
-            if tray::up() { ctx::hide_window(window, cx) } else { cx.quit() }
+            if tray::up() { ctx::hide_window(window, cx) } else { crundi_shell::session::quit(cx) }
         })
         // The top bar's Cru mark: rested on (a moment), left; push to talk held and let go.
         // (A chat's voice holding the mic would keep a hover from opening Cru: v2's chats have none yet.)
-        .action("cru-hover", |_, _, _| cru::hover(false))
+        // Docked never opens by a hover (6.1): only where she would float.
+        .action("cru-hover", |_, window, cx| { cru::load_dock_prefs(); if cru_dock::form_now(window, cx).form != crundi_core::cru_forms::Form::Dock { cru::hover(cru_mic::elsewhere()) } })
         .action("cru-leave", |_, _, _| cru::leave())
         .action("cru-ptt", |_, _, _| cru::ptt_down())
         .action("cru-ptt-up", |_, _, _| cru::ptt_up())
@@ -182,11 +262,17 @@ pub fn init(cx: &mut App) {
         .on_signed_out(|_, _| { drawer::close(); inbox::signed_out(); })
         .on_batch(|_, batch, _| {
             for e in batch { match e {
-                Event::Connected(true) => { drawer::render(); hpdrawer::refresh(); inbox::load(); cru::load_unread(); tray::set_online(true); }
+                Event::Connected(true) => { drawer::render(); hpdrawer::refresh(); inbox::load(); cru::load_unread(); cru::keep_settings(); cru::resend_waiting(); tray::set_online(true); }
                 Event::Connected(false) => tray::set_online(false),
                 Event::Ws(t, v) if t == "voice-report" => cru::report(v),
                 // Cru moving this window (show_in_crundi): only the page the owner talked from acts.
                 Event::Server(t, v) if t == "cru-ui" => cru::ui_go(v),
+                // Cru's settings changed (5.4 step 4: the last known, for an opening that never waits).
+                Event::Server(t, _) if t == "voice-settings" => cru::keep_settings(),
+                // Cru's unread messages (C15): the dot, read only when her chat view shows them.
+                // A step of the turn she is answering (C10, capability cru-workings): her Workings row moves on.
+                Event::Server(t, v) if t == "voice-step" => cru::step_event(v),
+                Event::Server(t, v) if t == "voice-unread" => cru::set_unread(v.get("count").and_then(|n| n.as_i64()).unwrap_or(0)),
                 Event::Server(t, v) | Event::Ws(t, v) if t == "voice-kid" => cru_kid::state(v),
                 // The PC lock: the event stream's state, the desktop socket's { lock }.
                 Event::Server(t, v) if t == "pc-lock" => pclock::apply(v),
@@ -203,6 +289,8 @@ pub fn init(cx: &mut App) {
                 let ok = d.update(cx, |d, cx| d.focus_address(window, cx));
                 return Some(json!({ "ok": ok }));
             }
+            // A Browsers card's menu row, picked as the person picks it (Close asks first).
+            if name == "browsers-menu" { let ok = browsers::menu_pick(args.first().map(String::as_str).unwrap_or(""), args.get(1).map(String::as_str).unwrap_or(""), window, cx); return Some(json!({ "ok": ok })); }
             // Settings › This PC as a worker: its switch and its folder's Save, pressed.
             if name == "worker-toggle" { local::worker_toggle(args.first().is_some_and(|a| a != "off"), cx); return Some(json!({ "ok": true })); }
             if name == "worker-dir" { local::worker_dir(args.first().cloned().unwrap_or_default(), cx); return Some(json!({ "ok": true })); }
@@ -213,6 +301,9 @@ pub fn init(cx: &mut App) {
                 w::menu_at(cx, point(px(n(0)), px(n(1))), vec![w::MenuEntry::new("left-open", "Left open")], |id, _, _| TEST_MENU_PICK.with(|p| *p.borrow_mut() = id));
                 return Some(json!({ "ok": true }));
             }
+            // The clipboard and the page's presses (389cbd68, f1731062): the
+            // suite's own display's clipboard (Xvfb), never a person's.
+            if let Some(r) = test_input(name, args, window, cx) { return Some(r); }
             // A message box's button, by its label (the updater's prompts).
             if name == "dialog-pick" { return Some(json!({ "ok": w::ask_pick(&args.first().cloned().unwrap_or_default(), window, cx) })); }
             let r = test_ui(name, args);
@@ -247,6 +338,9 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
         if window.is_window_active() { host::window_active(cx); }
     }).detach());
     WINDOW.with(|w| w.set(Some(window.window_handle())));
+    // The GPU this window draws with: the browser host's frames come
+    // straight to it when the GPU path is on (webview page.rs, 3.5).
+    web::page::set_gpu_window(window);
     // Opened again (Wayland's hide closed it): the same entities, the same pump.
     if ONCE.with(|o| o.replace(true)) { web::wake(); return; }
     // The drawer's width is the person's and is kept across relaunches
@@ -261,11 +355,12 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
         if LAST_TAB.with(|t| t.replace(tab.clone())) == "settings" && tab != "settings" { wake::left_settings(); }
         let w = f32::from(nav.read(cx).drawer_w);
         if (drawer::with(|d| d.width) - w).abs() < 0.5 { return; }
-        drawer::with(|d| d.width = w);
+        drawer::with(|d| { d.width = w; d.width_chosen = true; });
         WIDTH_SEQ.with(|s| s.set(s.get() + 1));
         let seq = WIDTH_SEQ.with(|s| s.get());
         web::later(Duration::from_millis(500), move || if WIDTH_SEQ.with(|s| s.get()) == seq { drawer::persist(); });
     }).detach();
+    page_wake::start(cx);
     let Some(mut rx) = PUMP_RX.with(|r| r.borrow_mut().take()) else { return };
     cx.spawn(async move |cx: &mut AsyncApp| loop {
         // Asleep until woken or until something falls due; never a tick.
@@ -282,8 +377,11 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
         while rx.try_recv().is_ok() {}
         let handle = WINDOW.with(|w| w.get());
         let shown = handle.is_some_and(|h| cx.update_window(h, |_, window, cx| pump(window, cx)).is_ok());
-        // No window (closed to hide it): the tray's picks with the App alone.
-        if !shown { cx.update(windowless); }
+        web::pump_task_ran(handle.is_some(), shown);
+        // No window (closed to hide it), or one that could not be reached:
+        // the browser host's messages are still taken (never left waiting
+        // on the window), the tray's picks with the App alone.
+        if !shown { cx.update(|cx| { web::pump(); windowless(cx) }); }
         // At most one pump a frame, however fast the host sends.
         cx.background_executor().timer(FRAME).await;
     }).detach();
@@ -294,12 +392,15 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
 /// Cru" act here; anything that needs the window (Open, Kid mode, Server…,
 /// a lock, a notification's click) opens it again first and is done there.
 fn windowless(cx: &mut App) {
+    sync_gate(cx);
+    for f in ctx::take_app_effects() { f(cx); }
     let picks = tray::take_picks();
     let mut need = ctx::has_effects();
     let mut keep = vec![];
     for p in picks {
         match p.as_str() {
-            "quit" => if !cru_kid::on() && !pclock::on() { cx.quit(); return; },
+            // (The question, if one is needed, opens the window: set_window_opener.)
+            "quit" => if !cru_kid::on() && !pclock::on() { crundi_shell::session::quit(cx); return; },
             "start" | "stop" => tray::act(&p),
             "wake" => tray::act("wake"),
             _ => { need = true; keep.push(p); }
@@ -308,6 +409,18 @@ fn windowless(cx: &mut App) {
     for f in ctx::take_main() { f(); }
     local::pump(cx);
     if need { tray::requeue(keep); reopen(cx); }
+}
+
+/// The lock's part of the panel windows' gate (windows spec 3.8, S1 to S4):
+/// kid mode and the full lock shut it (the panel windows close, to open
+/// again after); the visible lock leaves them in sight, nothing reaching
+/// them. Told once the lock's state is first known, so that a client
+/// started locked opens none before (S4). Only a change moves anything.
+fn sync_gate(cx: &mut App) {
+    use crundi_shell::Gate;
+    let g = if cru_kid::on() || (pclock::on() && pclock::with(|l| l.mode != "visible")) { Gate::Shut } else if pclock::on() { Gate::ReadOnly } else { Gate::Open };
+    crundi_shell::gate::set_lock(g, cx);
+    if pclock::known() { crundi_shell::gate::set_known(cx); }
 }
 
 /// Open the window again where it was (the app's hook), shown.
@@ -356,6 +469,8 @@ fn next_due() -> Option<Instant> {
 /// for, and the views' copies.
 pub fn pump(window: &mut Window, cx: &mut App) {
     PUMPS.with(|p| p.set(p.get() + 1));
+    // The panel windows' gate first, before anything hears of a lock (3.8).
+    sync_gate(cx);
     // Why this pump ran (the driver's "pumpWhy": the last few), so an idle
     // check that sees pumps can say what woke them (F155).
     static DRIVEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -368,7 +483,7 @@ pub fn pump(window: &mut Window, cx: &mut App) {
         if tray::has_picks() { why.push("tray".into()); }
         if hotkeys::has_presses() { why.push("keys".into()); }
         if local::waiting() { why.push("local".into()); }
-        for (k, d) in [("cru", cru::next_due()), ("wake", wake::next_due()), ("notify", notify::next_due()), ("drawer", drawer::next_due()), ("kidwatch", ctx::watch_due())] { if d.is_some_and(|t| t <= Instant::now()) { why.push(format!("{k}-due")); } }
+        for (k, d) in [("cru", cru::next_due()), ("wake", wake::next_due()), ("notify", notify::next_due()), ("drawer", drawer::next_due()), ("updater", updater::next_due()), ("worker", local::worker::next_due()), ("kidwatch", ctx::watch_due())] { if d.is_some_and(|t| t <= Instant::now()) { why.push(format!("{k}-due")); } }
         if why.is_empty() { why.push("?".into()); }
         PUMP_WHY.with(|w| { let mut w = w.borrow_mut(); w.push_back(why.join(",")); while w.len() > 24 { w.pop_front(); } });
     }
@@ -376,8 +491,8 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     local::pump(cx);
     if local::worker::take_changed() { crundi_operations::settings_part_changed(cx); }
     web::pump();
-    web::frames::drop_old(window);
     hosts::pump(window, cx);
+    crundi_operations::extras::pump(cx);
     host::pump();
     passwords::pump();
     cru_screen::pump();
@@ -392,7 +507,9 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     updater::pump(window, cx);
     // The tray's menu follows the kid lock and "Hey Cru" (told only of a change).
     tray::refresh();
+    for f in ctx::take_app_effects() { f(cx); }
     for f in ctx::take_effects() { f(window, cx); }
+    sync_gate(cx);
     // The sidebar's Inbox button: its count (notifies only on a change).
     let (supported, unread) = inbox::with(|i| (i.supported, i.unread));
     crundi_shell::set_inbox_badge(cx, supported, unread);
@@ -405,6 +522,8 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     if s.nav.read(cx).drawer_open != open { s.nav.update(cx, |n, cx| n.set_drawer(open, cx)); }
     let running = !open && drawer::with(|d| d.projects.get(&d.project.to_lowercase()).is_some_and(|p| !p.tabs.is_empty()));
     if s.nav.read(cx).drawer_running != running { s.nav.update(cx, |n, cx| n.set_drawer_running(running, cx)); }
+    // Cru's form of the moment (opened, closed, the lock): her column or her layer.
+    cru_dock::refit(window, cx);
     if let Some(v) = views(cx) {
         let dirty = ctx::take_dirty();
         v.drawer.update(cx, |d, cx| d.pump(dirty, window, cx));
@@ -441,11 +560,14 @@ fn refresh(cx: &mut App) {
     })).unwrap_or_default();
     c.panes = panes;
     c.focused = focused;
+    c.front = crundi_workbench::window::front(cx).map(|(id, t)| (id.project, id.key, t));
     if c.project != ctx::project() { let p = c.project.clone(); ctx::set(c); drawer::set_project(&p); } else { ctx::set(c); }
 }
 
 fn signed_in(s: &Stores, cx: &mut App) {
     let base = s.session.read(cx).server.clone();
+    // The token refreshed ahead, never on the way to a socket (Cru's wake, 5.4).
+    if let Some(api) = s.session.read(cx).api.as_ref() { api.keep_fresh(); }
     let local = base.contains("://localhost") || base.contains("://127.0.0.1") || base.contains("://[::1]");
     web::net::set_local(local);
     // A frame's https or loopback page carries the server's origin as its referrer.
@@ -523,6 +645,54 @@ fn cru_available() -> bool { cru::available() }
 // ─── The test driver ───
 
 /// The driver's "desktop:<name>" actions (the Slint client's names).
+/// A 2x2 PNG (the suite's image to paste).
+const TEST_PNG: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xfd, 0xd4, 0x9a, 0x73, 0x00, 0x00, 0x00, 0x10, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x44, 0x0c, 0x10, 0x0a, 0x00, 0x1f, 0xee, 0x03, 0xfd, 0x8b, 0x5f, 0x14, 0xd4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
+
+/// The driver's clipboard and page presses: `clipboard-set <text>`,
+/// `clipboard-set-image`, `clipboard-get`, `primary-set <text>`,
+/// `page-button <x> <y> <left|middle|right> [click|down|up|move] [shift]`
+/// (page px of the drawer's page, as real pointer events there), `net-retry <tab>`.
+fn test_input(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Option<Value> {
+    let a = |i: usize| args.get(i).cloned().unwrap_or_default();
+    match name {
+        "clipboard-set" => { cx.write_to_clipboard(ClipboardItem::new_string(a(0))); Some(json!({ "ok": true })) }
+        "clipboard-set-image" => { cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, TEST_PNG.to_vec()))); Some(json!({ "ok": true })) }
+        "clipboard-get" => {
+            let c = cx.read_from_clipboard();
+            let image = c.as_ref().and_then(|c| c.entries().iter().find_map(|e| if let ClipboardEntry::Image(i) = e { Some(json!({ "type": i.format.mime_type(), "bytes": i.bytes.len() })) } else { None }));
+            Some(json!({ "ok": true, "text": c.and_then(|c| c.text()), "image": image }))
+        }
+        #[cfg(target_os = "linux")]
+        "primary-set" => { cx.write_to_primary(ClipboardItem::new_string(a(0))); Some(json!({ "ok": true })) }
+        "page-button" => {
+            let page = views(cx)?.drawer.read(cx).page().clone();
+            let at = page.read(cx).window_point(a(0).parse().unwrap_or(0.), a(1).parse().unwrap_or(0.));
+            let button = match a(2).as_str() { "middle" => MouseButton::Middle, "right" => MouseButton::Right, _ => MouseButton::Left };
+            let modifiers = Modifiers { shift: args.iter().any(|x| x == "shift"), ..Default::default() };
+            let kind = a(3);
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: (kind == "up").then_some(button), modifiers }), cx);
+            if kind != "up" && kind != "move" { window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }), cx); }
+            if kind != "down" && kind != "move" { window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers, click_count: 1 }), cx); }
+            pump(window, cx);
+            Some(json!({ "ok": true, "at": [f32::from(at.x), f32::from(at.y)] }))
+        }
+        // The picture is right (redesign-8-gpu.md 7.1): the tab's page
+        // texture read back here, its colours at the points asked
+        // (fractions "x,y"), with its size, whichever path drew it.
+        "page-colors" => {
+            let i = drawer::find(&a(0)).and_then(|(_, t)| t.panel)?;
+            let at: Vec<(f32, f32)> = args.iter().skip(1).filter_map(|p| { let (x, y) = p.split_once(',')?; Some((x.parse().ok()?, y.parse().ok()?)) }).collect();
+            Some(match web::engine::colors_at(i, window, &at) { Some(v) => json!({ "ok": true, "picture": v }), None => json!({ "ok": false, "error": "no picture" }) })
+        }
+        "net-retry" => {
+            let i = drawer::find(&a(0)).and_then(|(_, t)| t.panel)?;
+            web::engine::retry_network(i);
+            Some(json!({ "ok": true }))
+        }
+        _ => None,
+    }
+}
+
 fn test_ui(name: &str, args: &[String]) -> Option<Value> {
     let a = |i: usize| args.get(i).cloned().unwrap_or_default();
     let ok = || Some(json!({ "ok": true }));
@@ -578,24 +748,54 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-keyboard" => { cru::set_keyboard(a(0) != "false"); ok() }
         "cru-send" => { cru::utter(&a(0), true); ok() }
         "cru-utter" => { cru::utter(&a(0), false); ok() }
+        "cru-type" => { cru::utter(&a(0), true); ok() }
         "cru-cancel" => { cru::cancel_words(); ok() }
         "cru-drop" => { cru::drop_live(&a(0)); ok() }
         "cru-menu" => { cru::menu_pick(&a(0)); ok() }
         // The ⋯ menu shown or hidden; words as the microphone hears them; the mic tapped; the history again.
         "cru-menu-open" => { cru::with(|c| c.menu = a(0) != "false"); cru::render(); ok() }
         "cru-hear" => { cru::test_hear(&a(0)); ok() }
+        // The owner's "Hey Cru" heard; a message for him, as /ws's voice-report and her socket's report bring it (5.2).
+        "wake-heard" => { wake::test_heard(); ok() }
+        // Any message as her voice socket brings it (update, screen, game-command, kid, say, report…).
+        "cru-event" => { cru::test_event(&a(0)); ok() }
+        "cru-report" => { cru::report(&serde_json::from_str(&a(0)).unwrap_or_default()); ok() }
         // A state as the microphone and the server would bring it (the blocked notice cleared).
         "cru-state" => { cru::test_state(&a(0)); ok() }
         "cru-mic" => { cru::mic(); ok() }
+        // A step of the turn under way, as the event stream's voice-step brings it; a Workings row opened or folded.
+        "cru-step" => { cru::step_event(&serde_json::from_str(&a(0)).unwrap_or_default()); ok() }
+        "cru-workings" => { cru::toggle_workings(&a(0)); ok() }
+        // A step of a Workings row opened ("<key>:<i>"); Stop listening; her Details unfolded.
+        "cru-step-open" => { cru::toggle_step(&a(0)); ok() }
+        "cru-sleep" => { cru::stop_listening(); ok() }
+        "cru-details" => { cru::detail_toggle(); ok() }
+        "cru-reset" => { cru::test_reset(); ok() }
+        // The header's Dock or Float, as a press on it (cru_dock::toggle); "hover" rests on the mark (docked never opens so).
+        // Cru's screen takes the keys (as a press on it).
+        "cru-focus" => { ctx::on_app(|window, cx| if let Some(v) = views(cx) { v.cru.update(cx, |s, cx| window.focus(&s.focus, cx)); }); ok() }
+        "cru-dock" => { ctx::on_app(|window, cx| cru_dock::toggle(window, cx)); ok() }
+        "cru-hover" => { ctx::on_app(|window, cx| { cru::load_dock_prefs(); if cru_dock::form_now(window, cx).form != crundi_core::cru_forms::Form::Dock { cru::hover(cru_mic::elsewhere()) } }); ok() }
+        // The field held still at "level,spin" for a picture (as the web's test page), or let go ("").
+        "cru-freeze" => { let v: Vec<f32> = a(0).split(',').filter_map(|x| x.trim().parse().ok()).collect(); crate::cru_field::freeze((v.len() == 2).then(|| (v[0], v[1]))); cru::render(); ok() }
         "cru-attach" => { cru::attach(); ok() }
         // A reference dropped on Cru (a card, a row…), a chip taken off, and a show_in_crundi move for this window.
         "cru-ref" => { cru::add_ref(&a(0)); ok() }
         "cru-unattach" => { cru::unattach(a(0).parse().unwrap_or(0)); ok() }
         "cru-ui-go" => { if let Ok(mut v) = serde_json::from_str::<Value>(&a(0)) { v["page"] = json!(cru::page_id()); cru::ui_go(&v); } ok() }
         "cru-history" => { cru::history(None); ok() }
+        // Her unread count read again (as at a connect).
+        "cru-unread" => { cru::load_unread(); ok() }
         // A paste of copied files into Cru's typing box; the conversation as the history gives it.
         "cru-paste" => { let took = cru_ui::test_paste(args.iter().map(std::path::PathBuf::from).collect()); Some(json!({ "ok": took })) }
         "cru-turns" => { cru::test_turns(&a(0)); ok() }
+        // The client's one microphone taken as a chat's recorder or a widget would ("chat", "widget"), or given back ("").
+        "mic-take" => {
+            use crundi_core::voiceio::mic::{take, Who};
+            let who = match a(0).as_str() { "chat" => Some(Who::Chat), "widget" => Some(Who::Widget), "cru" => Some(Who::Cru), _ => None };
+            TEST_MIC.with(|m| { let mut m = m.borrow_mut(); *m = None; *m = who.map(|w| take(w, |_| {})); });
+            ok()
+        }
         // The drawer's homepool panel: a network's check, the fallback, the key on, Save / Make, Remove.
         "hp-net" => { hpdrawer::toggle_net(&a(0)); ok() }
         "hp-fallback" => { hpdrawer::toggle_fallback(); ok() }
@@ -636,17 +836,24 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "power" => Some(json!({ "ok": true, "onBattery": wake::read_power(), "locked": wake::read_locked() })),
         "rdp-status" => Some(rpa::status()),
         "rdp-setup" => Some(rpa::setup()),
-        // Cru's live screen: an event as the voice socket brings it ({type: "screen", screen}).
-        "cru-event" => { if let Ok(v) = serde_json::from_str::<Value>(&a(0)) { cru_screen::event(&v); } ok() }
         "cru-screen-close" => { cru_screen::close_screen(); ok() }
         "cru-screen-full" => { cru_screen::full_view(); ok() }
         "cru-screen-normal" => { cru_screen::normal_view(); ok() }
         "cru-fold" => { cru_screen::fold(); ok() }
+        // A press at (x, y) of Cru's page, as the person's (a page's file input asks for one).
+        "cru-frame-press" => { let (x, y) = (a(0).parse().unwrap_or(0.), a(1).parse().unwrap_or(0.)); for k in [1, 2] { web::frames::pointer(cru_screen::FRAME, k, x, y, MouseButton::Left, 1); } ok() }
         // A message as Cru's page posts it.
         "cru-frame-message" => { if let Ok(v) = serde_json::from_str::<Value>(&a(0)) { cru_screen::message(&v); } ok() }
         // A confirm left open (as a dialog over the window would be), for the kid screen and the
         // lock to close (F212).
-        "test-ask" => { ctx::on_app(|win, cx| w::ask_confirm(win, cx, w::Ask { title: "Left open".into(), message: "A dialog".into(), ..Default::default() }, |_, _, _| {})); ok() }
+        // A confirm left open: "Left open", or the one given ({"title","message","ok","danger"}, a picture's).
+        "test-ask" => {
+            let v: Value = serde_json::from_str(&a(0)).unwrap_or_default();
+            let s = |k: &str, d: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or(d).to_string();
+            let ask = w::Ask { title: s("title", "Left open").into(), message: s("message", "A dialog").into(), ok: s("ok", "").into(), danger: v["danger"] == json!(true), ..Default::default() };
+            ctx::on_app(move |win, cx| w::ask_confirm(win, cx, ask, |_, _, _| {}));
+            ok()
+        }
         "kid-start" => { cru_kid::start(&Some(a(0)).filter(|x| !x.is_empty()).unwrap_or_else(|| "tray".into())); ok() }
         "kid-device" => { cru_kid::test_mark(a(0) != "false"); ok() }
         "kid-state" => { if let Ok(v) = serde_json::from_str::<Value>(&a(0)) { cru_kid::state(&v); } ok() }
@@ -690,7 +897,7 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
 /// Each part's next deadline in ms from now (the driver's state).
 fn due_ms() -> Value {
     let ms = |d: Option<Instant>| d.map(|t| t.saturating_duration_since(Instant::now()).as_millis() as u64);
-    json!({ "web": ms(web::next_due()), "cru": ms(cru::next_due()), "wake": ms(wake::next_due()), "notify": ms(notify::next_due()), "drawer": ms(drawer::next_due()) })
+    json!({ "web": ms(web::next_due()), "cru": ms(cru::next_due()), "wake": ms(wake::next_due()), "notify": ms(notify::next_due()), "drawer": ms(drawer::next_due()), "updater": ms(updater::next_due()), "worker": ms(local::worker::next_due()), "kidwatch": ms(ctx::watch_due()) })
 }
 
 /// What the test driver sees of the area (the Slint client's names).
@@ -707,6 +914,8 @@ fn props() -> Value {
         "inbox": inbox::props(), "cru": cru::props(), "cruScreen": cru_screen::props(), "kid": cru_kid::props(), "lock": pclock::props(), "windowLocked": ctx::window_locked(), "hideHow": ctx::hide_how_name(), "wake": wake::status(), "homepool": homepool::status(), "hp": hpdrawer::props(), "tray": tray::props(), "updater": updater::props(), "globalKeys": hotkeys::props(), "downloads": downloads::props(), "logFile": crundi_shell::lifecycle::log_path().to_string_lossy(), "local": local::props(), "passwords": passwords::props(), "notifications": notify::props(), "hidden": hidden,
         "host": { "features": host::features(), "activeSent": host::active_sent(), "kind": host::CLIENT_KIND },
         "browserHost": web::host_props(),
+        // The networks' proxies (port, requests taken): a Server tab really goes out through its own.
+        "networks": web::net::props(),
     })
 }
 
@@ -718,11 +927,18 @@ fn pin_key(k: &str) -> &'static str {
     w::pin_pad::KEYS.iter().find(|x| **x == k).copied().unwrap_or("")
 }
 
-/// The layer the Cru panel, the kid screen, the PC lock and Cru's ring draw in: over the
-/// dialogs (overlay.rs priority 1, ask.rs priority 2) and the toasts, as the web's z-order
-/// (.cv-ov 9000, the kid screen 2147483000, the lock 8990 over .input-modal 210) (F212).
-pub(crate) fn top_layer(window: &Window, el: AnyElement) -> AnyElement {
+/// The layer the kid screen, the PC lock and Cru's ring draw in: over the dialogs
+/// (overlay.rs priority 1, ask.rs priority 2), floating Cru and the toasts, as the web's
+/// z-order (the kid screen 2147483000, the lock 8990 over its dialogs) (F212).
+pub(crate) fn top_layer(window: &Window, el: AnyElement) -> AnyElement { layer_at(window, el, LOCK_LAYER) }
+
+/// The deferred layers over the page, as the web's z-order: dialogs and menus 1 and 2 (overlay.rs, ask.rs, menu.rs,
+/// the viewer), floating Cru 3 (1900), a toast 4 (toast.rs, 2000), the PC lock and Cru's ring 5 (8990), and Cru while
+/// the lock is up, the last of those.
+pub(crate) const CRU_LAYER: usize = 3;
+pub(crate) const LOCK_LAYER: usize = 5;
+pub(crate) fn layer_at(window: &Window, el: AnyElement, priority: usize) -> AnyElement {
     let vp = window.viewport_size();
     deferred(anchored().position(point(px(0.), px(0.))).child(div().w(vp.width).h(vp.height).child(el)))
-        .with_priority(3).into_any_element()
+        .with_priority(priority).into_any_element()
 }

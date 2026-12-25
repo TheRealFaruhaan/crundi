@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.api.model.ChatAgent
 import mv.obitech.crundi.api.model.ChatEntry
 import mv.obitech.crundi.api.model.ChatRecap
 import mv.obitech.crundi.api.model.ChatState
@@ -52,8 +53,8 @@ class ChatSummariesTest {
 
     // As the web: a subagent's row is the way into its transcript, so it is never folded away.
     private val agents = mapOf(
-        "toolu_ag" to mv.obitech.crundi.api.model.ChatAgent("toolu_ag", kind = "agent"),
-        "toolu_bg" to mv.obitech.crundi.api.model.ChatAgent("toolu_bg", kind = "task"),
+        "toolu_ag" to ChatAgent("toolu_ag", kind = "agent"),
+        "toolu_bg" to ChatAgent("toolu_bg", kind = "task"),
     )
     private fun agentCall(id: String, toolUseId: String = "toolu_ag", group: String = "t1") =
         ChatEntry(id, "tool", toolUseId = toolUseId, name = "Agent", status = "running", group = group, groupSummary = "Read files, started an agent")
@@ -156,5 +157,9 @@ class ChatSummariesTest {
         assertTrue(without.none { it.label == "Ask on the side" })
         val with = chatMenu(null, false, {}, {}, {}, {}, aside = {})
         assertTrue(with.any { it.label == "Ask on the side" })
+        // F280: one row, no subtitle, and the sheet it opens has the same title.
+        assertNull(with.single { it.label == "Ask on the side" }.detail)
+        // The menu's row and the sheet's title are one wording (the sheet's own title is drawn in Uat3AndroidTest).
+        assertEquals(ASIDE_TITLE, with.single { it.icon == "message-square" }.label)
     }
 }

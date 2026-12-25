@@ -297,6 +297,12 @@ export function createHomepoolStore({ dataDir, now = () => Date.now(), file } = 
   }
 
   // ── requests (a chat asks; the owner decides) ──
+  // Told with the request after one is added and after one is decided
+  // (docs/build/redesign-3.md, 2.6): its card in the asking chat, the
+  // approvals inbox, and a tool call waiting on the answer.
+  const changeCbs = new Set();
+  function onChange(cb) { if (typeof cb === 'function') changeCbs.add(cb); return () => changeCbs.delete(cb); }
+  function changed(r, what) { for (const cb of [...changeCbs]) { try { cb(r, what); } catch { /* a listener's problem */ } } }
   function addRequest({ chatId = '', project = '', kind = 'chat', name = '', networks = [SERVER_NETWORK], reason = '' } = {}) {
     if (!REQUEST_KINDS.includes(kind)) kind = 'chat';
     const pending = d.requests.find(r => r.status === 'pending' && r.chatId === chatId && r.kind === kind && r.name === String(name || ''));
@@ -312,9 +318,21 @@ export function createHomepoolStore({ dataDir, now = () => Date.now(), file } = 
     if (decided.length > 100) d.requests = d.requests.filter(x => x.status === 'pending' || decided.slice(-100).includes(x));
     log('request', { request: r.id, chatId, project, kind });
     save(true);
+    changed(r, 'added');
     return r;
   }
-  function decideRequest(id, { approve, changes = {} } = {}) {
+  /**
+   * The owner decides. `by`: where ('chat': its card in the chat, 'settings':
+   * Settings › Homepool, 'approvals': the approvals inbox), kept on the request.
+   */
+  function decideRequest(id, { approve, changes = {}, by = 'settings' } = {}) {
+    const out = decide(id, { approve, changes });
+    out.request.decidedBy = ['chat', 'settings', 'approvals'].includes(by) ? by : 'settings';
+    save(true);
+    changed(out.request, 'decided');
+    return out;
+  }
+  function decide(id, { approve, changes = {} } = {}) {
     const r = d.requests.find(x => x.id === id);
     if (!r) throw new Error('No such request.');
     if (r.status !== 'pending') throw new Error(`That request was already ${r.status}.`);
@@ -396,7 +414,7 @@ export function createHomepoolStore({ dataDir, now = () => Date.now(), file } = 
     addNode, nodeByKey, updateNode, reissueNode, removeNode, seenNode,
     addKey, updateKey, reissueKey, removeKey, setKeyPorts, keyRefusal, keyBySecret, keyForChat,
     browserKey, browserAllows, browserRevoke,
-    addRequest, decideRequest, takeApprovedSecret,
+    addRequest, decideRequest, takeApprovedSecret, onChange,
     addUsage, setSettings, log, save,
   };
 }

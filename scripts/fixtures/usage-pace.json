@@ -1,0 +1,1330 @@
+{
+  "_note": "Usage pacing cases (docs/build/redesign-2.md 2.7). Read by scripts/test-usage-pace.mjs against CrundiDS.pace and CrundiDS.paceSentence, and by Android's PacingTest against Pacing.kt; android/app/src/test/resources/usage-pace.json is a copy, byte for byte. Times in ms since the epoch. gone = (now - (resetsAt - windowMs)) / windowMs * 100, held to 0..100; known only when resetsAt is after now; tick.seg = min(n - 1, floor(gone * n / 100)), tick.at = gone * n / 100 - tick.seg; segs[i] = the share of segment i under the neutral fill (fill) and under the over-pace stretch after it (over); numbers compared to 4 decimals; the reset is d h over a day, h m over an hour, m under it, and <1m (\"Resets in under a minute\") in the last minute; every rounding is half up, toward +infinity (JS Math.round, Kotlin roundToInt): 0.5 -> 1, -0.5 -> 0, 18.5 -> 19, -27.5 -> -27, never half to even; colours as #rrggbb, each channel rounded the same way.",
+  "now": 1797249600000,
+  "cases": [
+    {
+      "name": "week, under pace",
+      "input": {
+        "name": "Week",
+        "used": 30,
+        "resetsAt": 1797545952000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 51.0,
+        "gap": -21.0,
+        "tick": {
+          "seg": 3,
+          "at": 0.57
+        },
+        "over": false,
+        "ahead": false,
+        "word": "21 under",
+        "overColor": null,
+        "reset": "3d 10h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.1,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 30% used, 51% of the week gone, 21 points under pace. Resets in 3d 10h"
+      }
+    },
+    {
+      "name": "week, 19 ahead (the mockup)",
+      "input": {
+        "name": "Week",
+        "used": 70,
+        "resetsAt": 1797545952000,
+        "windowMs": 604800000,
+        "segments": 7,
+        "updatedAgoMs": 120000
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 51.0,
+        "gap": 19.0,
+        "tick": {
+          "seg": 3,
+          "at": 0.57
+        },
+        "over": true,
+        "ahead": true,
+        "word": "19 ahead",
+        "overColor": "#d97d55",
+        "reset": "3d 10h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.57,
+            "over": 0.43
+          },
+          {
+            "fill": 0,
+            "over": 0.9
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. Updated 2 minutes ago"
+      }
+    },
+    {
+      "name": "five hours, 13 under (the mockup)",
+      "input": {
+        "name": "5 hours",
+        "used": 3,
+        "resetsAt": 1797264720000,
+        "windowMs": 18000000,
+        "segments": 5,
+        "updatedAgoMs": 20000
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 16.0,
+        "gap": -13.0,
+        "tick": {
+          "seg": 0,
+          "at": 0.8
+        },
+        "over": false,
+        "ahead": false,
+        "word": "13 under",
+        "overColor": null,
+        "reset": "4h 12m",
+        "segs": [
+          {
+            "fill": 0.15,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m. Updated just now"
+      }
+    },
+    {
+      "name": "week, exactly on pace",
+      "input": {
+        "name": "Week",
+        "used": 50,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": 0.0,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": false,
+        "ahead": false,
+        "word": "on pace",
+        "overColor": null,
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 50% used, 50% of the week gone, on pace. Resets in 3d 12h"
+      }
+    },
+    {
+      "name": "week, a fraction ahead: coloured stretch, word on pace",
+      "input": {
+        "name": "Week",
+        "used": 50.4,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": 0.4,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": true,
+        "ahead": false,
+        "word": "on pace",
+        "overColor": "#f49d0d",
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0.028
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 50% used, 50% of the week gone, on pace. Resets in 3d 12h"
+      }
+    },
+    {
+      "name": "week, just ahead: 1 ahead",
+      "input": {
+        "name": "Week",
+        "used": 51,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7,
+        "updatedAgoMs": 60000
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": 1.0,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": true,
+        "ahead": true,
+        "word": "1 ahead",
+        "overColor": "#f49c0f",
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0.07
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 51% used, 50% of the week gone, 1 point ahead of pace. Resets in 3d 12h. Updated 1 minute ago"
+      }
+    },
+    {
+      "name": "week, 25 ahead: fully --bad",
+      "input": {
+        "name": "Week",
+        "used": 75,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": 25.0,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": true,
+        "ahead": true,
+        "word": "25 ahead",
+        "overColor": "#d0736c",
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0.5
+          },
+          {
+            "fill": 0,
+            "over": 1
+          },
+          {
+            "fill": 0,
+            "over": 0.25
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 75% used, 50% of the week gone, 25 points ahead of pace. Resets in 3d 12h"
+      }
+    },
+    {
+      "name": "week, 40 ahead: past 25 stays --bad",
+      "input": {
+        "name": "Week",
+        "used": 90,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": 40.0,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": true,
+        "ahead": true,
+        "word": "40 ahead",
+        "overColor": "#d0736c",
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0.5
+          },
+          {
+            "fill": 0,
+            "over": 1
+          },
+          {
+            "fill": 0,
+            "over": 1
+          },
+          {
+            "fill": 0,
+            "over": 0.3
+          }
+        ],
+        "sentence": "Week: 90% used, 50% of the week gone, 40 points ahead of pace. Resets in 3d 12h"
+      }
+    },
+    {
+      "name": "five hours, 0 used",
+      "input": {
+        "name": "5 hours",
+        "used": 0,
+        "resetsAt": 1797262200000,
+        "windowMs": 18000000,
+        "segments": 5
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 30.0,
+        "gap": -30.0,
+        "tick": {
+          "seg": 1,
+          "at": 0.5
+        },
+        "over": false,
+        "ahead": false,
+        "word": "30 under",
+        "overColor": null,
+        "reset": "3h 30m",
+        "segs": [
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "5 hours: 0% used, 30% of the window gone, 30 points under pace. Resets in 3h 30m"
+      }
+    },
+    {
+      "name": "five hours, 100 used",
+      "input": {
+        "name": "5 hours",
+        "used": 100,
+        "resetsAt": 1797253200000,
+        "windowMs": 18000000,
+        "segments": 5,
+        "updatedAgoMs": 10800000,
+        "stale": true,
+        "error": "429"
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 80.0,
+        "gap": 20.0,
+        "tick": {
+          "seg": 4,
+          "at": 0.0
+        },
+        "over": true,
+        "ahead": true,
+        "word": "20 ahead",
+        "overColor": "#d77c59",
+        "reset": "1h 0m",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 1
+          }
+        ],
+        "sentence": "5 hours: 100% used, 80% of the window gone, 20 points ahead of pace. Resets in 1h 0m. Updated 3 hours ago. Last known: the live refresh failed, status 429"
+      }
+    },
+    {
+      "name": "week, no reset known",
+      "input": {
+        "name": "Week",
+        "used": 70,
+        "resetsAt": null,
+        "windowMs": 604800000,
+        "segments": 7,
+        "updatedAgoMs": 172800000
+      },
+      "expect": {
+        "known": false,
+        "past": false,
+        "gone": null,
+        "gap": null,
+        "tick": null,
+        "over": false,
+        "ahead": false,
+        "word": "",
+        "overColor": null,
+        "reset": "",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.9,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 70% used. When it resets is not known. Updated 2 days ago"
+      }
+    },
+    {
+      "name": "five hours, reset in the past",
+      "input": {
+        "name": "5 hours",
+        "used": 64,
+        "resetsAt": 1797249540000,
+        "windowMs": 18000000,
+        "segments": 5,
+        "stale": true
+      },
+      "expect": {
+        "known": false,
+        "past": true,
+        "gone": null,
+        "gap": null,
+        "tick": null,
+        "over": false,
+        "ahead": false,
+        "word": "",
+        "overColor": null,
+        "reset": "",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.2,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "5 hours: 64% used. It has reset since this sample. Last known: the live refresh failed"
+      }
+    },
+    {
+      "name": "week, tick in the first segment",
+      "input": {
+        "name": "Week",
+        "used": 2,
+        "resetsAt": 1797824160000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 5.0,
+        "gap": -3.0,
+        "tick": {
+          "seg": 0,
+          "at": 0.35
+        },
+        "over": false,
+        "ahead": false,
+        "word": "3 under",
+        "overColor": null,
+        "reset": "6d 15h",
+        "segs": [
+          {
+            "fill": 0.14,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 2% used, 5% of the week gone, 3 points under pace. Resets in 6d 15h"
+      }
+    },
+    {
+      "name": "week, tick in the last segment",
+      "input": {
+        "name": "Week",
+        "used": 96,
+        "resetsAt": 1797279840000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 95.0,
+        "gap": 1.0,
+        "tick": {
+          "seg": 6,
+          "at": 0.65
+        },
+        "over": true,
+        "ahead": true,
+        "word": "1 ahead",
+        "overColor": "#f49c0f",
+        "reset": "8h 24m",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.65,
+            "over": 0.07
+          }
+        ],
+        "sentence": "Week: 96% used, 95% of the week gone, 1 point ahead of pace. Resets in 8h 24m"
+      }
+    },
+    {
+      "name": "five hours, tick on a segment boundary",
+      "input": {
+        "name": "5 hours",
+        "used": 40,
+        "resetsAt": 1797260400000,
+        "windowMs": 18000000,
+        "segments": 5
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 40.0,
+        "gap": 0.0,
+        "tick": {
+          "seg": 2,
+          "at": 0.0
+        },
+        "over": false,
+        "ahead": false,
+        "word": "on pace",
+        "overColor": null,
+        "reset": "3h 0m",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "5 hours: 40% used, 40% of the window gone, on pace. Resets in 3h 0m"
+      }
+    },
+    {
+      "name": "five hours, under an hour to reset",
+      "input": {
+        "name": "5 hours",
+        "used": 50,
+        "resetsAt": 1797252120000,
+        "windowMs": 18000000,
+        "segments": 5
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 86.0,
+        "gap": -36.0,
+        "tick": {
+          "seg": 4,
+          "at": 0.3
+        },
+        "over": false,
+        "ahead": false,
+        "word": "36 under",
+        "overColor": null,
+        "reset": "42m",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "5 hours: 50% used, 86% of the window gone, 36 points under pace. Resets in 42m"
+      }
+    },
+    {
+      "name": "five hours, under a minute to reset",
+      "input": {
+        "name": "5 hours",
+        "used": 100,
+        "resetsAt": 1797249630000,
+        "windowMs": 18000000,
+        "segments": 5
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 99.8333,
+        "gap": 0.1667,
+        "tick": {
+          "seg": 4,
+          "at": 0.9917
+        },
+        "over": true,
+        "ahead": false,
+        "word": "on pace",
+        "overColor": "#f59e0c",
+        "reset": "<1m",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.9917,
+            "over": 0.0083
+          }
+        ],
+        "sentence": "5 hours: 100% used, 100% of the window gone, on pace. Resets in under a minute"
+      }
+    },
+    {
+      "name": "week, a fraction under rounds to 1 under",
+      "input": {
+        "name": "Week",
+        "used": 49.4,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": -0.6,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": false,
+        "ahead": false,
+        "word": "1 under",
+        "overColor": null,
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.458,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 49% used, 50% of the week gone, 1 point under pace. Resets in 3d 12h"
+      }
+    },
+    {
+      "name": "five hours, used over 100 is held at 100",
+      "input": {
+        "name": "5 hours",
+        "used": 104,
+        "resetsAt": 1797251400000,
+        "windowMs": 18000000,
+        "segments": 5,
+        "updatedAgoMs": 3540000
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 90.0,
+        "gap": 10.0,
+        "tick": {
+          "seg": 4,
+          "at": 0.5
+        },
+        "over": true,
+        "ahead": true,
+        "word": "10 ahead",
+        "overColor": "#e68d32",
+        "reset": "30m",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0.5
+          }
+        ],
+        "sentence": "5 hours: 100% used, 90% of the window gone, 10 points ahead of pace. Resets in 30m. Updated 59 minutes ago"
+      }
+    },
+    {
+      "name": "week, reset further off than a week: gone held at 0",
+      "input": {
+        "name": "Week",
+        "used": 1,
+        "resetsAt": 1797940800000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 0,
+        "gap": 1,
+        "tick": {
+          "seg": 0,
+          "at": 0.0
+        },
+        "over": true,
+        "ahead": true,
+        "word": "1 ahead",
+        "overColor": "#f49c0f",
+        "reset": "8d 0h",
+        "segs": [
+          {
+            "fill": 0,
+            "over": 0.07
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 1% used, 0% of the week gone, 1 point ahead of pace. Resets in 8d 0h"
+      }
+    },
+    {
+      "name": "five hours, 1 point under",
+      "input": {
+        "name": "5 hours",
+        "used": 49,
+        "resetsAt": 1797258600000,
+        "windowMs": 18000000,
+        "segments": 5,
+        "updatedAgoMs": 3600000
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": -1.0,
+        "tick": {
+          "seg": 2,
+          "at": 0.5
+        },
+        "over": false,
+        "ahead": false,
+        "word": "1 under",
+        "overColor": null,
+        "reset": "2h 30m",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.45,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "5 hours: 49% used, 50% of the window gone, 1 point under pace. Resets in 2h 30m. Updated 1 hour ago"
+      }
+    },
+    {
+      "name": "week, a gap of exactly +0.5 rounds half up: 1 ahead",
+      "input": {
+        "name": "Week",
+        "used": 50.5,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": 0.5,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": true,
+        "ahead": true,
+        "word": "1 ahead",
+        "overColor": "#f49d0d",
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0.035
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 51% used, 50% of the week gone, 1 point ahead of pace. Resets in 3d 12h"
+      }
+    },
+    {
+      "name": "week, a gap of exactly -0.5 rounds half up: on pace",
+      "input": {
+        "name": "Week",
+        "used": 49.5,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": -0.5,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": false,
+        "ahead": false,
+        "word": "on pace",
+        "overColor": null,
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.465,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 50% used, 50% of the week gone, on pace. Resets in 3d 12h"
+      }
+    },
+    {
+      "name": "week, a gap of exactly 18.5 rounds half up: 19 ahead",
+      "input": {
+        "name": "Week",
+        "used": 68.5,
+        "resetsAt": 1797552000000,
+        "windowMs": 604800000,
+        "segments": 7
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 50.0,
+        "gap": 18.5,
+        "tick": {
+          "seg": 3,
+          "at": 0.5
+        },
+        "over": true,
+        "ahead": true,
+        "word": "19 ahead",
+        "overColor": "#da7e53",
+        "reset": "3d 12h",
+        "segs": [
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 1,
+            "over": 0
+          },
+          {
+            "fill": 0.5,
+            "over": 0.5
+          },
+          {
+            "fill": 0,
+            "over": 0.795
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "Week: 69% used, 50% of the week gone, 19 points ahead of pace. Resets in 3d 12h"
+      }
+    },
+    {
+      "name": "five hours, used 2.5 rounds to 3%, a gap of -27.5 to 27 under",
+      "input": {
+        "name": "5 hours",
+        "used": 2.5,
+        "resetsAt": 1797262200000,
+        "windowMs": 18000000,
+        "segments": 5
+      },
+      "expect": {
+        "known": true,
+        "past": false,
+        "gone": 30.0,
+        "gap": -27.5,
+        "tick": {
+          "seg": 1,
+          "at": 0.5
+        },
+        "over": false,
+        "ahead": false,
+        "word": "27 under",
+        "overColor": null,
+        "reset": "3h 30m",
+        "segs": [
+          {
+            "fill": 0.125,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          },
+          {
+            "fill": 0,
+            "over": 0
+          }
+        ],
+        "sentence": "5 hours: 3% used, 30% of the window gone, 27 points under pace. Resets in 3h 30m"
+      }
+    }
+  ]
+}

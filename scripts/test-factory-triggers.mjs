@@ -131,6 +131,31 @@ ok(d.preview({ kind: 'kanban', cr: { title: '{{card.title}}!' } }, { card: { tit
   ok(rn.some(x => x.ok) && runs.length === 2 && st.get(plain.id).history[0].outcome === 'started', 'needsCards: unset, it starts as before');
 }
 
+// A queued card firing: skipped if the card left the column while it waited.
+{
+  const st = T.createTriggerStore(mkdtempSync(join(tmpdir(), 'factory-trg-moved-')));
+  const runs = [];
+  let busyM = true;
+  const where = { m1: 'todo', m2: 'todo', m3: 'todo' };
+  const dm = T.createTriggerDispatcher({
+    store: st,
+    startRun: async (a) => { runs.push(a); return { ok: true, run: { id: 'run_m' + runs.length } }; },
+    activeRunFor: () => busyM,
+    cardStatus: (p, id) => where[id] || '',
+  });
+  const mt = st.upsert({ name: 'Cards', project: 'p', factoryId: 'f', kind: 'kanban', kanban: { status: 'todo' }, cr: { title: '{{card.title}}' } }).trigger;
+  for (const id of ['m1', 'm2', 'm3']) await dm.onKanban('p', { id, title: id.toUpperCase() }, 'todo');
+  ok(st.get(mt.id).queue.length === 3, 'moved card: three firings queued while busy');
+  where.m1 = 'backlog'; delete where.m2;
+  busyM = false;
+  await dm.tick(new Date(2026, 9, 21, 5, 0));
+  await dm.tick(new Date(2026, 9, 21, 5, 1));
+  await dm.tick(new Date(2026, 9, 21, 5, 2));
+  const h = st.get(mt.id).history;
+  ok(runs.length === 1 && runs[0].cr.title === 'M3', 'moved card: only the card still in To do starts');
+  ok(h.some(x => x.outcome === 'skipped' && /left To do/.test(x.note)) && h.some(x => x.outcome === 'skipped' && /deleted/.test(x.note)), 'moved card: the moved and the deleted cards are skipped, and say why');
+}
+
 rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

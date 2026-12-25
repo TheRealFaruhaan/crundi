@@ -1,0 +1,203 @@
+{
+  "$comment": "The graph's layout (D6), the same on every client. A node is 120 to 180 wide: ceil((24 + 14 if it has a tone other than default + 7 x the longer of its title and sub in characters) / 4) x 4, clamped; 40 high, 52 with a sub. Layers by the longest path, leaving out back edges (found by a depth-first walk from each node in input order, out-edges in input order); self edges and edges to unknown nodes are dropped. Then one barycentre pass down (each layer from the second by the mean position of its nodes' predecessors) and one up (each layer from the last but one by its successors'), a node with none keeping its place; ties by input order. lr: layers are columns 48 apart (each as wide as its widest node, nodes centred in it, floor), nodes 16 apart top to bottom, each column centred on the tallest (floor); tb the same turned. Forward edges leave the source's far side and meet the target's near side at its middle with one elbow 24 before the target (straight when level); edges back up a layer are routed as forward and reversed; edges within a layer join the facing sides' middles. Points are [x, y].",
+  "graphs": [
+    {
+      "name": "one node",
+      "direction": "lr",
+      "nodes": [{"id":"a","title":"Alone"}],
+      "edges": [],
+      "expect": {"width":120,"height":40,"nodes":[{"id":"a","x":0,"y":0,"w":120,"h":40,"layer":0}],"edges":[]}
+    },
+    {
+      "name": "a chain",
+      "direction": "lr",
+      "nodes": [{"id":"a","title":"Source"},{"id":"b","title":"Build"},{"id":"c","title":"Ship"}],
+      "edges": [{"from":"a","to":"b"},{"from":"b","to":"c"}],
+      "expect": {
+        "width": 456,
+        "height": 40,
+        "nodes": [
+          {"id":"a","x":0,"y":0,"w":120,"h":40,"layer":0},
+          {"id":"b","x":168,"y":0,"w":120,"h":40,"layer":1},
+          {"id":"c","x":336,"y":0,"w":120,"h":40,"layer":2}
+        ],
+        "edges": [{"from":"a","to":"b","points":[[120,20],[168,20]]},{"from":"b","to":"c","points":[[288,20],[336,20]]}]
+      }
+    },
+    {
+      "name": "a diamond",
+      "direction": "lr",
+      "nodes": [{"id":"a","title":"Start"},{"id":"b","title":"Left"},{"id":"c","title":"Right"},{"id":"d","title":"End"}],
+      "edges": [{"from":"a","to":"b"},{"from":"a","to":"c"},{"from":"b","to":"d"},{"from":"c","to":"d","label":"then"}],
+      "expect": {
+        "width": 456,
+        "height": 96,
+        "nodes": [
+          {"id":"a","x":0,"y":28,"w":120,"h":40,"layer":0},
+          {"id":"b","x":168,"y":0,"w":120,"h":40,"layer":1},
+          {"id":"c","x":168,"y":56,"w":120,"h":40,"layer":1},
+          {"id":"d","x":336,"y":28,"w":120,"h":40,"layer":2}
+        ],
+        "edges": [
+          {"from":"a","to":"b","points":[[120,48],[144,48],[144,20],[168,20]]},
+          {"from":"a","to":"c","points":[[120,48],[144,48],[144,76],[168,76]]},
+          {"from":"b","to":"d","points":[[288,20],[312,20],[312,48],[336,48]]},
+          {"from":"c","to":"d","label":"then","points":[[288,76],[312,76],[312,48],[336,48]]}
+        ]
+      }
+    },
+    {
+      "name": "the pipeline sample",
+      "direction": "lr",
+      "nodes": [
+        {"id":"src","title":"Source"},
+        {"id":"build","title":"Build","sub":"4m 12s","tone":"ok"},
+        {"id":"test","title":"Test","sub":"failed","tone":"bad"},
+        {"id":"lint","title":"Lint","tone":"ok"},
+        {"id":"ship","title":"Ship"}
+      ],
+      "edges": [
+        {"from":"src","to":"build"},
+        {"from":"src","to":"lint"},
+        {"from":"build","to":"test"},
+        {"from":"lint","to":"ship"},
+        {"from":"test","to":"ship","label":"on pass"}
+      ],
+      "expect": {
+        "width": 624,
+        "height": 108,
+        "nodes": [
+          {"id":"src","x":0,"y":34,"w":120,"h":40,"layer":0},
+          {"id":"build","x":168,"y":0,"w":120,"h":52,"layer":1},
+          {"id":"test","x":336,"y":28,"w":120,"h":52,"layer":2},
+          {"id":"lint","x":168,"y":68,"w":120,"h":40,"layer":1},
+          {"id":"ship","x":504,"y":34,"w":120,"h":40,"layer":3}
+        ],
+        "edges": [
+          {"from":"src","to":"build","points":[[120,54],[144,54],[144,26],[168,26]]},
+          {"from":"src","to":"lint","points":[[120,54],[144,54],[144,88],[168,88]]},
+          {"from":"build","to":"test","points":[[288,26],[312,26],[312,54],[336,54]]},
+          {"from":"lint","to":"ship","points":[[288,88],[480,88],[480,54],[504,54]]},
+          {"from":"test","to":"ship","label":"on pass","points":[[456,54],[504,54]]}
+        ]
+      }
+    },
+    {
+      "name": "crossing undone by the barycentres",
+      "direction": "lr",
+      "nodes": [{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"x","title":"X"},{"id":"y","title":"Y"}],
+      "edges": [{"from":"a","to":"y"},{"from":"b","to":"x"}],
+      "expect": {
+        "width": 288,
+        "height": 96,
+        "nodes": [
+          {"id":"a","x":0,"y":0,"w":120,"h":40,"layer":0},
+          {"id":"b","x":0,"y":56,"w":120,"h":40,"layer":0},
+          {"id":"x","x":168,"y":56,"w":120,"h":40,"layer":1},
+          {"id":"y","x":168,"y":0,"w":120,"h":40,"layer":1}
+        ],
+        "edges": [{"from":"a","to":"y","points":[[120,20],[168,20]]},{"from":"b","to":"x","points":[[120,76],[168,76]]}]
+      }
+    },
+    {
+      "name": "a long edge and a long title",
+      "direction": "lr",
+      "nodes": [
+        {"id":"a","title":"Gateway"},
+        {"id":"b","title":"Authentication service"},
+        {"id":"c","title":"Orders","sub":"p95 120 ms"},
+        {"id":"d","title":"A very long node title that is cut"}
+      ],
+      "edges": [{"from":"a","to":"b"},{"from":"b","to":"c"},{"from":"a","to":"c"},{"from":"a","to":"d"}],
+      "expect": {
+        "width": 516,
+        "height": 96,
+        "nodes": [
+          {"id":"a","x":0,"y":28,"w":120,"h":40,"layer":0},
+          {"id":"b","x":168,"y":0,"w":180,"h":40,"layer":1},
+          {"id":"c","x":396,"y":22,"w":120,"h":52,"layer":2},
+          {"id":"d","x":168,"y":56,"w":180,"h":40,"layer":1}
+        ],
+        "edges": [
+          {"from":"a","to":"b","points":[[120,48],[144,48],[144,20],[168,20]]},
+          {"from":"b","to":"c","points":[[348,20],[372,20],[372,48],[396,48]]},
+          {"from":"a","to":"c","points":[[120,48],[396,48]]},
+          {"from":"a","to":"d","points":[[120,48],[144,48],[144,76],[168,76]]}
+        ]
+      }
+    },
+    {
+      "name": "a cycle",
+      "direction": "lr",
+      "nodes": [{"id":"a","title":"Plan"},{"id":"b","title":"Do"},{"id":"c","title":"Check"}],
+      "edges": [{"from":"a","to":"b"},{"from":"b","to":"c"},{"from":"c","to":"a","label":"again"}],
+      "expect": {
+        "width": 456,
+        "height": 40,
+        "nodes": [
+          {"id":"a","x":0,"y":0,"w":120,"h":40,"layer":0},
+          {"id":"b","x":168,"y":0,"w":120,"h":40,"layer":1},
+          {"id":"c","x":336,"y":0,"w":120,"h":40,"layer":2}
+        ],
+        "edges": [
+          {"from":"a","to":"b","points":[[120,20],[168,20]]},
+          {"from":"b","to":"c","points":[[288,20],[336,20]]},
+          {"from":"c","to":"a","label":"again","points":[[336,20],[120,20]]}
+        ]
+      }
+    },
+    {
+      "name": "unknown ends and a self edge are left out",
+      "direction": "lr",
+      "nodes": [{"id":"a","title":"A"},{"id":"b","title":"B"}],
+      "edges": [{"from":"a","to":"b"},{"from":"a","to":"zz"},{"from":"b","to":"b"}],
+      "expect": {
+        "width": 288,
+        "height": 40,
+        "nodes": [{"id":"a","x":0,"y":0,"w":120,"h":40,"layer":0},{"id":"b","x":168,"y":0,"w":120,"h":40,"layer":1}],
+        "edges": [{"from":"a","to":"b","points":[[120,20],[168,20]]}]
+      }
+    },
+    {
+      "name": "top to bottom",
+      "direction": "tb",
+      "nodes": [{"id":"a","title":"Gateway"},{"id":"b","title":"Auth"},{"id":"c","title":"Orders","sub":"p95 120 ms"}],
+      "edges": [{"from":"a","to":"b"},{"from":"a","to":"c"}],
+      "expect": {
+        "width": 256,
+        "height": 140,
+        "nodes": [
+          {"id":"a","x":68,"y":0,"w":120,"h":40,"layer":0},
+          {"id":"b","x":0,"y":94,"w":120,"h":40,"layer":1},
+          {"id":"c","x":136,"y":88,"w":120,"h":52,"layer":1}
+        ],
+        "edges": [
+          {"from":"a","to":"b","points":[[128,40],[128,70],[60,70],[60,94]]},
+          {"from":"a","to":"c","points":[[128,40],[128,64],[196,64],[196,88]]}
+        ]
+      }
+    },
+    {
+      "name": "top to bottom, two roots",
+      "direction": "tb",
+      "nodes": [{"id":"a","title":"Web"},{"id":"b","title":"Phone"},{"id":"c","title":"API"},{"id":"d","title":"DB"}],
+      "edges": [{"from":"a","to":"c"},{"from":"b","to":"c"},{"from":"c","to":"d"},{"from":"b","to":"d"}],
+      "expect": {
+        "width": 256,
+        "height": 216,
+        "nodes": [
+          {"id":"a","x":0,"y":0,"w":120,"h":40,"layer":0},
+          {"id":"b","x":136,"y":0,"w":120,"h":40,"layer":0},
+          {"id":"c","x":68,"y":88,"w":120,"h":40,"layer":1},
+          {"id":"d","x":68,"y":176,"w":120,"h":40,"layer":2}
+        ],
+        "edges": [
+          {"from":"a","to":"c","points":[[60,40],[60,64],[128,64],[128,88]]},
+          {"from":"b","to":"c","points":[[196,40],[196,64],[128,64],[128,88]]},
+          {"from":"c","to":"d","points":[[128,128],[128,176]]},
+          {"from":"b","to":"d","points":[[196,40],[196,152],[128,152],[128,176]]}
+        ]
+      }
+    }
+  ]
+}

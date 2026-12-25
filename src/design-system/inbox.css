@@ -1,0 +1,75 @@
+/* Inbox: ibx-... classes only (docs/build/redesign-7c.md; docs/design-system.md, Patterns, Inbox). Reads only the new
+   tokens, has no colour and no keyframes of its own; a component two tabs need goes into ds.css instead. Held by
+   scripts/test-tabs-css.mjs. app/vendor/crundi-inbox.js draws it. */
+
+/* The inbox has no tab of its own in the tab bar, so its bar says what it is at every width. */
+.ibx-bar > .ds-bar__t { display: block; flex: none; }
+/* The conversations need more than ds-cols' 300: their last line is what one looks for. */
+@container ds-cols (min-width: 760px) { .ibx-cols > .ds-cols__list { flex: 0 0 min(400px, 42%); } }
+.ds-view .ibx-top { gap: var(--s-2); }
+.ibx-top__ic { display: inline-flex; flex: none; color: var(--t3); }
+.ibx-top__ic > .ic { width: 14px; height: 14px; }
+.ibx-top__t { display: flex; align-items: baseline; flex: 0 1 auto; gap: var(--s-2); min-width: 0; }
+.ibx-top__t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ibx-top__t > b { flex: 0 1 auto; font-weight: 500; }
+.ibx-top__t > span { flex: 0 1000 auto; font-size: 12px; color: var(--t3); }
+.ibx-top > .ds-btn { flex: none; }
+
+/* ─── The conversations (ds-lrow) ─── */
+
+.ibx-item { position: relative; content-visibility: auto; contain-intrinsic-size: auto 48px; }
+.ibx-row { width: 100%; padding-right: 36px; }
+.ibx-item__more { position: absolute; top: 50%; right: 6px; margin-top: -12px; }
+.ibx-row--read:not(.ds-lrow--sel) .ds-lrow__name { color: var(--t2); }
+.ibx-row__n { display: inline-flex; align-items: center; height: 18px; }
+
+/* ─── A conversation ─── */
+
+.ibx-conv { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--s-3); min-height: 0; overflow-y: auto; overflow-anchor: none; padding: var(--s-4); outline: 0; }
+.ibx-more { align-self: center; flex: none; }
+.ibx-msg { box-sizing: border-box; flex: none; width: 100%; max-width: 760px; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg2); user-select: text; -webkit-user-select: text; }
+.ibx-msg.is-focus { border-color: var(--accent); }
+.ibx-mh { display: flex; align-items: flex-start; gap: var(--s-2); }
+.ibx-mh__ic { display: inline-flex; align-items: center; flex: none; height: 20px; color: var(--t3); }
+.ibx-mh__ic > .ic { width: 14px; height: 14px; }
+.ibx-mh__ic.is-warn { color: var(--warn); }
+.ibx-mh__t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.ibx-mh > .ds-dot { margin-top: 7px; }
+.ibx-mh__at { flex: none; font-size: 12px; line-height: 20px; color: var(--t3); white-space: nowrap; }
+.ibx-mh > .ds-ib { flex: none; margin: -2px 0; }
+.ibx-mh > .ds-ib + .ds-ib { margin-right: -4px; margin-left: calc(var(--s-1) * -1); }
+.ibx-text { margin-top: 6px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.ibx-text > :last-child { margin-bottom: 0; }
+.ibx-text code { font-size: 12px; }
+.ibx-text .cc-pre > pre { margin: 0; }
+.ibx-text li > :is(ul, ol) { margin-bottom: 0; }
+.ibx-text--raw { white-space: pre-wrap; }
+.ibx-open { margin-top: var(--s-3); }
+
+.ibx-media { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin-top: var(--s-3); }
+.ibx-img { display: block; max-width: 100%; border-radius: var(--r-ctl); }
+.ibx-img > img { display: block; max-width: 100%; max-height: 50vh; border-radius: var(--r-ctl); }
+.ibx-file { box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; height: var(--h-field); padding: 0 var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-ctl); color: var(--t1); text-decoration: none; }
+.ibx-file > .ic { flex: none; width: 14px; height: 14px; color: var(--t3); }
+.ibx-file__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ibx-file__s { flex: none; font: 400 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t3); }
+.ibx-file.is-gone { color: var(--t3); }
+.ibx-file.is-gone > .ibx-file__s { font-family: var(--sans); }
+@media (hover: hover) { .ibx-file:is(a):hover { background: var(--bg3); } }
+.ibx-file:is(a):active { background: var(--bg3); }
+.ibx-file:focus-visible, .ibx-img:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@container ds-view (max-width: 759px) {
+  .ibx-top > .ds-btn { width: 28px; padding: 0; }
+  .ibx-top > .ds-btn > .ibx-lab { display: none; }
+}
+@media (max-width: 640px) {
+  .ibx-item { contain-intrinsic-size: auto 56px; }
+  .ibx-item + .ibx-item > .ibx-row { border-top: 1px solid var(--line); }
+  .ibx-row { padding: 6px 44px 6px var(--s-4); }
+  .ibx-item__more { right: var(--s-2); }
+  .ibx-conv { padding: var(--s-3); }
+  .ibx-text { font-size: 14px; line-height: 1.6; }
+  .ibx-mh__t { font-size: 14px; }
+  .ibx-top__t > b { font-size: 14px; }
+}

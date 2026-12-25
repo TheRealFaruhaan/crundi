@@ -1,0 +1,40 @@
+/* Browsers tab: br-... classes only (docs/build/redesign-7c.md). Reads only the new tokens, has no colour and no keyframes
+   of its own; a component two tabs need goes into ds.css instead. Held by scripts/test-tabs-css.mjs. */
+
+/* ─── The Browsers tab (app/vendor/crundi-browsers.js) ─── */
+/* The bar is a form: an address, where it runs, the device, Open. Too narrow for one line, the address has its own. */
+.br-bar { gap: var(--s-2); padding: 0 var(--s-3) 0 var(--s-4); }
+.br-bar__url { flex: 1 1 200px; min-width: 0; }
+.br-bar__on { flex: 0 0 140px; }
+.br-bar__dev { flex: 0 0 256px; } /* its list is as wide as it is: the longest name and size on one line */
+.br-bar > .ds-btn { flex: none; }
+@container ds-view (max-width: 699px) {
+  .br-bar { flex-wrap: wrap; height: auto; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); }
+  .br-bar > .ds-bar__t { flex: 1 0 100%; }
+  .br-bar__url { flex-basis: 100%; }
+  .br-bar__on, .br-bar__dev { flex: 1 1 0; min-width: 0; }
+}
+@media (max-width: 640px) {
+  .br-bar > .ds-field, .br-bar > .ds-btn { height: 40px; }
+  /* The name where every other tab has it: 16 from the left, in a row as high as their bar (the form wraps under it). */
+  .br-bar { padding-top: 0; }
+  .br-bar > .ds-bar__t { line-height: calc(var(--h-row) - 1px); }
+}
+
+.br-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(min(300px, 100%), calc((100% - 2 * var(--s-4)) / 3)), 1fr)); gap: var(--s-4); max-width: 1320px; }
+.br-card { display: flex; flex-direction: column; min-width: 0; }
+.br-shot { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); width: 100%; aspect-ratio: 16 / 10; margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); background: var(--bg0); color: var(--t3); font: 400 12px/1.5 var(--sans); cursor: pointer; overflow: hidden; }
+.br-shot > .ic { width: 20px; height: 20px; }
+.br-shot > img { width: 100%; height: 100%; object-fit: contain; }
+.br-shot__e { padding: 0 var(--s-4); color: var(--bad); text-align: center; overflow-wrap: anywhere; }
+.br-shot > img ~ .br-shot__e, .br-shot__at { position: absolute; right: var(--s-2); bottom: var(--s-2); padding: 0 var(--s-1); border-radius: 4px; background: var(--bg2); }
+.br-shot__w { position: absolute; }
+.br-shot[aria-busy="true"] > img { opacity: .4; }
+@media (hover: hover) { .br-shot:hover { color: var(--t1); } }
+.br-shot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-card) var(--r-card) 0 0; }
+.br-card__b { padding: var(--s-2) var(--s-2) var(--s-3) var(--s-3); }
+.br-card__r { display: flex; align-items: center; gap: var(--s-2); min-height: 28px; }
+.br-card__t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.br-card__u { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.5; color: var(--t2); }
+.br-card__m { margin-top: var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
+@media (max-width: 640px) { .br-card__r > .ds-ib { width: 44px; height: 44px; margin: -8px -8px -8px 0; } }

@@ -1,0 +1,56 @@
+{
+ "ok": true,
+ "rev": "rev-1",
+ "truncated": false,
+ "repos": [
+  {
+   "repo": "",
+   "name": "broken",
+   "dir": "/home/me/broken",
+   "kind": "root",
+   "above": false,
+   "linkedTo": null,
+   "rev": "rev-2",
+   "head": {
+    "branch": "main",
+    "detached": false,
+    "hash": "4386617ac84423c042d753687bf17ae0d854b8cc",
+    "short": "4386617",
+    "unborn": false
+   },
+   "upstream": null,
+   "ahead": 0,
+   "behind": 0,
+   "counts": {
+    "files": 0,
+    "staged": 0,
+    "unstaged": 0,
+    "untracked": 0,
+    "conflicted": 0
+   },
+   "stashes": 0,
+   "doing": null,
+   "worktrees": [],
+   "op": null
+  },
+  {
+   "repo": "lib/bad",
+   "name": "bad",
+   "dir": "/home/me/broken/lib/bad",
+   "kind": "nested",
+   "above": false,
+   "linkedTo": null,
+   "rev": null,
+   "head": null,
+   "upstream": null,
+   "ahead": 0,
+   "behind": 0,
+   "counts": null,
+   "stashes": 0,
+   "doing": null,
+   "worktrees": [],
+   "op": null,
+   "error": "Git could not do it"
+  }
+ ]
+}

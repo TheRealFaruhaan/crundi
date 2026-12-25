@@ -1,0 +1,29 @@
+<div class="wna a-fea">
+  <div class="bg"></div>
+  <div class="pn">
+    <div class="hd"><i class="av">P</i><div><b>Panel dev</b><span>Web shell</span></div></div>
+    <div class="r"><span>Model</span><b>Opus 5.5</b></div>
+    <div class="r"><span>Effort</span><b>High</b></div>
+    <div class="r hi"><span>Auto-compact</span><div class="sg"><em class="o1">Auto</em><em>200k</em><em class="o3">400k</em><em>1M</em></div></div>
+  </div>
+  <style>
+    .a-fea{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-fea .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-fea b{font-weight:500}
+    .a-fea .m{font-family:var(--mono)}
+    .a-fea .pn{position:absolute;left:150px;right:150px;top:70px;padding:16px 18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-fea .hd{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+    .a-fea .hd div{display:flex;flex-direction:column}
+    .a-fea .hd span{color:var(--text-muted);font-size:12px}
+    .a-fea .av{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:var(--accent-dim);color:var(--accent);font-style:normal;font-weight:500}
+    .a-fea .r{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--border);color:var(--text-secondary)}
+    .a-fea .r b{color:var(--text-primary);font-weight:500}
+    .a-fea .sg{display:flex;padding:2px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary)}
+    .a-fea .sg em{padding:3px 10px;border-radius:6px;font-style:normal;font-size:12px;color:var(--text-secondary)}
+    .a-fea .o1{animation:fe1 5s both}.a-fea .o3{background:var(--bg-card);color:var(--text-primary);animation:fe3 5s both}
+    @keyframes fe1{0%,40%{background:var(--bg-card);color:var(--text-primary)}48%,100%{background:transparent;color:var(--text-secondary)}}
+    @keyframes fe3{0%,40%{background:transparent}48%,100%{background:var(--bg-card);color:var(--text-primary)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-fea *{animation:none !important}}
+  </style>
+</div>

@@ -1,5 +1,17 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.ds.DsEmpty
+import mv.obitech.crundi.ui.ds.DsScreenBar
+import mv.obitech.crundi.ui.ds.DsBreadcrumb
+import mv.obitech.crundi.ui.ds.DsCrumb
+import mv.obitech.crundi.ui.ds.DsBarMeta
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.dsFloatShadow
+import mv.obitech.crundi.ui.theme.DsChatLog
+import androidx.compose.foundation.layout.height
+import mv.obitech.crundi.ui.components.ownScrollBox
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +30,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,30 +38,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import mv.obitech.crundi.api.model.ApprovalChoice
 import mv.obitech.crundi.api.model.ApprovalItem
 import mv.obitech.crundi.api.model.Approvals
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.Banner
-import mv.obitech.crundi.ui.components.TopBar
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 
 data class ApprovalsState(
     val approvals: Approvals = Approvals(),
@@ -70,6 +81,11 @@ interface ApprovalsActions {
     fun answerKid(item: ApprovalItem, choice: String) {}
     /** Cru asking before it acts on its own (source "cru", capability "voice-away"): "yes" or "no". */
     fun answerCru(item: ApprovalItem, choice: String) {}
+    /**
+     * A chat's homepool request (source "homepool", capability "homepool-in-chat"):
+     * approved as asked, or refused. Its limits are set on its card in the chat ([openChat]).
+     */
+    fun decideHomepool(item: ApprovalItem, approve: Boolean) {}
     /** Off the list: a chat card stays answerable in its chat; anything else is declined. */
     fun dismiss(item: ApprovalItem) {}
     fun clearAll() {}
@@ -82,131 +98,171 @@ interface ApprovalsActions {
  */
 @Composable
 fun ApprovalsDropdown(state: ApprovalsState, actions: ApprovalsActions, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    // The phone: a sheet titled as the button says (redesign phase 2, 3.11). The list inside keeps its look until its phase.
+    if (dsPhone()) {
+        DsTheme {
+            DsBottomSheet(onDismiss = onDismiss, title = APPROVALS_TITLE) { ApprovalsList(state, actions) }
+        }
+        return
+    }
     BackHandler(onBack = onDismiss)
+    // The desktop shell: a panel in the menu's look (--bg2, --line-2, radius 12, the floating shadow) under the top bar's right.
     BoxWithConstraints(modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)) {
-        val shape = RoundedCornerShape(10.dp)
+        val shape = DsDimens.ShapeMenu
         Column(
-            Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 8.dp, start = 8.dp)
-                .widthIn(max = 420.dp).fillMaxWidth().heightIn(max = maxHeight * 0.7f)
-                .shadow(12.dp, shape).clip(shape).background(CrundiColors.BgSecondary).border(Dimens.Hairline, CrundiColors.Border, shape)
+            Modifier.align(Alignment.TopEnd).padding(top = DsDimens.S1, end = DsDimens.S2, start = DsDimens.S2)
+                .widthIn(max = CardMaxW).fillMaxWidth().heightIn(max = maxHeight * 0.7f)
+                .dsFloatShadow(DsDimens.RCard).clip(shape).background(DsColors.Bg2).border(DsDimens.Hairline, DsColors.Line2, shape)
                 .clickable(remember { MutableInteractionSource() }, null) {}
-                .verticalScroll(rememberScrollState()).padding(6.dp),
+                .ownScrollBox().verticalScroll(rememberScrollState()).padding(DsDimens.S15),
         ) { ApprovalsList(state, actions) }
     }
 }
 
-/** "Waiting on you" full screen: where a notification about a request lands. The same list as the dropdown. */
+/** The list's one name, as the shield that opens it says. */
+private const val APPROVALS_TITLE = "Things waiting on you"
+
+/** The list full screen: where a notification about a request lands. The same list as the dropdown. */
 @Composable
 fun ApprovalsScreen(state: ApprovalsState, actions: ApprovalsActions, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().background(CrundiColors.BgPrimary)) {
-        TopBar("Waiting on you", subtitle = if (state.approvals.items.isEmpty()) null else "${state.approvals.items.size} to decide", onBack = actions::back)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) { ApprovalsList(state, actions) }
+    DsTheme {
+        Column(modifier.fillMaxSize().background(DsColors.Bg0)) {
+            DsScreenBar(
+                crumbs = {
+                    DsIconButton("arrow-left", "Back", actions::back, phone = true)
+                    DsBreadcrumb(listOf(DsCrumb(APPROVALS_TITLE)))
+                },
+                meta = if (state.approvals.items.isEmpty()) null else ({ DsBarMeta { Text("${state.approvals.items.size} to decide") } }),
+            )
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(DsDimens.S2)) { ApprovalsList(state, actions) }
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) {
+private fun ApprovalsList(state: ApprovalsState, a: ApprovalsActions) = DsTheme {
     val items = state.approvals.items
-    if (state.error != null) Banner(state.error, Modifier.fillMaxWidth().padding(4.dp), kind = BadgeKind.Bad, icon = "alert-triangle")
+    if (state.error != null) DsAlertLine(DsAlertTone.Bad, state.error, Modifier.fillMaxWidth().padding(DsDimens.S1), icon = "alert-triangle")
     if (items.isEmpty()) {
-        Text("Nothing is waiting.", style = CrundiType.Small.copy(color = CrundiColors.TextMuted), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(14.dp))
-        return
+        DsEmpty("Nothing is waiting", icon = "shield", fill = false)
+        return@DsTheme
     }
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, bottom = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${items.size} waiting", style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 11.5.sp), modifier = Modifier.weight(1f))
-        SmallAct("Clear all", CrundiColors.TextSecondary, onClick = a::clearAll)
+    Row(Modifier.fillMaxWidth().padding(start = DsDimens.S3, end = DsDimens.S1, bottom = DsDimens.S1, top = DsDimens.S05), verticalAlignment = Alignment.CenterVertically) {
+        Text("${items.size} waiting", style = DsType.Meta, modifier = Modifier.weight(1f))
+        DsButton("Clear all", a::clearAll, variant = DsButtonVariant.Ghost, small = true)
     }
-    mv.obitech.crundi.ui.components.CrundiDivider()
+    Rule()
     items.forEachIndexed { i, it ->
         val busy = it.id in state.busy
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 9.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 3.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = DsDimens.S3, vertical = DsDimens.S2)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), modifier = Modifier.padding(bottom = DsDimens.S05)) {
                 SourcePill(it.source)
                 Text(
-                    (if (it.name.isNotEmpty()) it.name + " — " else "") + it.title,
-                    style = CrundiType.Small.copy(fontSize = 13.sp, color = CrundiColors.TextPrimary), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    (if (it.name.isNotEmpty()) it.name + ": " else "") + it.title,
+                    style = DsType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
             }
-            if (it.project.isNotEmpty()) Detail(it.project, faded = true)
+            // Words in Geist (a project's name, a reason); only a command, which is code, in mono.
+            if (it.project.isNotEmpty()) Detail(it.project, faded = true, code = false)
             val detail = it.command.ifEmpty { it.detail }
-            if (detail.isNotEmpty()) Detail(detail.take(1200))
-            FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (detail.isNotEmpty()) Detail(detail.take(1200), code = it.command.isNotEmpty() || (it.source == "collab" && it.kind == "command"))
+            // The design system's buttons (phase 3, 3.14): the first yes primary, the other choices default, Dismiss ghost; never a coloured fill or outline.
+            FlowRow(Modifier.fillMaxWidth().padding(top = DsDimens.S1), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                 when {
                     it.source == "collab" && it.host.isNotEmpty() -> {
-                        SmallAct("Allow once", CrundiColors.Green, busy) { a.decide(it, true, "once") }
-                        SmallAct("This session", CrundiColors.Green, busy) { a.decide(it, true, "session") }
-                        SmallAct("Always", CrundiColors.Green, busy) { a.decide(it, true, "always") }
-                        SmallAct("Decline", CrundiColors.Red, busy) { a.decide(it, false) }
+                        Act("Allow once", busy, primary = true) { a.decide(it, true, "once") }
+                        Act("This session", busy) { a.decide(it, true, "session") }
+                        Act("Always", busy) { a.decide(it, true, "always") }
+                        Act("Decline", busy) { a.decide(it, false) }
                     }
                     it.source == "collab" && it.kind == "command" -> {
-                        SmallAct("Run", CrundiColors.Green, busy) { a.decide(it, true) }
-                        SmallAct("Decline", CrundiColors.Red, busy) { a.decide(it, false) }
+                        Act("Run", busy, primary = true) { a.decide(it, true) }
+                        Act("Decline", busy) { a.decide(it, false) }
                     }
                     it.source == "collab" && it.kind == "tool" -> {
-                        SmallAct("Allow once", CrundiColors.Green, busy) { a.decide(it, true, "once") }
-                        SmallAct("This session", CrundiColors.Green, busy) { a.decide(it, true, "session") }
-                        SmallAct("Decline", CrundiColors.Red, busy) { a.decide(it, false) }
+                        Act("Allow once", busy, primary = true) { a.decide(it, true, "once") }
+                        Act("This session", busy) { a.decide(it, true, "session") }
+                        Act("Decline", busy) { a.decide(it, false) }
                     }
                     it.source == "collab" -> {
-                        SmallAct("Approve", CrundiColors.Green, busy) { a.decide(it, true) }
-                        SmallAct("Decline", CrundiColors.Red, busy) { a.decide(it, false) }
+                        Act("Approve", busy, primary = true) { a.decide(it, true) }
+                        Act("Decline", busy) { a.decide(it, false) }
                     }
-                    it.source == "chat" -> SmallAct("Open the chat", CrundiColors.AccentHover) { a.openChat(it) }
+                    // A chat's card is answered in its chat: Open the chat default small, Dismiss ghost (the homepool item's anatomy, F91).
+                    it.source == "chat" -> {
+                        val item = it
+                        DsButton("Open the chat", { a.openChat(item) }, small = true)
+                        DsButton("Dismiss", { a.dismiss(item) }, variant = DsButtonVariant.Ghost, small = true, enabled = !busy)
+                    }
+                    // A homepool request: its card in the chat sets the limits; here it is approved as asked, or refused.
+                    it.source == "homepool" -> {
+                        val item = it
+                        DsButton("Approve", { a.decideHomepool(item, true) }, variant = DsButtonVariant.Primary, small = true, enabled = !busy)
+                        DsButton("Refuse", { a.decideHomepool(item, false) }, small = true, enabled = !busy)
+                        DsButton("Open the chat", { a.openChat(item) }, variant = DsButtonVariant.Ghost, small = true)
+                    }
                     // Kid Cru asking the parent: each answer the question offers (Allow once, Always allow, No…).
                     it.source == "kid" -> {
                         val item = it
-                        for (c in item.choices.ifEmpty { listOf(mv.obitech.crundi.api.model.ApprovalChoice("yes", "OK"), mv.obitech.crundi.api.model.ApprovalChoice("no", "No")) }) {
-                            SmallAct(c.label.ifEmpty { c.id }, if (c.id == "no") CrundiColors.Red else CrundiColors.Green, busy) { a.answerKid(item, c.id) }
+                        item.choices.ifEmpty { listOf(ApprovalChoice("yes", "OK"), ApprovalChoice("no", "No")) }.forEachIndexed { k, c ->
+                            Act(c.label.ifEmpty { c.id }, busy, primary = k == 0 && c.id != "no") { a.answerKid(item, c.id) }
                         }
                     }
                     // Cru asking before it acts on its own: Approve or Decline.
                     it.source == "cru" -> {
                         val item = it
-                        for (c in item.choices.ifEmpty { listOf(mv.obitech.crundi.api.model.ApprovalChoice("yes", "Approve"), mv.obitech.crundi.api.model.ApprovalChoice("no", "Decline")) }) {
-                            SmallAct(c.label.ifEmpty { c.id }, if (c.id == "no") CrundiColors.Red else CrundiColors.Green, busy) { a.answerCru(item, c.id) }
+                        item.choices.ifEmpty { listOf(ApprovalChoice("yes", "Approve"), ApprovalChoice("no", "Decline")) }.forEachIndexed { k, c ->
+                            Act(c.label.ifEmpty { c.id }, busy, primary = k == 0 && c.id != "no") { a.answerCru(item, c.id) }
                         }
                     }
-                    else -> SmallAct("Open secrets", CrundiColors.AccentHover) { a.openSecrets() }
+                    else -> Act("Open secrets") { a.openSecrets() }
                 }
-                SmallAct("Dismiss", CrundiColors.TextMuted, busy, grow = false) { a.dismiss(it) }
+                // A homepool request's Refuse is its dismissal: no second button for it. A chat's has its own above.
+                if (it.source != "homepool" && it.source != "chat") DsButton("Dismiss", { a.dismiss(it) }, variant = DsButtonVariant.Ghost, small = true, enabled = !busy)
             }
         }
-        if (i < items.lastIndex) mv.obitech.crundi.ui.components.CrundiDivider()
+        if (i < items.lastIndex) Rule()
     }
 }
 
-/** .appr-src: chat (accent), secret (yellow), collab (sky). */
+/** A hairline between the list's items, in --line. */
+@Composable
+private fun Rule() = Box(Modifier.fillMaxWidth().height(DsDimens.Hairline).background(DsColors.Line))
+
+/** What sent it, in sentence case, 12 --t3, no chip (3.14, F91): "Chat", "Homepool", "Secret", "Collaborator", "Kid", "Cru". */
 @Composable
 private fun SourcePill(source: String) {
-    val c = when (source) { "secret" -> CrundiColors.Yellow; "collab" -> CrundiColors.Sky; "chat" -> CrundiColors.AccentHover; "kid" -> CrundiColors.Ask; "cru" -> CrundiColors.AccentHover; else -> CrundiColors.TextMuted }
-    val b = when (source) { "secret" -> CrundiColors.Yellow; "collab" -> CrundiColors.Sky; "chat" -> CrundiColors.Accent; "kid" -> CrundiColors.Ask; "cru" -> CrundiColors.AccentHover; else -> CrundiColors.Border }
-    Text(
-        source.uppercase(), style = CrundiType.Meta.copy(fontFamily = CrundiType.Sans, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = c),
-        modifier = Modifier.clip(RoundedCornerShape(99.dp)).border(Dimens.Hairline, b, RoundedCornerShape(99.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-    )
+    Text(sourceWord(source), style = DsType.Meta, maxLines = 1)
 }
 
-/** .appr-detail: the request in monospace on the darker ground. */
+/** The source's word as the list shows it. */
+internal fun sourceWord(source: String): String = when (source) {
+    "chat" -> "Chat"
+    "homepool" -> "Homepool"
+    "secret" -> "Secret"
+    "collab" -> "Collaborator"
+    "kid" -> "Kid"
+    "cru" -> "Cru"
+    else -> source.replaceFirstChar { it.uppercaseChar() }
+}
+
+/** .appr-detail: the request on the page's ground (--bg0, radius 8); [code] (a command) in mono, words in Geist. */
 @Composable
-private fun Detail(text: String, faded: Boolean = false) {
+private fun Detail(text: String, faded: Boolean = false, code: Boolean = true) {
     Box(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(max = 140.dp).clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 5.dp),
+        Modifier.fillMaxWidth().padding(vertical = DsDimens.S1).heightIn(max = DetailMaxH).clip(DsDimens.ShapeCtl).background(DsColors.Bg0)
+            .ownScrollBox().verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S2, vertical = DsDimens.S1),
     ) {
-        Text(text, style = CrundiType.Code.copy(fontSize = 11.sp, color = CrundiColors.TextSecondary.copy(alpha = if (faded) 0.7f else 1f)))
+        val ink = if (faded) DsColors.T3 else DsColors.T2
+        Text(text, style = if (code) DsChatLog.CodeText.copy(color = ink) else DsType.Desc.copy(color = ink))
     }
 }
 
-/** .appr-acts button: small, bordered, tinted by what it does. */
+/** One of an item's answers: a small button, the first yes primary. */
 @Composable
-private fun SmallAct(label: String, tint: Color, busy: Boolean = false, grow: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.heightIn(min = 34.dp).widthIn(min = if (grow) 92.dp else 0.dp).clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary)
-            .border(Dimens.Hairline, if (tint == CrundiColors.TextMuted || tint == CrundiColors.TextSecondary) CrundiColors.Border else tint.copy(alpha = 0.55f), Dimens.ShapeSm)
-            .clickable(enabled = !busy, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, style = CrundiType.Small.copy(fontSize = 12.sp, color = if (busy) CrundiColors.TextMuted else tint), maxLines = 1) }
+private fun Act(label: String, busy: Boolean = false, primary: Boolean = false, onClick: () -> Unit) {
+    DsButton(label, onClick, variant = if (primary) DsButtonVariant.Primary else DsButtonVariant.Default, small = true, enabled = !busy)
 }
 
 /** The live list and what its buttons do, shared by the dropdown and the full screen. */
@@ -215,8 +271,8 @@ private fun rememberApprovals(onLeave: () -> Unit): Pair<ApprovalsState, Approva
     val nav = LocalNavigator.current
     val api = LocalAppServices.current.api
     val approvals by api.events.approvals.collectAsState(Approvals())
-    val latest by androidx.compose.runtime.rememberUpdatedState(approvals)
-    val leave by androidx.compose.runtime.rememberUpdatedState(onLeave)
+    val latest by rememberUpdatedState(approvals)
+    val leave by rememberUpdatedState(onLeave)
     var st by remember { mutableStateOf(ApprovalsState()) }
     val scope = rememberCoroutineScope()
     fun act(id: String?, block: suspend () -> Unit) {
@@ -234,6 +290,7 @@ private fun rememberApprovals(onLeave: () -> Unit): Pair<ApprovalsState, Approva
             override fun decide(item: ApprovalItem, approve: Boolean, scope: String) = act(item.id) { api.approvals.decide(item.id, approve, scope) }
             override fun answerKid(item: ApprovalItem, choice: String) = act(item.id) { api.kid.answer(item.id, choice) }
             override fun answerCru(item: ApprovalItem, choice: String) = act(item.id) { api.voice.ask(item.id, choice) }
+            override fun decideHomepool(item: ApprovalItem, approve: Boolean) = act(item.id) { api.homepool.decideFromApprovals(item.id, approve) }
             override fun dismiss(item: ApprovalItem) = act(item.id) { api.approvals.dismiss(listOf(item)) }
             override fun clearAll() = act(null) { api.approvals.dismiss(latest.items) }
         }
@@ -255,3 +312,10 @@ fun ApprovalsRoute() {
     val (st, actions) = rememberApprovals { nav.back() }
     ApprovalsScreen(st, actions)
 }
+
+// ─── Its own sizes ───
+
+/** An approval over the chat: its widest. */
+private val CardMaxW = 420.dp
+/** What is asked for, before it scrolls. */
+private val DetailMaxH = 140.dp

@@ -79,6 +79,26 @@ the lines marked `crundi patch (a)` to `crundi patch (e)` (and the
   (`Window::claim_x`, `claimed_x`, the field reset per scroll event in
   `dispatch_mouse_event`), so a workbench pane passes an unclaimed sideways
   scroll to the strip
+- (h) the page texture (docs/build/redesign-8-gpu.md section 2): the new
+  file `src/page_texture.rs` (`PageTexture`, `PageTile`, `PageFormat`,
+  `GpuIdentity`, `page_picture`, `page_picture_rounded`), its `mod` and
+  `pub use` in `src/gpui.rs`; in `src/platform.rs` the `PlatformAtlas`
+  methods `new_page_texture`, `new_page_texture_as`, `write_page_texture`,
+  `drop_page_texture`, `page_texture_live`, `read_page_texture`,
+  `read_page_texture_part`, `page_gpu`, `import_page_slot`,
+  `drop_page_slot`, `page_slot_live` and `copy_page_slot`, each with a
+  default answer ("not supported"), so the headless and test atlases are
+  unchanged; in `src/window.rs` one block, `Window::new_page_texture`,
+  `new_page_texture_as`, `write_page_texture`, `read_page_texture`,
+  `read_page_texture_part`, `page_gpu`, `import_page_slot`,
+  `drop_page_slot`, `page_slot_live`, `copy_page_slot` and `paint_page`.
+  The three renderers implement the atlas methods, each in its own vendored
+  crate (`vendor/gpui-wgpu`, `vendor/gpui-windows`, `vendor/gpui-apple`;
+  their PATCH.md say where)
+- (i, N2) in `src/window/a11y.rs` `A11ySave`, `A11yNodeBuilder::seen_log`,
+  `savepoint`, `rollback` and `A11y::crundi_on`; in `src/window.rs` the two
+  lines of `transact` that call them and `crundi_a11y_on`: a prepaint tried again takes its a11y nodes
+  back with the rest of the frame's state
 
 `crates/shell/tests/gpui_patch.rs` checks both behaviours in `cargo test`
 on every OS: a clean cached child isn't rendered when its parent is, a moved
@@ -322,14 +342,21 @@ margin, f)`). Inside one:
 - **The reveal check** ((b)) tests what comes into view against where the
   last scene is whole, which is the wider mask (as moved since), and what
   is shown is the real clip: a move that brings into view only what was in
-  the wider mask is replayed. A view wholly outside the real clip (not the
-  wider mask) is skipped, as in (b). The real clip and the number of wide
-  clips open are part of a cached view's key.
-- **A skipped child.** A cached view wholly outside the real clip is
-  skipped ((b)): nothing of it is recorded. So a view that rendered while a
-  cached view inside it was skipped, or was drawn holding less than its
-  bounds, is whole only where it was shown (`Window::rec_spoiled`,
-  `note_recorded`): moving it so that child comes into view renders it.
+  the wider mask is replayed. A view is skipped, as in (b), only wholly
+  outside the wider mask: one outside the real clip but in the margin is
+  recorded too (drawn cut), so coming into view it is replayed.
+- **A child drawn cut.** A cached view skipped wholly outside its mask
+  records nothing that would have been recorded, so the view around it
+  stays whole. A cached view drawn while only part of it was shown (its
+  scene holds less than its own mask lets through of its bounds) leaves
+  the view around it whole only where it was shown (`Window::rec_spoiled`,
+  `note_recorded`): moving that one so the missing part comes into view
+  renders it. What a clip inside the view around it cuts away (a pane's
+  body clipping its log, the log its messages) is not missing: it stays
+  cut as the two move together (F213: a chat entering across the grid's
+  left edge rendered on 15 of 16 frames, its body counted as holding
+  less than its bounds because the log inside it scrolls). The real clip
+  and the number of wide clips open are part of a cached view's key.
 - **A clip that turns wide or plain** (the grid's, while a pane is moved)
   changes the key of every cached view in it. A view in the same place
   that lies, all it drew, inside what was shown before and is shown now
@@ -398,3 +425,192 @@ own momentum for a precision touchpad, so nothing is added there (`cfg`
 Linux only). The test driver's wheel never glides unless asked (`precise`),
 so the suites' exact offsets stay; test/workbench.mjs "Kinetic scrolling"
 checks the glide, its stop, the edge, a press catching it and the wheel.
+
+## (h) A page's picture is a texture of its own, written in place
+
+The web pages of the PC client (Chromium off screen, in the browser host)
+were drawn as a new `RenderImage` per frame: the app copied the frame out of
+shared memory, GPUI uploaded it into a new atlas tile, and the old one was
+freed. A page texture is one texture per page and window, the size of the
+frame, made by the window's renderer and kept in its atlas as an ordinary
+colour (polychrome) texture holding one tile. `write_page_texture` writes a
+rectangle into it in place, straight from the frame's bytes (wgpu
+`Queue::write_texture`; Direct3D 11 `UpdateSubresource`; Metal a shared
+buffer and a blit at the start of the next frame's command buffer, never
+`replaceRegion`, which would change a texture the GPU may still read).
+`paint_page` draws it as a `PolychromeSprite`, so clipping, round corners,
+opacity, layers and cached views work as for any image, and a cached view
+that is replayed shows the newest picture.
+
+A texture belongs to one window's renderer (`PageTexture::window`); a page
+drawn in another window gets a new one there. Each texture has a
+generation, so a handle to a texture that was dropped or lost with the
+device (`page_texture_live`) is never mistaken for a new texture in the
+same slot; a sprite whose texture is gone is skipped, as upstream skips a
+removed image's. Dropping the last `PageTexture` clone frees it.
+`read_page_texture` (screenshots and tests only) waits for the GPU;
+`read_page_texture_part` reads a rectangle of it (the measure strip of
+tools/measure-pages.mjs).
+
+The GPU path (build spec 3, step 4: Linux). `page_gpu` answers on wgpu
+with Vulkan and dma-buf import: the render node, the driver and the
+layouts (DRM modifiers) the device can import as BGRA. `import_page_slot`
+takes a slot the browser host made (`PageSlotDesc`, and its handle: a
+dma-buf fd on Linux) and gives a `PageSlot`; a layout not in `page_gpu`'s
+list, a stride or offset past the buffer, or a size past the device's limit
+is refused before Vulkan sees it (an explicit modifier the driver does not
+take can crash it). `copy_page_slot` copies a rectangle of a slot into a
+page texture on the GPU, taking the slot from the host's queue and giving
+it back (the queue-family ownership of `VK_QUEUE_FAMILY_EXTERNAL`), and
+calls `done` when the GPU has finished, so the slot can go back to the host
+(`Release`). `new_page_texture_as` makes a texture in the slot's format
+(BGRA or RGBA). A device lost clears the imports with the atlas; the owner
+makes them again from the handles it keeps.
+
+On Windows (step 5) a slot is a Direct3D 11 texture shared by an NT handle
+the browser host duplicated into the app (`PageSlotHandle` is an
+`OwnedHandle` there, an `OwnedFd` on Linux, a `PageSurface` on macOS).
+`page_gpu` answers with the adapter's LUID (`adapter`), which the host's
+device and Chromium (`use-adapter-luid`) follow; `import_page_slot` opens
+the handle (`OpenSharedResource1`) and refuses a texture of another format
+or smaller than the slot said; `copy_page_slot` copies the rectangle
+(`CopySubresourceRegion`) and waits on an event query, 100 ms at most,
+before `done`; past that it warns ("a page slot's copy did not end in
+100 ms") and gives the slot back all the same, which at worst shows one
+frame torn, never a stall. Seen once, on Windows' software graphics (WARP,
+"Microsoft Basic Render Driver", in the owner's VM on 24 Dec): it was the
+check's copy, and the check's byte-for-byte comparison that followed
+passed. A device lost clears the slots with the atlas.
+
+On macOS (step 6) a slot is an IOSurface the browser host made; its mach
+port crosses by a bootstrap service the app checked in, and the app holds
+the surface as a `PageSurface` (one retain; `try_clone` retains again).
+`page_gpu` answers with the Metal device's registry id (`adapter`), its
+name and the system's version; `import_page_slot` makes a texture on the
+surface's plane 0 and
+refuses a surface smaller than the slot said or of another pixel format;
+`copy_page_slot` blits the rectangle into the page texture on a queue of
+the atlas's own, calls `done` from the command buffer's completed handler,
+and waits for it (100 ms at most) so the next frame's draw on the
+renderer's queue sees it. An RGBA slot copies into an RGBA page texture
+(`new_page_texture_as`), still read back as BGRA. The Metal renderer has no
+lost-device path, so its slots are never cleared for one.
+
+Whether the GPU path is on when nobody says (`CRUNDI_BROWSER_GPU` unset,
+`browser-link/src/gpu.rs` `DEFAULT_ON`): on Windows yes, behind the check
+of build spec 3.6 (D13; the sharing test in `vendor/gpui-windows/PATCH.md`
+runs in CI); on Linux no:
+measured (`perf/pages-2026-12-24.md`), it costs the processor far less at
+1920x1080 but not at the drawer's size, where a video costs more, so the
+rule of build spec 7.3 is not met; on macOS no, until somebody with a Mac
+has seen it draw (O5).
+
+## (i) A prepaint tried again takes its a11y nodes back
+
+`Window::transact` runs a prepaint that may be thrown away: a `list` with
+an item that asked to be revealed prepaints its items, finds the item off
+screen, and tries again at the new offset. The first try's hitboxes,
+tooltips, dispatch nodes and text layouts were rolled back, its a11y nodes
+were not, so the second try pushed the same ids again: a duplicate-id
+assert in a debug build, and in a release build the items' nodes dropped
+from the tree. Kanban held its reveals back to dodge it (round 3).
+
+Now `transact` takes `A11yNodeBuilder::savepoint()` before the try and
+`rollback` on its failure: the nodes pushed since, their ids (`seen_log`
+keeps the order they came in), any node still open on the stack, the
+children they gave the node they went under, and focus and the active
+descendant go back to where they were. With a11y off the builder is
+empty and this costs a few lengths. `Window::crundi_a11y_on` (tests only)
+turns the tree on as a screen reader would.
+
+Test: `a_list_laid_out_again_puts_each_row_in_the_a11y_tree_once` in
+`crates/shell/tests/gpui_patch.rs`: a list whose row asks to be revealed far
+below; without the rollback it panics on the duplicate id (debug) and keeps
+the first try's rows in the tree (release). Kanban's workaround
+(`with_reveal`, `holds_input` in crates/planning/src/kanban/view.rs) is gone.
+
+## (j) A view's window listeners follow the window that draws it
+
+Build spec `docs/build/redesign-8-windows.md` 3.1 calls this "patch (i)";
+(i) was taken by then, so it is (j) here. A panel's view can be drawn by
+another window: what upstream looks up by entity (`subscribe_in`,
+`observe_in`, `defer_in`, `with_window`) and `notify` follow it already.
+These did not, being kept in the window they were made in:
+`Context::on_focus`, `on_focus_in`, `on_blur`, `on_focus_out`,
+`observe_window_activation`, `observe_window_bounds` and
+`observe_window_visibility`. A text box made in one window and drawn in
+another had no caret, no Focus and no Blur (spec 4.1 item 3, measured).
+
+Now those seven keep their listener in one set for the app (`App`'s
+`crundi_focus_listeners`, `crundi_activation_observers`,
+`crundi_bounds_observers`, `crundi_visibility_observers`), and every
+window calls the set where it called its own (`draw` for focus,
+`on_active_status_change`, `bounds_changed`, `refresh_visibility`). Each
+listener first asks `App::crundi_hears(view, window)`: whether `window` is
+the one that draws its view now. `App::crundi_drawn_in` holds that window
+for each view that has such a listener: the window it was made in
+(`crundi_listen`), until a frame draws it as a view
+(`DispatchTree::crundi_draws_view`, a node with its `view_id`, reused
+subtrees included); then the last window whose frame did
+(`crundi_note_drawn`, called in `draw` just before the focus listeners, so
+the first frame in a new window hears its own focus). Only drawing moves
+it: a view read in another window's render stays where it is drawn. A
+window that closes leaves its views pointing at it, so they hear nothing
+until a window draws them; a view released drops its entry. With one window
+nothing changes: every view is drawn there and was made there.
+
+One more, for the client's layers by window (spec 3.2):
+`App::crundi_window_now()`, the window being updated now (upstream's
+`window_update_stack`, made readable), so a menu or a toast opened in an
+event's handler goes to that event's window without its caller passing it. And
+`Window::crundi_frames()`, the frames a window has drawn (patch (b)'s
+`frame_seq`), for the test driver's `draws`.
+
+The window-level `Window::on_focus_in`, `on_focus_out`,
+`observe_window_visibility` and the window's own `*_observers` are as
+upstream. Lines marked `crundi patch (j)` in `src/app.rs` (the fields,
+`crundi_listen`, `crundi_hears`, `crundi_note_drawn`, `crundi_window_now`, one line in the
+release of an entity), `src/app/context.rs` (the seven methods),
+`src/key_dispatch.rs` (`crundi_draws_view`) and `src/window.rs` (the four
+dispatch points, `crundi_frames`; `AnyObserver` made `pub(crate)`,
+`AnyVisibilityObserver`).
+Platform-independent.
+
+Tests in `crates/shell/tests/gpui_patch.rs`: a view made in window 1 and
+then drawn only in window 2 gets focus and blur once and from 2 only,
+activation and visibility from 2 only; a view never drawn hears the
+window it was made in; with window 1 closed the moved view still hears 2;
+a view only read by window 2's render stays with window 1.
+
+## (k) A deferred callback runs as of the window it was deferred in
+
+`App::defer` (and so `Context::defer`) keeps `crundi_window_now()` as it
+was when deferred, and the callback sees it while it runs, unless that
+window has closed meanwhile. A panel's header opens its "…" menu in a
+`defer` (the menu reads the header, which is being updated); upstream it ran
+outside any window, so the menu went to the main window though the header
+was in a panel window of its own (spec 3.4, the layers of a panel window are
+its own). A `window.update` inside the callback still wins (the stack is
+read first). Lines marked `crundi patch (k)` in `src/app.rs` (a field,
+`defer`, `apply_defer_effect`, `Effect::Defer`'s `window`, one `or` in
+`crundi_window_now`). `App::crundi_as_of(window, f)` runs `f` the same
+way as of a window taken earlier: `crundi_shell::run` takes the window when
+a server call starts and hands its answer back as of it, so a toast or a
+dialog that answers an act goes to the window the act came from.
+Platform-independent.
+
+Test in `crates/shell/tests/gpui_patch.rs`: deferred in window 1 and in
+window 2, each callback (and one deferred again from it) sees its own;
+deferred outside any window, none; its window closed before it runs, none;
+`crundi_as_of` window 2, and a defer from inside it, see window 2.
+
+## (l) A highlight can carry a font family
+
+`HighlightStyle::font_family: Option<&'static str>` (a `&'static str`, so
+the style stays `Copy` and every `..Default::default()` literal upstream
+and in gpui-component still builds); `TextStyle::highlight` takes it as the
+runs' family, `HighlightStyle::highlight` keeps the later one, `Hash`
+includes it, a style made from a `TextStyle` has none. Notes' inline code
+is in the code font with it (`planning/src/notes/rich.rs`), as on the web.
+Lines marked `crundi patch (l)` in `src/style.rs`. Platform-independent.
+Test in `crates/shell/tests/gpui_patch.rs`.

@@ -176,6 +176,105 @@ function setup(name, factory = (() => { const f = standard(); f.settings = { pre
   r.dispose();
 }
 
+// ─── The person decides from the run view (O11, capability 'factory-person-permission') ───
+{
+  const { team, r, batches } = setup('p4');
+  const st = await r.startRun({ project: 'p4', factoryId: 'x', task: 'Do it' });
+  await until(() => team.of('fe')[0] && team.of('be')[0]);
+  const fe = team.of('fe')[0], be = team.of('be')[0], mgr = team.of('manager')[0];
+  const id = st.run.id;
+  const waitingIds = () => (r.getRun(id).view?.waiting || []).filter(w => w.kind === 'permission').map(w => w.id);
+
+  // The person first: the Director's later answer is refused, with who decided it.
+  const q1 = team.ask(fe.id, { toolName: 'Bash', input: { command: 'pnpm build' } });
+  await until(() => batches.length);
+  const p1 = r.getRun(id).permissions[0].id;
+  const v = r.getRun(id).view.waiting.find(w => w.id === p1);
+  ok(v && v.canRule && v.rule === 'Bash(pnpm build)' && v.mono === 'pnpm build' && /Frontend dev/.test(v.head), 'view: the request at the top is in view.waiting, with the rule "for this run" would add');
+  const wf = r.waitsForChat(mgr.id);
+  ok(wf && wf.runId === id && wf.items.some(x => x.id === p1) && r.waitsForChat(fe.id) === null, 'waitingOn (D4): the Director\'s chat is told what its run waits on the person for; an employee\'s is not');
+  const mine = await r.personDecides(id, p1, true, 'once');
+  ok(mine.ok && fe.responses.find(x => x.requestId === q1)?.behavior === 'allow', 'person: allowing once answers the employee');
+  ok(/You \(the person\) allowed Frontend dev's `pnpm build`, once/.test(mgr.msgs.at(-1) || '') && /nothing to answer/.test(mgr.msgs.at(-1) || ''), 'person: the Director is told, in its chat');
+  const late = await r.answerPermissions(mgr.id, [{ id: p1, allow: false, reason: 'no' }]);
+  ok(!late.ok && /already decided by the person \(allowed\)/.test(late.error), 'person first: a later Director answer gets "already decided by the person"');
+  ok(!r.getRun(id).rules.length && !waitingIds().includes(p1), 'once: no rule, and it left view.waiting');
+  ok(r.getRun(id).permissionLog.some(x => x.id === p1 && x.by === 'person' && x.decision === 'allowed'), 'person: the permission log says the person decided it');
+
+  // The Director first: the person's later answer is refused.
+  const q2 = team.ask(be.id, { toolName: 'Bash', input: { command: 'npm run lint' } });
+  await until(() => r.getRun(id).permissions.length === 1);
+  const p2 = r.getRun(id).permissions[0].id;
+  await r.answerPermissions(mgr.id, [{ id: p2, allow: false, reason: 'Not now' }]);
+  const theirs = await r.personDecides(id, p2, true, 'once');
+  ok(!theirs.ok && /no longer waiting/.test(theirs.error) && be.responses.filter(x => x.requestId === q2).length === 1 && be.responses.find(x => x.requestId === q2).behavior === 'deny', 'Director first: the person\'s later answer is refused; the employee was answered once');
+
+  // For this run: the exact rule, and it answers the next one without asking.
+  const q3 = team.ask(fe.id, { toolName: 'Bash', input: { command: 'pnpm test' } });
+  await until(() => r.getRun(id).permissions.length === 1);
+  const p3 = r.getRun(id).permissions[0].id;
+  const run1 = await r.personDecides(id, p3, true, 'run');
+  ok(run1.ok && run1.rule === 'Bash(pnpm test)' && r.getRun(id).rules.some(x => x.rule === 'Bash(pnpm test)' && x.who === 'fe') && fe.responses.find(x => x.requestId === q3)?.behavior === 'allow', 'scope run: the request\'s rule is added for that person, in the Director\'s rule shape');
+  ok(/for this run/.test(mgr.msgs.at(-1) || ''), 'scope run: the Director is told it is for this run');
+  const q4 = team.ask(fe.id, { toolName: 'Bash', input: { command: 'pnpm test' } });
+  await until(() => fe.responses.find(x => x.requestId === q4));
+  ok(fe.responses.find(x => x.requestId === q4)?.behavior === 'allow', 'scope run: the same request later is allowed by the rule');
+
+  // A denial carries the person's note.
+  const q5 = team.ask(be.id, { toolName: 'WebFetch', input: { url: 'https://example.org/x' } });
+  await until(() => r.getRun(id).permissions.length === 1);
+  const p5 = r.getRun(id).permissions[0].id;
+  const no = await r.personDecides(id, p5, false, 'once', 'Use the docs in the repo');
+  ok(no.ok && be.responses.find(x => x.requestId === q5)?.behavior === 'deny' && /Use the docs in the repo/.test(be.responses.find(x => x.requestId === q5).message), 'deny: the employee is told no, with the person\'s note');
+  ok(!(await r.personDecides(id, 'p999', true)).ok, 'unknown: refused');
+  r.dispose();
+}
+
+// A secret refuses "for this run"; a request still with a department's manager is not the person's.
+{
+  const { fakeTeam: ft, finishOnward } = await import('./factory-fixtures.mjs');
+  const f = finishOnward(); f.settings = { presets: [], managerRules: true };
+  const asked = [];
+  const team = ft({
+    manager: async (msg) => (/^\[Factory\] Permission/.test(msg) ? null : msg.includes('Web') && !asked.includes('sent') ? (asked.push('sent'), { payload: { summary: 'go', send: ['web'] } }) : null),
+    weblead: async (msg) => (/^\[Factory\] Permission/.test(msg) ? (asked.push('lead'), null) : !asked.includes('split') ? (asked.push('split'), { payload: { summary: 'split', send: ['shell', 'panels'] } }) : null),
+    shelldev: async () => null, paneldev: async () => null,
+  });
+  const r = createFactoryRunner({ dataDir: process.env.DATA_DIR, agents: team.agents, getProject: () => ({ path: repo('p5') }), getFactory: () => ({ factory: f }), settleMs: 10_000, permissionBatchMs: 30 });
+  team.setRunner(r);
+  const st = await r.startRun({ project: 'p5', factoryId: 'x', task: 'Build the Web shell' });
+  await until(() => team.of('paneldev')[0]);
+  const pd = team.of('paneldev')[0];
+  team.ask(pd.id, { toolName: 'Bash', input: { command: 'pnpm build' } });
+  await until(() => asked.includes('lead'));
+  const pid = r.getRun(st.run.id).permissions[0].id;
+  ok(!(r.getRun(st.run.id).view.waiting || []).some(w => w.id === pid), 'not top: a request with Web lead is not in view.waiting');
+  const nt = await r.personDecides(st.run.id, pid, true, 'once');
+  ok(!nt.ok && /not sent to the top/.test(nt.error) && /Web lead/.test(nt.error), 'not top: the person\'s answer is refused, naming whose it is');
+  const lead = team.of('weblead')[0];
+  await r.answerPermissions(lead.id, [{ id: pid, escalate: true, reason: 'I cannot allow commands in this run' }]);
+  await until(() => (r.getRun(st.run.id).view.waiting || []).some(w => w.id === pid));
+  const w = r.getRun(st.run.id).view.waiting.find(x => x.id === pid);
+  ok(w && w.head === 'Panel dev, in Web shell, wants to run a command' && w.why === 'Passed up by Web lead: I cannot allow commands in this run' && w.passedBy === 'Web lead', 'passed up: it reaches view.waiting with head and why in the server\'s words');
+  // A secret asked by Panel dev: once only.
+  const sec = r.askSecret(pd.id, { secretId: 's1', secretName: 'npm token', command: 'npm publish', envName: 'NPM_TOKEN' });
+  await until(() => r.getRun(st.run.id).permissions.some(p => p.kind === 'secret'));
+  const sid = r.getRun(st.run.id).permissions.find(p => p.kind === 'secret').id;
+  // Up to the Director: its manager passes it on.
+  await until(() => asked.filter(x => x === 'lead').length >= 2);
+  await r.answerPermissions(lead.id, [{ id: sid, escalate: true, reason: 'secrets are the Director\'s' }]);
+  await until(() => (r.getRun(st.run.id).view.waiting || []).some(x => x.id === sid));
+  const sw = r.getRun(st.run.id).view.waiting.find(x => x.id === sid);
+  ok(sw && sw.canRule === false && !('rule' in sw), 'secret: canRule is false in the view');
+  const sr = await r.personDecides(st.run.id, sid, true, 'run');
+  ok(!sr.ok && /answered each time/.test(sr.error), 'secret: "for this run" is refused');
+  const so = await r.personDecides(st.run.id, sid, true, 'once');
+  const got = await sec;
+  ok(so.ok && got.allow === true, 'secret: allowing once answers its secret_run');
+  // waitingOn for the Director's chat (D4): the runner's answer for it.
+  r.dispose();
+}
+
 // ─── Bypass switching ───
 {
   const f = standard();

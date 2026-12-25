@@ -76,11 +76,8 @@ class ScreenFilterTest {
         assertEquals(102f, p[2].x, 0.01f); assertEquals(2f, p[2].y, 0.01f)
     }
 
-    @Test fun theKidLineAndTheFoldsSummary() {
+    @Test fun theKidLine() {
         val k = mv.obitech.crundi.api.KidStatus(on = true, since = 0, extraMinutes = 15, playing = "Letters", paused = true)
         assertEquals("0 min, +15 added · Letters · paused", kidLine(k, 1000))
-        assertEquals("On, paused", kidSummary(k))
-        assertEquals("No PIN yet", kidSummary(mv.obitech.crundi.api.KidStatus()))
-        assertEquals("Off", kidSummary(mv.obitech.crundi.api.KidStatus(pinSet = true)))
     }
 }

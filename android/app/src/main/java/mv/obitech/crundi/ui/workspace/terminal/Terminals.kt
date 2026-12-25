@@ -1,22 +1,27 @@
 package mv.obitech.crundi.ui.workspace.terminal
 
-import mv.obitech.crundi.ui.components.liveErrorText
 
-import mv.obitech.crundi.ui.components.ErrorState
 
+import mv.obitech.crundi.ui.chats.RenameDialog
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.ui.ds.DsScreenBar
+import mv.obitech.crundi.ui.ds.DsBreadcrumb
+import mv.obitech.crundi.ui.ds.DsCrumb
+import mv.obitech.crundi.ui.ds.DsBarMeta
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.theme.DsTheme
+import androidx.compose.material3.Text
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,56 +33,48 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.LiveStatus
 import mv.obitech.crundi.api.TerminalStream
+import mv.obitech.crundi.api.WorkersApi
 import mv.obitech.crundi.api.model.AgentState
+import mv.obitech.crundi.api.model.ChatPc
 import mv.obitech.crundi.api.model.Pane
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.Banner
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DotState
-import mv.obitech.crundi.ui.components.EmptyState
-import mv.obitech.crundi.ui.components.ListRow
-import mv.obitech.crundi.ui.components.LoadingState
-import mv.obitech.crundi.ui.components.PanelHeader
-import mv.obitech.crundi.ui.components.SectionHeader
-import mv.obitech.crundi.ui.components.StateDot
-import mv.obitech.crundi.ui.components.TopBar
+import mv.obitech.crundi.ui.chats.PcBar
+import mv.obitech.crundi.ui.chats.PcPullFollow
+import mv.obitech.crundi.ui.chats.PcPullRoute
+import mv.obitech.crundi.ui.chats.TitleBy
+import mv.obitech.crundi.ui.chats.rememberPcPullOpen
+import mv.obitech.crundi.api.ErrorWords
+import mv.obitech.crundi.api.errorOrUnsupported
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.workspace.WorkspaceRoutes
-import mv.obitech.crundi.ui.workspace.rememberFilePicker
-import mv.obitech.crundi.ui.workbench.LocalPane
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.workbench.DropKind
-import mv.obitech.crundi.ui.workbench.PaneDrop
-import mv.obitech.crundi.ui.workbench.paneDropTarget
-import androidx.compose.foundation.border
+import mv.obitech.crundi.ui.workbench.LocalPane
 import mv.obitech.crundi.ui.workbench.LocalWorkbench
-import mv.obitech.crundi.ui.workbench.WbLayout
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.ui.workbench.PaneDrop
+import mv.obitech.crundi.ui.workbench.PaneKind
+import mv.obitech.crundi.ui.workbench.paneDropTarget
+import mv.obitech.crundi.ui.workspace.rememberFilePicker
 import mv.obitech.crundi.ui.workspace.rememberToast
 
 // ─── State words ───
 
-fun dotOf(p: Pane): DotState = when (p.state) {
-    AgentState.Working -> DotState.Working
-    AgentState.NeedsInput -> DotState.NeedsInput
-    AgentState.Waiting -> DotState.Waiting
-    AgentState.Idle -> DotState.Running
-    AgentState.Exited -> if (p.status == "running") DotState.Running else DotState.Idle
+/** A terminal's state as its dot, as a pane's (paneState): working and idle --ok, waiting on someone --warn, ended --t3. */
+fun dotOf(p: Pane): DsDotKind = when (p.state) {
+    AgentState.Working -> DsDotKind.Ok
+    AgentState.NeedsInput -> DsDotKind.Warn
+    AgentState.Waiting -> DsDotKind.Warn
+    AgentState.Idle -> DsDotKind.Ok
+    AgentState.Exited -> if (p.status == "running") DsDotKind.Ok else DsDotKind.Idle
 }
 
 fun stateWords(p: Pane): String = when (p.state) {
@@ -94,20 +91,18 @@ fun stateWords(p: Pane): String = when (p.state) {
 data class TerminalUi(
     val title: String,
     val subtitle: String = "",
-    val dot: DotState = DotState.Running,
+    val dot: DsDotKind = DsDotKind.Ok,
     val exited: Int? = null,
     val fontSize: Int = 12,
     val input: String = "",
     val connected: Boolean = true,
-    /** The keyboard tools panel is open. */
+    /** The key tray is open (one setting for the device: TermTrayPref). */
     val tools: Boolean = false,
     /** Select mode: plain selectable text instead of the live view. */
     val selecting: Boolean = false,
     val upload: TermUpload? = null,
-    /** The workbench is in swipe columns (lights Layout); null outside the workbench (no Layout button). */
-    val columns: Boolean? = null,
     /** The PC this terminal's Claude runs on (as a chat's); null when it runs here. */
-    val pc: mv.obitech.crundi.api.model.ChatPc? = null,
+    val pc: ChatPc? = null,
     /** Bringing its changes back from the PC now (the one-request way of an older server). */
     val pulling: Boolean = false,
     /** The server offers the look first, progress and Cancel ("pc-pull"): the button opens the sheet, as a chat's. */
@@ -118,9 +113,11 @@ data class TerminalUi(
 
 /**
  * One terminal. Inside a workbench pane ([inPane]) the pane frame draws the
- * title, dot, text size and rename, so this draws only the view, the tools
- * and the input bar, as the mobile web's terminal cell does. Full screen from
- * a notification or a route, it has its own top bar.
+ * title, dot, text size and rename, so this draws only the view and its own
+ * input at the foot (TermInputBar: the key tray, the field, Attach, Send), as
+ * the web's terminal panel does. Full screen from a notification or a route,
+ * it has its own top bar. The hold ring opens on the output (TerminalView);
+ * [ringAt] and [ringOn] draw it held, for pictures.
  */
 @Composable
 fun TerminalScreen(
@@ -137,44 +134,57 @@ fun TerminalScreen(
     onTools: () -> Unit = {},
     onSelect: () -> Unit = {},
     onAttach: (() -> Unit)? = null,
-    onLayout: (() -> Unit)? = null,
     onSize: (Int, Int) -> Unit = { _, _ -> },
     onPull: () -> Unit = {},
-    radialAt: androidx.compose.ui.geometry.Offset? = null,
+    ringAt: Offset? = null,
+    ringOn: Int? = null,
     startAtTop: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxSize().background(CrundiColors.BgPrimary).then(if (inPane) Modifier else Modifier.imePadding())) {
-        if (!inPane) TopBar(ui.title, subtitle = ui.subtitle, onBack = onBack) {
-            StateDot(ui.dot)
-            CrundiIconButton("minus", { onFont(-1) }, contentDescription = "Smaller text", size = 16.dp)
-            CrundiIconButton("plus", { onFont(1) }, contentDescription = "Larger text", size = 16.dp)
-            CrundiIconButton("pencil", onRename, contentDescription = "Rename terminal", size = 16.dp)
-        }
-        ui.pc?.let { mv.obitech.crundi.ui.chats.PcBar(it, ui.pulling, onPull, sheet = ui.pullOk) }
-        if (ui.notice.isNotEmpty()) Banner(ui.notice, Modifier.fillMaxWidth().padding(8.dp))
-        if (ui.exited != null) Banner("The process ended (code ${ui.exited}). Close this terminal or open a new one.", Modifier.fillMaxWidth().padding(8.dp), kind = BadgeKind.Warn, icon = "alert-triangle")
-        else if (!ui.connected) Banner("Reconnecting to the server", Modifier.fillMaxWidth().padding(8.dp), kind = BadgeKind.Warn, icon = "refresh")
-        val appCursor = emu.appCursorKeys
-        androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxWidth()) {
-            TerminalView(
-                emu, version, ui.fontSize, Modifier.fillMaxSize(), onSize = onSize,
-                onKey = if (ui.exited == null) onSend else null,
-                selecting = ui.selecting, onSelect = onSelect, radialAt = radialAt, follow = !startAtTop,
-            )
-            if (ui.tools) TermToolPanel(
-                onKey = { k -> onSend(TermKeyMap.bytes(k, appCursor)) },
-                onLayout = onLayout?.takeIf { ui.columns != null },
-                columns = ui.columns == true,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
+    // On --bg0, the web's terminal (its TERM_BG): the output and, on the phone, the input at its foot (Issue 9).
+    Column(modifier.fillMaxSize().background(DsColors.Bg0).then(if (inPane) Modifier else Modifier.imePadding())) {
+        if (!inPane) DsTheme {
+            DsScreenBar(
+                crumbs = {
+                    DsIconButton("arrow-left", "Back", onBack, phone = true)
+                    DsStatusDot(ui.dot)
+                    DsBreadcrumb(listOf(DsCrumb(ui.title)))
+                },
+                meta = if (ui.subtitle.isEmpty()) null else ({ DsBarMeta { Text(ui.subtitle, maxLines = 1) } }),
+                actions = {
+                    DsIconButton("minus", "Smaller text", { onFont(-1) }, phone = true)
+                    DsIconButton("plus", "Larger text", { onFont(1) }, phone = true)
+                    DsIconButton("pencil", "Rename terminal", onRename, phone = true)
+                },
             )
         }
-        TermInputBar(
-            ui.input, onInput, onSubmit,
-            toolsOpen = ui.tools, onTools = onTools,
-            onAttach = onAttach, upload = ui.upload,
-            enabled = ui.exited == null,
-        )
+        ui.pc?.let { PcBar(it, ui.pulling, onPull, sheet = ui.pullOk) }
+        DsTheme {
+            val line = Modifier.fillMaxWidth().padding(DsDimens.S2)
+            if (ui.notice.isNotEmpty()) DsAlertLine(DsAlertTone.Info, ui.notice, line)
+            if (ui.exited != null) DsAlertLine(DsAlertTone.Warn, "The process ended (code ${ui.exited}). Close this terminal or open a new one.", line, icon = "alert-triangle")
+            else if (!ui.connected) DsAlertLine(DsAlertTone.Warn, "Reconnecting to the server", line, icon = "refresh")
+        }
+        // The field grows to 40% of the panel (the web's termGrow), then scrolls.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val fieldMax = maxHeight * DsDimens.ComposerMaxShare
+            Column(Modifier.fillMaxSize()) {
+                TerminalView(
+                    emu, version, ui.fontSize, Modifier.weight(1f).fillMaxWidth(), onSize = onSize,
+                    onKey = if (ui.exited == null) onSend else null,
+                    selecting = ui.selecting, onSelect = onSelect, ringAt = ringAt, ringOn = ringOn, follow = !startAtTop,
+                )
+                TermInputBar(
+                    ui.input, onInput, onSubmit,
+                    // A tray key's bytes follow the program's cursor-key mode at the moment it is pressed.
+                    onKey = { k -> onSend(TermKeyMap.bytes(k, emu.appCursorKeys)) },
+                    toolsOpen = ui.tools, onTools = onTools,
+                    onAttach = onAttach, upload = ui.upload,
+                    enabled = ui.exited == null,
+                    maxFieldHeight = fieldMax,
+                )
+            }
+        }
     }
 }
 
@@ -194,19 +204,21 @@ fun TerminalRoute(id: String) {
     var exited by remember { mutableStateOf<Int?>(null) }
     var fontSize by rememberSaveable { mutableIntStateOf(12) }
     var input by rememberSaveable { mutableStateOf("") }
-    var tools by rememberSaveable { mutableStateOf(false) }
+    // The key tray: one setting for the device, shared by every terminal (TermTrayPref).
+    val ctx = LocalContext.current
+    val tools by remember { TermTrayPref.state(ctx) }
     var selecting by remember { mutableStateOf(false) }
     var upload by remember { mutableStateOf<TermUpload?>(null) }
     var renaming by remember { mutableStateOf(false) }
     var pulling by remember { mutableStateOf(false) }
     // "Bring changes back" as a chat's (ui.chats.PcPull): the sheet where the server offers it.
-    val shellData by services.shell.state.collectAsState()
-    val pullOk = mv.obitech.crundi.api.WorkersApi.pullSupported(shellData.capabilities)
+    val shellData by services.shell.state.collectAsStateWithLifecycle()
+    val pullOk = WorkersApi.pullSupported(shellData.capabilities)
     var pullSheet by remember(id) { mutableStateOf(false) }
-    val pullOpen = mv.obitech.crundi.ui.chats.rememberPcPullOpen()
+    val pullOpen = rememberPcPullOpen()
     val live by remember(api, id) { api.events.state.map { s -> s?.terminals?.firstOrNull { it.id == id } } }.collectAsState(initial = null)
     val status by remember(api) { api.socket.status }.collectAsState(initial = null)
-    val project = live?.project ?: services.shell.state.collectAsState().value.currentProject
+    val project = live?.project ?: services.shell.state.collectAsStateWithLifecycle().value.currentProject
 
     LaunchedEffect(id) {
         emu.respond = { stream.input(it) }
@@ -243,17 +255,16 @@ fun TerminalRoute(id: String) {
     }
     // In a pane the frame's A- / A+ sets the size, as the web's pane menu does.
     val size = if (pane != null) (12 * pane.fontScale).toInt().coerceIn(8, 22) else fontSize
-    // The key panel steps aside while a chat pane is the one in use (spec 8, as the web's mobile tool panel).
-    val chatFocused = pane != null && wb?.focused?.let { k -> wb.panes()[k]?.kind == mv.obitech.crundi.ui.workbench.PaneKind.Chat } == true
+    // The key tray steps aside while a chat pane is the one in use (spec 8, as the web's mobile tool panel).
+    val chatFocused = pane != null && wb?.focused?.let { k -> wb.panes()[k]?.kind == PaneKind.Chat } == true
     TerminalScreen(
         TerminalUi(
             title = live?.label?.ifEmpty { null } ?: emu.title ?: "Terminal",
             subtitle = (live?.project ?: "") + (live?.let { " · " + stateWords(it) } ?: ""),
-            dot = live?.let(::dotOf) ?: DotState.Idle,
+            dot = live?.let(::dotOf) ?: DsDotKind.Idle,
             exited = exited, fontSize = size, input = input,
             connected = status != LiveStatus.Reconnecting && status != LiveStatus.Offline,
             tools = tools && !chatFocused, selecting = selecting, upload = upload,
-            columns = if (pane != null && wb != null) wb.layout == WbLayout.Columns else null,
             pc = live?.runsOn, pulling = pulling, pullOk = pullOk, notice = live?.notice.orEmpty(),
         ),
         emu, version,
@@ -262,18 +273,16 @@ fun TerminalRoute(id: String) {
         onSend = ::send,
         onInput = { input = it },
         onSubmit = {
+            // An empty Send is Enter; text goes as a whole line (termSubmitBytes).
             val text = input
             input = ""
-            if (text.isEmpty()) send(TermKeys.ENTER)
-            else if (emu.bracketedPaste && text.contains('\n')) send("\u001b[200~$text\u001b[201~\r")
-            else send(text + TermKeys.ENTER)
+            send(termSubmitBytes(text, emu.bracketedPaste))
         },
         onFont = { d -> fontSize = (fontSize + d).coerceIn(8, 20) },
         onRename = { renaming = true },
-        onTools = { tools = !tools },
+        onTools = { TermTrayPref.set(ctx, !tools) },
         onSelect = { selecting = !selecting },
         onAttach = if (project != null) pick else null,
-        onLayout = wb?.let { { it.toggleLayout() } },
         onSize = { c, r -> emu.resize(c, r); version = emu.version; stream.resize(c, r) },
         onPull = {
             // A terminal on a PC: bring its changes back, as a chat's. The sheet
@@ -287,44 +296,39 @@ fun TerminalRoute(id: String) {
                         .onSuccess { toast(it.words) }
                         .onFailure { e ->
                             val m = errorText(e)
-                            toast(if (m == mv.obitech.crundi.ui.components.ErrorWords.NOT_SUPPORTED) m else "Could not bring the changes back: $m")
+                            toast(if (m == ErrorWords.NOT_SUPPORTED) m else "Could not bring the changes back: $m")
                         }
                     pulling = false
                 }
             }
         },
         modifier = Modifier.paneDropTarget("term:$id", DropKind.Terminal)
-            .then(if (PaneDrop.hovered("term:$id")) Modifier.border(2.dp, CrundiColors.Accent) else Modifier),
+            .then(if (PaneDrop.hovered("term:$id")) Modifier.border(DsDimens.FocusWidth, DsColors.Accent) else Modifier),
     )
-    if (pullSheet) androidx.compose.ui.window.Dialog(onDismissRequest = { pullSheet = false }) {
-        androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 16.dp)) {
-            mv.obitech.crundi.ui.chats.PcPullRoute(api, id, live?.runsOn?.name.orEmpty(), onOpen = pullOpen) { pullSheet = false }
-        }
-    }
+    if (pullSheet) PcPullRoute(api, id, live?.runsOn?.name.orEmpty(), onOpen = pullOpen) { pullSheet = false }
     // The sheet is shut and a pull is going: its end is said in a toast.
-    mv.obitech.crundi.ui.chats.PcPullFollow(api, id, on = pullOk && live?.runsOn != null, pulling = live?.runsOn?.pulling == true, pcName = live?.runsOn?.name.orEmpty(), sheetOpen = pullSheet) { words, _ -> toast(words) }
+    PcPullFollow(api, id, on = pullOk && live?.runsOn != null, pulling = live?.runsOn?.pulling == true, pcName = live?.runsOn?.name.orEmpty(), sheetOpen = pullSheet) { words, _ -> toast(words) }
     if (renaming) {
         var name by remember { mutableStateOf(live?.title.orEmpty()) }
-        CrundiDialog(
-            "Rename terminal", onDismiss = { renaming = false }, confirm = "Rename",
-            onConfirm = {
+        RenameDialog(
+            "Rename terminal", name, { name = it }, placeholder = "Terminal",
+            onSave = {
                 renaming = false
                 // The person's rename: theirs from then on. Not sent when nothing was changed.
-                mv.obitech.crundi.ui.chats.TitleBy.toSend(live?.title.orEmpty(), name)?.let { t ->
+                TitleBy.toSend(live?.title.orEmpty(), name)?.let { t ->
                     scope.launch { runCatching { api.terminals.rename(id, t) }.onFailure { toast("Could not rename it: " + errorText(it)) } }
                 }
             },
-        ) {
-            CrundiTextField(name, { name = it.take(80) }, placeholder = "Terminal", modifier = Modifier.fillMaxWidth())
-            if (mv.obitech.crundi.ui.chats.TitleBy.offered(live)) mv.obitech.crundi.ui.chats.LetClaudeName {
+            onDismiss = { renaming = false },
+            onLetClaude = if (TitleBy.offered(live)) ({
                 renaming = false
                 scope.launch {
                     runCatching { api.terminals.autoTitle(id) }
-                        .onSuccess { toast(mv.obitech.crundi.ui.chats.TitleBy.words(it, chat = false)) }
-                        .onFailure { toast("Could not give the title back to Claude: " + mv.obitech.crundi.ui.components.errorOrUnsupported(it)) }
+                        .onSuccess { toast(TitleBy.words(it, chat = false)) }
+                        .onFailure { toast("Could not give the title back to Claude: " + errorOrUnsupported(it)) }
                 }
-            }
-        }
+            }) else null,
+        )
     }
 }
 

@@ -1,0 +1,86 @@
+{
+ "ok": true,
+ "file": "src/a.js",
+ "rev": "HEAD",
+ "lines": 42,
+ "start": 1,
+ "text": [
+  "function load() {",
+  "\tlet v1 = 100;",
+  "\tlet v2 = 2;",
+  "\tlet v3 = 3;",
+  "\tlet v4 = 4;",
+  "\tlet v5 = 5;",
+  "\tlet v6 = 6;",
+  "\tlet v7 = 7;",
+  "\tlet v8 = 8;",
+  "\tlet a = 2;",
+  "\tlet b = a * 2;",
+  "\tconsole.log(a, b);",
+  "\treturn b;",
+  "}"
+ ],
+ "blocks": [
+  {
+   "start": 1,
+   "count": 1,
+   "hash": "1c88a996fa757d015d3cd61ba2118571167c81a7",
+   "short": "1c88a99",
+   "author": "Ada Lovelace",
+   "date": "2026-01-01T09:03:00Z",
+   "subject": "First commit",
+   "uncommitted": false,
+   "previous": null
+  },
+  {
+   "start": 2,
+   "count": 1,
+   "hash": "0000000000000000000000000000000000000000",
+   "short": "0000000",
+   "author": "",
+   "date": "",
+   "subject": "",
+   "uncommitted": true,
+   "previous": {
+    "hash": "ad5ed500ec5ca3dd330eb5555b18b264c9943d0d",
+    "file": "src/a.js"
+   }
+  },
+  {
+   "start": 3,
+   "count": 7,
+   "hash": "1c88a996fa757d015d3cd61ba2118571167c81a7",
+   "short": "1c88a99",
+   "author": "Ada Lovelace",
+   "date": "2026-01-01T09:03:00Z",
+   "subject": "First commit",
+   "uncommitted": false,
+   "previous": null
+  },
+  {
+   "start": 10,
+   "count": 3,
+   "hash": "0000000000000000000000000000000000000000",
+   "short": "0000000",
+   "author": "",
+   "date": "",
+   "subject": "",
+   "uncommitted": true,
+   "previous": {
+    "hash": "ad5ed500ec5ca3dd330eb5555b18b264c9943d0d",
+    "file": "src/a.js"
+   }
+  },
+  {
+   "start": 13,
+   "count": 2,
+   "hash": "1c88a996fa757d015d3cd61ba2118571167c81a7",
+   "short": "1c88a99",
+   "author": "Ada Lovelace",
+   "date": "2026-01-01T09:03:00Z",
+   "subject": "First commit",
+   "uncommitted": false,
+   "previous": null
+  }
+ ]
+}

@@ -25,8 +25,7 @@ use std::{cell::RefCell, collections::{BTreeMap, HashMap}, time::Duration};
 
 pub const START: &str = "https://www.google.com";
 pub const MAX_TABS: usize = 12;
-pub const DEFAULT_W: f32 = 560.0;
-pub const MIN_W: f32 = 320.0;
+pub use crate::sizes::{DRAWER_MIN_W as MIN_W, DRAWER_W as DEFAULT_W};
 
 #[derive(Clone, Debug, Default)]
 pub struct Tab {
@@ -55,6 +54,8 @@ pub struct Proj {
 pub struct Drawer {
     pub open: bool,
     pub width: f32,
+    /// He set the width (the split dragged): it stays; else the design system's (BD1).
+    pub width_chosen: bool,
     pub side: String,
     pub projects: BTreeMap<String, Proj>,
     pub project: String,
@@ -88,7 +89,9 @@ pub struct Clear { pub site_only: bool, pub site: String, pub history: bool, pub
 
 /// One row of a popover (Device, Network, the drawer's menu, the chat to send to).
 #[derive(Clone, Default, Debug)]
-pub struct PopItem { pub id: String, pub label: String, pub kind: &'static str, pub on: bool, pub icon: Option<IconName> }
+pub struct PopItem { pub id: String, pub label: String, pub kind: &'static str, pub on: bool, pub icon: Option<IconName>,
+    /// The row's second line (a network's way out) and its value at the right (a device's size).
+    pub desc: String, pub value: String }
 
 thread_local! {
     pub static D: RefCell<Drawer> = RefCell::new(Drawer { width: DEFAULT_W, side: "right".into(), tool: "pick".into(), mode: "remote".into(), status: "offline".into(), ..Default::default() });
@@ -115,7 +118,11 @@ fn restore(v: &Value, h: Vec<rules::Visit>) {
         d.history = h;
         // Closed at start, whatever it was: nothing loads until it is opened.
         d.open = false;
-        d.width = v.get("width").and_then(|x| x.as_f64()).map(|w| w as f32).unwrap_or(DEFAULT_W).max(MIN_W);
+        // The design system's width, once (BD1): a width he chose stays. One kept before
+        // this said whether he chose it is his unless it is the old default.
+        let saved = v.get("width").and_then(|x| x.as_f64()).map(|w| w as f32);
+        d.width_chosen = match v.get("widthChosen").and_then(|c| c.as_bool()) { Some(c) => c && saved.is_some(), None => saved.is_some_and(|w| (w - crate::sizes::DRAWER_W_BEFORE).abs() >= 0.5) };
+        d.width = if d.width_chosen { saved.unwrap_or(DEFAULT_W).max(MIN_W) } else { DEFAULT_W };
         d.side = if kit::s(&v, "side") == "left" { "left".into() } else { "right".into() };
         if let Some(ps) = v.get("projects").and_then(|p| p.as_object()) {
             for (alias, p) in ps {
@@ -138,7 +145,7 @@ pub fn persist() { write_atomic("desktop-drawer.json", &saved()); }
 /// The drawer as it is kept (desktop-drawer.json).
 fn saved() -> Value {
     with(|d| json!({
-        "open": d.open, "width": d.width, "side": d.side,
+        "open": d.open, "width": d.width, "widthChosen": d.width_chosen, "side": d.side,
         "projects": d.projects.iter().map(|(k, p)| (k.clone(), json!({
             "active": p.active,
             "tabs": p.tabs.iter().map(|t| json!({ "id": t.id, "url": t.url, "title": t.title,
@@ -226,11 +233,12 @@ pub fn ensure(id: &str) -> Option<usize> {
         tab_mut(id, |x| x.panel = None);
     } else if let Some(i) = t.panel { wake(id); return Some(i); }
     let url = if t.url.is_empty() { "about:blank".to_string() } else { t.url.clone() };
-    let i = browser::open_panel(&url, &t.network);
-    browser::with(|st| { let p = &mut st.panels[i]; p.tab = Some(id.to_string()); p.device = t.device.unwrap_or(0); p.custom = if t.device.is_none() { t.custom } else { None }; p.title = t.title.clone(); });
+    // Its device and size before its page is made (the page's first frame at
+    // its size; a phone's user agent once the host has the view).
+    let (tid, dev, custom, title) = (id.to_string(), t.device.unwrap_or(0), if t.device.is_none() { t.custom } else { None }, t.title.clone());
+    let i = browser::open_panel_with(&url, &t.network, move |p| { p.tab = Some(tid); p.device = dev; p.custom = custom; p.title = title; });
     tab_mut(id, |x| { x.panel = Some(i); x.diag.clear(); x.used = now(); x.sleeping = false; x.unloaded = false; });
     crate::passwords::attach(i);
-    if t.device != Some(0) { let i2 = i; later(Duration::from_millis(300), move || browser::apply_device(i2)); }
     Some(i)
 }
 
@@ -320,11 +328,21 @@ pub fn reload_panel(i: usize) -> bool {
     true
 }
 
-/// Close every tab of this project, then hide (VD closeAll).
+/// Close every tab of this project as it is, then hide (VD closeAll): one
+/// after another through `close_tab` would make each next tab's page (an
+/// unloaded one loaded only to be closed, BD14). The project by its key, in
+/// lower case, whatever capitals its name has.
 pub fn close_all() {
-    let ids: Vec<String> = with(|d| d.projects.get(&key(&d.project)).map(|ps| ps.tabs.iter().map(|t| t.id.clone()).collect()).unwrap_or_default());
-    for id in ids { close_tab(&id); }
+    let tabs: Vec<Tab> = with(|d| {
+        let p = key(&d.project);
+        let gone = d.projects.get_mut(&p).map(|ps| { ps.active = None; std::mem::take(&mut ps.tabs) }).unwrap_or_default();
+        if d.note.is_some_and(|(n, _)| gone.iter().any(|t| t.panel == Some(n))) { d.note = None; }
+        gone
+    });
+    for i in tabs.iter().filter_map(|t| t.panel) { browser::close_panel(i); }
+    persist();
     close();
+    show_active();
 }
 
 /// The project changed: its tabs, its active tab; annotating ends.
@@ -553,27 +571,38 @@ pub fn pop_pick(id: &str) {
 }
 
 pub fn pop_items(which: &str) -> (String, Vec<PopItem>) {
-    let item = |id: &str, label: &str, on: bool| PopItem { id: id.into(), label: label.into(), kind: "item", on, icon: None };
+    let item = |id: &str, label: &str, on: bool| PopItem { id: id.into(), label: label.into(), kind: "item", on, ..Default::default() };
     let t = active_tab();
     match which {
+        // Each device with its size at the right (devMenu); Responsive ticked with none set;
+        // a size Claude set is Custom with its own.
         "dev" => {
-            let mut v: Vec<_> = browser::DEVICES.iter().enumerate().map(|(n, d)| item(&n.to_string(), &d.label(), t.as_ref().is_some_and(|t| t.device == Some(n)))).collect();
-            if let Some((w, h)) = t.as_ref().filter(|t| t.device.is_none()).and_then(|t| t.custom) { v.push(item("custom", &format!("Custom  {w}x{h}"), true)); }
+            let custom = t.as_ref().filter(|t| t.device.is_none()).and_then(|t| t.custom);
+            let cur = t.as_ref().filter(|_| custom.is_none()).map(|t| t.device.unwrap_or(0));
+            let mut v: Vec<_> = browser::DEVICES.iter().enumerate().map(|(n, d)| PopItem {
+                value: if d.w == 0 { String::new() } else { format!("{} \u{00d7} {}", d.w, d.h) }, ..item(&n.to_string(), d.name, cur == Some(n)) }).collect();
+            if let Some((w, h)) = custom { v.push(PopItem { value: format!("{w} \u{00d7} {h}"), ..item("custom", "Custom", true) }); }
             ("Device size".into(), v)
         }
+        // Asked once the server has said where each homepool network goes out (netMenu):
+        // this PC, the server, the key's networks with their way out under them.
         "net" => {
             let cur = t.as_ref().map(|t| t.network.clone()).unwrap_or_default();
-            let mut v = vec![];
-            if cur.starts_with("hp:") { v.push(PopItem { label: format!("{}: {}", label(&cur), crate::exit_text(&cur)), kind: "note", ..Default::default() }); }
-            v.push(item("client", &label("client"), cur == "client"));
-            v.push(item("server", &label("server"), cur == "server"));
+            let cur = if cur.is_empty() { "client".to_string() } else { cur };
+            let mut v = vec![item("client", &label("client"), cur == "client"), item("server", &label("server"), cur == "server")];
             let nets = crate::hp_offered();
-            if !nets.is_empty() {
-                v.push(PopItem { label: "Homepool".into(), kind: "group", ..Default::default() });
-                for (id, name, exit) in nets { v.push(item(&format!("hp:{id}"), &format!("{name}{}", if exit { "" } else { " (no exit up)" }), cur == format!("hp:{id}"))); }
+            for (id, _, _) in &nets {
+                let n = format!("hp:{id}");
+                v.push(PopItem { desc: crate::exit_text(&n), ..item(&n, &label(&n), cur == n) });
             }
-            if crate::hp_available() { v.push(item("hp-settings", if crate::hp_has_key() { "Homepool settings…" } else { "Homepool: set up…" }, false)); }
-            ("This tab’s network".into(), v)
+            if cur.starts_with("hp:") && !nets.iter().any(|(id, _, _)| format!("hp:{id}") == cur) {
+                v.push(PopItem { desc: crate::exit_text(&cur), ..item(&cur, &label(&cur), true) });
+            }
+            if crate::hp_available() {
+                v.push(PopItem { kind: "group", ..Default::default() });
+                v.push(PopItem { icon: Some(IconName::House), ..item("hp-settings", if crate::hp_has_key() { "Homepool settings\u{2026}" } else { "Homepool: set up\u{2026}" }, false) });
+            }
+            ("This tab\u{2019}s network".into(), v)
         }
         "menu" => {
             let left = with(|d| d.side == "left");
@@ -601,6 +630,8 @@ pub fn open_panel(which: &str) {
     with(|d| { d.panel = which.to_string(); d.pop.clear(); });
     match which {
         "history" => with(|d| d.hist_q.clear()),
+        // BD6's seam: the panel becomes a form (Native's radio group and checks in
+        // w::form, their names to come) with these choices; Clear is clear_run.
         "clear" => {
             let site = active_tab().map(|t| rules::norm_site(&rules::host_of(&t.url)).unwrap_or_default()).unwrap_or_default();
             with(|d| d.clr = Clear { site_only: false, site, history: true, cookies: false, cache: true, passwords: false });
@@ -628,7 +659,7 @@ pub fn history_rows() -> (Vec<(String, String, String)>, &'static str) {
     let t = now();
     with(|d| {
         let rows = rules::query(&d.history, &d.hist_q, 200).iter().map(|h| (h.url.clone(), h.title.clone(), rules::ago(t, h.at))).collect();
-        (rows, if d.hist_q.trim().is_empty() { "No history yet." } else { "Nothing in the history matches." })
+        (rows, if d.hist_q.trim().is_empty() { "No history yet" } else { "Nothing in the history matches" })
     })
 }
 
@@ -796,7 +827,7 @@ pub fn tab_views() -> Vec<TabView> {
         let hp_bad = hp && !crate::hp_exit_up(&t.network);
         let title = rules::tab_title(&t.title, &t.url);
         let mut tip = format!("{}\n{}\nNetwork: {}", if t.title.is_empty() { &t.url } else { &t.title }, t.url, label(&t.network));
-        if t.unloaded { tip.push_str("\nUnloaded while not shown: loads again when shown or used"); } else if t.sleeping { tip.push_str("\nAsleep: wakes, as it was, when shown or used"); }
+        if t.unloaded { tip.push_str("\nUnloaded after an hour asleep: loads again when shown or used"); } else if t.sleeping { tip.push_str("\nAsleep: wakes, as it was, when shown or used"); }
         TabView {
             id: t.id.clone(), title, tip,
             badge: if t.network == "server" { "SRV" } else if hp { "HP" } else { "" },
@@ -905,8 +936,17 @@ pub fn props() -> Value {
             "crashed": t.panel.is_some_and(browser::crashed),
             // Frames its page has sent, and whether the host has it hidden (no frames).
             "frames": t.panel.map(|i| browser::with(|st| st.panels.get(i).map(|p| p.frames).unwrap_or(0))).unwrap_or(0),
+            // Its view in the host, and the frames its page texture took (either path).
+            "view": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.browser))),
+            "drawn": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.browser))).map(crundi_webview::page::taken).unwrap_or(0),
             "paused": t.panel.is_some_and(browser::is_hidden),
+            // A chat's cursor drawn on its page (page px; gone 1.8 s after it last moved), and its presses' ripples.
+            "cursor": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.cursor_at.map(|c| json!([c.0, c.1]))))),
+            "ripples": t.panel.map(|i| browser::with(|st| st.panels.get(i).map(|p| p.ripples).unwrap_or(0))).unwrap_or(0),
             "loading": t.panel.is_some_and(|i| browser::with(|st| st.panels.get(i).is_some_and(|p| p.loading))),
+            // A load that failed, and whether that is its network not set up (Try again).
+            "loadError": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.load_error.clone()))),
+            "netFailed": t.panel.is_some_and(|i| browser::with(|st| st.panels.get(i).is_some_and(|p| p.net_failed))),
         })).collect::<Vec<_>>()).unwrap_or_default(),
         "projects": d.projects.iter().map(|(k, p)| (k.clone(), json!(p.tabs.len()))).collect::<serde_json::Map<_, _>>(),
         "spots": spots(), "root": ROOT.with(|r| r.get()).to_vec(),
@@ -998,6 +1038,35 @@ mod tests {
         assert!(!with(|d| d.open));
         let t = find(&a).map(|x| x.1).unwrap();
         assert_eq!((t.url.as_str(), t.network.as_str(), t.panel), ("https://k.com/", "client", None));
+    }
+
+    #[test]
+    fn the_design_systems_width_once_his_stays() {
+        setup("width");
+        let w = |v: Value| { restore(&v, vec![]); with(|d| (d.width, d.width_chosen)) };
+        // Kept before it was said: the old default gives way, any other width was his.
+        assert_eq!(w(json!({ "width": 560.0 })), (480.0, false));
+        assert_eq!(w(json!({ "width": 640.0 })), (640.0, true));
+        assert_eq!(w(json!({})), (480.0, false));
+        // Said: his stays, even at the old default; one he did not choose is the design system's.
+        assert_eq!(w(json!({ "width": 560.0, "widthChosen": true })), (560.0, true));
+        assert_eq!(w(json!({ "width": 700.0, "widthChosen": false })), (480.0, false));
+        assert_eq!(w(json!({ "width": 100.0, "widthChosen": true })), (MIN_W, true));
+        with(|d| { d.width = 610.0; d.width_chosen = true; });
+        assert_eq!((saved()["width"].as_f64(), saved()["widthChosen"].as_bool()), (Some(610.0), Some(true)));
+    }
+
+    #[test]
+    fn bar_menus_as_the_webs() {
+        setup("bar");
+        new_tab("bar", "https://x.example.com/", "client", true, false).unwrap();
+        let (title, dev) = pop_items("dev");
+        assert_eq!(title, "Device size");
+        assert_eq!((dev[0].label.as_str(), dev[0].value.as_str(), dev[0].on), ("Responsive", "", true));
+        assert_eq!((dev[3].label.as_str(), dev[3].value.as_str()), ("iPhone 15 Pro", "393 \u{00d7} 852"));
+        let (title, net) = pop_items("net");
+        assert_eq!(title, "This tab\u{2019}s network");
+        assert_eq!(net.iter().map(|n| (n.id.as_str(), n.on)).collect::<Vec<_>>(), [("client", true), ("server", false)]);
     }
 
     #[test]

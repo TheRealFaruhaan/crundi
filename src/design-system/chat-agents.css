@@ -1,0 +1,28 @@
+/* The chat panel: subagents and background commands (src/design-system/chat-agents.css), Region A of
+   app/vendor/claude-chat.js, docs/build/redesign-3.md 3.7.2. Joined last in CHAT_CSS (src/design-system.js). Every
+   class is cc-.
+   The counts are the host's header buttons (ds-ib--count) and their lists the shared popover (ds-pop, a sheet on the
+   phone) with two-line rows (ds-row--2): all in ds.css. What is here: the list's place for the rows, and an agent's
+   transcript (or a command's output) over the chat body. */
+.cc-agpop .ds-pop__body{max-height:min(60vh,416px);overflow-y:auto}
+.cc-agpop.ds-pop--sheet .ds-pop__body{max-height:none}
+/* An agent's transcript, or a command's output: over the chat body, the body's width less 48, from the right. */
+.cc-agpanel{position:absolute;top:0;right:0;bottom:0;left:48px;z-index:25;display:flex;flex-direction:column;min-width:0;background:var(--bg1);border-left:1px solid var(--line-2);box-shadow:var(--shadow-float);animation:ds-fade var(--t-enter) var(--ease)}
+/* Its header, as today's: the way back to the list, the name over one line, Close. Close must survive any title:
+   both text lines shrink, the buttons do not. */
+.cc-agpanel-head{flex:none;display:flex;align-items:center;gap:var(--s-2);min-width:0;min-height:var(--h-row);padding:var(--s-1) var(--s-2) var(--s-1) var(--s-3);border-bottom:1px solid var(--line)}
+.cc-agpanel-back{flex:none}
+.cc-agpanel-names{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.cc-agpanel-title{font-size:13px;font-weight:500;line-height:1.5;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-agpanel-sub{font-size:12px;line-height:1.5;color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-agpanel-x{flex:none}
+.cc-agpanel-body{flex:1;min-height:0;overflow-y:auto;padding:var(--s-3) var(--s-4);font-size:calc(13px*var(--cc-fs,1))}
+.cc-agpanel-prompt{margin-bottom:var(--s-3);padding:var(--s-2) var(--s-3);border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--bg2);color:var(--t2);font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}
+.cc-agpanel-empty{color:var(--t3);font-size:calc(12.5px*var(--cc-fs,1))}
+/* On the phone: a full sheet over the screen, as the shared sheet rises. */
+@media (max-width:640px){
+  .cc-agpanel{position:fixed;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + var(--s-6));z-index:1001;border-left:0;border-top:1px solid var(--line-2);border-radius:var(--r-sheet) var(--r-sheet) 0 0;padding-bottom:env(safe-area-inset-bottom);animation:ds-sheet-rise var(--t-enter) var(--ease)}
+  .cc-agpanel-body{padding:var(--s-3)}
+}
+@media (prefers-reduced-motion:reduce){.cc-agpanel{animation:ds-fade var(--t-enter) var(--ease)}}
+.cc-root.ds-still .cc-agpanel,.ds-still .cc-agpanel{animation-name:ds-fade}

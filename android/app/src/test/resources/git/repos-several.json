@@ -1,0 +1,115 @@
+{
+ "ok": true,
+ "rev": "rev-1",
+ "truncated": false,
+ "repos": [
+  {
+   "repo": "",
+   "name": "demo",
+   "dir": "/home/me/demo",
+   "kind": "root",
+   "above": false,
+   "linkedTo": null,
+   "rev": "rev-2",
+   "head": {
+    "branch": "dev",
+    "detached": false,
+    "hash": "ad5ed500ec5ca3dd330eb5555b18b264c9943d0d",
+    "short": "ad5ed50",
+    "unborn": false
+   },
+   "upstream": {
+    "name": "origin/dev",
+    "gone": false
+   },
+   "ahead": 4,
+   "behind": 0,
+   "counts": {
+    "files": 9,
+    "staged": 3,
+    "unstaged": 5,
+    "untracked": 2,
+    "conflicted": 0
+   },
+   "stashes": 1,
+   "doing": null,
+   "worktrees": [
+    {
+     "dir": "/home/me/demo-fix",
+     "short": "../demo-fix",
+     "name": "demo-fix",
+     "branch": "fix/login",
+     "head": "9ad362a",
+     "detached": false,
+     "locked": false,
+     "prunable": false,
+     "current": false
+    }
+   ],
+   "op": null
+  },
+  {
+   "repo": "libs/shared",
+   "name": "shared",
+   "dir": "/home/me/demo/libs/shared",
+   "kind": "submodule",
+   "above": false,
+   "linkedTo": null,
+   "rev": "rev-3",
+   "head": {
+    "branch": "main",
+    "detached": false,
+    "hash": "45b5bddf9ad96014f93a0602e45201d91be2ea41",
+    "short": "45b5bdd",
+    "unborn": false
+   },
+   "upstream": {
+    "name": "origin/main",
+    "gone": false
+   },
+   "ahead": 0,
+   "behind": 0,
+   "counts": {
+    "files": 0,
+    "staged": 0,
+    "unstaged": 0,
+    "untracked": 0,
+    "conflicted": 0
+   },
+   "stashes": 0,
+   "doing": null,
+   "worktrees": [],
+   "op": null
+  },
+  {
+   "repo": "tools/helper",
+   "name": "helper",
+   "dir": "/home/me/demo/tools/helper",
+   "kind": "nested",
+   "above": false,
+   "linkedTo": null,
+   "rev": "rev-4",
+   "head": {
+    "branch": "main",
+    "detached": false,
+    "hash": "520e98a17585370dd706477a7ec79e77d8cac02d",
+    "short": "520e98a",
+    "unborn": false
+   },
+   "upstream": null,
+   "ahead": 0,
+   "behind": 0,
+   "counts": {
+    "files": 1,
+    "staged": 0,
+    "unstaged": 1,
+    "untracked": 0,
+    "conflicted": 0
+   },
+   "stashes": 0,
+   "doing": null,
+   "worktrees": [],
+   "op": null
+  }
+ ]
+}

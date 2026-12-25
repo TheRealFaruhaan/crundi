@@ -21,8 +21,13 @@
  *
  *   CrundiBrowserDrawer.init(host) → drawer
  *   host: { root, split, toggleBtn, api, getProject, ic, esc, toast,
- *           onLayout, listChats(project), sendToChat(chatId, text, pngB64) }
- *   drawer: { setProject(alias), toggle(), open(), close(), isOpen() }
+ *           onLayout, listChats(project), sendToChat(chatId, text, pngB64),
+ *           reserve() (px the layout's other columns take: the rail, Cru docked) }
+ *   drawer: { setProject(alias), toggle(), open(), close(), isOpen(),
+ *             openUrl(url, 'client' | 'server') (a new tab of this project, shown),
+ *             width() (the chosen width), fit() (refit after another column changed) }
+ *
+ * Drawn with the shared parts (CrundiDS, crundi-ds.js) and src/design-system/browser-drawer.css (brd-…).
  */
 (function () {
   'use strict';
@@ -30,7 +35,7 @@
   var PARTITIONS = { client: 'persist:crundi-browser', server: 'persist:crundi-browser-srv' };
   var START = 'https://www.google.com';
   var MAX_TABS = 12;
-  var MIN_W = 320, MIN_AREA = 420, DEFAULT_W = 560;
+  var MIN_W = 320, MIN_AREA = 420, DEFAULT_W = 480;
   var STORE = 'crundi_brd';
 
   var DEVICES = [
@@ -55,154 +60,9 @@
     { name: 'Full HD 1920', w: 1920, h: 1080, dpr: 1, mobile: false, ua: '' },
   ];
 
-  var CSS = [
-    '.main-layout { position: relative; }',
-    '.brd-split { flex: 0 0 5px; cursor: col-resize; background: var(--border); position: relative; z-index: 3; }',
-    '.brd-split:hover, .brd-split.on { background: var(--accent); }',
-    '.brd { flex: 0 0 var(--brd-w, 560px); width: var(--brd-w, 560px); min-width: 0; display: flex; flex-direction: column; background: var(--bg-secondary); overflow: hidden; position: relative; }',
-    // Closed: out of the flow, same size, behind the page and invisible, so its pages keep rendering.
-    '.brd.brd-closed { position: absolute; top: 0; right: 0; bottom: 0; opacity: 0; pointer-events: none; z-index: 0; }',
-    '.brd-split.brd-closed { display: none; }',
-    // On the left (the drawer's menu): between the projects list and the project, by flex order.
-    '.brd-on-left > * { order: 3; }',
-    '.brd-on-left > .sidebar, .brd-on-left > .sidebar-overlay { order: 0; }',
-    '.brd-on-left > .brd { order: 1; }',
-    '.brd-on-left > .brd-split { order: 2; }',
-    '.brd-on-left > .brd.brd-closed { right: auto; left: 0; }',
-    // The project bar's Browser button: gone while the drawer is open (the drawer has its own
-    // hide and close), and a dot while it is hidden with pages still open in this project.
-    '.brd-toggle.brd-open { display: none !important; }',
-    '.brd-toggle.brd-running::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-secondary); margin-left: 1px; align-self: flex-start; margin-top: 2px; }',
-    '.brd-tabs { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0; background: var(--bg-primary); border-bottom: 1px solid var(--border); flex: 0 0 auto; min-height: 34px; overflow-x: auto; scrollbar-width: none; }',
-    '.brd-tab { display: inline-flex; align-items: center; gap: 6px; max-width: 200px; min-width: 64px; height: 29px; padding: 0 6px 0 10px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 0.76rem; flex: 0 1 auto; }',
-    '.brd-tab:hover { background: var(--bg-tertiary); }',
-    '.brd-tab.on { background: var(--bg-secondary); border-color: var(--border); color: var(--text-primary); }',
-    '.brd-tab .brd-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }',
-    '.brd-tab .brd-x { border: none; background: none; color: inherit; cursor: pointer; width: 18px; height: 18px; border-radius: 4px; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; }',
-    '.brd-tab .brd-x:hover { opacity: 1; background: var(--bg-primary); }',
-    '.brd-net-dot { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.04em; padding: 1px 4px; border-radius: 3px; flex: 0 0 auto; }',
-    '.brd-net-dot.client { color: var(--text-muted); border: 1px solid var(--border); }',
-    '.brd-net-dot.server { color: #fff; background: var(--accent); }',
-    '.brd-net-dot.bad { background: var(--red, #ef4444); }',
-    '.brd-net-dot.hp { color: #fff; background: #059669; }',
-    '.brd-net-dot.hp.bad { background: var(--red, #ef4444); }',
-    '.brd-exit { flex: 0 1 auto; min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.7rem; padding: 3px 8px; border-radius: 999px; border: 1px solid #059669; color: var(--text-primary); }',
-    '.brd-exit.bad { border-color: var(--red, #ef4444); color: var(--red, #ef4444); }',
-    '.brd-exit[hidden], .brd-sel[hidden] { display: none !important; }',
-    '.brd-netbtn.server { color: var(--accent); border-color: var(--accent); }',
-    '.brd-netbtn.hp { color: #10b981; border-color: #059669; }',
-    '.brd-netbtn.bad { color: var(--red, #ef4444); border-color: var(--red, #ef4444); }',
-    '.brd-devbtn.on { color: var(--accent); border-color: var(--accent); }',
-    '.brd-pop { position: absolute; z-index: 7; min-width: 210px; max-height: 60vh; overflow: auto; padding: 4px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,0.45); font-size: 0.78rem; }',
-    '.brd-pop .brd-pi { display: flex; width: 100%; align-items: center; gap: 8px; padding: 6px 10px; border: none; background: none; color: var(--text-primary); border-radius: 5px; cursor: pointer; text-align: left; font-size: 0.78rem; }',
-    '.brd-pop .brd-pi:hover { background: var(--bg-tertiary); }',
-    '.brd-pop .brd-pi.on { color: var(--accent); font-weight: 600; }',
-    '.brd-pop .brd-pg { padding: 6px 10px 2px; color: var(--text-muted); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; }',
-    '.brd-pop .brd-pn { padding: 2px 10px 6px; color: var(--text-muted); font-size: 0.72rem; }',
-    '.brd-hpnet { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); }',
-    '.brd-hpnet .brd-sp { flex: 1 1 auto; }',
-    '.brd-ok { color: #10b981; } .brd-bad { color: var(--red, #ef4444); }',
-    '.brd-ibtn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: 0 0 auto; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary); border-radius: 6px; cursor: pointer; padding: 0; }',
-    '.brd-ibtn:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }',
-    '.brd-ibtn:disabled { opacity: 0.35; cursor: default; }',
-    '.brd-ibtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }',
-    '.brd-ibtn .ic, .brd-x .ic { width: 14px; height: 14px; }',
-    '.brd-tabs .brd-ibtn { width: 26px; height: 26px; border: none; background: none; margin-bottom: 2px; }',
-    '.brd-tabs .brd-sp { flex: 1 1 auto; }',
-    '.brd-bar, .brd-annbar { display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }',
-    '.brd-url { flex: 1 1 auto; min-width: 60px; height: 28px; padding: 0 12px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 999px; font-size: 0.78rem; font-family: var(--mono); outline: none; }',
-    '.brd-url:focus { border-color: var(--accent); }',
-    '.brd-sel { height: 28px; max-width: 130px; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-secondary); border-radius: 6px; font-size: 0.72rem; cursor: pointer; padding: 0 4px; flex: 0 1 auto; min-width: 0; }',
-    '.brd-sel.brd-netsel { min-width: 84px; flex: 0 0 auto; }',
-    '.brd-sel.brd-netsel.server { border-color: var(--accent); color: var(--text-primary); }',
-    '.brd-annbar { background: var(--bg-tertiary); font-size: 0.74rem; color: var(--text-secondary); flex-wrap: nowrap; gap: 4px; }',
-    // Saved passwords: the save / update / fill prompt under the address bar, and the list.
-    '.brd-pwbar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--bg-tertiary); font-size: 0.76rem; color: var(--text-primary); flex: 0 0 auto; flex-wrap: wrap; }',
-    '.brd-pwbar[hidden] { display: none; }',
-    '.brd-pwbar .ic { width: 15px; height: 15px; color: var(--accent); flex: 0 0 auto; }',
-    '.brd-pwbar .brd-pwmsg { flex: 1 1 160px; min-width: 0; }',
-    '.brd-pwbar .brd-pwmsg b { font-weight: 600; }',
-    '.brd-pwbar input, .brd-pwbar select { height: 26px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 5px; padding: 0 8px; font-size: 0.76rem; max-width: 180px; }',
-    '.brd-pwbar .brd-btn { height: 26px; padding: 0 10px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 6px; cursor: pointer; font-size: 0.74rem; }',
-    '.brd-pwbar .brd-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }',
-    '.brd-ibtn.brd-pwbtn { color: var(--accent); }',
-    '.brd-ibtn.brd-pwbtn[hidden] { display: none; }',
-    '.brd-pwrow { display: flex; gap: 8px; align-items: center; padding: 7px 2px; border-bottom: 1px solid var(--border); }',
-    '.brd-pwrow .brd-pwwho { flex: 1 1 auto; min-width: 0; overflow: hidden; }',
-    '.brd-pwrow .brd-pwwho small { display: block; color: var(--text-muted); font-family: var(--mono); font-size: 0.7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    '.brd-pwrow code { font-family: var(--mono); font-size: 0.74rem; background: var(--bg-primary); padding: 2px 6px; border-radius: 4px; user-select: all; }',
-    '.brd-pwrow .brd-btn { height: 24px; padding: 0 8px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 5px; cursor: pointer; font-size: 0.72rem; }',
-    '.brd-pinrow { display: flex; gap: 8px; align-items: center; margin: 8px 0; }',
-    '.brd-pinrow[hidden] { display: none; }',
-    '.brd-pinrow .brd-btn { height: 28px; padding: 0 12px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; cursor: pointer; font-size: 0.76rem; }',
-    '.brd-pwrow .brd-btn .ic { width: 13px; height: 13px; vertical-align: -2px; }',
-    '.brd-pinrow input { width: 140px; height: 28px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 6px; padding: 0 10px; letter-spacing: 3px; }',
-    '.brd-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }',
-    '.brd-annbar .brd-chat { max-width: 110px; }',
-    '.brd-annbar[hidden] { display: none; }',
-    '.brd-annbar .brd-btn { height: 26px; padding: 0 10px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 6px; cursor: pointer; font-size: 0.74rem; }',
-    '.brd-annbar .brd-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }',
-    '.brd-annbar .brd-btn:disabled { opacity: 0.4; cursor: default; }',
-    '.brd-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }',
-    '.brd-sendlbl { color: var(--text-muted); margin-left: 2px; }',
-    '.brd-annbar .brd-send:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }',
-    '.brd-stage { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; background-color: var(--bg-primary); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 16px 16px; }',
-    '.brd-views { position: absolute; inset: 0; }',
-    // Every <webview>: laid out, rendering; only the shown one is visible and takes input.
-    '.brd-wv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; z-index: 0; background: #fff; }',
-    '.brd-wv.on { opacity: 1; pointer-events: auto; z-index: 1; }',
-    'body.brd-dragging .brd-wv, body.brd-dragging iframe { pointer-events: none !important; }',
-    '.brd-ann { position: absolute; z-index: 2; pointer-events: none; overflow: hidden; }',
-    '.brd-ann.drawing { pointer-events: auto; cursor: crosshair; }',
-    '.brd-ann.drawing.picking { cursor: pointer; }',
-    '.brd-hov { position: absolute; border: 2px solid #ea580c; background: rgba(234,88,12,0.12); pointer-events: none; border-radius: 2px; }',
-    '.brd-hov span { position: absolute; left: -2px; bottom: 100%; margin-bottom: 2px; padding: 1px 6px; border-radius: 4px; background: #ea580c; color: #fff; font: 11px/1.4 var(--mono, monospace); white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }',
-    '.brd-tab.sleeping .brd-t { opacity: 0.5; font-style: italic; }',
-    '.brd-ann svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }',
-    // The chat's cursor (browser_mouse): above the page and the marks, never in the way.
-    '.brd-cur { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .2s ease; will-change: transform; }',
-    '.brd-cur.on { opacity: 1; }',
-    '.brd-cur svg { position: absolute; left: -5px; top: -2px; width: 24px; height: 24px; overflow: visible; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.45)); }',
-    '.brd-cur svg path { fill: #6366f1; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }',
-    '.brd-cur-tag { position: absolute; left: 15px; top: 21px; padding: 1px 7px; border-radius: 9px; background: #6366f1; color: #fff; font: 600 11px/1.5 system-ui, sans-serif; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,0.35); }',
-    '.brd-cur-ring { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #6366f1; background: rgba(99,102,241,0.28); box-sizing: border-box; transform: scale(0); transition: transform .12s ease; }',
-    '.brd-cur.down .brd-cur-ring { transform: scale(1); }',
-    '.brd-rip { position: absolute; z-index: 5; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 2px solid #6366f1; box-sizing: border-box; pointer-events: none; animation: brd-rip .45s ease-out forwards; }',
-    '@keyframes brd-rip { from { transform: scale(0.3); opacity: 0.9; } to { transform: scale(1.3); opacity: 0; } }',
-    '.brd-lbl { position: absolute; max-width: 240px; padding: 3px 7px; border-radius: 6px; font: 12px/1.35 system-ui, sans-serif; color: #fff; white-space: pre-wrap; word-break: break-word; box-shadow: 0 2px 6px rgba(0,0,0,0.35); pointer-events: none; }',
-    '.brd-lbl.you { background: #ea580c; } .brd-lbl.claude { background: #6366f1; }',
-    '.brd-lbl .brd-who { font-weight: 700; opacity: 0.85; margin-right: 4px; }',
-    '.brd-lbl .brd-css { display: block; font: 10px/1.35 var(--mono, monospace); opacity: 0.85; }',
-    '.brd-note { position: absolute; z-index: 4; display: flex; gap: 4px; padding: 4px; background: var(--bg-secondary); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.4); pointer-events: auto; }',
-    '.brd-note input { width: 220px; height: 26px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 5px; padding: 0 8px; font-size: 0.78rem; outline: none; }',
-    '.brd-empty, .brd-diag { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; color: var(--text-muted); font-size: 0.82rem; text-align: center; padding: 24px; z-index: 3; }',
-    '.brd-empty[hidden], .brd-diag[hidden] { display: none; }',
-    '.brd-diag { pointer-events: none; z-index: 1; }',
-    '.brd-empty .brd-btn { height: 30px; padding: 0 14px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; cursor: pointer; }',
-    '.brd.brd-loading .brd-ibtn[data-brd="reload"] .ic { animation: brd-spin 0.8s linear infinite; }',
-    '.brd-menu { position: absolute; z-index: 6; right: 36px; top: 34px; min-width: 200px; padding: 4px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,0.45); }',
-    '.brd-menu button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 7px 10px; border: none; background: none; color: var(--text-primary); font-size: 0.78rem; border-radius: 5px; cursor: pointer; text-align: left; }',
-    '.brd-menu button:hover { background: var(--bg-tertiary); }',
-    '.brd-menu .ic { width: 14px; height: 14px; }',
-    '.brd-panel { position: absolute; inset: 0; z-index: 5; background: var(--bg-secondary); display: flex; flex-direction: column; font-size: 0.8rem; color: var(--text-primary); }',
-    '.brd-panel[hidden] { display: none; }',
-    '.brd-ph { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-weight: 600; }',
-    '.brd-ph .brd-sp { flex: 1 1 auto; }',
-    '.brd-pb { flex: 1 1 auto; overflow: auto; padding: 8px 12px; }',
-    '.brd-hq { width: 100%; height: 28px; margin-bottom: 8px; padding: 0 10px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 6px; outline: none; box-sizing: border-box; }',
-    '.brd-hrow { display: flex; gap: 10px; align-items: baseline; padding: 6px 4px; border-radius: 5px; cursor: pointer; }',
-    '.brd-hrow:hover { background: var(--bg-tertiary); }',
-    '.brd-hrow .brd-ht { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    '.brd-hrow .brd-hu { display: block; color: var(--text-muted); font: 11px var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    '.brd-hrow .brd-hw { flex: 0 0 auto; color: var(--text-muted); font-size: 0.72rem; }',
-    '.brd-chk { display: flex; gap: 10px; align-items: flex-start; padding: 8px 2px; cursor: pointer; }',
-    '.brd-chk small { display: block; color: var(--text-muted); margin-top: 2px; }',
-    '.brd-note2 { color: var(--text-muted); font-size: 0.74rem; margin: 8px 2px; line-height: 1.45; }',
-    '.brd-pf { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 12px; border-top: 1px solid var(--border); }',
-    '.brd-pf .brd-btn, .brd-ph .brd-btn { height: 28px; padding: 0 12px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); border-radius: 6px; cursor: pointer; font-size: 0.76rem; }',
-    '.brd-pf .brd-btn.danger { background: var(--red, #ef4444); border-color: var(--red, #ef4444); color: #fff; }',
-    '@keyframes brd-spin { to { transform: rotate(360deg); } }',
-  ].join('\n');
+  // The marks' two colours: the chat's and the person's. They lie on pages of any colour and go into the
+  // screenshots a chat is sent, so they are fixed, not the theme's; the stylesheet reads them from the drawer.
+  var CLAUDE = '#6366f1', YOU = '#ea580c', INK = '#fff';
 
   // A homepool network's tabs have a profile of their own (a proxy is per profile).
   function partitionOf(n) {
@@ -267,51 +127,57 @@
     }
 
     // ─── DOM ───
-    var style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
+    var DS = window.CrundiDS;
+    root.classList.add('brd-box', 'ds');
+    if (root.parentElement) root.parentElement.classList.add('brd-lay');
+    root.style.setProperty('--brd-claude', CLAUDE); root.style.setProperty('--brd-you', YOU); root.style.setProperty('--brd-ink', INK);
+    function ibtn(attr, icon, title, cls) { return '<button type="button" class="ds-ib' + (cls ? ' ' + cls : '') + '" ' + attr + ' title="' + esc(title) + '" aria-label="' + esc(title) + '">' + ic(icon) + '</button>'; }
+    function btn(attr, text, cls) { return '<button type="button" class="ds-btn' + (cls ? ' ' + cls : '') + '" ' + attr + '>' + esc(text) + '</button>'; }
+    function check(attr, text, desc, cls) {
+      return '<label class="ds-check brd-chk"><input type="checkbox" class="ds-check__input" ' + attr + '><span class="ds-check__box">' + ic('check') + '</span><span class="ds-check__t">' + esc(text)
+        + (desc ? '<span class="ds-dlg__d' + (cls ? ' ' + cls : '') + '">' + esc(desc) + '</span>' : '') + '</span></label>';
+    }
+    function name(b, t) { if (b.title !== t) { b.title = t; b.setAttribute('aria-label', t); } }
+    function press(b, on) { if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
     root.innerHTML = ''
-      + '<div class="brd-tabs" role="tablist"></div>'
+      + '<div class="brd-tabs" role="tablist" aria-label="Browser tabs"></div>'
       + '<div class="brd-bar">'
-      + '<button class="brd-ibtn" data-brd="back" title="Back" disabled>' + ic('chevron-left') + '</button>'
-      + '<button class="brd-ibtn" data-brd="forward" title="Forward" disabled>' + ic('chevron-right') + '</button>'
-      + '<button class="brd-ibtn" data-brd="reload" title="Reload">' + ic('refresh') + '</button>'
-      + '<input class="brd-url" type="text" spellcheck="false" autocomplete="off" placeholder="Enter URL or search" list="brd-hist"><datalist id="brd-hist"></datalist>'
-      + '<button class="brd-ibtn brd-pwbtn" data-brd="pw" title="Saved passwords for this site" hidden>' + ic('lock') + '</button>'
-      + '<button class="brd-ibtn brd-netbtn" data-brd="netmenu" title="Network">' + ic('network') + '</button>'
-      + '<button class="brd-ibtn brd-devbtn" data-brd="devmenu" title="Device size">' + ic('smartphone') + '</button>'
-      + '<select class="brd-sel brd-netsel" hidden aria-hidden="true"></select>'
-      + '<span class="brd-exit" hidden></span>'
-      + '<select class="brd-sel brd-dev" hidden aria-hidden="true"></select>'
-      + '<button class="brd-ibtn" data-brd="annotate" title="Annotate the page">' + ic('message-square') + '</button>'
-      + '<button class="brd-ibtn" data-brd="devtools" title="DevTools">' + ic('terminal') + '</button>'
+      + ibtn('data-brd="back" disabled', 'chevron-left', 'Back')
+      + ibtn('data-brd="forward" disabled', 'chevron-right', 'Forward')
+      + ibtn('data-brd="reload"', 'refresh', 'Reload')
+      + '<label class="ds-field ds-field--28 brd-addr"><input class="ds-field__input ds-mono brd-url" type="text" spellcheck="false" autocomplete="off" placeholder="Enter URL or search" aria-label="Address" list="brd-hist"></label><datalist id="brd-hist"></datalist>'
+      + ibtn('data-brd="pw" hidden', 'lock', 'Saved passwords for this site')
+      + ibtn('data-brd="netmenu" aria-haspopup="menu"', 'network', 'Network', 'brd-netbtn')
+      + ibtn('data-brd="devmenu" aria-haspopup="menu"', 'smartphone', 'Device size', 'brd-devbtn')
+      + ibtn('data-brd="annotate" aria-pressed="false"', 'message-square', 'Annotate the page')
+      + ibtn('data-brd="devtools"', 'terminal', 'DevTools')
       + '</div>'
       + '<div class="brd-annbar" hidden>'
-      + '<button class="brd-ibtn on" data-tool="pick" title="Select an element and annotate it (its CSS selector goes with the note)">' + ic('layers') + '</button>'
-      + '<span class="brd-sep"></span>'
-      + '<button class="brd-ibtn" data-tool="pin" title="Draw: a pin with a note">' + ic('pin') + '</button>'
-      + '<button class="brd-ibtn" data-tool="box" title="Draw: a box">' + ic('square') + '</button>'
-      + '<button class="brd-ibtn" data-tool="pen" title="Draw: freehand">' + ic('pencil') + '</button>'
+      + ibtn('data-tool="pick" aria-pressed="true"', 'layers', 'Select an element and annotate it (its CSS selector goes with the note)')
+      + '<span class="ds-bar__sep"></span>'
+      + ibtn('data-tool="pin" aria-pressed="false"', 'pin', 'Draw: a pin with a note')
+      + ibtn('data-tool="box" aria-pressed="false"', 'square', 'Draw: a box')
+      + ibtn('data-tool="pen" aria-pressed="false"', 'pencil', 'Draw: freehand')
       + '<span class="brd-count"></span>'
-      + '<span style="flex:1 1 auto"></span>'
-      + '<select class="brd-sel brd-chat" title="Chat to send to"></select>'
-      + '<span class="brd-sendlbl">Send</span>'
-      + '<button class="brd-ibtn brd-send" data-ann="send-css" title="">' + ic('file-text') + '</button>'
-      + '<button class="brd-ibtn brd-send" data-ann="send-shot" title="">' + ic('image') + '</button>'
-      + '<span class="brd-sep"></span>'
-      + '<button class="brd-ibtn" data-ann="clear" title="Remove your marks">' + ic('trash') + '</button>'
-      + '<button class="brd-ibtn" data-ann="done" title="Done annotating">' + ic('check') + '</button>'
+      + '<span class="brd-to">Send</span>'
+      + ibtn('data-ann="send-css"', 'file-text', '', 'brd-send')
+      + ibtn('data-ann="send-shot"', 'image', '', 'brd-send')
+      + '<span class="ds-bar__sep"></span>'
+      + ibtn('data-ann="clear"', 'trash', 'Remove your marks')
+      + ibtn('data-ann="done"', 'check', 'Done annotating')
       + '</div>'
       + '<div class="brd-pwbar" hidden></div>'
       + '<div class="brd-stage"><div class="brd-views"></div><div class="brd-ann"><svg xmlns="http://www.w3.org/2000/svg"></svg></div>'
       + '<div class="brd-cur" aria-hidden="true"><span class="brd-cur-ring"></span><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M5 2v16.4l4.2-4 2.8 6.4 3-1.3-2.8-6.3h5.9z"/></svg><span class="brd-cur-tag">Claude</span></div>'
       + '<div class="brd-diag" hidden></div>'
-      + '<div class="brd-empty" hidden><div>No browser tabs in this project yet.</div><button class="brd-btn" data-brd="new">Open a tab</button></div>'
+      + '<div class="brd-empty" hidden></div>'
       + '<div class="brd-panel" hidden></div></div>';
     var tabsEl = root.querySelector('.brd-tabs');
     var urlEl = root.querySelector('.brd-url');
-    var netSel = root.querySelector('.brd-netsel');
-    var devSel = root.querySelector('.brd-dev');
     var annBar = root.querySelector('.brd-annbar');
-    var chatSel = root.querySelector('.brd-chat');
+    var chatSel = DS.select({ size: 28, label: 'Chat to send to', cls: 'brd-chat', options: [] });
+    annBar.insertBefore(chatSel, root.querySelector('.brd-to'));
+    chatSel.addEventListener('change', function () { renderMode(); });
     var stage = root.querySelector('.brd-stage');
     var views = root.querySelector('.brd-views');
     var annEl = root.querySelector('.brd-ann');
@@ -323,7 +189,7 @@
     var emptyEl = root.querySelector('.brd-empty');
     var panelEl = root.querySelector('.brd-panel');
     var histList = root.querySelector('#brd-hist');
-    devSel.innerHTML = DEVICES.map(function (d, i) { return '<option value="' + i + '">' + esc(d.responsive ? 'Responsive' : d.name + '  ' + d.w + 'x' + d.h) + '</option>'; }).join('') + '<option value="custom" hidden>Custom</option>';
+    emptyEl.appendChild(DS.empty({ icon: 'globe', title: 'No browser tabs in this project yet', actions: [{ label: 'Open a tab', icon: 'plus', primary: true, onClick: function () { newTab(START, 'client', true); } }] }));
 
     // ─── Open / close / width ───
     // st.width is the person's choice and is kept as chosen; what is drawn is
@@ -332,7 +198,10 @@
     function maxWidth() {
       var lay = root.parentNode;
       var lw = lay ? lay.clientWidth : 0;
-      return lw > 0 ? Math.max(MIN_W, lw - MIN_AREA) : Infinity;
+      // The workbench keeps MIN_AREA beside every side column, not only this one (Cru docked, the rail).
+      var other = 0;
+      try { other = host.reserve ? Math.max(0, Number(host.reserve()) || 0) : 0; } catch (e) { other = 0; }
+      return lw > 0 ? Math.max(MIN_W, lw - other - MIN_AREA) : Infinity;
     }
     function applyWidth() {
       st.width = Math.max(MIN_W, Math.round(st.width || DEFAULT_W));
@@ -402,24 +271,31 @@
       return n === 'server' ? (info.labels && info.labels.server) || 'Server' : (info.labels && info.labels.client) || 'This PC';
     }
     function serverBad() { return info.mode === 'remote' && info.status !== 'tunnel'; }
+    var tabsHtml = '';
     function renderTabs() {
       var ps = project ? proj(project) : { tabs: [] };
       var act = activeTab();
       var h = ps.tabs.map(function (t) {
         var hn = isHp(t.network) ? hpNet(t.network) : null;
-        var net = t.network === 'server' ? '<span class="brd-net-dot server' + (serverBad() ? ' bad' : '') + '" title="' + esc('Network: ' + netLabel('server')) + '">SRV</span>'
-          : isHp(t.network) ? '<span class="brd-net-dot hp' + (!hn || !hn.exit ? ' bad' : '') + '" title="' + esc(netLabel(t.network) + ': ' + exitText(t.network)) + '">HP</span>' : '';
+        var net = t.network === 'server' ? '<span class="ds-tag brd-net-dot server' + (serverBad() ? ' bad' : '') + '" title="' + esc('Network: ' + netLabel('server')) + '">SRV</span>'
+          : isHp(t.network) ? '<span class="ds-tag brd-net-dot hp' + (!hn || !hn.exit ? ' bad' : '') + '" title="' + esc(netLabel(t.network) + ': ' + exitText(t.network)) + '">HP</span>' : '';
         var rt = runtime[t.id]; var gone = !!(rt && rt.unloaded); var zz = gone || !!(rt && rt.sleeping);
-        return '<div class="brd-tab' + (act && act.id === t.id ? ' on' : '') + (zz ? ' sleeping' : '') + '" role="tab" data-tab="' + esc(t.id) + '" title="' + esc((t.title || t.url || '') + '\n' + (t.url || '') + '\nNetwork: ' + netLabel(t.network) + (gone ? '\nUnloaded after an hour asleep: loads again when shown or used' : zz ? '\nAsleep: wakes, as it was, when shown or used' : '')) + '">'
+        var on = !!act && act.id === t.id;
+        return '<div class="ds-tab brd-tab' + (zz ? ' sleeping' : '') + '" role="tab" tabindex="' + (on ? 0 : -1) + '" aria-selected="' + on + '" data-tab="' + esc(t.id) + '" title="' + esc((t.title || t.url || '') + '\n' + (t.url || '') + '\nNetwork: ' + netLabel(t.network) + (gone ? '\nUnloaded after an hour asleep: loads again when shown or used' : zz ? '\nAsleep: wakes, as it was, when shown or used' : '')) + '">'
           + net + '<span class="brd-t">' + esc(t.title || t.url || 'New tab') + '</span>'
-          + '<button class="brd-x" data-close="' + esc(t.id) + '" title="Close tab">' + ic('x') + '</button></div>';
+          + ibtn('data-close="' + esc(t.id) + '"', 'x', 'Close tab', 'ds-ib--row brd-x') + '</div>';
       }).join('');
-      tabsEl.innerHTML = h
-        + '<button class="brd-ibtn" data-brd="new" title="New tab">' + ic('plus') + '</button>'
+      h += ibtn('data-brd="new"', 'plus', 'New tab')
         + '<span class="brd-sp"></span>'
-        + '<button class="brd-ibtn" data-brd="menu" title="History and browsing data">' + ic('more') + '</button>'
-        + '<button class="brd-ibtn" data-brd="hide" title="Hide the browser (pages keep running)">' + ic(st.side === 'left' ? 'chevron-left' : 'chevron-right') + '</button>'
-        + '<button class="brd-ibtn" data-brd="closeall" title="Close the browser: every tab in this project">' + ic('x') + '</button>';
+        + ibtn('data-brd="menu" aria-haspopup="menu"', 'more', 'History and browsing data')
+        + ibtn('data-brd="hide"', st.side === 'left' ? 'chevron-left' : 'chevron-right', 'Hide the browser (pages keep running)')
+        + ibtn('data-brd="closeall"', 'x', 'Close the browser: every tab in this project');
+      // A page tells of its state often; the strip is drawn again only when it changed.
+      if (h !== tabsHtml) {
+        var had = tabsEl.contains(document.activeElement) && document.activeElement.classList.contains('brd-tab');
+        tabsHtml = h; tabsEl.innerHTML = h;
+        if (had) { var sel = tabsEl.querySelector('.brd-tab[aria-selected="true"]'); if (sel) sel.focus({ preventScroll: true }); }
+      }
       updateToggle();
       emptyEl.hidden = !!ps.tabs.length;
     }
@@ -429,38 +305,29 @@
       var s = (r && r.state) || {};
       root.querySelector('[data-brd="back"]').disabled = !s.canGoBack;
       root.querySelector('[data-brd="forward"]').disabled = !s.canGoForward;
-      root.classList.toggle('brd-loading', !!s.loading);
+      // While the page loads the spinner stands in the reload icon's place.
+      var rl = root.querySelector('[data-brd="reload"]');
+      if (rl.classList.contains('is-loading') !== !!s.loading) { rl.classList.toggle('is-loading', !!s.loading); rl.innerHTML = s.loading ? '<span class="ds-spin" aria-hidden="true"></span>' : ic('refresh'); }
       if (document.activeElement !== urlEl) urlEl.value = t ? (t.url && t.url !== 'about:blank' ? t.url : '') : '';
-      fillNetSel(t);
-      netSel.classList.toggle('server', !!t && t.network !== 'client' && !!t.network);
-      netSel.title = t ? 'This tab uses: ' + netLabel(t.network) + (t.network === 'server' ? ' (its traffic goes through the server)' : isHp(t.network) ? ' (out through homepool)' : '') : '';
       var nb = root.querySelector('.brd-netbtn');
       var netCls = !t ? '' : t.network === 'server' ? 'server' : isHp(t.network) ? 'hp' : '';
       nb.classList.toggle('server', netCls === 'server'); nb.classList.toggle('hp', netCls === 'hp');
       nb.classList.toggle('bad', !!t && ((isHp(t.network) && !(hpNet(t.network) || {}).exit) || (t.network === 'server' && serverBad())));
-      nb.title = t ? 'Network: ' + netLabel(t.network) + (isHp(t.network) ? '\n' + exitText(t.network) : '') : 'Network';
+      name(nb, t ? 'Network: ' + netLabel(t.network) + (t.network === 'server' ? ' (its traffic goes through the server)' : isHp(t.network) ? '\n' + exitText(t.network) : '') : 'Network');
       var db = root.querySelector('.brd-devbtn');
       db.classList.toggle('on', !!t && !!t.device);
-      db.title = 'Device size: ' + (t ? (t.device === 'custom' ? (t.custom ? 'Custom ' + t.custom.w + 'x' + t.custom.h : 'Custom') : (DEVICES[t.device || 0] || DEVICES[0]).name) : 'Responsive');
+      name(db, 'Device size: ' + (t ? (t.device === 'custom' ? (t.custom ? 'Custom ' + t.custom.w + 'x' + t.custom.h : 'Custom') : (DEVICES[t.device || 0] || DEVICES[0]).name) : 'Responsive'));
       nb.disabled = db.disabled = !t;
-      var ex = root.querySelector('.brd-exit');
-      if (t && isHp(t.network)) {
-        var hn = hpNet(t.network);
-        ex.hidden = true; ex.classList.toggle('bad', !hn || !hn.exit);
-        ex.textContent = exitText(t.network); ex.title = netLabel(t.network) + ': ' + exitText(t.network);
-      } else ex.hidden = true;
-      devSel.value = t ? (t.device === 'custom' ? 'custom' : String(t.device || 0)) : '0';
-      var custom = devSel.querySelector('option[value="custom"]');
-      custom.hidden = !(t && t.device === 'custom');
-      if (t && t.custom) custom.textContent = 'Custom  ' + t.custom.w + 'x' + t.custom.h;
       var diag = r && r.diag;
       diagEl.hidden = !diag; diagEl.textContent = diag || '';
-      [netSel, devSel, urlEl].forEach(function (x) { x.disabled = !t; });
-      root.querySelector('[data-brd="annotate"]').classList.toggle('on', annotating);
-      renderPw();
+      urlEl.disabled = !t;
+      press(root.querySelector('[data-brd="annotate"]'), annotating);
+      renderPw(); hpKick();
     }
 
     // ─── Homepool (the PC browser key; the server's /api/homepool/browser) ───
+    /** A project by its name; its alias where the page does not know it. */
+    function pname(alias) { var p = ((host.projects && host.projects()) || []).filter(function (x) { return x.alias === alias; })[0]; return (p && p.name) || alias || ''; }
     var hp = null;            // { key, networks: [{id, name, exit, refusal, selfNode}], available, chats, projects } or null
     var hpTimer = null, hpDevice = '';
     function hpNet(n) { var id = String(n).slice(3); return hp && hp.networks ? hp.networks.find(function (x) { return x.id === id; }) || null : null; }
@@ -473,68 +340,66 @@
       if (!h.exit) return 'No exit is up' + (h.refusal ? ' (' + h.refusal + ')' : '');
       return 'via ' + h.exit.name + (h.exit.publicIp ? ' \u00b7 ' + h.exit.publicIp : '') + (h.exit.fallback ? ' (server, fallback)' : '');
     }
-    function refreshHp() {
+    function refreshHp(force) {
       if (!host.apiFetch) return Promise.resolve();
       return Promise.resolve(hpDevice || (host.deviceId ? host.deviceId() : '')).then(function (dev) {
         hpDevice = dev || '';
         return host.apiFetch('/api/homepool/browser' + (hpDevice ? '?device=' + encodeURIComponent(hpDevice) : ''));
       }).then(function (r) { return r.json(); }).then(function (d) {
+        var was = JSON.stringify(hp);
         hp = d && d.ok ? d : null;
         if (project) { renderTabs(); renderBar(); }
-        if (!panelEl.hidden && panelEl.dataset.pan === 'hp') showHp();
+        if (!panelEl.hidden && panelEl.dataset.pan === 'hp' && (force || JSON.stringify(hp) !== was)) showHp(!force);
       }, function () { /* an older server: no homepool */ });
     }
-    function hpPoll() {
-      clearTimeout(hpTimer);
-      var need = st.open && project && proj(project).tabs.some(function (t) { return isHp(t.network); });
-      if (need || (!panelEl.hidden && panelEl.dataset.pan === 'hp')) refreshHp();
-      hpTimer = setTimeout(hpPoll, 15000);
+    // The exits are asked again every 15 s only while something shows them: a homepool tab in the open drawer, or its panel.
+    // Never with the window hidden (nobody sees them); asked again as soon as it is back.
+    function hpNeed() {
+      if (document.hidden) return false;
+      return (!panelEl.hidden && panelEl.dataset.pan === 'hp')
+        || !!(st.open && project && proj(project).tabs.some(function (t) { return isHp(t.network); }));
     }
-    function fillNetSel(t) {
-      var cur = t ? (t.network || 'client') : 'client';
-      var h = '<option value="client">' + esc(netLabel('client')) + '</option><option value="server">' + esc(netLabel('server')) + '</option>';
-      var nets = (hp && hp.key && hp.networks) || [];
-      var offered = nets.filter(function (n) { return !n.selfNode; });
-      if (offered.length) h += '<optgroup label="Homepool">' + offered.map(function (n) { return '<option value="hp:' + esc(n.id) + '">' + esc(n.name + (n.exit ? '' : ' (no exit up)')) + '</option>'; }).join('') + '</optgroup>';
-      if (isHp(cur) && !offered.some(function (n) { return 'hp:' + n.id === cur; })) h += '<option value="' + esc(cur) + '">' + esc(netLabel(cur)) + '</option>';
-      if (hp) h += '<option value="hp-panel">' + (hp.key ? 'Homepool settings\u2026' : 'Homepool: set up\u2026') + '</option>';
-      if (netSel.innerHTML !== h) netSel.innerHTML = h;
-      netSel.value = cur;
+    function hpKick() {
+      if (hpTimer || !hpNeed()) return;
+      hpTimer = setTimeout(function () { hpTimer = null; if (hpNeed()) refreshHp().then(hpKick, hpKick); }, 15000);
     }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && !hpTimer && hpNeed()) refreshHp().then(hpKick, hpKick); });
     function hpAct(body) {
       return host.apiFetch('/api/homepool', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         .then(function (r) { return r.json(); }).then(function (d) { if (!d || !d.ok) throw new Error((d && d.error) || 'failed'); return d; });
     }
-    function showHp() {
-      panelEl.hidden = false; panelEl.dataset.pan = 'hp';
-      var head = '<div class="brd-ph">Homepool for this browser<span class="brd-sp"></span><button class="brd-ibtn" data-pan="close" title="Close">' + ic('x') + '</button></div>';
-      if (!hp) { panelEl.innerHTML = head + '<div class="brd-pb"><div class="brd-note2">Homepool is not available on this server.</div></div>'; return; }
+    // keep: drawn again under the person's hands (an exit came or went): what they ticked and not yet saved stays.
+    function showHp(keep) {
+      var ticked = {};
+      if (keep) panelEl.querySelectorAll('[data-hpnet],[data-hpfb],[data-hpon]').forEach(function (c) { ticked[c.dataset.hpnet || (c.hasAttribute('data-hpfb') ? ' fb' : ' on')] = c.checked; });
+      if (!hp) { openPanel('hp', 'Homepool for this browser', DS.empty({ icon: 'homepool', title: 'Homepool is not available on this server' })); return; }
       var avail = (hp.available || []).filter(function (n) { return n.id !== 'server'; });
       var chk = function (n, on) {
-        return '<label class="brd-chk"><input type="checkbox" data-hpnet="' + esc(n.id) + '"' + (on ? ' checked' : '') + (n.selfNode ? ' disabled' : '') + '><span>' + esc(n.name)
-          + (n.selfNode ? '<small>This PC is a node of this network, so its browser does not use it</small>' : '') + '</span></label>';
+        return check('data-hpnet="' + esc(n.id) + '"' + (on ? ' checked' : '') + (n.selfNode ? ' disabled' : ''), n.name, n.selfNode ? 'This PC is a node of this network, so its browser does not use it' : '');
       };
       if (!hp.key) {
-        panelEl.innerHTML = head + '<div class="brd-pb">'
-          + '<div class="brd-note2">Tabs can go out through your homepool networks: your home line, a friend\u2019s. This makes the PC browser key: you choose the networks it may use, and switch it off here or in Homepool \u203a Access at any time. Chats ask you before they use it.</div>'
-          + (avail.length ? avail.map(function (n) { return chk(n, !n.selfNode); }).join('') : '<div class="brd-note2">You have no homepool networks yet: make one in the Homepool tab.</div>')
-          + '<label class="brd-chk"><input type="checkbox" data-hpfb><span>Leave from the server when no exit is up<small>Off: with no node up, pages do not load (nothing leaves another way)</small></span></label>'
-          + '</div><div class="brd-pf"><button class="brd-btn" data-pan="close">Cancel</button><button class="brd-btn danger" data-pan="hp-create"' + (avail.length ? '' : ' disabled') + '>Make the PC browser key</button></div>';
-        return;
+        openPanel('hp', 'Homepool for this browser',
+          para('Tabs can go out through your homepool networks: your home line, a friend\u2019s. This makes the PC browser key: you choose the networks it may use, and switch it off here or in Homepool \u203a Access at any time. Chats ask you before they use it.')
+          + (avail.length ? avail.map(function (n) { return chk(n, !n.selfNode); }).join('') : para('You have no homepool networks yet: make one in the Homepool tab.'))
+          + check('data-hpfb', 'Leave from the server when no exit is up', 'Off: with no node up, pages do not load (nothing leaves another way)'),
+          btn('data-pan="close"', 'Cancel') + btn('data-pan="hp-create"' + (avail.length ? '' : ' disabled'), 'Make the PC browser key', 'ds-btn--primary'));
+      } else {
+        var k = hp.key;
+        var rows = (hp.networks || []).map(function (n) {
+          return line(esc(n.name), '', '<span class="' + (n.exit ? 'brd-ok' : 'brd-bad') + '">' + esc(exitText('hp:' + n.id)) + '</span>');
+        }).join('');
+        var chats = (hp.chats || []).map(function (c) { return line(esc(c.title || 'Chat ' + c.id.slice(0, 8)), pname(c.project), btn('data-hprm-chat="' + esc(c.id) + '"', 'Remove', 'ds-btn--sm')); }).join('')
+          + (hp.projects || []).map(function (p) { return line('Every chat of ' + esc(pname(p)), '', btn('data-hprm-proj="' + esc(p) + '"', 'Remove', 'ds-btn--sm')); }).join('');
+        openPanel('hp', 'Homepool for this browser',
+          check('data-hpon' + (k.enabled !== false ? ' checked' : ''), 'PC browser key on', hp.refusal || 'Off: homepool tabs stop loading at once', hp.refusal ? 'brd-bad' : '')
+          + head('Exits now', 'each network keeps one line, so its tabs keep one address') + (rows ? card(rows) : para('No networks.'))
+          + head('Networks it may use') + avail.map(function (n) { return chk(n, k.networks.indexOf(n.id) >= 0); }).join('')
+          + check('data-hpfb' + (k.fallbackToServer ? ' checked' : ''), 'Leave from the server when no exit is up')
+          + head('Chats you approved', 'others ask you first, in Homepool \u203a Requests') + (chats ? card(chats) : para('None yet.')),
+          btn('data-pan="close"', 'Close') + btn('data-pan="hp-save"', 'Save', 'ds-btn--primary'));
       }
-      var k = hp.key;
-      var rows = (hp.networks || []).map(function (n) {
-        return '<div class="brd-hpnet"><span>' + esc(n.name) + '</span><span class="brd-sp"></span><span class="' + (n.exit ? 'brd-ok' : 'brd-bad') + '">' + esc(exitText('hp:' + n.id)) + '</span></div>';
-      }).join('');
-      var chats = (hp.chats || []).map(function (c) { return '<div class="brd-hpnet"><span>' + esc(c.title || 'Chat ' + c.id.slice(0, 8)) + (c.project ? ' <small class="brd-note2">' + esc(c.project) + '</small>' : '') + '</span><span class="brd-sp"></span><button class="brd-btn" data-hprm-chat="' + esc(c.id) + '">Remove</button></div>'; }).join('')
-        + (hp.projects || []).map(function (p) { return '<div class="brd-hpnet"><span>Every chat of ' + esc(p) + '</span><span class="brd-sp"></span><button class="brd-btn" data-hprm-proj="' + esc(p) + '">Remove</button></div>'; }).join('');
-      panelEl.innerHTML = head + '<div class="brd-pb">'
-        + '<label class="brd-chk"><input type="checkbox" data-hpon' + (k.enabled !== false ? ' checked' : '') + '><span>PC browser key on' + (hp.refusal ? '<small class="brd-bad">' + esc(hp.refusal) + '</small>' : '<small>Off: homepool tabs stop loading at once</small>') + '</span></label>'
-        + '<div class="brd-note2">Exits now (each network keeps one line, so its tabs keep one address):</div>' + (rows || '<div class="brd-note2">No networks.</div>')
-        + '<div class="brd-note2" style="margin-top:14px">Networks it may use:</div>' + avail.map(function (n) { return chk(n, k.networks.indexOf(n.id) >= 0); }).join('')
-        + '<label class="brd-chk"><input type="checkbox" data-hpfb' + (k.fallbackToServer ? ' checked' : '') + '><span>Leave from the server when no exit is up</span></label>'
-        + '<div class="brd-note2" style="margin-top:14px">Chats you approved (others ask you first; their requests are in Homepool \u203a Requests):</div>' + (chats || '<div class="brd-note2">None yet.</div>')
-        + '</div><div class="brd-pf"><button class="brd-btn" data-pan="close">Close</button><button class="brd-btn danger" data-pan="hp-save">Save</button></div>';
+      if (keep) panelEl.querySelectorAll('[data-hpnet],[data-hpfb],[data-hpon]').forEach(function (c) { var v = ticked[c.dataset.hpnet || (c.hasAttribute('data-hpfb') ? ' fb' : ' on')]; if (v !== undefined && !c.disabled) c.checked = v; });
+      hpKick();
     }
     function hpPicked() {
       var nets = []; panelEl.querySelectorAll('[data-hpnet]').forEach(function (c) { if (c.checked && !c.disabled) nets.push(c.dataset.hpnet); });
@@ -553,7 +418,7 @@
         if (b.dataset.pan === 'hp-create') job = hpAct({ action: 'key-add', key: { kind: 'browser', name: 'PC browser', networks: pick.networks, fallbackToServer: pick.fallbackToServer, slots: 2 } });
         else { var on = panelEl.querySelector('[data-hpon]'); job = hpAct({ action: 'key-update', id: hp.key.id, key: { networks: pick.networks, fallbackToServer: pick.fallbackToServer, enabled: !!(on && on.checked) } }); }
       }
-      job.then(function () { toast('Saved'); return refreshHp(); }, function (err) { toast(String(err && err.message || err), 'error'); });
+      job.then(function () { toast('Saved'); return refreshHp(true); }, function (err) { toast(String(err && err.message || err), 'error'); });
     });
 
     function newTab(url, network, activate, opts) {
@@ -716,7 +581,11 @@
       d.className = 'brd-rip';
       d.style.left = Math.round(r.box.left + c.x * k) + 'px'; d.style.top = Math.round(r.box.top + c.y * k) + 'px';
       stage.appendChild(d);
-      setTimeout(function () { d.remove(); }, 600);
+      var gone = function () { d.remove(); };
+      if (d.animate && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        d.animate([{ transform: 'scale(0.3)', opacity: 0.9 }, { transform: 'scale(1.3)', opacity: 0 }], { duration: 450, easing: 'ease-out', fill: 'forwards' }).onfinish = gone;
+      }
+      setTimeout(gone, 600);
     }
     // A chat's mouse input focuses the tab it lands in (it is real input), which
     // took the cursor out of whatever the person was typing in elsewhere in the
@@ -766,7 +635,7 @@
     }
     var SVGNS = 'http://www.w3.org/2000/svg';
     function el(name, attrs) { var e = document.createElementNS(SVGNS, name); Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); }); return e; }
-    function colorOf(a) { return a.by === 'claude' ? '#6366f1' : '#ea580c'; }
+    function colorOf(a) { return a.by === 'claude' ? CLAUDE : YOU; }
     function renderAnn() {
       var t = activeTab(); var r = t && runtime[t.id];
       while (svg.firstChild) svg.removeChild(svg.firstChild);
@@ -774,7 +643,7 @@
       if (!r || !r.box) return;
       var k = r.box.scale || 1;
       var defs = el('defs', {});
-      ['#6366f1', '#ea580c'].forEach(function (c, i) {
+      [CLAUDE, YOU].forEach(function (c, i) {
         var m = el('marker', { id: 'brd-arr' + i, viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' });
         m.appendChild(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: c })); defs.appendChild(m);
       });
@@ -787,8 +656,8 @@
         else if (a.kind === 'pen' && a.points) svg.appendChild(el('polyline', { points: a.points.map(function (p) { return (p[0] * k) + ',' + (p[1] * k); }).join(' '), fill: 'none', stroke: c, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
         else if (a.kind === 'pin') {
           var g = el('g', {});
-          g.appendChild(el('circle', { cx: a.x * k, cy: a.y * k, r: 11, fill: c, stroke: '#fff', 'stroke-width': 2 }));
-          var tx = el('text', { x: a.x * k, y: a.y * k + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700, 'font-family': 'system-ui, sans-serif' });
+          g.appendChild(el('circle', { cx: a.x * k, cy: a.y * k, r: 11, fill: c, stroke: INK, 'stroke-width': 2 }));
+          var tx = el('text', { x: a.x * k, y: a.y * k + 4, 'text-anchor': 'middle', fill: INK, 'font-size': 11, 'font-weight': 700, 'font-family': 'system-ui, sans-serif' });
           tx.textContent = String(i + 1); g.appendChild(tx); svg.appendChild(g);
         }
         if (a.text || a.kind === 'label' || a.kind === 'element') {
@@ -818,16 +687,16 @@
       annEl.classList.toggle('picking', annotating && annTool === 'pick');
       hideHover();
       if (annotating) fillChats();
-      var b = root.querySelector('[data-brd="annotate"]'); if (b) b.classList.toggle('on', annotating);
+      press(root.querySelector('[data-brd="annotate"]'), annotating);
       closeNote();
       layout();
     }
     function fillChats() {
       var list = (host.listChats && project) ? host.listChats(project) : [];
       var keep = chatSel.value;
-      chatSel.innerHTML = list.length ? list.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.title || 'Chat') + '</option>'; }).join('') : '<option value="">No chat open in this project</option>';
       var pick = list.find(function (c) { return c.id === keep; }) || list.find(function (c) { return c.focused; }) || list[0];
-      if (pick) chatSel.value = pick.id;
+      chatSel.setOptions(list.length ? list.map(function (c) { return [c.id, c.title || 'Chat']; }) : [['', 'No chat open in this project']], pick ? pick.id : '');
+      chatSel.disabled = !list.length;
       renderMode();
     }
 
@@ -844,12 +713,12 @@
       var noChat = !chatSel.value;
       var css = root.querySelector('[data-ann="send-css"]'), shot = root.querySelector('[data-ann="send-shot"]');
       css.disabled = noChat || drawn || !picked;
-      css.title = noChat ? 'Open a chat in this project first'
+      name(css, noChat ? 'Open a chat in this project first'
         : drawn ? 'CSS selectors: not available while something is drawn on the page (a drawing has no selector). Send the full screenshot, or clear the drawing.'
         : !picked ? 'CSS selectors: select an element first'
-        : 'Send to the chat: the selected elements, with their notes and CSS selectors (no picture)';
+        : 'Send to the chat: the selected elements, with their notes and CSS selectors (no picture)');
       shot.disabled = noChat;
-      shot.title = noChat ? 'Open a chat in this project first' : 'Send to the chat: the full screenshot with your marks drawn in' + (picked ? ', and the selected elements\' selectors' : '');
+      name(shot, noChat ? 'Open a chat in this project first' : 'Send to the chat: the full screenshot with your marks drawn in' + (picked ? ', and the selected elements\' selectors' : ''));
     }
 
     // Element picker: what is under the pointer, outlined with its selector.
@@ -921,7 +790,7 @@
       closeNote();
       var t = activeTab(); var r = runtime[t.id]; var k = r.box.scale || 1;
       noteEl = document.createElement('div'); noteEl.className = 'brd-note';
-      noteEl.innerHTML = '<input type="text" placeholder="Note (Enter to keep, Esc to skip)">';
+      noteEl.innerHTML = '<label class="ds-field ds-field--28"><input class="ds-field__input" type="text" placeholder="Note (Enter to keep, Esc to skip)" aria-label="Note"></label>';
       var boxy = a.kind === 'box' || a.kind === 'element';
       var ax = (boxy ? a.x + a.width : a.x) * k, ay = (boxy ? a.y + a.height : a.y) * k;
       noteEl.style.left = Math.max(0, Math.min(ax, r.box.width - 240)) + 'px';
@@ -960,7 +829,7 @@
               var lx = a.x * k, ly = a.y * k;
               var rad = 11 * img.width / (r.box.width || img.width);
               g.beginPath(); g.arc(a.kind === 'pin' ? lx : lx + rad, a.kind === 'pin' ? ly : ly + rad, rad, 0, Math.PI * 2); g.fill();
-              g.fillStyle = '#fff'; g.font = 'bold ' + Math.round(rad * 1.1) + 'px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+              g.fillStyle = INK; g.font = 'bold ' + Math.round(rad * 1.1) + 'px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
               g.fillText(String(i + 1), a.kind === 'pin' ? lx : lx + rad, a.kind === 'pin' ? ly : ly + rad);
             });
             resolve(cv.toDataURL('image/png').split(',')[1]);
@@ -1048,135 +917,131 @@
     function ago(t) {
       var m = Math.round((Date.now() - t) / 60000);
       if (m < 1) return 'now'; if (m < 60) return m + ' min'; var h = Math.round(m / 60); if (h < 24) return h + ' h';
-      return new Date(t).toLocaleDateString();
+      return DS.dateText(t, { clock: false });
     }
-    var menuEl = null;
-    function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; document.removeEventListener('pointerdown', menuOutside, true); } }
-    function menuOutside(e) { if (menuEl && !menuEl.contains(e.target) && !e.target.closest('[data-brd="menu"]')) closeMenu(); }
-    function openMenu() {
-      if (menuEl) { closeMenu(); return; }
-      menuEl = document.createElement('div'); menuEl.className = 'brd-menu';
-      menuEl.innerHTML = '<button data-pan="history">' + ic('clock') + 'History</button>'
-        + (pwApi ? '<button data-pan="passwords">' + ic('lock') + 'Passwords</button>' : '')
-        + '<button data-pan="clear">' + ic('trash') + 'Clear browsing data\u2026</button>'
-        + '<button data-pan="side">' + ic(st.side === 'left' ? 'chevron-right' : 'chevron-left') + (st.side === 'left' ? 'Open on the right' : 'Open on the left') + '</button>';
-      root.appendChild(menuEl);
-      setTimeout(function () { document.addEventListener('pointerdown', menuOutside, true); }, 0);
+    function openMenu(b) {
+      DS.menuAt(0, 0, [
+        { label: 'History', icon: 'clock', run: function () { showHistory(); } },
+        pwApi ? { label: 'Passwords', icon: 'lock', run: function () { showPasswords(); } } : null,
+        { label: 'Clear browsing data\u2026', icon: 'trash', run: showClear },
+        '-',
+        { label: st.side === 'left' ? 'Open on the right' : 'Open on the left', icon: st.side === 'left' ? 'chevron-right' : 'chevron-left', run: function () {
+          st.side = st.side === 'left' ? 'right' : 'left'; persist(); applySide(); renderTabs(); applyWidth(); layout(); if (host.onLayout) host.onLayout();
+        } },
+      ], { trigger: b, align: 'end', label: 'Browser' });
     }
-    function closePanel() { panelEl.hidden = true; panelEl.innerHTML = ''; panelEl.dataset.pan = ''; }
-    function showHistory(q) {
-      panelEl.hidden = false;
-      if (!panelEl.querySelector('.brd-hq')) {
-        panelEl.innerHTML = '<div class="brd-ph">History<span class="brd-sp"></span><button class="brd-btn" data-pan="clear">Clear browsing data\u2026</button><button class="brd-ibtn" data-pan="close" title="Close">' + ic('x') + '</button></div>'
-          + '<div class="brd-pb"><input class="brd-hq" type="search" placeholder="Search history"><div class="brd-hl"></div></div>';
-        var hq = panelEl.querySelector('.brd-hq');
-        hq.addEventListener('input', function () { showHistory(hq.value); });
-        setTimeout(function () { try { hq.focus(); } catch (e) { /* ignore */ } }, 0);
+
+    // ─── The panels over the page: History, Passwords, Homepool ───
+    function para(text) { return '<p class="brd-p">' + esc(text) + '</p>'; }
+    function head(t, note) { return '<div class="ds-sect brd-sect"><span class="ds-sect__t">' + esc(t) + '</span>' + (note ? '<span class="ds-sect__r">' + esc(note) + '</span>' : '') + '</div>'; }
+    function card(rows) { return '<div class="ds-card ds-card--list">' + rows + '</div>'; }
+    // One line of a list: a name, a smaller line under it, and what stands at its right (HTML the caller escaped).
+    function line(nameHtml, sub, right, attr) {
+      return '<div class="brd-line"' + (attr ? ' ' + attr : '') + '><span class="brd-line__b"><span class="brd-line__t">' + nameHtml + '</span>' + (sub ? '<span class="brd-line__s">' + esc(sub) + '</span>' : '') + '</span>' + right + '</div>';
+    }
+    // body: HTML or an element. foot: its buttons, as HTML.
+    function openPanel(pan, title, body, foot) {
+      panelEl.hidden = false; panelEl.dataset.pan = pan;
+      panelEl.innerHTML = '<div class="brd-ph"><span class="brd-ph__t">' + esc(title) + '</span><span class="brd-sp"></span>' + ibtn('data-pan="close"', 'x', 'Close') + '</div><div class="brd-pb"></div>'
+        + (foot ? '<div class="brd-pf">' + foot + '</div>' : '');
+      var pb = panelEl.querySelector('.brd-pb');
+      if (typeof body === 'string') pb.innerHTML = body; else pb.appendChild(body);
+      return pb;
+    }
+    function closePanel() { clearTimeout(pwHide); panelEl.hidden = true; panelEl.innerHTML = ''; panelEl.dataset.pan = ''; }
+    panelEl.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !e.defaultPrevented) closePanel(); });
+    function showHistory() {
+      var box = document.createElement('div'); box.className = 'brd-hist';
+      var find = DS.search({ placeholder: 'Search history', onInput: list });
+      var hl = document.createElement('div'); hl.className = 'ds-card ds-card--list brd-hl';
+      box.appendChild(find); box.appendChild(hl);
+      openPanel('history', 'History', box, btn('data-pan="clear"', 'Clear browsing data\u2026'));
+      function list(q) {
+        api.history(q || '', 200).then(function (r) {
+          var items = (r && r.items) || [];
+          hl.textContent = '';
+          if (!items.length) { hl.appendChild(DS.empty({ icon: 'clock', title: q ? 'Nothing in the history matches' : 'No history yet' })); return; }
+          items.forEach(function (h) {
+            var row = DS.lrow({ name: h.title || h.url, sub: h.url, rt: [ago(h.at)], title: h.url, onClick: function () {
+              closePanel();
+              if (activeTab()) go(h.url); else newTab(h.url, 'client', true);
+            } });
+            row.classList.add('brd-hrow'); row.dataset.url = h.url;
+            hl.appendChild(row);
+          });
+        });
       }
-      api.history(q || '', 200).then(function (r) {
-        var items = (r && r.items) || [];
-        var hl = panelEl.querySelector('.brd-hl'); if (!hl) return;
-        hl.innerHTML = items.length ? items.map(function (h) {
-          return '<div class="brd-hrow" data-url="' + esc(h.url) + '" title="' + esc(h.url) + '"><span class="brd-ht">' + esc(h.title || h.url) + '<span class="brd-hu">' + esc(h.url) + '</span></span><span class="brd-hw">' + esc(ago(h.at)) + '</span></div>';
-        }).join('') : '<div class="brd-note2">' + (q ? 'Nothing in the history matches.' : 'No history yet.') + '</div>';
-      });
+      list('');
+      setTimeout(function () { try { find.focus(); } catch (e) { /* ignore */ } }, 0);
     }
+    function siteOf(v) { return String(v || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/[\/?#].*$/, '').replace(/:\d+$/, '').replace(/^\.+/, ''); }
     function showClear() {
-      panelEl.hidden = false;
+      closePanel();
       var t0 = activeTab(); var here = '';
       try { here = t0 && /^https?:/.test(t0.url || '') ? new URL(t0.url).hostname : ''; } catch (e) { here = ''; }
-      panelEl.innerHTML = '<div class="brd-ph">Clear browsing data<span class="brd-sp"></span><button class="brd-ibtn" data-pan="close" title="Close">' + ic('x') + '</button></div>'
-        + '<div class="brd-pb">'
-        + '<label class="brd-chk"><input type="radio" name="brd-scope" value="all" checked><span>Every site</span></label>'
-        + '<label class="brd-chk"><input type="radio" name="brd-scope" value="site"' + (here ? '' : '') + '><span>Only this site<small>Its subdomains too</small></span></label>'
-        + '<input class="brd-hq brd-site" type="text" spellcheck="false" placeholder="example.com" value="' + esc(here) + '">'
-        + '<label class="brd-chk"><input type="checkbox" data-clr="history" checked><span>Browsing history<small>Every address visited, and each tab\u2019s back and forward list</small></span></label>'
-        + '<label class="brd-chk"><input type="checkbox" data-clr="cookies"><span>Cookies and site data<small>Logins, local storage, databases, service workers. Signs you out of sites.</small></span></label>'
-        + '<label class="brd-chk"><input type="checkbox" data-clr="cache" checked><span>Cached images and files<small>Pages load again from the network</small></span></label>'
-        + (pwApi ? '<label class="brd-chk brd-clr-pw"><input type="checkbox" data-clr="passwords"><span>Saved passwords<small>Every saved login, on every site (not limited to one site)</small></span></label>' : '')
-        + '<div class="brd-note2">For this computer\u2019s browser: every tab in every project, on every network. Open tabs stay open. For one site, the back and forward lists are left as they are.</div>'
-        + '</div><div class="brd-pf"><button class="brd-btn" data-pan="close">Cancel</button><button class="brd-btn danger" data-pan="do-clear">Clear</button></div>';
+      DS.form({
+        title: 'Clear browsing data', okLabel: 'Clear', danger: true,
+        fields: [
+          { name: 'scope', kind: 'radio', label: 'Where', value: 'all', options: [['all', 'Every site'], ['site', 'Only this site', 'Its subdomains too']] },
+          { name: 'site', kind: 'text', label: 'Site', mono: true, value: here, placeholder: 'example.com', required: true, show: function (v) { return v.scope === 'site'; } },
+          { name: 'history', kind: 'check', value: true, label: 'Browsing history', desc: 'Every address visited, and each tab\u2019s back and forward list' },
+          { name: 'cookies', kind: 'check', value: false, label: 'Cookies and site data', desc: 'Logins, local storage, databases, service workers. Signs you out of sites.' },
+          { name: 'cache', kind: 'check', value: true, label: 'Cached images and files', desc: 'Pages load again from the network' },
+        ].concat(pwApi ? [{ name: 'passwords', kind: 'check', value: false, label: 'Saved passwords', desc: 'Every saved login, on every site (not limited to one site)' }] : [])
+          .concat([{ name: 'note', kind: 'note', text: 'For this computer\u2019s browser: every tab in every project, on every network. Open tabs stay open. For one site, the back and forward lists are left as they are.' }]),
+        onOk: function (v) {
+          if (!v.history && !v.cookies && !v.cache && !v.passwords) return { ok: false, error: 'Choose something to clear' };
+          var site = siteOf(v.site);
+          if (v.scope === 'site' && (!/^[a-z0-9.-]+$/.test(site) || (site.indexOf('.') < 0 && site !== 'localhost'))) return { ok: false, field: 'site', error: 'Type a site, such as example.com' };
+          if (v.passwords) return true;   // asked about first, below
+          return clearNow(v, site);
+        },
+      }).then(function (v) {
+        if (!v || !v.passwords) return;
+        DS.ask({ title: 'Delete every saved password?', body: 'All of them on this computer. This cannot be undone.', confirm: 'Delete', danger: true }, { icon: 'trash', onOk: function () {
+          return pwApi.clear().then(function () { toast('Saved passwords deleted'); if (v.history || v.cookies || v.cache) return clearNow(v, siteOf(v.site)); });
+        } });
+      });
     }
-    function doClear() {
-      var what = {};
-      panelEl.querySelectorAll('[data-clr]').forEach(function (c) { what[c.dataset.clr] = c.checked; });
-      if (!what.history && !what.cookies && !what.cache && !what.passwords) { toast('Choose something to clear'); return; }
-      if (what.passwords && pwApi) {
-        if (!confirm('Delete every saved password on this computer?')) return;
-        pwApi.clear().then(function () { toast('Saved passwords deleted'); });
-        if (!what.history && !what.cookies && !what.cache) { closePanel(); return; }
-      }
-      var scope = panelEl.querySelector('input[name="brd-scope"]:checked');
-      if (scope && scope.value === 'site') {
-        var site = String(panelEl.querySelector('.brd-site').value || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/[\/?#].*$/, '').replace(/:\d+$/, '').replace(/^\.+/, '');
-        if (!/^[a-z0-9.-]+$/.test(site) || site.indexOf('.') < 0 && site !== 'localhost') { toast('Type a site, such as example.com', 'error'); return; }
-        what.site = site;
-      }
-      api.clear(what).then(function (r) {
-        toast('Cleared' + (what.site ? ' for ' + what.site : '') + ': ' + (((r && r.cleared) || []).join(', ') || 'nothing'));
-        closePanel();
-      }, function (err) { toast('Could not clear: ' + (err && err.message || err), 'error'); });
+    function clearNow(v, site) {
+      var what = { history: !!v.history, cookies: !!v.cookies, cache: !!v.cache };
+      if (v.scope === 'site') what.site = site;
+      return api.clear(what).then(function (r) { toast('Cleared' + (what.site ? ' for ' + what.site : '') + ': ' + (((r && r.cleared) || []).join(', ') || 'nothing')); return true; },
+        function (err) { throw new Error('Could not clear: ' + (err && err.message || err)); });
     }
     root.addEventListener('click', function (e) {
       var pan = e.target.closest('[data-pan]');
       if (pan) {
-        e.stopPropagation(); var a = pan.dataset.pan; closeMenu();
-        if (a === 'history') showHistory(''); else if (a === 'clear') showClear();
-        else if (a === 'passwords') showPasswords();
-        else if (a === 'side') { st.side = st.side === 'left' ? 'right' : 'left'; persist(); applySide(); renderTabs(); applyWidth(); layout(); if (host.onLayout) host.onLayout(); }
-        else if (a === 'close') closePanel(); else if (a === 'do-clear') doClear();
-        return;
-      }
-      var row = e.target.closest('.brd-hrow');
-      if (row) {
-        closePanel();
-        var t = activeTab();
-        if (t) go(row.dataset.url); else newTab(row.dataset.url, 'client', true);
+        e.stopPropagation(); var a = pan.dataset.pan;
+        if (a === 'clear') showClear(); else if (a === 'close') closePanel();
       }
     });
 
-    // ─── The network and device menus (icon buttons; the hidden selects hold the value) ───
-    var popEl = null;
-    function closePop() { if (popEl) { popEl.remove(); popEl = null; document.removeEventListener('pointerdown', popOutside, true); } }
-    function popOutside(e) { if (popEl && !popEl.contains(e.target) && !e.target.closest('.brd-netbtn,.brd-devbtn')) closePop(); }
-    function openPop(btn, html, onPick) {
-      if (popEl && popEl.dataset.for === btn.dataset.brd) { closePop(); return; }
-      closePop();
-      popEl = document.createElement('div'); popEl.className = 'brd-pop'; popEl.dataset.for = btn.dataset.brd;
-      popEl.innerHTML = html;
-      root.appendChild(popEl);
-      var rb = btn.getBoundingClientRect(), rr = root.getBoundingClientRect();
-      popEl.style.top = (rb.bottom - rr.top + 4) + 'px';
-      popEl.style.left = Math.max(4, Math.min(rb.left - rr.left, rr.width - popEl.offsetWidth - 4)) + 'px';
-      popEl.addEventListener('click', function (e) { var it = e.target.closest('[data-v]'); if (!it) return; closePop(); onPick(it.dataset.v); });
-      setTimeout(function () { document.addEventListener('pointerdown', popOutside, true); }, 0);
+    // ─── The network and device menus ───
+    function netItem(t, v, label, desc) {
+      return { label: label, desc: desc || '', checked: (t.network || 'client') === v, run: function () { setNetwork(t.id, v); if (isHp(v)) refreshHp(); } };
     }
-    function optItems(sel) {
-      var out = '';
-      [].forEach.call(sel.children, function (c) {
-        if (c.tagName === 'OPTGROUP') {
-          out += '<div class="brd-pg">' + esc(c.label) + '</div>';
-          [].forEach.call(c.children, function (o) { out += item(o); });
-        } else if (!c.hidden) out += item(c);
-      });
-      function item(o) { return '<button class="brd-pi' + (o.value === sel.value ? ' on' : '') + '" data-v="' + esc(o.value) + '">' + esc(o.textContent) + '</button>'; }
-      return out;
-    }
-    function pickInto(sel, v) { sel.value = v; sel.dispatchEvent(new Event('change')); }
-    function netMenu(btn) {
+    function netMenu(b) {
       var t = activeTab(); if (!t) return;
-      if (popEl && popEl.dataset.for === 'netmenu') { closePop(); return; }
       // Fresh exits first: a node may have come or gone since the last look.
-      refreshHp().then(function () { showNetMenu(btn, t); }, function () { showNetMenu(btn, t); });
+      var show = function () {
+        if (activeTab() !== t) return;
+        var cur = t.network || 'client';
+        var offered = ((hp && hp.key && hp.networks) || []).filter(function (n) { return !n.selfNode; });
+        var items = [netItem(t, 'client', netLabel('client')), netItem(t, 'server', netLabel('server'))];
+        offered.forEach(function (n) { items.push(netItem(t, 'hp:' + n.id, netLabel('hp:' + n.id), exitText('hp:' + n.id))); });
+        if (isHp(cur) && !offered.some(function (n) { return 'hp:' + n.id === cur; })) items.push(netItem(t, cur, netLabel(cur), exitText(cur)));
+        if (hp) items.push('-', { label: hp.key ? 'Homepool settings\u2026' : 'Homepool: set up\u2026', icon: 'homepool', run: function () { refreshHp().then(function () { showHp(); }); } });
+        DS.menuAt(0, 0, items, { trigger: b, align: 'end', label: 'This tab\u2019s network' });
+      };
+      refreshHp().then(show, show);
     }
-    function showNetMenu(btn, t) {
-      fillNetSel(t);
-      var note = isHp(t.network) ? '<div class="brd-pn">' + esc(netLabel(t.network) + ': ' + exitText(t.network)) + '</div>' : '';
-      openPop(btn, '<div class="brd-pg">This tab\u2019s network</div>' + note + optItems(netSel), function (v) { pickInto(netSel, v); });
-    }
-    function devMenu(btn) {
-      if (!activeTab()) return;
-      openPop(btn, '<div class="brd-pg">Device size</div>' + optItems(devSel), function (v) { pickInto(devSel, v); });
+    function devMenu(b) {
+      var t = activeTab(); if (!t) return;
+      var pick = function (v) { return function () { t.device = v; persist(); layout(); renderBar(); }; };
+      var items = DEVICES.map(function (d, i) { return { label: d.name, value: d.responsive ? '' : d.w + ' \u00d7 ' + d.h, checked: (t.device || 0) === i, run: pick(i) }; });
+      if (t.device === 'custom') items.push({ label: 'Custom', value: t.custom ? t.custom.w + ' \u00d7 ' + t.custom.h : '', checked: true, run: function () {} });
+      DS.menuAt(0, 0, items, { trigger: b, align: 'end', label: 'Device size' });
     }
 
     // ─── Toolbar ───
@@ -1193,23 +1058,11 @@
       urlEl.blur();
     }
     urlEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(urlEl.value); else if (e.key === 'Escape') { urlEl.blur(); renderBar(); } });
-    devSel.addEventListener('change', function () {
-      var t = activeTab(); if (!t) return;
-      t.device = devSel.value === 'custom' ? 'custom' : (Number(devSel.value) || 0); persist();
-      layout(); renderBar();
-    });
-    chatSel.addEventListener('change', function () { renderMode(); });
-    netSel.addEventListener('change', function () {
-      var t = activeTab(); if (!t) return;
-      if (netSel.value === 'hp-panel') { fillNetSel(t); refreshHp().then(showHp); return; }
-      setNetwork(t.id, netSel.value);
-      if (isHp(netSel.value)) refreshHp();
-    });
     root.addEventListener('click', function (e) {
       var x = e.target.closest('[data-close]'); if (x) { e.stopPropagation(); closeTab(x.dataset.close); return; }
       var tb = e.target.closest('.brd-tab'); if (tb) { activate(tb.dataset.tab); return; }
       var tool = e.target.closest('[data-tool]');
-      if (tool) { annTool = tool.dataset.tool; root.querySelectorAll('[data-tool]').forEach(function (b) { b.classList.toggle('on', b === tool); }); annEl.classList.toggle('picking', annTool === 'pick'); hideHover(); return; }
+      if (tool) { annTool = tool.dataset.tool; root.querySelectorAll('[data-tool]').forEach(function (b) { press(b, b === tool); }); annEl.classList.toggle('picking', annTool === 'pick'); hideHover(); return; }
       var an = e.target.closest('[data-ann]');
       if (an) {
         var t0 = activeTab(); var r0 = t0 && runtime[t0.id];
@@ -1224,7 +1077,7 @@
       if (a === 'new') newTab(START, t ? t.network : 'client', true);
       else if (a === 'hide') close();
       else if (a === 'closeall') closeAll();
-      else if (a === 'menu') openMenu();
+      else if (a === 'menu') openMenu(b);
       else if (a === 'netmenu') netMenu(b);
       else if (a === 'devmenu') devMenu(b);
       else if (!t) return;
@@ -1232,6 +1085,12 @@
       else if (a === 'pw') pwSiteMenu();
       else if (a === 'devtools') api.devtools(t.id);
       else if (a === 'annotate') setAnnotating(!annotating);
+    });
+    tabsEl.addEventListener('keydown', function (e) {
+      var tb = e.target.closest('.brd-tab'); if (!tb || e.target !== tb) return;
+      var all = [].slice.call(tabsEl.querySelectorAll('.brd-tab')), i = all.indexOf(tb), to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : -1;
+      if (e.key === 'Delete') { e.preventDefault(); closeTab(tb.dataset.tab); }
+      else if (all[to]) { e.preventDefault(); activate(all[to].dataset.tab); }
     });
     tabsEl.addEventListener('auxclick', function (e) { var tb = e.target.closest('.brd-tab'); if (tb && e.button === 1) closeTab(tb.dataset.tab); });
 
@@ -1305,10 +1164,10 @@
     function renderPw() {
       if (!pwApi) return;
       var t = activeTab(); var r = t && runtime[t.id];
-      var btn = root.querySelector('[data-brd="pw"]');
+      var lockBtn = root.querySelector('[data-brd="pw"]');
       var s = (r && r.state) || {};
-      btn.hidden = !(t && s.logins > 0);
-      btn.title = s.logins > 1 ? s.logins + ' saved logins for this site' : 'A saved login for this site';
+      lockBtn.hidden = !(t && s.logins > 0);
+      name(lockBtn, s.logins > 1 ? s.logins + ' saved logins for this site' : 'A saved login for this site');
       var here = t ? originOfUrl(t.url) : '';
       var offer = r && r.pwOffer && r.pwOffer.origin === here ? r.pwOffer : null;
       var fill = !offer && r && r.pwFill && r.pwFill.origin === here ? r.pwFill : null;
@@ -1324,17 +1183,17 @@
         pwBar.innerHTML = ic('lock')
           + '<span class="brd-pwmsg">' + (upd ? 'Update the saved password for <b>' + esc(offer.username || 'this login') + '</b> on ' + esc(hostOf(offer.origin)) + '?'
             : 'Save the password for ' + esc(hostOf(offer.origin)) + '?') + '</span>'
-          + (upd ? '' : '<input class="brd-pwuser" type="text" spellcheck="false" placeholder="Username" value="' + esc(offer.username) + '" title="Username">')
-          + '<button class="brd-btn primary" data-pw="save">' + (upd ? 'Update' : 'Save') + '</button>'
-          + (upd ? '' : '<button class="brd-btn" data-pw="never" title="Never offer to save passwords for this site">Never</button>')
-          + '<button class="brd-ibtn" data-pw="dismiss" title="Not now">' + ic('x') + '</button>';
+          + (upd ? '' : '<label class="ds-field ds-field--28 brd-pwf"><input class="ds-field__input brd-pwuser" type="text" spellcheck="false" placeholder="Username" aria-label="Username" value="' + esc(offer.username) + '"></label>')
+          + btn('data-pw="save"', upd ? 'Update' : 'Save', 'ds-btn--sm ds-btn--primary')
+          + (upd ? '' : btn('data-pw="never" title="Never offer to save passwords for this site"', 'Never', 'ds-btn--sm'))
+          + ibtn('data-pw="dismiss"', 'x', 'Not now');
       } else {
         pwBar.innerHTML = ic('lock')
           + '<span class="brd-pwmsg">Fill your saved login for ' + esc(hostOf(fill.origin)) + '?</span>'
-          + (fill.logins.length > 1 ? '<select class="brd-pwpick">' + fill.logins.map(function (l) { return '<option value="' + esc(l.id) + '">' + esc(l.username || '(no username)') + '</option>'; }).join('') + '</select>'
-            : '<span class="brd-pwmsg" style="flex:0 1 auto"><b>' + esc(fill.logins[0].username || '(no username)') + '</b></span>')
-          + '<button class="brd-btn primary" data-pw="fill">Fill</button>'
-          + '<button class="brd-ibtn" data-pw="nofill" title="Not for this site (until the app restarts)">' + ic('x') + '</button>';
+          + (fill.logins.length > 1 ? '' : '<b class="brd-pwone">' + esc(fill.logins[0].username || '(no username)') + '</b>')
+          + btn('data-pw="fill"', 'Fill', 'ds-btn--sm ds-btn--primary')
+          + ibtn('data-pw="nofill"', 'x', 'Not for this site (until the app restarts)');
+        if (fill.logins.length > 1) pwBar.insertBefore(DS.select({ size: 28, label: 'Login', cls: 'brd-pwpick', options: fill.logins.map(function (l) { return [l.id, l.username || '(no username)']; }), value: fill.logins[0].id }), pwBar.querySelector('[data-pw="fill"]'));
       }
     }
     function pwFill(tabId, id) {
@@ -1359,7 +1218,7 @@
           var u = pwBar.querySelector('.brd-pwuser');
           b.disabled = true;
           pinState().then(function (st) {
-            if (!st || !st.pinSet) { b.disabled = false; toast('Set your PIN first (Settings, Voice assistant, Your PIN): it protects your saved passwords.', 'error'); return; }
+            if (!st || !st.pinSet) { b.disabled = false; toast('Set your PIN first (Settings, PIN and PC lock): it protects your saved passwords.', 'error'); return; }
             return pwApi.answer(o.offerId, 'save', u ? u.value : undefined).then(function (res) {
               r.pwOffer = null; renderPw();
               if (res && res.ok) toast(res.done === 'updated' ? 'Password updated' : 'Password saved'); else toast((res && res.error) || 'Not saved', 'error');
@@ -1396,63 +1255,62 @@
     // Menu, Passwords: every saved login; show (with the PIN), delete; the
     // sites that are never offered.
     var pwUnlocked = 0;   // a correct PIN shows passwords for 5 minutes
+    var pwHide = null;    // the shown one hides again after 30 s, as a secret does
+    var DOTS = '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022';
     function showPasswords() {
       if (!pwApi) return;
-      panelEl.hidden = false; panelEl.dataset.pan = 'pw-list';   // not "passwords": that is the menu entry's action
       pwApi.list().then(function (res) {
-        var head = '<div class="brd-ph">Saved passwords<span class="brd-sp"></span><button class="brd-ibtn" data-pan="close" title="Close">' + ic('x') + '</button></div>';
-        if (!res || !res.ok) { panelEl.innerHTML = head + '<div class="brd-pb"><div class="brd-note2">' + esc((res && res.error) || 'Not available') + '</div></div>'; return; }
+        if (!res || !res.ok) { openPanel('pw-list', 'Saved passwords', DS.notice({ tone: 'bad', text: (res && res.error) || 'Not available' })); return; }
         var rows = (res.logins || []).map(function (l) {
-          return '<div class="brd-pwrow" data-pwid="' + esc(l.id) + '"><span class="brd-pwwho">' + esc(l.username || '(no username)') + '<small>' + esc(hostOf(l.origin)) + '</small></span>'
-            + '<code class="brd-pwval">••••••••</code>'
-            + '<button class="brd-btn" data-pwact="show">Show</button><button class="brd-btn" data-pwact="del" title="Delete">' + ic('trash') + '</button></div>';
+          return line(esc(l.username || '(no username)'), hostOf(l.origin),
+            '<code class="ds-mono brd-pwval">' + DOTS + '</code>' + ibtn('data-pwact="show"', 'eye', 'Show') + ibtn('data-pwact="del"', 'trash', 'Delete'), 'data-pwid="' + esc(l.id) + '"');
         }).join('');
-        var never = (res.never || []).map(function (o) { return '<div class="brd-pwrow"><span class="brd-pwwho">' + esc(hostOf(o)) + '</span><button class="brd-btn" data-pwnever="' + esc(o) + '">Remove</button></div>'; }).join('');
-        panelEl.innerHTML = head + '<div class="brd-pb">'
-          + (res.available === false ? '<div class="brd-note2">' + esc(res.reason || '') + '</div>' : '')
-          + '<div class="brd-note2">Kept on this computer only, encrypted for your account on it, as Chrome keeps them. Filling needs no PIN; showing one does. Chats can never read them.</div>'
-          + '<div class="brd-pinrow" hidden><input type="password" inputmode="numeric" maxlength="8" placeholder="PIN" class="brd-pin"><button class="brd-btn" data-pwact="pin">Unlock</button></div>'
-          + (rows || '<div class="brd-note2">No saved passwords yet. Sign in to a site in a drawer tab and choose Save.</div>')
-          + (never ? '<div class="brd-note2" style="margin-top:14px">Never offered for:</div>' + never : '')
-          + '</div>';
+        var never = (res.never || []).map(function (o) { return line(esc(hostOf(o)), '', btn('data-pwnever="' + esc(o) + '"', 'Remove', 'ds-btn--sm')); }).join('');
+        var box = document.createElement('div');
+        box.innerHTML = para('Kept on this computer only, encrypted for your account on it, as Chrome keeps them. Filling needs no PIN; showing one does. Chats can never read them.')
+          + (rows ? card(rows) : '') + (never ? head('Never offered for') + card(never) : '');
+        if (!rows) box.appendChild(DS.empty({ icon: 'lock', title: 'No saved passwords yet', body: 'Sign in to a site in a drawer tab and choose Save.' }));
+        if (res.available === false) box.insertBefore(DS.notice({ tone: 'warn', text: res.reason || '' }), box.firstChild);
+        openPanel('pw-list', 'Saved passwords', box);
       });
+    }
+    function hideRow(row) {
+      var b = row.querySelector('[data-pwact="show"]');
+      row.querySelector('.brd-pwval').textContent = DOTS; row.classList.remove('is-shown');
+      b.innerHTML = ic('eye'); name(b, 'Show');
     }
     function revealRow(row) {
-      pwApi.reveal(row.dataset.pwid).then(function (res) {
-        var v = row.querySelector('.brd-pwval');
-        if (res && res.ok) { v.textContent = res.password; var b = row.querySelector('[data-pwact="show"]'); if (b) b.textContent = 'Hide'; }
-        else toast((res && res.error) || 'Could not show it', 'error');
+      return pwApi.reveal(row.dataset.pwid).then(function (res) {
+        if (!res || !res.ok) { toast((res && res.error) || 'Could not show it', 'error'); return; }
+        clearTimeout(pwHide);
+        panelEl.querySelectorAll('.brd-line.is-shown').forEach(hideRow);
+        var b = row.querySelector('[data-pwact="show"]');
+        row.querySelector('.brd-pwval').textContent = res.password; row.classList.add('is-shown');
+        b.innerHTML = ic('eye-off'); name(b, 'Hide');
+        pwHide = setTimeout(function () { if (row.isConnected) hideRow(row); }, 30000);
       });
     }
-    var pwWanted = null;
     panelEl.addEventListener('click', function (e) {
       if (panelEl.dataset.pan !== 'pw-list') return;
       var nv = e.target.closest('[data-pwnever]');
       if (nv) { pwApi.unnever(nv.dataset.pwnever).then(showPasswords); return; }
       var b = e.target.closest('[data-pwact]'); if (!b) return;
-      var row = b.closest('.brd-pwrow');
-      var act = b.dataset.pwact;
-      if (act === 'del') {
-        if (!confirm('Delete this saved password?')) return;
-        pwApi.remove(row.dataset.pwid).then(showPasswords);
-      } else if (act === 'show') {
-        var v = row.querySelector('.brd-pwval');
-        if (b.textContent === 'Hide') { v.textContent = '••••••••'; b.textContent = 'Show'; return; }
-        if (Date.now() - pwUnlocked < 5 * 60 * 1000) { revealRow(row); return; }
-        pwWanted = row;
-        var pr = panelEl.querySelector('.brd-pinrow'); pr.hidden = false;
-        var inp = pr.querySelector('.brd-pin'); inp.value = ''; setTimeout(function () { try { inp.focus(); } catch (x) { /* ignore */ } }, 0);
-      } else if (act === 'pin') {
-        var pin = panelEl.querySelector('.brd-pin').value;
-        checkPin(pin).then(function (res) {
-          if (!res || !res.ok) { toast((res && res.error) || 'That is not the PIN', 'error'); return; }
-          pwUnlocked = Date.now();
-          panelEl.querySelector('.brd-pinrow').hidden = true;
-          if (pwWanted) revealRow(pwWanted);
-        });
+      var row = b.closest('.brd-line');
+      if (b.dataset.pwact === 'del') {
+        DS.ask({ title: 'Delete this saved password?', body: row.querySelector('.brd-line__t').textContent + ' on ' + row.querySelector('.brd-line__s').textContent, confirm: 'Delete', danger: true },
+          { icon: 'trash', onOk: function () { return pwApi.remove(row.dataset.pwid).then(function () { showPasswords(); }); } });
+      } else if (row.classList.contains('is-shown')) hideRow(row);
+      else if (Date.now() - pwUnlocked < 5 * 60 * 1000) revealRow(row);
+      else {
+        DS.form({ title: 'Your PIN', okLabel: 'Show', okIcon: 'eye', required: 'pin', fields: [{ name: 'pin', kind: 'secret', numeric: true, max: 8, label: 'PIN' }], onOk: function (v) {
+          return checkPin(v.pin).then(function (res) {
+            if (!res || !res.ok) return { ok: false, field: 'pin', error: (res && res.error) || 'That is not the PIN' };
+            pwUnlocked = Date.now();
+            return revealRow(row).then(function () { return true; });
+          });
+        } });
       }
     });
-    panelEl.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.classList.contains('brd-pin')) { var u2 = panelEl.querySelector('[data-pwact="pin"]'); if (u2) u2.click(); } });
 
     var handlers = {
       list: function (a) {
@@ -1522,6 +1380,10 @@
       cursor: function (a) {
         holdFocus();
         if (a.end) {
+          // A button is still held (browser_mouse "down", or a move while
+          // held): taking the focus out of the tab now would break the drag
+          // in its page. The field gets it back after "up".
+          if (a.pressed) return {};
           giveBackFocus();
           // A late focus change still comes back; then the hold ends.
           setTimeout(function () { giveBackFocus(); curHold = null; clearTimeout(curHoldTimer); }, 250);
@@ -1558,13 +1420,19 @@
 
     applyOpen();
     api.ready();
-    refreshHp(); hpPoll();
+    refreshHp();
 
     return {
       setProject: setProject,
       toggle: function () { if (st.open) close(); else open(); },
       open: open, close: close,
+      openUrl: function (url, network) {
+        if (!newTab(url, network, true)) return;
+        if (!st.open) { st.open = true; persist(); applyOpen(); }
+      },
       isOpen: function () { return st.open; },
+      width: function () { return Math.max(MIN_W, Math.round(st.width || DEFAULT_W)); },
+      fit: function () { applyWidth(); layout(); },
     };
   }
 

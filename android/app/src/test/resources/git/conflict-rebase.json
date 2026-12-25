@@ -1,0 +1,29 @@
+{
+ "ok": true,
+ "file": "src/a.js",
+ "kind": "both-modified",
+ "binary": false,
+ "token": "tok-1",
+ "eol": "lf",
+ "sides": {
+  "a": {
+   "label": "dev",
+   "sub": "what feature/x is being rebased onto, step 1 of 2",
+   "yours": false
+  },
+  "b": {
+   "label": "feature/x",
+   "sub": "2cbe9e3 Mine: change a",
+   "yours": true
+  }
+ },
+ "parts": [
+  {
+   "n": 0,
+   "a": "one, theirs\n",
+   "b": "one, mine\n",
+   "base": "one\n"
+  }
+ ],
+ "text": "<<<<<<< HEAD\none, theirs\n=======\none, mine\n>>>>>>> 2cbe9e3 (Mine: change a)\n"
+}

@@ -23,7 +23,10 @@
 
 import * as E from '../src/factory-engine.js';
 import { normalizeFactory, validateFactory, branchTree, departmentOf, managerNodeOf, outputsOf, shownName, shownLabel, shownPersona, DEFAULT_MANAGER_PERSONA } from '../src/factory-model.js';
-import { standard, branched } from './factory-fixtures.mjs';
+import { standard, branched, finishOnward } from './factory-fixtures.mjs';
+import { voldCases } from './factory-vold-cases.mjs';
+import { factoryTemplates } from '../src/factory-templates.js';
+import { readFileSync } from 'node:fs';
 import { systemPromptFor, stepMessage } from '../src/factory-prompts.js';
 import { TOOLS } from '../src/mcp-tools.js';
 import { layoutFactory } from '../src/factory-model.js';
@@ -503,6 +506,93 @@ ok(run.tokens.length === 1 && run.tokens[0].status === 'finished', 'run: nothing
   ok(new Set(flat.nodes.map(n => n.position.x + ',' + n.position.y)).size === flat.nodes.length && flat.nodes.find(n => n.id === 'start').position.y === 0, 'layout: a factory without branches is laid out as before');
 }
 
+// ─── A department's Finish leading on (docs/build/redesign-7a.md, 2.1.1) ───
+{
+  const fo = (fn) => { const f = finishOnward(); if (fn) fn(f); return validateFactory(f); };
+  const msgs = (r) => r.errors.map(e => e.code + ': ' + e.message).join(' | ');
+  // V1
+  let v = fo();
+  ok(v.ok && !v.errors.length, 'V1 finish onward: the example validates with no errors' + (v.ok ? '' : ' ' + msgs(v)));
+  const t = branchTree(normalizeFactory(finishOnward()));
+  ok(t.nodeBranch.get('webtester')?.home === 'dir' && t.nodeBranch.get('webtester')?.id === 'web' && t.nodeBranch.get('dOk')?.id === 'web' && !t.problems.length, 'V1 finish onward: Web tester and Approved? sit in the Director\'s branch "Web"');
+  // V2
+  v = fo(f => { f.edges.find(e => e.id === 'eLeadFin').target = 'end'; });
+  const fin2 = v.errors.filter(e => e.edgeId === 'eLeadFin' || e.code === 'finish-not-parent');
+  ok(has(v, 'finish-not-parent') && v.errors.some(e => e.code === 'finish-not-parent' && e.message === 'The Finish of "Web lead" must stay in "Director"\'s branch "Web": go back to "Director", or on to a step of that branch.'),
+    'V2 finish onward: Finish to End is refused, in the new words' + ' ' + msgs(v));
+  ok(fin2.length === 1 && !has(v, 'branch-escapes'), 'V2 finish onward: one message for that edge, not two');
+  v = fo(f => { f.edges.find(e => e.id === 'eLeadFin').target = 'start'; });
+  ok(has(v, 'finish-not-parent'), 'V2 finish onward: Finish to Start is refused too');
+  // V3: a node of a sibling department, and a step of another of the Director's branches.
+  const twoDepts = (f) => {
+    f.roster.push({ id: 'applead', name: 'App lead', persona: 'Runs the app.', role: 'manager', department: 'App' }, { id: 'appdev', name: 'App dev', persona: 'Builds the app.' });
+    f.nodes.find(n => n.id === 'dir').branches.push({ id: 'app', name: 'App' });
+    f.nodes.push({ id: 'applead', type: 'manager', employeeId: 'applead', label: 'App lead', branches: [{ id: 'build', name: 'Build' }], position: { x: 480, y: 500 } },
+      { id: 'appdev', type: 'employee', employeeId: 'appdev', label: 'App dev', position: { x: 720, y: 500 } });
+    f.edges.push({ id: 'eApp', source: 'dir', sourceHandle: 'app', target: 'applead' }, { id: 'eBuild', source: 'applead', sourceHandle: 'build', target: 'appdev' },
+      { id: 'eBuildBack', source: 'appdev', target: 'applead' }, { id: 'eAppFin', source: 'applead', sourceHandle: 'finish', target: 'dir' });
+  };
+  ok(fo(twoDepts).ok, 'V3 finish onward: (control) the example with a second department, App, is valid');
+  v = fo(f => { twoDepts(f); f.edges.find(e => e.id === 'eLeadFin').target = 'appdev'; });
+  ok(!v.ok && (has(v, 'finish-not-parent') || has(v, 'branch-shared') || has(v, 'branch-escapes')), 'V3 finish onward: Finish to a node of a sibling department is refused (' + v.errors.map(e => e.code).join(',') + ')');
+  v = fo(f => { f.edges.find(e => e.id === 'eLeadFin').target = 'designer'; });
+  ok(!v.ok && v.errors.filter(e => ['finish-not-parent', 'branch-shared', 'branch-escapes'].includes(e.code)).length >= 1, 'V3 finish onward: Finish to a step of the Director\'s other branch (Design) is refused (' + v.errors.map(e => e.code).join(',') + ')');
+  // V4: its own department.
+  v = fo(f => { f.edges.find(e => e.id === 'eLeadFin').target = 'shelldev'; });
+  ok(has(v, 'branch-shared') && !v.errors.some(e => e.code === 'finish-not-parent'), 'V4 finish onward: Finish into its own department is refused as branch-shared (' + v.errors.map(e => e.code).join(',') + ')');
+  // V5: the route back needs a round limit.
+  v = fo(f => { f.edges.find(e => e.id === 'eOkNo').maxRounds = 0; });
+  ok(has(v, 'loop-no-limit') && v.errors.some(e => e.code === 'loop-no-limit' && /Web lead/.test(e.message) && /Web tester/.test(e.message)), 'V5 finish onward: the route back into Web lead without a round limit is loop-no-limit');
+  ok(fo().ok, 'V5 finish onward: with one it passes');
+  // V6: on to another manager's node in the same branch of the parent.
+  const chain = (f) => {
+    twoDepts(f);
+    f.nodes.find(n => n.id === 'dir').branches = f.nodes.find(n => n.id === 'dir').branches.filter(b => b.id !== 'app');
+    f.edges = f.edges.filter(e => e.id !== 'eApp');
+    f.edges.find(e => e.id === 'eLeadFin').target = 'applead';
+    f.edges.find(e => e.id === 'eAppFin').target = 'webtester';
+  };
+  v = fo(chain);
+  const t6 = branchTree(normalizeFactory((() => { const f = finishOnward(); chain(f); return f; })()));
+  ok(v.ok, 'V6 finish onward: Finish on to another manager in the same branch of the Director validates' + (v.ok ? '' : ' ' + msgs(v)));
+  ok(t6.managers.get('applead')?.parent === 'dir' && t6.managers.get('applead')?.parentBranch === 'web' && t6.nodeBranch.get('webtester')?.id === 'web', 'V6 finish onward: and that manager is the Director\'s child, in its branch "Web"');
+  // The hint for an unwired manager's Finish.
+  v = fo(f => { f.edges = f.edges.filter(e => e.id !== 'eLeadFin'); });
+  ok(v.errors.some(e => e.code === 'output-unwired' && e.fix === 'Connect its Finish to its own manager, or on to the next step of that manager\'s branch.'), 'finish onward: an unwired Finish says where it may go');
+  // The Director's Finish still goes only to End.
+  v = fo(f => { f.edges.find(e => e.id === 'eFin').target = 'webtester'; });
+  ok(has(v, 'finish-not-end'), 'finish onward: the Director\'s Finish still goes only to End');
+}
+
+// ─── V-old: every factory from before phase 7a is judged exactly as at the base commit ───
+{
+  const norm = (s) => s.replace(/\r\n/g, '\n');
+  const golden = JSON.parse(norm(readFileSync(new URL('./fixtures/validate-golden.json', import.meta.url), 'utf-8')));
+  const v1Journal = JSON.parse(norm(readFileSync(new URL('./fixtures/factory-journal-v1.json', import.meta.url), 'utf-8')));
+  const cases = voldCases({ standard, branched, factoryTemplates, v1Journal });
+  const names = Object.keys(golden.results);
+  ok(cases.length === names.length && cases.every(([n]) => names.includes(n)), `V-old: the same ${names.length} factories as the golden`);
+  const bad = cases.filter(([n, f]) => JSON.stringify(validateFactory(f)) !== JSON.stringify(golden.results[n])).map(([n]) => n);
+  ok(!bad.length, 'V-old: every one validates with the same errors and warnings, in the same order and words, as at 47bac06d' + (bad.length ? ': differs for ' + bad.join(', ') : ''));
+}
+
+// ─── A refused Finish is said in its edge's turn, in the order of 47bac06d (UAT WC-21) ───
+// The sequences recorded from the base commit's validator, with what 2.1.1 changes: one message per
+// edge (the walk's escape for the same End, or its branch-shared, is not said beside it).
+{
+  const codes = (f) => validateFactory(f).errors.map(e => e.code + (e.edgeId ? '@' + e.edgeId : ''));
+  const a = branched(); a.edges.find(e => e.id === 'eLeadFin').target = 'end'; a.edges.find(e => e.id === 'eWebOk').target = 'end';
+  // base: finish-not-parent@eLeadFin, end-not-via-manager@eWebOk, node-unreachable, branch-escapes ×2, branch-open ×2
+  ok(codes(a).join() === 'finish-not-parent@eLeadFin,end-not-via-manager@eWebOk,node-unreachable,branch-escapes,branch-open,branch-open', 'order: a Finish to End is said in its edge\'s turn, before the later edge\'s error: ' + codes(a).join());
+  const b = branched(); const fe = b.edges.find(e => e.id === 'eLeadFin'); b.edges = b.edges.filter(e => e !== fe); b.edges.push(fe); fe.target = 'end';
+  b.edges.unshift({ id: 'eX', kind: 'flow', source: 'wa', sourceHandle: 'out', target: 'end' });
+  // base: end-not-via-manager@eX, finish-not-parent@eLeadFin, handle-many@eWebRev, branch-escapes ×2, branch-open
+  ok(codes(b).join() === 'end-not-via-manager@eX,finish-not-parent@eLeadFin,handle-many@eWebRev,branch-escapes,branch-open', 'order: a Finish edge last in the list is said after the edges before it, before the handle checks: ' + codes(b).join());
+  const c = branched(); c.edges.find(e => e.id === 'eLeadFin').target = 'wa';
+  // base: finish-not-parent@eLeadFin, branch-shared, branch-open; now the walk's branch-shared alone says it
+  ok(codes(c).join() === 'branch-shared,branch-open', 'order: a Finish into another branch is the walk\'s branch-shared, said once: ' + codes(c).join());
+}
+
 // ─── An Ask me inside a branch holds only that branch ───
 {
   const f = branched();
@@ -529,6 +619,18 @@ ok(run.tokens.length === 1 && run.tokens[0].status === 'finished', 'run: nothing
   ok(stray.ok && JSON.stringify(stray.run.tokens) === JSON.stringify(x.run.tokens) && JSON.stringify(stray.effects) === JSON.stringify(x.effects), 'legacy: a stray send is ignored where the factory has no branches at all');
   ok(who(x) === 'planner' && !('returns' in x.run) && !('branchRounds' in x.run) && x.run.tokens.every(t => !('branch' in t)), 'legacy: no branch state appears in its run');
   ok(E.requirements(x.run, tokenOf(x.run, 'planner').id).branches === undefined && E.branchesIn(x.run).length === 0, 'legacy: and no branches in what it is told');
+}
+
+// The guide's Finish onward example (factory_guide) is the fixture's shape and validates.
+{
+  const { FACTORY_GUIDE } = await import('../src/factory-guide.js');
+  const i = FACTORY_GUIDE.indexOf('{ "name": "Finish onward"');
+  const j = FACTORY_GUIDE.indexOf('] }', FACTORY_GUIDE.indexOf('"eOkNo"')) + 3;
+  let g = null;
+  try { g = JSON.parse(FACTORY_GUIDE.slice(i, j)); } catch { g = null; }
+  const v = g && validateFactory(g);
+  ok(v && v.ok && !v.warnings.length && g.edges.find(e => e.id === 'eLeadFin').target === 'webtester', 'guide: its Finish onward example is valid JSON that validates, the Finish leading on to Web tester');
+  ok(/hands on to the next step of its parent's branch/.test(FACTORY_GUIDE) && /"autocompact": 400000/.test(FACTORY_GUIDE), 'guide: it describes Finish onward and per-employee auto-compact');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

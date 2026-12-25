@@ -1,0 +1,194 @@
+{
+ "name": "tips",
+ "about": "Four branch tips cut from one commit, each opening its own lane; they all join at the base.",
+ "commits": [
+  {
+   "hash": "t1",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "t2",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "t3",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "t4",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "b",
+   "parents": [
+    "a"
+   ]
+  },
+  {
+   "hash": "a",
+   "parents": []
+  }
+ ],
+ "rows": [
+  {
+   "hash": "t1",
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "t2",
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "t3",
+   "lane": 2,
+   "color": 2,
+   "width": 3,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "t4",
+   "lane": 3,
+   "color": 3,
+   "width": 4,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 2,
+     "to": 2,
+     "color": 2,
+     "part": "through"
+    },
+    {
+     "from": 3,
+     "to": 3,
+     "color": 3,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "b",
+   "lane": 0,
+   "color": 0,
+   "width": 4,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 2,
+     "to": 0,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 3,
+     "to": 0,
+     "color": 3,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "a",
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "carry": {
+  "lanes": [],
+  "next": 4
+ },
+ "pages": [
+  2,
+  3
+ ]
+}

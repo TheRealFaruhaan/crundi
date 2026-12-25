@@ -3,9 +3,6 @@ package mv.obitech.crundi.voice
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,27 +36,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.TopBar
-import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiColors
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsEmpty
+import mv.obitech.crundi.ui.ds.DsIcon
+import mv.obitech.crundi.ui.ds.DsPageBar
+import mv.obitech.crundi.ui.ds.DsSpinner
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.theme.CrundiTheme
-import mv.obitech.crundi.ui.theme.CrundiType
 import kotlin.math.sqrt
 
 /** One of the five recordings. */
@@ -247,100 +250,111 @@ class WakeTrainActivity : ComponentActivity() {
 
 private fun <T> List<T>.set(i: Int, v: T): List<T> = toMutableList().also { it[i] = v }
 
+/** The training screen's sizes. */
+private object TrainDimens {
+    val Column = 420.dp
+    val Dot = 16.dp
+    val DotNow = 20.dp
+    val Ring = 1.5.dp
+    val Stage = 148.dp
+    val Record = 96.dp
+    val RecordIcon = 32.dp
+    val Mark = 72.dp
+}
+
 @Composable
-fun WakeTrainScreen(ui: TrainUi, level: () -> Float, ev: TrainEvents) {
-    Column(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
-        TopBar("Train Hey Cru", onBack = ev.onBack)
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (ui.unsupported) {
-                Text("This phone can't run the wake word: its processor isn't one this build of Crundi has the engine for.", style = CrundiType.Body, textAlign = TextAlign.Center)
-                return@Column
-            }
-            val done = ui.doneOn.isNotEmpty()
-            Text(
-                if (done) "Cru knows your voice" else "Say \"Hey Cru\" five times",
-                style = CrundiType.Title.copy(fontSize = 22.sp), textAlign = TextAlign.Center,
-            )
-            Text(
-                if (done) "Trained ${ui.doneOn}. Turn on \"Hey Cru\" in Voice assistant settings, and it will listen for you."
-                else "The way you'll call Cru, in the room you'll use it in. It learns how you say it, so it wakes for you and not for the television. The recordings stay on this phone.",
-                style = CrundiType.Body.copy(color = CrundiColors.TextSecondary, lineHeight = 21.sp), textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            Spacer(Modifier.height(28.dp))
-            Takes(ui)
-            Spacer(Modifier.height(32.dp))
-            if (!done) {
-                RecordButton(ui, level, ev.onRecord)
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    when {
-                        ui.working -> "Setting up from your voice…"
-                        ui.recording -> "Listening…"
-                        ui.message.isNotEmpty() -> ui.message
-                        else -> "Tap, then say \"Hey Cru\" (${ui.current + 1} of ${CruWake.SAMPLES_NEEDED})"
-                    },
-                    style = CrundiType.Body.copy(color = if (ui.messageBad && !ui.recording && !ui.working) CrundiColors.Yellow else CrundiColors.TextSecondary),
-                    textAlign = TextAlign.Center,
-                )
-            } else {
-                CruIcon(72.dp)
-                Spacer(Modifier.height(22.dp))
-                CrundiButton(if (ui.trying) "Listening…" else "Try it", ev.onTry, kind = ButtonKind.Primary, icon = "mic", enabled = !ui.trying)
-                if (ui.tryResult.isNotEmpty()) Text(
-                    ui.tryResult,
-                    style = CrundiType.Body.copy(color = if (ui.tryGood) CrundiColors.Green else if (ui.trying) CrundiColors.TextSecondary else CrundiColors.Yellow),
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp),
-                )
-                Spacer(Modifier.height(18.dp))
-                CrundiButton("Train again", ev.onAgain, kind = ButtonKind.Ghost)
+fun WakeTrainScreen(ui: TrainUi, level: () -> Float, ev: TrainEvents) = DsTheme {
+    Column(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
+        DsPageBar("Train Hey Cru", onBack = ev.onBack)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S4, vertical = DsDimens.S6), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = TrainDimens.Column).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (ui.unsupported) DsEmpty("This phone cannot run the wake word", icon = "mic", body = "Its processor is not one this build of Crundi has the engine for.", fill = false)
+                else Training(ui, level, ev)
             }
         }
     }
 }
 
 @Composable
+private fun ColumnScope.Training(ui: TrainUi, level: () -> Float, ev: TrainEvents) {
+    val done = ui.doneOn.isNotEmpty()
+    Text(if (done) "Cru knows your voice" else "Say \"Hey Cru\" five times", style = DsType.PageTitle, textAlign = TextAlign.Center)
+    Text(
+        if (done) "Trained ${ui.doneOn}. Turn on \"Hey Cru\" in Voice assistant settings, and it will listen for you."
+        else "The way you'll call Cru, in the room you'll use it in. It learns how you say it, so it wakes for you and not for the television. The recordings stay on this phone.",
+        style = DsType.Body.copy(color = DsColors.T2), textAlign = TextAlign.Center, modifier = Modifier.padding(top = DsDimens.S2),
+    )
+    Spacer(Modifier.height(DsDimens.S6))
+    Takes(ui)
+    Spacer(Modifier.height(DsDimens.S6))
+    if (!done) {
+        RecordButton(ui, level, ev.onRecord)
+        val words = when {
+            ui.working -> ui.message.ifEmpty { "Setting up from your voice…" }
+            ui.recording -> "Listening…"
+            ui.message.isNotEmpty() -> ui.message
+            else -> "Tap, then say \"Hey Cru\" (${ui.current + 1} of ${CruWake.SAMPLES_NEEDED})"
+        }
+        Row(Modifier.padding(top = DsDimens.S4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            if (ui.working) DsSpinner()
+            Text(words, style = DsType.Body.copy(color = if (ui.messageBad && !ui.recording && !ui.working) DsColors.Warn else DsColors.T2), textAlign = TextAlign.Center)
+        }
+    } else {
+        // The mark and "Cru" (the old wordmark is retired, D13).
+        mv.obitech.crundi.ui.shell.RobotHead(size = TrainDimens.Mark)
+        Text("Cru", style = DsType.Label, modifier = Modifier.padding(top = DsDimens.S2))
+        if (ui.message.isNotEmpty()) Text(
+            ui.message, style = DsType.Desc.copy(color = if (ui.messageBad) DsColors.Warn else DsColors.T2), textAlign = TextAlign.Center, modifier = Modifier.padding(top = DsDimens.S2),
+        )
+        Spacer(Modifier.height(DsDimens.S5))
+        Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            DsButton("Train again", ev.onAgain, enabled = !ui.trying, touch = true)
+            DsButton(if (ui.trying) "Listening…" else "Try it", ev.onTry, variant = DsButtonVariant.Primary, icon = "mic", busy = ui.trying, touch = true)
+        }
+        if (ui.tryResult.isNotEmpty()) Text(
+            ui.tryResult, style = DsType.Body.copy(color = if (ui.tryGood) DsColors.Ok else if (ui.trying) DsColors.T2 else DsColors.Warn),
+            textAlign = TextAlign.Center, modifier = Modifier.padding(top = DsDimens.S3),
+        )
+    }
+}
+
+/** The five recordings: made, to make again, or still to make; the next one is ringed. */
+@Composable
 private fun Takes(ui: TrainUi) {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(TrainDimens.DotNow), horizontalArrangement = Arrangement.spacedBy(DsDimens.S3), verticalAlignment = Alignment.CenterVertically) {
         ui.takes.forEachIndexed { i, t ->
             val now = i == ui.current && !ui.working
             val (fill, ring) = when (t) {
-                Take.Good -> CrundiColors.Accent to CrundiColors.Accent
-                Take.Redo -> CrundiColors.YellowDim to CrundiColors.Yellow
-                Take.Empty -> Color.Transparent to if (now) CrundiColors.AccentHover else CrundiColors.Border
+                Take.Good -> DsColors.T1 to DsColors.T1
+                Take.Redo -> DsColors.WarnDim to DsColors.Warn
+                Take.Empty -> Color.Transparent to if (now) DsColors.T1 else DsColors.T3
             }
             Box(
-                Modifier.size(if (now) 18.dp else 14.dp).clip(CircleShape).background(fill).border(1.5.dp, ring, CircleShape)
+                Modifier.size(if (now) TrainDimens.DotNow else TrainDimens.Dot).background(fill, CircleShape).border(TrainDimens.Ring, ring, CircleShape)
                     .semantics { contentDescription = "Recording ${i + 1}: " + when (t) { Take.Good -> "done"; Take.Redo -> "to record again"; Take.Empty -> "to do" } },
                 contentAlignment = Alignment.Center,
-            ) { if (t == Take.Good) CrundiIcon("check", size = 10.dp, tint = Color.White) }
+            ) { if (t == Take.Good) DsIcon("check", size = DsDimens.TickIcon, tint = DsColors.Bg0) }
         }
     }
 }
 
-/** The big round button; while recording its ring follows the voice. */
+/** The big round button; while recording, and only then, the rings round it follow the voice. */
 @Composable
 private fun RecordButton(ui: TrainUi, level: () -> Float, onClick: () -> Unit) {
     val on = ui.recording
+    val can = !on && !ui.working && ui.current >= 0
     val lvl by animateFloatAsState(if (on) level() else 0f, tween(90), label = "lvl")
-    Box(Modifier.size(148.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(size.width / 2, size.height / 2)
-            val base = size.minDimension * 0.34f
-            for (k in 0 until 5) {
-                val r = base + (k + 1) * size.minDimension * 0.028f * (0.6f + 2.4f * lvl)
-                drawCircle(CrundiColors.Sky.copy(alpha = (if (on) 0.5f else 0.18f) * (1f - k / 5f)), r, c, style = Stroke(1.2f * density))
-            }
+    Box(Modifier.size(TrainDimens.Stage), contentAlignment = Alignment.Center) {
+        if (on) Canvas(Modifier.fillMaxSize()) {
+            val from = TrainDimens.Record.toPx() / 2f
+            for (k in 1..3) drawCircle(DsColors.CruListen.copy(alpha = 0.5f - k * 0.12f), from + (size.minDimension / 2f - from) * (k / 3f) * (0.35f + 0.65f * lvl), style = Stroke(TrainDimens.Ring.toPx()))
         }
         Box(
-            Modifier.size(104.dp).clip(CircleShape)
-                .background(if (on) CrundiColors.Accent else CrundiColors.AccentDim)
-                .border(1.5.dp, CrundiColors.Accent, CircleShape)
-                .clickable(enabled = !on && !ui.working && ui.current >= 0, onClickLabel = "Record", onClick = onClick),
+            Modifier.size(TrainDimens.Record).alpha(if (can || on) 1f else DsDimens.DisabledAlpha).clip(CircleShape)
+                .background(if (on) DsColors.CruListen else DsColors.T1)
+                .clickable(enabled = can, onClickLabel = "Record", role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = "Record" },
             contentAlignment = Alignment.Center,
-        ) { CrundiIcon("mic", size = 34.dp, tint = if (on) Color.White else CrundiColors.AccentHover) }
+        ) { DsIcon("mic", size = TrainDimens.RecordIcon, tint = DsColors.Bg0) }
     }
 }

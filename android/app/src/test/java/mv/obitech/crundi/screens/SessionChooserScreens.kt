@@ -13,7 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.model.ResumableSession
-import mv.obitech.crundi.ui.theme.CrundiColors
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.workbench.LaunchMode
 import mv.obitech.crundi.ui.workbench.SessionChooser
 import mv.obitech.crundi.ui.workbench.SessionChooserCard
@@ -33,7 +33,7 @@ class SessionChooserScreens : ScreenshotTest() {
 
     @Composable
     private fun InDialog(content: @Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(CrundiColors.Scrim).padding(16.dp), contentAlignment = Alignment.Center) { content() }
+        Box(Modifier.fillMaxSize().background(DsColors.Scrim).padding(16.dp), contentAlignment = Alignment.Center) { content() }
     }
 
     @Test fun chooser() = shoot("workbench-session-chooser") {
@@ -73,8 +73,8 @@ class SessionChooserScreens : ScreenshotTest() {
     /** In a narrow pane (a split column), and busy while the list loads. */
     @Test fun launcherNarrowBusy() = shoot("workbench-terminal-launcher-narrow") {
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.width(200.dp).fillMaxHeight().border(1.dp, CrundiColors.Border)) { TerminalLauncher({}, busy = true) }
-            Box(Modifier.width(200.dp).fillMaxHeight().border(1.dp, CrundiColors.Border)) { TerminalLauncher({}, error = "Could not start: server error 500") }
+            Box(Modifier.width(200.dp).fillMaxHeight().border(1.dp, DsColors.Line2)) { TerminalLauncher({}, busy = true) }
+            Box(Modifier.width(200.dp).fillMaxHeight().border(1.dp, DsColors.Line2)) { TerminalLauncher({}, error = "Could not start: server error 500") }
         }
     }
 }

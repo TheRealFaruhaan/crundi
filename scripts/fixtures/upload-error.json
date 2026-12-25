@@ -1,0 +1,167 @@
+{
+  "_note": "The upload error line (docs/build/redesign-3.md, 3.3.6, U3). Read by scripts/test-chat-shared.mjs against CrundiDS.uploadError(name, err) and by Android's UploadWordsTest against UploadWords.line(name, error); android/app/src/test/resources/upload-error.json is a copy, byte for byte. err: status (0 or absent: none), message or error (the server's words), offline, code (\"no-project\"), name (\"TypeError\": a fetch that never reached the server). In order: no project; no connection (offline, or no status with a TypeError, no words, or words of a lost connection); 5xx; 413; 401 or 403; else the server's words, a leading \"Could not upload …:\", \"Upload failed:\" or \"Error:\" taken off, the first sentence, no full stop, a first capital lowered unless the second letter is one too; no words: \"the server refused it (<status>)\". No name: \"the file\".",
+  "cases": [
+    {
+      "name": "the tunnel's 520",
+      "file": "Screenshot.jpg",
+      "err": {
+        "status": 520
+      },
+      "line": "Could not upload Screenshot.jpg: the server had a problem (520). Try again"
+    },
+    {
+      "name": "a 502",
+      "file": "Screenshot.jpg",
+      "err": {
+        "status": 502,
+        "message": "Bad gateway"
+      },
+      "line": "Could not upload Screenshot.jpg: the server had a problem (502). Try again"
+    },
+    {
+      "name": "offline",
+      "file": "Screenshot.jpg",
+      "err": {
+        "offline": true
+      },
+      "line": "Could not upload Screenshot.jpg: the server cannot be reached. Check the connection and try again"
+    },
+    {
+      "name": "a fetch that never arrived",
+      "file": "Screenshot.jpg",
+      "err": {
+        "name": "TypeError",
+        "message": "Failed to fetch"
+      },
+      "line": "Could not upload Screenshot.jpg: the server cannot be reached. Check the connection and try again"
+    },
+    {
+      "name": "no status and no message",
+      "file": "Screenshot.jpg",
+      "err": {},
+      "line": "Could not upload Screenshot.jpg: the server cannot be reached. Check the connection and try again"
+    },
+    {
+      "name": "a timeout",
+      "file": "notes.txt",
+      "err": {
+        "message": "The request timed out"
+      },
+      "line": "Could not upload notes.txt: the server cannot be reached. Check the connection and try again"
+    },
+    {
+      "name": "too large",
+      "file": "video.mp4",
+      "err": {
+        "status": 413,
+        "message": "Payload too large"
+      },
+      "line": "Could not upload video.mp4: the file is too large for the server"
+    },
+    {
+      "name": "signed out",
+      "file": "Screenshot.jpg",
+      "err": {
+        "status": 401,
+        "message": "Unauthorized"
+      },
+      "line": "Could not upload Screenshot.jpg: you are signed out. Sign in again"
+    },
+    {
+      "name": "forbidden",
+      "file": "Screenshot.jpg",
+      "err": {
+        "status": 403
+      },
+      "line": "Could not upload Screenshot.jpg: you are signed out. Sign in again"
+    },
+    {
+      "name": "no project",
+      "file": "Screenshot.jpg",
+      "err": {
+        "code": "no-project"
+      },
+      "line": "Could not upload Screenshot.jpg: this chat has no project"
+    },
+    {
+      "name": "no project wins over a status",
+      "file": "Screenshot.jpg",
+      "err": {
+        "status": 400,
+        "code": "no-project",
+        "message": "No project"
+      },
+      "line": "Could not upload Screenshot.jpg: this chat has no project"
+    },
+    {
+      "name": "the server's own words, first sentence, no full stop",
+      "file": "Screenshot.jpg",
+      "err": {
+        "status": 400,
+        "message": "File type not allowed. Only pictures and text."
+      },
+      "line": "Could not upload Screenshot.jpg: file type not allowed"
+    },
+    {
+      "name": "its words under error",
+      "file": "Screenshot.jpg",
+      "err": {
+        "status": 400,
+        "error": "Name too long."
+      },
+      "line": "Could not upload Screenshot.jpg: name too long"
+    },
+    {
+      "name": "the reason not said twice",
+      "file": "Screenshot.jpg",
+      "err": {
+        "status": 400,
+        "message": "Upload failed: the disk is full."
+      },
+      "line": "Could not upload Screenshot.jpg: the disk is full"
+    },
+    {
+      "name": "nor its own head",
+      "file": "a.png",
+      "err": {
+        "status": 409,
+        "message": "Could not upload a.png: a file with that name is being written"
+      },
+      "line": "Could not upload a.png: a file with that name is being written"
+    },
+    {
+      "name": "an acronym keeps its capital",
+      "file": "a.png",
+      "err": {
+        "status": 415,
+        "message": "PNG or JPEG only"
+      },
+      "line": "Could not upload a.png: PNG or JPEG only"
+    },
+    {
+      "name": "a status with no words",
+      "file": "a.png",
+      "err": {
+        "status": 422
+      },
+      "line": "Could not upload a.png: the server refused it (422)"
+    },
+    {
+      "name": "no name",
+      "file": "",
+      "err": {
+        "status": 500
+      },
+      "line": "Could not upload the file: the server had a problem (500). Try again"
+    },
+    {
+      "name": "a question mark ends the sentence",
+      "file": "a.png",
+      "err": {
+        "status": 400,
+        "message": "Is the project folder gone? It was moved."
+      },
+      "line": "Could not upload a.png: is the project folder gone?"
+    }
+  ]
+}

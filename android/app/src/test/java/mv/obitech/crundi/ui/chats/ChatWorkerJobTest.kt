@@ -43,7 +43,7 @@ class ChatWorkerJobTest {
         assertTrue(j.running)
         assertNull(j.source)
         assertNull(j.exitCode)
-        assertEquals("copying" to mv.obitech.crundi.ui.components.BadgeKind.Warn, jobChip(j))
+        assertEquals("copying" to mv.obitech.crundi.ui.ds.DsDotKind.Warn, jobChip(j))
         assertEquals("main 1a2b3c4 · 5 of 12 files sent", workerJobMeta(j))
 
         s = ChatReducer.message(s, obj(patch))
@@ -51,7 +51,7 @@ class ChatWorkerJobTest {
         assertFalse(p.running)
         assertEquals("failed", p.state)
         assertEquals(2, p.exitCode)
-        assertEquals("failed (exit 2)" to mv.obitech.crundi.ui.components.BadgeKind.Bad, jobChip(p))
+        assertEquals("failed (exit 2)" to mv.obitech.crundi.ui.ds.DsDotKind.Bad, jobChip(p))
         assertEquals("/data/workers/j1", p.artifacts?.path)
         assertEquals("Build failed.", p.error)
         assertTrue(p.tail!!.endsWith("boom"))

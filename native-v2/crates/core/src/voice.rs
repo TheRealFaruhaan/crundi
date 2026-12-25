@@ -94,6 +94,53 @@ pub enum Msg {
     Other,
 }
 
+/// Everything else the voice socket carries for Cru (redesign-8-3.md 3.1):
+/// one socket brings it all, with the microphone or in keyboard mode.
+#[derive(Debug, PartialEq, Clone)]
+pub enum Event {
+    /// A message for him (`report`: speak, show, media; kid mode's too).
+    Report(Value),
+    /// A line said during a turn (`update`: requestId, id, speak).
+    Update(Value),
+    /// Her live screen (`screen`).
+    Screen(Value),
+    /// A kid game's command (`game-command`).
+    GameCommand(Value),
+    /// Kid mode's state (`kid`).
+    Kid(Value),
+    /// An instant line (`say`: text).
+    Say(String),
+    /// Who is speaking (`speaker`).
+    Speaker(Value),
+    /// He began speaking (`speech`): the answer waits for him.
+    Speech,
+    /// The voice settings changed (`settings`): asked again.
+    Settings,
+}
+
+/// The kinds `parse` leaves to `parse_event`, and those that are neither.
+pub fn parse_event(text: &str) -> Option<Event> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let kind = v.get("type").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    Some(match kind.as_str() {
+        "report" => Event::Report(v),
+        "update" => Event::Update(v),
+        "screen" => Event::Screen(v),
+        "game-command" => Event::GameCommand(v),
+        "kid" => Event::Kid(v),
+        "say" => Event::Say(v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string()),
+        "speaker" => Event::Speaker(v),
+        "speech" => Event::Speech,
+        "settings" => Event::Settings,
+        _ => return None,
+    })
+}
+
+/// The kind of a message neither `parse` nor `parse_event` knows ("" for one that is not JSON).
+pub fn kind_of(text: &str) -> String {
+    serde_json::from_str::<Value>(text).ok().and_then(|v| v.get("type").and_then(|x| x.as_str()).map(String::from)).unwrap_or_default()
+}
+
 pub fn parse(text: &str) -> Msg {
     let Ok(v) = serde_json::from_str::<Value>(text) else { return Msg::Other };
     let t = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -115,7 +162,7 @@ pub fn should_speak(voice_mode: bool, last_ptt_ms: Option<u64>, now_ms: u64) -> 
 /// The URL of the listen socket from the server's base.
 pub fn listen_url(base: &str, token: &str) -> String {
     let ws = base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
-    format!("{ws}/api/voice/listen?encoding=linear16&sample_rate={RATE}&token={token}")
+    format!("{ws}/api/voice/listen?encoding=linear16&sample_rate={RATE}&token={token}{}", crate::api::client_param())
 }
 
 /// Mono samples at any rate down to 16 kHz Int16 LE bytes: the average of
@@ -262,6 +309,19 @@ mod tests {
         assert_eq!(parse(r#"{"type":"error","error":"Deepgram refused the key."}"#), Msg::Error("Deepgram refused the key.".into()));
         assert_eq!(parse(r#"{"type":"settings"}"#), Msg::Other);
         assert_eq!(parse("nope"), Msg::Other);
+        // Cru's own kinds: each one known, so nothing she is sent is lost (5.3: `report` was dropped).
+        assert!(matches!(parse_event(r#"{"type":"report","speak":"Done.","show":""}"#), Some(Event::Report(v)) if v["speak"] == "Done."));
+        assert!(matches!(parse_event(r#"{"type":"update","requestId":"r","id":"u","speak":"One moment"}"#), Some(Event::Update(_))));
+        assert!(matches!(parse_event(r#"{"type":"screen","screen":null}"#), Some(Event::Screen(_))));
+        assert!(matches!(parse_event(r#"{"type":"game-command","command":{"action":"jump"}}"#), Some(Event::GameCommand(_))));
+        assert!(matches!(parse_event(r#"{"type":"kid","kid":{"on":true}}"#), Some(Event::Kid(_))));
+        assert_eq!(parse_event(r#"{"type":"say","text":"Well done!"}"#), Some(Event::Say("Well done!".into())));
+        assert!(matches!(parse_event(r#"{"type":"speaker","name":"owner"}"#), Some(Event::Speaker(_))));
+        assert_eq!(parse_event(r#"{"type":"speech"}"#), Some(Event::Speech));
+        assert_eq!(parse_event(r#"{"type":"settings"}"#), Some(Event::Settings));
+        assert_eq!(parse_event(r#"{"type":"ready"}"#), None);
+        assert_eq!(parse_event(r#"{"type":"something-new"}"#), None);
+        assert_eq!(kind_of(r#"{"type":"something-new"}"#), "something-new");
     }
 
     #[test]
@@ -278,7 +338,7 @@ mod tests {
         assert!(should_speak(false, Some(1000), 1000 + PTT_WINDOW_MS - 1));
         assert!(!should_speak(false, Some(1000), 1000 + PTT_WINDOW_MS));
         assert!(!should_speak(false, None, 5));
-        assert_eq!(listen_url("https://h:1", "T"), "wss://h:1/api/voice/listen?encoding=linear16&sample_rate=16000&token=T");
+        assert_eq!(listen_url("https://h:1", "T"), format!("wss://h:1/api/voice/listen?encoding=linear16&sample_rate=16000&token=T{}", crate::api::client_param()));
         assert_eq!(speak_rate(Some("16000"), "audio/L16"), 16000);
         assert_eq!(speak_rate(None, "audio/L16; rate=22050"), 22050);
         assert_eq!(speak_rate(None, "audio/L16"), 24000);

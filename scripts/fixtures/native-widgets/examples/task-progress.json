@@ -1,0 +1,55 @@
+{
+  "$comment": "Worked example 2 (4.2): task progress in a dock, on a session source.",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Task progress",
+    "slot": "dock",
+    "sources": {"task":{"kind":"session"}},
+    "meta": "{{task.progress.done}} of {{task.progress.total}}",
+    "view": {
+      "type": "stack",
+      "gap": 8,
+      "children": [
+        {
+          "type": "row",
+          "gap": 8,
+          "children": [
+            {
+              "type": "badge",
+              "dot": true,
+              "text": "{{task.state}}",
+              "tone": {"path":"task.state","map":{"working":"info","waiting":"warn","needs-input":"warn"}}
+            },
+            {"type":"text","text":"{{task.now}}","lines":1,"width":"fill"},
+            {"type":"badge","text":"1 step","show":{"path":"task.counts.tools","eq":1}},
+            {"type":"badge","text":"{{task.counts.tools}} steps","hide":{"path":"task.counts.tools","eq":1}}
+          ]
+        },
+        {"type":"progress","kind":"bar","value":"task.progress.pct","showValue":true,"label":"Progress"},
+        {
+          "type": "progress",
+          "kind": "steps",
+          "live": true,
+          "items": "task.todos",
+          "text": "{{row.text}}",
+          "status": {"path":"row.status","map":{"completed":"done","in_progress":"current"},"else":"todo"}
+        }
+      ]
+    }
+  },
+  "data": {
+    "task": {
+      "working": true,
+      "state": "working",
+      "now": "Bash: run the test suite",
+      "counts": {"tools":14,"errors":1},
+      "progress": {"done":2,"total":4,"pct":50},
+      "todos": [
+        {"text":"Read the failing test","status":"completed"},
+        {"text":"Fix the parser","status":"completed"},
+        {"text":"Run the suite","active":"Running the suite","status":"in_progress"},
+        {"text":"Update the docs","status":"pending"}
+      ]
+    }
+  }
+}

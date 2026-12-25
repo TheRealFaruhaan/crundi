@@ -91,6 +91,18 @@ function freshRunner() {
   ok(r.getRun(runId)?.outcome?.summary === 'done' && existsSync(join(RUNS, runId, 'run.json')), 'missing cache: rebuilt from the journal, and written back');
   r.dispose();
 
+  // Each history line carries when it was made; a cache from a server that kept no times gets them from the journal.
+  const atOf = (x) => x.getRun(runId).history.map(h => h.seq + ' ' + h.at).join();
+  r = freshRunner();
+  const dated = atOf(r), evAt = new Set(events(runId).map(e => e.at));
+  ok(r.getRun(runId).history.length > 1 && r.getRun(runId).history.every(h => evAt.has(h.at)), "a run's history lines carry the time of the event that made them");
+  r.dispose();
+  const noStamps = cache(runId); delete noStamps.stamps;
+  writeFileSync(join(RUNS, runId, 'run.json'), JSON.stringify(noStamps));
+  r = freshRunner();
+  ok(atOf(r) === dated && !!cache(runId).stamps, 'a cache without times (an older server): the lines are dated from the journal, and it is written back');
+  r.dispose();
+
   writeFileSync(join(RUNS, runId, 'run.json'), '{ not json');
   r = freshRunner();
   ok(r.getRun(runId)?.outcome?.summary === 'done', 'damaged cache: rebuilt from the journal');

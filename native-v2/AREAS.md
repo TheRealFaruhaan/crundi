@@ -2,27 +2,30 @@
 
 Who owns which crate, how an area plugs into the window, what is shared,
 how to build and test. Read `ARCHITECTURE.md` first: its seven rules bind
-every crate. The experience is the PC client's (the web UI and the
-Electron app; `native-gpui/` where it matches them): the same layout,
-controls, interactions, states and wording. Nothing invented; when the
-reference is unclear, ask the Manager.
+every crate. The spec is `docs/design-system.md` (and the approved build
+specs in `docs/build/`) and the web page built from it, screen for screen,
+as on Android: the same layout, controls, interactions, states and wording
+(the Electron app and `native-gpui/` are no longer references). Nothing
+invented; when the reference is unclear, ask the Director.
 
 ## The crates
 
 | Crate | Owner | What |
 |---|---|---|
-| `crates/core` (`crundi-core`) | Architect | No GPUI. API and sign-in, the live link (heartbeat, one channel), saved login, `Conversation` (changed-entry tracking), mosaic, head / tool / markdown / question rules, the driver's protocol. Ported from `native-gpui/crates/core` |
-| `crates/theme` (`crundi-theme`) | Architect | The tokens `T`, the registered theme, fonts, icons (an area adds named sizes only in its own section at the end of `T`) |
-| `crates/widgets` (`crundi-widgets`) | Architect | Every control once, from tokens (ported from native-gpui; the list below) |
+| `crates/core` (`crundi-core`) | Architect | No GPUI. API and sign-in, the live link (heartbeat, one channel), saved login, `Conversation` (changed-entry tracking), mosaic, head / tool / markdown / question rules, the driver's protocol (the Slint client's testctl). Ported from the Slint client |
+| `crates/theme` (`crundi-theme`) | Architect (phase 8: Native client developer) | The design system's tokens `T`, the registered theme, Geist and Geist Mono, Crundi's icons `Ico` (an area adds named sizes only in its own section at the end of `T`) |
+| `crates/widgets` (`crundi-widgets`) | Architect (phase 8: Native client developer) | Every control once, from tokens (the list below); each window's layers (`win.rs`) |
+| `crates/native-widgets` (`crundi-native-widgets`) | Native client developer (phase 8, Job I) | A widget whose view is data, drawn by the client from the design system: `Native` (one copy of a widget), `Host` (what Operations gives it: its data, its store, its actions), every component of the design system's "Native widgets". Depends on `core`, `theme`, `widgets`; makes no request itself. `capture/` is the captures' own |
 | `crates/shell` (`crundi-shell`) | Architect (Shell area) | `Stores` (Session, Projects, Usage, Nav), the live hub, the registry; Shell, TopBar, Sidebar, ProjectBar, SignIn, the drawer's place |
 | `crates/workbench` (`crundi-workbench`) | Workbench area | The pane host: Workbench, PaneHead, pane kinds, gutters, empty panes, moving panes, the "+" menu, launcher, live state |
 | `crates/chat` (`crundi-chat`) | Chat area | `Chats`, `ChatStore` + `ChatMeta`, ChatPane, LogView, Composer, the streaming path. The log's features (2.13-2.23) and the composer's (2.5-2.12b, 2.24) are added here, one module each (`log/…`, `composer/…`) |
 | `crates/app` (`crundi-app`) | Architect | The binary `crundi-v2`: makes the stores, inits the areas, the window, the test driver |
-| `crates/browser-link`, `crates/browser-host` | Desktop area | The browser host process (the only CEF), its link. Ported from native-gpui; not a default member |
-| `crates/webview`, `crates/desktop` (to come) | Desktop area | The browser bridge, the drawer, Browsers tab, native host, tray, Inbox, passwords, homepool node, Cru |
-| `crates/workspace` (to come) | Workspace area | Git, Files, Media |
-| `crates/planning` (to come) | Planning area | Kanban, Mind map, Notes, Schedules, webhooks, Factories |
-| `crates/operations` (to come) | Operations area | Services, Docker, Secrets, Skills, Usage, Settings, Homepool, Info, Panels, What's new |
+| `crates/browser-link`, `crates/browser-host` | Desktop area | The browser host process (the only CEF), its link; not a default member |
+| `crates/webview`, `crates/desktop` | Desktop area | The browser bridge, the drawer, Browsers tab, native host, tray, Inbox, passwords, homepool node, Cru |
+| `crates/workspace` | Workspace area | Git, Files, Media |
+| `crates/planning` | Planning area | Kanban, Mind map, Notes, Schedules, webhooks, Factories |
+| `crates/operations` | Operations area |
+| `crates/testkit` (`crundi-testkit`) | Architect | For the areas' tests (a dev-dependency): a small answering server and a window with the shell's stores signed in to it | Services, Docker, Secrets, Skills, Usage, Settings, Homepool, Info, Panels, What's new |
 
 A crate's owner is its only editor. A part that needs something from
 another crate asks its owner (the run's `shared/requests.md`), never
@@ -63,8 +66,8 @@ crundi_shell::register(cx, Area::new("planning")
   else the app quits (`crundi_shell::close_window`, F113).
 
 - **Tabs**: `registry::TABS` (the web's order). A tab's view is made once,
-  when first shown; it is a *layout* view (not cached by the shell), its
-  parts are the cached leaves (rule 3). A tab nobody registered says it
+  when first shown; the Shell draws it cached (ARCHITECTURE.md rule 3),
+  so it is cheap layout around its cached leaves. A tab nobody registered says it
   isn't built yet.
 - **Live events**: the hub hands each area the whole frame's batch once
   (`on_batch`). Handle it in one pass: group by what it changes, update
@@ -76,9 +79,9 @@ crundi_shell::register(cx, Area::new("planning")
   `open-path` (Workspace's Files: open `crundi_shell::OpenPath`'s path in
   the file viewer, a path clicked in a chat).
 - **The launcher's hooks** (`crundi_workbench::launcher`): `set_chooser`
-  (the chat area's resume picker, asked before UI Mode or Terminal start a
+  (the chat area's resume picker, asked before Chat or Terminal start a
   conversation) and `set_terminal_launcher` (the terminal area: Empty
-  Shell, Terminal and its Skip Permissions, given the launcher's pane key;
+  shell and Terminal, given the launch (`&Launch`: its pane, kind, place);
   the started pane takes the launcher's place with `Workbench::replace`).
 - **Pane kinds** (`crundi_workbench::register_kind(cx, PaneKind { prefix,
   chat, make, close, zoom })`): `make` returns the pane's `body` (a
@@ -88,7 +91,7 @@ crundi_shell::register(cx, Area::new("planning")
   title, state) and `watch` (the subscriptions that make the head redraw:
   observe only what the title and dot read). Keys: `live:<chat>`,
   `term:<id>`, `panel:<kind>[:<item>]`, `pend:<n>` (the workbench's own
-  "New terminal" launcher).
+  "New panel" launcher).
 - **Chat text** (`core::webmd`, drawn by `chat::log`): Claude's markdown as
   the web draws it, one log row per block, one selection across the log.
   By the owner's call (19 Nov) two things differ from the web: tables are
@@ -96,8 +99,9 @@ crundi_shell::register(cx, Area::new("planning")
   theme's `syn_*` tokens), with no language label. Any area showing
   Claude's text in the web's way uses `core::webmd`, not a TextView.
 - **The shell's slots** (`crundi_shell::slots`): `register_top_item(cx, "approvals" | "chips", &entity, draw)` (the top bar's approvals button beside the connection badge; the panel chips after the spacer), `register_tab_badge(cx, tab, &entity, draw)` (a project-bar tab's badge: Secrets, Factories, Settings), `register_login_restore(cx, &entity, open, draw)` (the sign-in page's "Restore from a backup instead"; while open, `draw` gives the form the box shows in the setup form's place, titled "Restore from a backup", F158). Each slot redraws only its own piece when its entity notifies.
-- **Where things are, for Mini** (`crundi_shell::spots`, F101): a view that draws something Mini walks to calls `spots::begin(cx, group)` at the top of its render and puts `spots::spot(cx, group, name)` (a canvas, no layout) over it; `spots(cx).borrow().get(name)` gives its window bounds in handlers (a spot not drawn in its group's last render is gone). The shell's: `logo`, `usage:<wk|5h>[:fill]`, `approvals`, `tabbar`, `tab:<id>`, `tab-badge:<id>`, `sidebar:<input|->:<alias>`; the chat's: `composer|send|input|inrow|queue|sug|badge-cmd|badge-ag|pk-resume|pk-compact|pk-veil:<chat>`, and in the group `act:<chat>` the activity row `activity:<chat>` and its words `activity-w:<chat>` (F159). `spots::set_logo_away` empties the logo's head while Mini is out (the TopBar observes it); `spots::tabs` is the project bar's scroll (Mini hauls it).
-- **Pane heads** (`crundi_workbench::register_head(cx, prefix, KindHead)`): a kind's icon, its head buttons (`HeadButton::icon` / `text`, run through `on_action`), and per pane its tags and lock (`HeadExtra`: the chat tag, the plan pill, collaborator and factory tags, "Secrets for this chat"). The web's panel head is icon, title, the kind's buttons ("?" for the mind map), Refresh, pin, ×.
+- **Pane heads** (`crundi_workbench::register_head(cx, prefix, KindHead)`): a kind's icon, its word (`.kind("Terminal")`; a chat's comes from its tags: "Chat", "Chat, Aisha", "Director"), its head buttons (`HeadButton::icon` / `text`, run through `on_action`), its own "…" rows (`.more(|key, cx| rows)`, after Rename), its text size for "Aa" (`.size(|key, cx| TextSize)`), and per pane its tags and lock (`HeadExtra`: the plan pill, collaborator and factory tags, "Secrets for this chat"). Every kind's header is `w::panel_head` (PaneHead, redesign-8 §9): icon, title (a click renames), the pencil when the person named it, the kind's word, a chat's or terminal's state (Q12 words, the working clock), the tools, "…" (what folded at 520/360, a chat's 591/531/496/439; then Split right, Split down, Move left, Move right, Rename, the kind's rows), Pin, Full screen, × ("Sure?" for chats and terminals).
+- **A panel's host** (redesign-8-windows.md §1): `make_panel(&PanelId, stores, Host, window, cx)` makes a `PanelFrame` (head and body, nothing of the panel in the Shell or a thread_local); the host sets its `Frame` (width, full, pinned, focused, can move left/right) and the head asks its host (`Host::Workbench` or `Host::Window`: `Workbench::head_act` or `PanelWindow::head_act`) with a `HeadAct` (focus, press, close, pin, full, split, move, maximise, text size, own window, back). `PanelId`, `place_of(project, key)`, `keys()` (all) and `keys_here()` (what the workbench lays out: `layout_without` leaves out panes held elsewhere), `drop_at(key, point) -> Dropped` (`Outside` for a drop beyond the grid). `Host::Window` is a panel in a window of its own (`workbench/src/window.rs`, W-B): the same frame moved, never made again; `place_of` and `window::window_of(cx, project, key)` find it, `window::raise` brings it to the front. A kind's code never asks for "the first window": `crundi_widgets::win::here(cx)` is the window being updated (a deferred callback keeps its window: GPUI patch (k)), `shell::main_window(cx)` the main one (`tools/check.sh` refuses the rest).
+- **Field invalid** (`w::invalid(e, on)`, `SelectField::invalid(on)`, `w::field_msg(id, text)`): the `bad` edge and the reason under it, read out as an alert. `T::AR_COL` (360) is the column of the pages before the app (around.css `ar-`). A menu row can be a switch item (`MenuRow::switch(on)`).
 - **The "+" menu** is the workbench's (`add-menu`); `add-pane <kind>` is its driver action.
 - **The drawer**: Desktop gives the shell its view
   (`Shell::set_drawer_view(Some(Drawer { view, left }))`); the shell draws
@@ -105,7 +109,7 @@ crundi_shell::register(cx, Area::new("planning")
   shows, its address field's focus included), beside the project area with
   the divider; `nav.set_drawer(open)`.
 - **The chat outside a workbench pane** (crundi_chat): `ChatPane::plain(store,
-  window, cx)` is a chat's log and box with no Mini and no spots (the
+  window, cx)` is a chat's log and box with no workbench pane round it (the
   factory panel's transcript, F169), placed with `body(cx)`;
   `log::media::reply_media(session, id, items, host, window, cx)` draws a
   session's stored media items as a chat's (Cru's replies, F149: `host` is
@@ -125,7 +129,7 @@ crundi_shell::register(cx, Area::new("planning")
 - Lists longer than a screen: `gpui::list` / `uniform_list`, spliced per
   change, never rebuilt per event.
 - Parses on data change, not in render; big work on `cx.background_spawn`.
-- Animations: `w::spinner`, `w::shimmer`, `w::cru_mark` (capped at
+- Animations: `w::spinner`, a live `w::status_dot` (capped at
   `T::ANIM_FPS`); a new one uses `with_max_fps` and runs only while shown.
 - Every element with hover or a tooltip has an `.id(…)`.
 - No `refresh_windows()`, no `window.refresh()` (`tools/check.sh`, CI).
@@ -136,36 +140,121 @@ crundi_shell::register(cx, Area::new("planning")
   copy of what it lays out, set by an observer that notifies on a change
   (GPUI draws a frame for any notify on an entity read during the last draw).
 
+### The tokens (`crates/theme`)
+
+`T` holds the design system's tokens (docs/design-system.md, "Foundations"
+and "Tokens and migration"), under the web's names: colours `bg0()`..`bg3()`,
+`line()`, `line_2()`, `t1()`..`t3()`, `accent()` (focus and selection only,
+never a fill), `ok()` / `warn()` / `bad()` and their `_dim()`, `series(n)`
+(charts, the Git lanes, an open file's code; nowhere else), `scrim()`,
+`selection()`, `shadow_float()`; spacing `S_05`..`S_8`; the five control
+heights `H_PILL` 24, `H_SM` 28, `H_CTL` 32, `H_FIELD` 40, `H_ROW` 48; radii
+`R_CTL` 8, `R_CARD` 12, `R_PANEL` 12, `R_SHEET` 16 (`R_ITEM` 6, `R_KEY` 4
+inside them); type `TX` 13, `TX_DESC` 12.5, `TX_META` 12, `TX_SMALL` 11
+(Geist, `T::SANS`; Geist Mono, `T::MONO`, with `mono_font()`'s tabular
+figures); icons `IC` 14, `IC_TAB` 15, `IC_ROW` 13; motion `EASE`
+(`T::ease(t)`), `FAST` 120 ms, `ENTER` 180 ms. Off the grid: `S_15` 6 and
+`S_25` 10 inside controls, `S_10` 40, `S_12` 48; `R_FULL` (round), `IC_LG` 16,
+`W_700` and `TX_KID` (the kid screen's). The names of before (`bg`,
+`border`, `text_muted`, `SP_8`, `TEXT_13`, `R_CONTROL`, `BTN_H`…) went in
+round 12 (every use took the new name; `tools/check.sh --names` finds none).
+
+Icons are Crundi's own (`crundi_theme::Ico`, the web's ICON_PATHS at the
+system's 1.5 stroke, generated by `tools/gen-icons.mjs`). The lucide
+`IconName`s screens use today are drawn as their Crundi twins
+(`tools/icon-map.json`, one table; a new name must be added there, mapped or
+kept, or `tools/check.sh` fails); new code takes `Ico`.
+
 ### The shared controls (`crates/widgets`)
 
 Every control comes from here (ported from native-gpui, the owner's rule:
 never a copy in an area, never a gpui-component control used directly in a
 screen): `button`, `primary`, `danger`, `ghost`, `icon_button`,
 `icon_toggle`, `toggle`, `switch`, `check`, `segmented`, `input`,
-`field_label`, `menu_button`, `more_menu`, `pick_menu`, `dropdown`,
-`select` (one control with `dropdown`: `dropdown::choices`), `toggled` (the web's `.kanban-btn` / `.toggled`), `dot`, `state_color`, `badge`, `count_badge`, `tag`, `chip`,
-`status_badge`, `card`, `panel` / `panel_box`, `pane_head`, `head_button`, `menu_item`,
-`menu_panel`, `toolbar`, `title_bar`, `page`, `tab_row`, `tab`, `nav_tab`,
-`sidebar_item`, `rail_avatar`, `dashed_button`, `outline_button`, `empty`,
+`field_label`, `pick_menu_open`, `dropdown`,
+`select` (one control with `dropdown`: `dropdown::choices`), `dot`, `count_badge`, `tag`, `tag_link` (a tag that goes somewhere: Docker's chips),
+`card`, `menu_item`,
+`menu_panel`, `toolbar`, `tab_row`, `tab_with` (the drawer's tab, lit under the pointer), `nav_tab`,
+`empty`,
 `error_state`, `loading`, `list_row`, `confirm`, `ask`, `ask_confirm`,
-`menu_at` (the one ask layer, drawn once by the shell), `modal` /
-`modal_pinned` (the one modal layer, drawn once by the shell), `overlay_modal`,
-`overlay_dialog`, `dialog`, `modal_head`, `modal_foot`,
-`toast` (our own, the web's toast(): text only, no icon, the coloured left edge, under the top bar on the right, 3.5 s; one at a time), `divider`, `rule`, `tip` / `tooltip`, `send_button`,
-`stop_button`, `tone_button`, `square_button`, `suggest_row`,
-`queue_drawer`, `textarea` / `message_box`, `code_state` / `code_editor`,
-`spinner`, `shimmer`, `markdown`, `icon`, `brand_mark`, `cru_mark`,
-`primary_icon`, `liquid_mic`, `meter`, `spark`, `kbd`, `key_row`, `link`,
-`disclosure`, `filter_chip`, `seg_tabs`, `segmented_icons`, `icon_tag`,
-`page_item`, `round_button`, `arm_button`, `choice_row`, `choice_mark`,
+`menu_at` (the ask layer), `modal` / `modal_pinned` (the modal layer): one
+set of layers for each window (`win.rs`: dialogs, toast, menu and questions,
+drawn by `w::layers(window, cx)`; a call with only `cx` goes to the window
+being updated now, outside any window to the main one), `overlay_modal`,
+`dialog`, `modal_head`, `modal_foot`,
+`toast` (DS › Toast: a `bg2` card, a check in `ok` or an alert in `bad` before a result, no coloured edge, under the top bar on the right, 3.5 s; one at a time), `rule`, `tip` / `tooltip`,
+`square_button`, `suggest_row`,
+`queue_drawer`, `textarea` / `message_box`, `code_state`,
+`spinner`, `markdown`, `icon`, `brand_mark`, `mark_button` (Cru's mark),
+`primary_icon`, `radial_glow`, `meter`, `spark`, `kbd`, `link`,
+`seg_tabs`, `segmented_icons`,
+`round_button`, `choice_mark`,
 `choice_card` (a question card's option), `tone_pill` (a bordered pill in a
-tone: the chat head's PLAN), `icon_switch` (a two-way switch that is one
-button, its label inside: the composer's Enter switch), `status_line` /
-`LineTone` (the voice line), `link_sized` / `muted_link`, `edge_step` /
+tone: the chat head's PLAN), `status_line` /
+`LineTone` (the voice line), `link_sized` / `quiet_link`, `edge_step` /
 `EDGE_TICK` (the edge ramp for a drag a view tracks itself: a pane moved by
 its head),
-`label_icon_button`, the chat's own controls (`chat_controls`: `log_jump`, `log_copy`, `call_mark`, `call_head`, `call_aside`, `call_card`, `agent_row`, `agent_list_row`, `dock_badge`, `pick_card`, `suggest_caption`, `suggest_bubble`, `id_link`, F159), `leaf_chip` / `leaf_act` (an empty pane's launch chips and actions), `launch_button` (the launcher's Empty Shell, UI Mode, Terminal and shields), `drag_ref` / `drag_ref_row` / `ref_target` / `ref_target_drag` / `edge_scroll` (dragging a reference, dropping one, scrolling at the edges while dragging), `layer` / `text_box` / `watch_focus` (paint layers: ARCHITECTURE.md),
-`number_input`, `date_input` (date, and date with time), `time_input`, `option_buttons` (the web's wrapping `.sm-seg`), `ReadOnly` / `readonly_box` (a URL or secret, selected whole on a click), `armed` (a danger button kept red), and `paint` (a row painted as one element: `Draw`, `Txt`, and the controls at rest: `button_at`, `check_at`, `count_badge_at`, `icon_tag_at`, `lite_button`).
+`label_icon_button`, the chat's own controls (`chat_controls`: `log_jump`, `log_copy`, `call_mark`, `suggest_caption`, `suggest_bubble`, `mono_link` (a hash that copies or opens: a commit's), F159), `drag_ref` / `drag_ref_row` / `ref_target` / `ref_target_drag` / `edge_scroll` (dragging a reference, dropping one, scrolling at the edges while dragging), `layer` / `text_box` / `watch_focus` (paint layers: ARCHITECTURE.md),
+`number_input`, `datetime_input`, `option_buttons` (the web's wrapping `.sm-seg`), and `paint` (a row painted as one element: `Draw`, `Txt`, and the check at rest, `check_at`).
+
+Round 12 took the screens' own copies into the set: `btn(id, label, icon, kind, ctl)` (any look at any size, for a look picked at run time), `face_button(id, kind)` (a face the caller draws: a sign-in provider's mark, a select-like field), `small_face(id, Face { icon, faint, tint, words, mono, n, chevron, max }, kind)` (the small button with all it can show; `small_ico_button` is it with an icon and words), `ico_button_tint` (an icon of its own colour: Mindmap's filter), `icon_button_busy` (an icon that turns while its action runs: the drawer's Reload), `ico_toggle`, `canvas_tool(id, ico, tip, side, size, on)` (the factory canvas's tools), `row_tagged(id, icon, name, dim, tag, value, small)` and `pressable(row, on)`. A copy that has to stay says why in a line beside it.
+
+**Phase 8, round 2 (DS › Components; seen side by side with `/dev/style` in
+the gallery: `crundi-v2 --gallery` or `CRUNDI_GALLERY=1`, debug builds,
+`ui gallery <section>`, test/gallery.mjs).** Every button wears one look
+(`looks::look(b, Kind)`, `Kind::{Default, Primary, Ghost, Danger, Icon,
+IconOn, Open, Armed}`; `looks::div_look` for a box drawn as a `Div`). New:
+
+- `small_button(id, label, icon, kind)`: the 28 button, for toolbars and rows, so an old screen's bars do not swell.
+- `busy(id, words, kind, ctl)`: a button at work: off, our capped spinner and its words ("Saving…").
+- `disabled(b, off)`: off at 40%; the only way to turn a button off.
+- `row_icon_button(id, icon, tip)`: the 24 icon button in a row (a row's remove, its "…").
+- `icon_count(id, icon, n, tip, on)`: an icon button with a mono count (Secrets, 2).
+- `split_button(id, icon, tip, open, off, main, more, window, cx)`: two halves, the main action and a chevron that opens a menu under it (Send and Send later).
+- `search_field(state)`, `secret_field(state)` with `secret_state(state)`: the search box with its icon; a masked value with its eye.
+- `pill(id, label)`, `pill_box(id)`, `select_pill(id, icon, label, open)`: a 24 pill naming a thing; one that opens a menu (permission mode, model).
+- `plan_pill(id, state, label)`: a plan's pill with its dot (planning, proposed, executing).
+- `status_dot(tone, live)`: the 6 dot by tone (`ok`, `warn`, `bad`, `idle`, `parked`); `live` breathes, a working chat only.
+- `count(text)`: the Inbox's count badge. `tag(text, tone)`: the mono tag.
+- `ds_card(id, title, body, meta)`: the card on `bg2`, its body clamped to four lines. `row(id, icon, name, sub, value, on, small)`: the 32 row (28 small).
+- The one menu: `open_menu(cx, Placement::{Below(bounds), Beside(bounds), At(point)}, rows, MenuOpts { select, keyboard, opener, closed }, then(id))`, rows `MenuRow::item(id, label)` with `.icon .desc .value .key .on .danger .off .armed .sep`, `MenuRow::title / desc_line / group / note`; all its keys (arrows wrap, Home, End, Page, letters, Enter, Space, Esc, Tab) without moving the focus. `Anchor::of(id, window, cx)` + `.measure()` keeps a button's bounds to open it under. `menu_opener`, `menu_close`. `still_menu(id, rows, hi, ring)` draws the card in place, not open (a screen that shows a menu as it would open).
+- `form(window, cx, Form { title, intro, fields: [FormField::new(name, label, value).required().desc(..)], lose, more, ok, danger, cancel, wide }, submit(values, reply), gone(done))`: the dialog stays busy until `reply.done(window, cx)`, `reply.refused(reason, field, cx)` (under its field: the button stays off until its words change) or `reply.stale(title, intro, cx)` (asked again with "This changed since you were asked"). `Lose::file(mark, path, add, del)` and `Lose::commit(hash, subject)`: what is lost, 8 then "and N more". `leave(window, cx, words, then(go))`: "Leave this page?", Leave or Stay. `alert_line(text)`, `lose_list(rows, more)`.
+- `when(id, WhenKind::{Date, Time, DateTime}, value, WhenOpts { min, max, optional }, on_change(text))` with `.full()`: the date and time picker over `crundi_core::when` (held by scripts/fixtures/when.json); Esc keeps the old value. `datetime_input` draws it over its state.
+- `looks::ring(ground)`: the focus ring as a shadow, filled controls only; `looks::ring_box(radius)`: the same ring as an outline child, for any control.
+- `spinner(size)`: the DS ring (`.color()`, `.ring()`); `.icon(i)` keeps an old turning icon.
+
+**Phase 8, round 3: the shell's controls (redesign-8.md 6.3; in the gallery
+beside the web's c-meters, c-panel, c-rail, c-jump, c-crop, c-conn and
+c-crumark).** Drawn from the ported core models (`crundi_core::{pace,
+project, jump, crop, fit}`), never by hand:
+
+- `pace_meters(id, Meters { five, week, stale, unavailable, open, compact })`: the top bar's one button for both meters, 28 high (`compact`: the phone's pair stacked in 44); `pace_meter(label, &Pace, empty, show_reset)` and `pace_meter_compact(short, &Pace, empty)` one at a time; `meter_track(&Pace)`, `over_colour(mix)`, `no_sample(n)`.
+- `project_pic(letters, image, Pic::{S16, S24, S36, S64, Rail})`: a project drawn the same everywhere, its picture or its two mono letters (`letters(name)`).
+- `rail()`, `rail_item(id, inner, on, dot)`, `rail_dot(tone)`, `rail_add(id)`, `rail_foot_box()`, `rail_foot(id, icon, count)`: the 56 project rail, its 36 items, the add button and the foot's buttons.
+- `panel_head(id, icon, title)` (a builder: `.mark .kind .state .tool .width .full .armed .pinned .more_open .title_focus .on_title .on_more .on_pin .on_full .on_close .on_icon_down`) and `panel_frame(focused, full)`: every panel's 40 header and frame; it folds by its own width (under 520 the kind goes, under 360 the tools join "…"), "Sure?" for 3 s on Close.
+- `jump_dialog(field, list, scroll, window)`, `jump_field(state, on_esc)`, `jump_list(rows, active, query, lead, pick)`, `jump_row(id, Lead, title, meta, selected)`: Ctrl K's dialog, 560 wide.
+- `crop_view(id, image, place, zoom)` (`.disabled .focus .zoom_focus .on_drag .on_wheel .on_key .on_zoom`), `crop_frame()`: Icon…'s square stage and its zoom range; `range(..)` (slider.rs) the plain range it uses.
+- `conn_dot(id, Conn, word, open)`: the top bar's connection dot and word; `reconn_line(id, Reconn::{Busy, Off, Back})`: the 2 line at its foot (the sweep runs only while reconnecting; back fades once), `reconn_still(r, t)` a still picture of it.
+- `mark_button(id, open, float, unheard, logo)`: Cru's button, top left; `brand_word()` the name beside it; `boot_mark()`, `sign_in_mark()`, `sign_in_mark_with(compact)`: start-up and signing in.
+- `win_row()` and `win_button(id, Ico, tip, close)`: the window's own buttons (Minus, Square, X), Close hovering `bad`; `col_split(id, on)`: a side column's 6 splitter, its line `accent` on hover or drag.
+- `MenuRow::pic(letters, image)` and `.dot(tone)`: the project menu's picture before and status dot after.
+- `field(state)`: the lone 40 text field (`input` stays the form's 32); `word_button(id, word, tip)`: a 28 icon button holding a word ("Aa"); `ico_button(id, Ico, tip)` and `ico(Ico, size)`: our own icons (`crundi_theme::Ico`).
+- `segmented` and its kinds take the arrow keys (`seg::keys`): Left and Right move the focus and wrap, Home and End, Enter or Space picks; the ring shows after a key (`looks::key_focused`, `looks::key_focus`).
+- `looks::faded(c, under, ground, o)`: a disabled control with a fill is drawn in flat faded colours (GPUI fades each primitive, so a faded box under faded words dimmed them twice).
+- Tokens: `METER_*`, `PIC_*`, `RAIL_*`, `PH_*`, `JUMP_*`, `CROP_*`, `RANGE_*`, `RECONN_*`, `MARK_*`, `SHL_*` (the shell's sizes: the top bar 44, 48 on the phone; the rail, tabs, header, strip and nav; the window buttons, the splitter, Cru's dock width, the shell's menus).
+
+The shell is on these: `rail_avatar`, `sidebar_item`, `project_icon` and
+`ecg_mark` are gone (P2b), and the old counterparts (`dashed_button`,
+`head_button`, `head_tag`, `state_badge`) went in round 12 with every other
+control no screen drew.
+
+Every answer and close of a dialog or menu runs in `cx.defer`, and an ask
+that replaces an open one tells the old one "cancelled" after the caller has
+returned (ask.rs tests). Retired, each now a thin call to its replacement
+(names and signatures kept): `tone_pill` (the pill look), `seg_tabs`,
+`segmented_icons`, `option_buttons` (the segmented look), `square_button`,
+`label_icon_button` (the one look), `menu_item` / `menu_panel` (the menu's
+item and card), `dropdown` (the one menu).
 
 - **Dialogs** (the web's): a press on the scrim closes a dialog, Esc does
   not (a dialog the web closes with Esc, such as Add project or a help sheet,
@@ -173,7 +262,7 @@ its head),
   most 90% of the window tall; a long form opens with `modal_pinned` and draws
   `w::dialog(head, body, Some(foot))`: the head and footer stay in view and
   the body alone scrolls.
-- **Danger buttons** (`danger`, an `arm_button` with the danger look) are
+- **Danger buttons** (`danger`, the default button with the danger look) are
   quiet at rest, bordered as `button`, and red on hover or once armed (the
   web's `.svc-btn.danger`, `.dk-btn.armed`): never a red fill at rest.
 - **Drag and drop between panels** works as on the web (the owner, 20 Nov):
@@ -220,20 +309,23 @@ The window has the keys, as a person's does (F109): at its first command
 the driver gives the window the X input focus (under Xvfb there is no
 window manager to do it). So focus and blur events, a text box's caret and
 `watch_focus` behave as on a display: a box that loses the keys stops its
-caret; a focused box blinks until the theme's 10 s rest (`CursorBlink`
-with an idle timeout, pushed to gpui_base by `Theme::sync_base`); a focused
-terminal's cursor blinks (redrawing its leaf). An idle check therefore
-blurs first (or waits out the rest).
+caret; a focused box's caret stands still (`CursorBlink::steady()`, pushed
+to gpui_base by `Theme::sync_base`); a focused terminal's cursor blinks
+(redrawing its leaf) while its window is in front and the program shows a
+caret. An idle check therefore blurs a terminal first.
 
 ## Building and testing
 
-- **Build** only with `native-v2/tools/build.sh [cargo args]` (the shared
-  `CARGO_TARGET_DIR=$HOME/.cache/crundi-native-target`, two jobs, the lock,
-  `oom_score_adj 1000`, the 20 GB floor, `tools/check.sh` first). One build
-  at a time. `tools/build.sh -p crundi-chat` builds one crate;
-  `tools/build.sh test --workspace` runs the unit tests (the browser
-  host's need CEF, `CEF_PATH`, as CI fetches it; without CEF add
-  `--exclude crundi-browser-host`). README.md says the same (F72).
+- **Build** on the owner's PC only (never on the Crundi server), only with
+  `native-v2/tools/pc-build.sh [cargo args]`: `tools/build.sh` (the shared
+  `CARGO_TARGET_DIR=$HOME/.cache/crundi-native-target`, the 20 GB floor,
+  `tools/check.sh` first) on the machine's build lock, in a memory cap, with
+  `oom_score_adj 1000`, each build timed and its peak recorded. One build at
+  a time. `tools/pc-build.sh check -p crundi-chat` checks one crate,
+  `tools/pc-build.sh test -p crundi-chat` runs its tests; the whole client
+  at most once in a step, when the work is ready to photograph (the
+  Director runs the workspace and release builds on the joined tree).
+  README.md says the same (F72).
 - **The binary**: `$CARGO_TARGET_DIR/debug/crundi-v2` is the last build's,
   whichever worktree made it. A client build also links it (with the
   browser host and CEF's files) into this worktree's own
@@ -243,14 +335,14 @@ blurs first (or waits out the rest).
 - **Unit tests** are headless (`gpui::TestAppContext` with the
   `test-support` dev feature): the stores, the hub's batching, the rules.
 - **End-to-end suites** (`native-v2/test/<area>.mjs` on `test/lib.mjs`)
-  run **on the Crundi server only**, under Xvfb, against a fresh
-  `native-gpui/tools/test-server.sh <port> --bare` on the run's ports
-  (4880-4889), with the frame meter on (`T.frames`). Never on the owner's
-  PC: no window of the app there, no test server, until the Manager says
-  the owner said go. Where it is allowed, a suite that starts chats runs
-  against `tools/stub-server.sh <port>` there, never `test-server.sh
-  --bare` (the PC's `claude` is the owner's own CLI: F142). The owner's sign-in and tokens are never read or used:
-  test servers have their own fresh accounts.
+  run **on the owner's PC only** (never on the Crundi server), under Xvfb
+  (`xvfb-run`, inside `dbus-run-session`), each started in a capped group
+  of its own (`tools/pc-run.sh`: a 5 GB cap, `oom_score_adj 1000`), against
+  a fresh `tools/stub-server.sh <port>` on the step's ports, with the frame
+  meter on (`T.frames`); never `test-server.sh --bare` there (the PC's
+  `claude` is the owner's own CLI: F142), never the owner's installed
+  client, its config or his Claude account. No suite heavy on CEF while a
+  Rust build runs. The test servers have their own fresh accounts.
 - **Frames**: `ZED_MEASUREMENTS=1` (set by `test/lib.mjs` and
   `tools/smoke.mjs`); `tools/frames.mjs` sums them up. Every suite reports
   the frames of its scrolling and streaming steps and checks idle = 0;
@@ -258,8 +350,8 @@ blurs first (or waits out the rest).
   release build, when allowed).
 - **Disk**: keep 20 GB free on `/`; scratch in one /tmp folder you remove.
 - **Before handing off**: your crate builds warning-free, `tools/check.sh`
-  passes, your unit tests pass, your suite passes on the server (the
-  Tester runs every suite there before review).
+  passes, your unit tests pass, your suite passes on the PC, and the
+  screens you changed are photographed beside the web's at the same size.
 
 ## Changing a shared file
 

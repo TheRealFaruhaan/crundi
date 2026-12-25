@@ -1,18 +1,22 @@
 package mv.obitech.crundi.api
 
+import java.time.Instant
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mv.obitech.crundi.api.model.Usage
 import mv.obitech.crundi.api.model.UsageWindow
 import mv.obitech.crundi.screens.FakeApi
-import mv.obitech.crundi.ui.components.DotState
+import mv.obitech.crundi.ui.shell.DotState
 import mv.obitech.crundi.ui.shell.Connection
+import mv.obitech.crundi.ui.shell.ShellData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,7 +38,7 @@ class LiveTest {
             assertEquals("crundi", e.project)
         }
         val st = launch { assertEquals(4, c.events.state.first { it != null }!!.projects.size) }
-        kotlinx.coroutines.delay(300)
+        delay(300)
         t.pushEvent("state", FixtureText.state)
         t.pushEvent("kanban", """{"project":"crundi"}""")
         withTimeout(5_000) { got.join(); st.join() }
@@ -46,7 +50,7 @@ class LiveTest {
         val c = CrundiClient(t)
         val term = c.terminal("c3d4e5f607182930")
         val out = launch { assertEquals(listOf("$ ls\r\n", "[Process exited with code 0]\r\n"), term.output.take(2).toList()) }
-        kotlinx.coroutines.delay(200)
+        delay(200)
         assertEquals("""{"type":"subscribe","id":"c3d4e5f607182930"}""", t.socketSent.last())
         term.input("ls\r")
         assertEquals("""{"type":"input","id":"c3d4e5f607182930","data":"ls\r"}""", t.socketSent.last())
@@ -55,7 +59,7 @@ class LiveTest {
         t.pushSocket("""{"type":"output","id":"c3d4e5f607182930","data":"[Process exited with code 0]\r\n"}""")
         withTimeout(5_000) { out.join() }
         assertEquals(0, TerminalStream.exitCode("[Process exited with code 0]\r\n"))
-        kotlinx.coroutines.delay(100)
+        delay(100)
         assertEquals("""{"type":"unsubscribe","id":"c3d4e5f607182930"}""", t.socketSent.last())
 
         val logs = launch {
@@ -64,7 +68,7 @@ class LiveTest {
             assertEquals("ready", (ev[0] as DockerLogEvent.Lines).frames.single().text)
             assertTrue(ev[1] is DockerLogEvent.Ended)
         }
-        kotlinx.coroutines.delay(200)
+        delay(200)
         val follow = CrundiJson.parseToJsonElement(t.socketSent.last()).jsonObject
         assertEquals("docker-logs-follow", follow["type"]!!.jsonPrimitive.content)
         val ref = follow["ref"]!!.jsonPrimitive.content
@@ -74,7 +78,7 @@ class LiveTest {
     }
 
     @Test fun shellData() {
-        val now = java.time.Instant.parse("2026-10-21T11:00:00Z").toEpochMilli()
+        val now = Instant.parse("2026-10-21T11:00:00Z").toEpochMilli()
         val g = LiveShellSource.glance(Usage(fiveHour = UsageWindow(31, "2026-10-21T14:00:00Z"), week = UsageWindow(46, "2026-10-24T11:00:00Z")), now)!!
         assertEquals(0.31f, g.fiveHourUsed, 1e-4f)
         assertEquals(0.4f, g.fiveHourElapsed, 1e-4f)
@@ -102,11 +106,11 @@ class LiveTest {
         val t = FakeApi.transport()
         val src = LiveShellSource(CrundiClient(t), "dev.faruhaan.com", "faruhaan", null, "project.x")
         val job = launch { src.state.collect {} }
-        val d = withTimeout(5_000) { src.state.first { it.panels > 0 && it.tabBadges["settings"] == -1 } }
-        assertEquals(2, d.panels)
+        val d = withTimeout(5_000) { src.state.first { it.chips.isNotEmpty() && it.tabBadges["settings"] == -1 } }
+        assertEquals(2, d.chips.size)
         // A panel moved out of the top bar: the count follows on the `widget` list event.
         t.on("GET /api/widgets", FakeApi.text("widgets.json").replace("\"slot\": \"chip\"", "\"slot\": \"tab\""))
-        assertEquals(0, pushUntil(src, { it.panels == 0 }) { t.pushEvent("widget", """{"project":"crundi","id":"test-count","kind":"list"}""") }.panels)
+        assertEquals(0, pushUntil(src, { it.chips.isEmpty() }) { t.pushEvent("widget", """{"project":"crundi","id":"test-count","kind":"list"}""") }.chips.size)
         job.cancel()
     }
 
@@ -118,12 +122,12 @@ class LiveTest {
      * again is harmless (these events only make the source fetch again), so
      * the test keeps pushing until it sees the result, under load as well.
      */
-    private suspend fun pushUntil(src: LiveShellSource, ok: (mv.obitech.crundi.ui.shell.ShellData) -> Boolean, push: () -> Unit): mv.obitech.crundi.ui.shell.ShellData =
+    private suspend fun pushUntil(src: LiveShellSource, ok: (ShellData) -> Boolean, push: () -> Unit): ShellData =
         withTimeout(20_000) {
-            var got: mv.obitech.crundi.ui.shell.ShellData? = null
+            var got: ShellData? = null
             while (got == null) {
                 push()
-                got = kotlinx.coroutines.withTimeoutOrNull(300) { src.state.first(ok) }
+                got = withTimeoutOrNull(300) { src.state.first(ok) }
             }
             got
         }

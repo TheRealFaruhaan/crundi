@@ -159,7 +159,7 @@ ok(/allowForChat[\s\S]{0,200}!isConfined\(principal\)/.test(web), '"Allow for th
 const html = read('src', 'webapp-html.js');
 const vend = read('app', 'vendor', 'crundi-chat-secrets.js');
 ok(html.includes('/vendor/crundi-chat-secrets.js') && /data-action="chat-secrets"/.test(html) && /case 'chat-secrets':/.test(html), 'the workbench has the lock in the chat header (folded into its menu when narrow), wired to the dialog');
-ok(/allowForChat: allow/.test(html) && /CrundiChatSecrets\.allowRow\(sreqAllow\)/.test(html), 'the workbench PIN prompt offers "Allow for this chat"');
+ok(/allowForChat: forChat/.test(vend) && /CrundiChatSecrets\.requests\(/.test(read('app', 'vendor', 'crundi-secrets.js')) && /canAllow: \(r\) => [^\n]*chatSecretsFor\(/.test(html), 'the workbench PIN prompt offers "Allow for this chat"');
 ok(/es\.addEventListener\('chat-secrets'/.test(html), 'the workbench hears grants change');
 ok(/var CAP = 'chat-secret-preauth'/.test(vend) && /capabilities/.test(vend) && /does not support this yet/.test(vend), 'the shared script asks for the capability, and an older server is told apart in plain words');
 ok(!/\b(prompt|confirm|alert)\(/.test(vend), 'no browser dialogs (the phone app shows none)');

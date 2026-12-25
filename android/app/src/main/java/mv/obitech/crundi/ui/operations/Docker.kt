@@ -1,28 +1,28 @@
 package mv.obitech.crundi.ui.operations
 
+import mv.obitech.crundi.ui.ds.dsFormCancel
+import mv.obitech.crundi.ui.ds.DsAskButtons
+import mv.obitech.crundi.ui.ds.DsFieldLabel
+import mv.obitech.crundi.ui.ds.DsPageDimens
+import mv.obitech.crundi.ui.ds.dsCouldNotLoad
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,21 +32,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.ApiException
+import mv.obitech.crundi.api.ErrorWords
+import mv.obitech.crundi.api.errorOrUnsupported
 import mv.obitech.crundi.api.model.Container
 import mv.obitech.crundi.api.model.DiskUse
 import mv.obitech.crundi.api.model.DockerDisk
 import mv.obitech.crundi.api.model.DockerEngine
+import mv.obitech.crundi.api.model.DockerForward
 import mv.obitech.crundi.api.model.DockerImage
 import mv.obitech.crundi.api.model.DockerJob
 import mv.obitech.crundi.api.model.DockerNetwork
@@ -54,45 +64,103 @@ import mv.obitech.crundi.api.model.DockerPort
 import mv.obitech.crundi.api.model.DockerStack
 import mv.obitech.crundi.api.model.DockerStatus
 import mv.obitech.crundi.api.model.DockerVolume
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.CrundiChip
-import mv.obitech.crundi.ui.components.CrundiDialog
-import mv.obitech.crundi.ui.components.CrundiDivider
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.CrundiTextField
-import mv.obitech.crundi.ui.components.DialogCard
-import mv.obitech.crundi.ui.components.EmptyState
-import mv.obitech.crundi.ui.components.ErrorState
-import mv.obitech.crundi.ui.components.PanelHeader
-import mv.obitech.crundi.ui.components.LoadingState
-import mv.obitech.crundi.ui.components.StatusBadge
-import mv.obitech.crundi.ui.icons.CrundiIcon
+import mv.obitech.crundi.api.model.Forward
+import mv.obitech.crundi.api.model.NewForward
+import mv.obitech.crundi.ui.ds.DsDialog
+import mv.obitech.crundi.ui.ds.DsActItem
+import mv.obitech.crundi.ui.ds.DsActionMenu
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsAlertTone
+import mv.obitech.crundi.ui.ds.DsAsk
+import mv.obitech.crundi.ui.ds.DsAskSpec
+import mv.obitech.crundi.ui.ds.DsBarMeta
+import mv.obitech.crundi.ui.ds.DsBottomSheet
+import mv.obitech.crundi.ui.ds.DsButton
+import mv.obitech.crundi.ui.ds.DsButtonVariant
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.ds.DsEmpty
+import mv.obitech.crundi.ui.ds.DsFailed
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsKeyValue
+import mv.obitech.crundi.ui.ds.DsListCard
+import mv.obitech.crundi.ui.ds.DsListPage
+import mv.obitech.crundi.ui.ds.DsListRow
+import mv.obitech.crundi.ui.ds.DsLoading
+import mv.obitech.crundi.ui.ds.DsNoMatch
+import mv.obitech.crundi.ui.ds.DsOutLine
+import mv.obitech.crundi.ui.ds.DsOutputBox
+import mv.obitech.crundi.ui.ds.DsPage
+import mv.obitech.crundi.ui.ds.DsPageBar
+import mv.obitech.crundi.ui.ds.DsPlanningDimens
+import mv.obitech.crundi.ui.ds.DsSearch
+import mv.obitech.crundi.ui.ds.DsSectionHead
+import mv.obitech.crundi.ui.ds.DsSegmented
+import mv.obitech.crundi.ui.ds.DsSelectField
+import mv.obitech.crundi.ui.ds.DsSettingRow
+import mv.obitech.crundi.ui.ds.DsSpinner
+import mv.obitech.crundi.ui.ds.DsStatusDot
+import mv.obitech.crundi.ui.ds.DsSubTone
+import mv.obitech.crundi.ui.ds.DsTag
+import mv.obitech.crundi.ui.ds.DsTextField
+import mv.obitech.crundi.ui.ds.DsTreeItem
+import mv.obitech.crundi.ui.ds.DsTreeRow
+import mv.obitech.crundi.ui.ds.dsActs
+import mv.obitech.crundi.ui.ds.dsFigures
+import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.nav.LocalNavigator
-import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
+import mv.obitech.crundi.ui.shell.nameOf
+import mv.obitech.crundi.ui.shell.names
+import mv.obitech.crundi.ui.shell.LocalProjectNames
+import mv.obitech.crundi.ui.shell.projectName
+import mv.obitech.crundi.ui.shell.LocalHost
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.ui.theme.DsType
 
-/** The Docker tab's views, in the desktop's order. Forwards has its own area on the phone. */
+/*
+ * The Docker tab (spec 7c 3.7) on the design system: the bar with the views (a segment from 700 of the tab's
+ * width, a select under it), the filter, Refresh and "…" (Prune); each view a list of DsListRow (a stack a tree
+ * that folds its containers), System a page of keys and values. A container opens its own page
+ * (DockerContainer.kt). A job (a pull, a compose action) is a drawer at the foot with its output; on the phone a
+ * sheet that can be put away while it runs.
+ *
+ * Nothing moves at rest: the lists are asked again every 3 s (stacks 5 s) only while the tab is on screen and the
+ * app in front (PollWhileShown), and an answer that is the same as the last writes nothing.
+ */
+
+/** The Docker tab's views, in the desktop's order. */
 enum class DockerView(val label: String, val icon: String) {
     Containers("Containers", "docker"), Stacks("Stacks", "layers"), Images("Images", "archive"),
-    Volumes("Volumes", "hard-drive"), Networks("Networks", "network"), System("System", "server"),
+    Volumes("Volumes", "hard-drive"), Networks("Networks", "network"), Forwards("Forwards", "globe"), System("System", "server"),
+}
+
+/** The tab's own sizes. */
+object DkDimens {
+    /** Under this the views are a select. */
+    val SelectUnder = 700.dp
+    /** From this the segment has its words and counts; between [SelectUnder] and this only its icons. */
+    val WordsFrom = 1040.dp
+    /** The engine's version in the bar from this width. */
+    val EngineFrom = 1200.dp
+    /** The select's most width in the bar. */
+    val SelectW = 148.dp
 }
 
 object DockerFmt {
     /** The state a container is in, as the desktop colours it. */
     fun stateKey(c: Container) = if (c.running && c.health == "unhealthy") "unhealthy" else c.state.ifEmpty { "exited" }
 
-    fun stateColor(key: String): Pair<Color, Color?> = when (key) {
-        "running" -> CrundiColors.Green to CrundiColors.GreenDim
-        "paused", "unhealthy" -> CrundiColors.Yellow to CrundiColors.YellowDim
-        "restarting" -> CrundiColors.Accent to null
-        "dead" -> CrundiColors.Red to null
-        else -> CrundiColors.TextMuted to null
+    /** The dot for a state key. */
+    fun dot(key: String): DsDotKind = when (key) {
+        "running" -> DsDotKind.Ok
+        "paused", "unhealthy", "restarting" -> DsDotKind.Warn
+        "dead" -> DsDotKind.Bad
+        else -> DsDotKind.Idle
     }
+
+    fun dot(c: Container): DsDotKind = dot(stateKey(c))
 
     /** "5432→5432", "127.0.0.1:8080→80", "80/tcp" (not published). */
     fun port(p: DockerPort): String {
@@ -104,15 +172,7 @@ object DockerFmt {
     /** The desktop's "ago" for docker times: minutes, hours, days, months, years. */
     fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
         if (ms <= 0) return "—"
-        val s = (now - ms) / 1000
-        return when {
-            s < 60 -> "just now"
-            s < 3600 -> "${s / 60} min ago"
-            s < 48 * 3600 -> "${s / 3600} h ago"
-            s < 60L * 86400 -> "${s / 86400} days ago"
-            s < 730L * 86400 -> "${s / (30L * 86400)} months ago"
-            else -> "${s / (365L * 86400)} years ago"
-        }
+        return mv.obitech.crundi.ui.ds.DsAgo.DOCKER.words(ms, now)
     }
 
     /** Every word of the filter appears in one of the fields. */
@@ -122,28 +182,128 @@ object DockerFmt {
         val hay = fields.filterNotNull().joinToString(" ").lowercase()
         return words.all { it in hay }
     }
-}
 
-@Composable
-fun ContainerDot(c: Container, modifier: Modifier = Modifier) {
-    val (fg, halo) = DockerFmt.stateColor(DockerFmt.stateKey(c))
-    Box(modifier.size(14.dp), contentAlignment = Alignment.Center) {
-        if (halo != null) Box(Modifier.size(14.dp).clip(CircleShape).background(halo))
-        Box(Modifier.size(8.dp).clip(CircleShape).background(fg))
+    /**
+     * The containers in one line: "7 containers · 3 running · 1 paused · 3 stopped · 64.4% CPU, of one core · 516 MB
+     * memory". A state none is in is left out; CPU and memory only while some run.
+     */
+    fun summary(all: List<Container>): String {
+        val running = all.count { it.state == "running" }
+        val paused = all.count { it.state == "paused" }
+        val stopped = all.size - running - paused
+        return listOfNotNull(
+            "${all.size} ${if (all.size == 1) "container" else "containers"}",
+            "$running running",
+            if (paused > 0) "$paused paused" else null,
+            if (stopped > 0) "$stopped stopped" else null,
+            if (running > 0) Fmt.pct(all.mapNotNull { it.stats?.cpuPct }.sum()) + " CPU, of one core" else null,
+            if (running > 0) Fmt.bytes(all.sumOf { it.stats?.memory ?: 0 }) + " memory" else null,
+        ).joinToString(" · ")
     }
+
+    /** The published ports, once each. */
+    fun published(c: Container): List<DockerPort> = c.ports.filter { it.public > 0 }.distinctBy { it.public to it.type }
 }
 
-/** A small mono pill (the desktop's dk-chip). */
-@Composable
-fun Chip(text: String, kind: BadgeKind = BadgeKind.Neutral, onClick: (() -> Unit)? = null) {
-    Text(
-        text, style = CrundiType.Meta.copy(color = kind.fg, fontSize = 11.sp), maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(kind.bg).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 8.dp, vertical = 2.dp),
-    )
+// ─── What is behind a forward, and what points at a container ───
+
+/** What is behind a forward's port: the server's word ("container", "stopped", "other", "orphaned"), worked out for an older one; null when Docker did not say. */
+fun fwdState(d: DockerForward?): String? = when {
+    d == null -> null
+    d.state.isNotEmpty() -> d.state
+    d.container?.running == true -> "container"
+    d.listening -> "other"
+    d.container != null -> "stopped"
+    else -> "orphaned"
 }
 
-/** A docker job in flight (stack action, image pull): its title and the output so far. */
-data class JobView(val id: String, val title: String, val job: DockerJob = DockerJob())
+/** The forwards with nothing behind them: no container publishes the port and nothing answers on it. */
+fun orphans(forwards: List<Forward>, behind: Map<String, DockerForward>): List<Forward> = forwards.filter { fwdState(behind[it.host]) == "orphaned" }
+
+/** The forwards by the port they reach. */
+fun forwardsByPort(behind: Collection<DockerForward>): Map<Int, List<DockerForward>> = behind.filter { it.port > 0 }.groupBy { it.port }
+
+/** One address that reaches a container: a forward's name, where it opens, and whether anyone may open it. */
+data class AddrChip(val host: String, val url: String, val public: Boolean, val port: Int)
+
+/** The addresses that reach [c]: each forward on one of its published ports. */
+fun addressChips(c: Container, byPort: Map<Int, List<DockerForward>>): List<AddrChip> =
+    DockerFmt.published(c).map { it.public }.distinct().flatMap { p -> byPort[p].orEmpty().map { AddrChip(it.host, it.url, it.public, p) } }
+
+/** The images a stack runs, once each, in its services' order. */
+fun stackImages(s: DockerStack): List<String> = s.containers.map { it.image }.filter { it.isNotEmpty() }.distinct()
+
+/** The host ports a stack publishes, in order. */
+fun stackPorts(s: DockerStack): List<Int> = s.containers.flatMap { c -> c.ports.filter { it.public > 0 }.map { it.public } }.distinct().sorted()
+
+/** A stack's line: its compose files, its images and its ports. */
+fun stackSub(s: DockerStack): String {
+    val files = s.files.joinToString(", ").ifEmpty { "compose file unknown" } + if (s.files.isNotEmpty() && !s.filesPresent) " (not found on this machine)" else ""
+    val images = stackImages(s)
+    val ports = stackPorts(s)
+    return listOfNotNull(
+        files,
+        when (images.size) { 0 -> null; 1 -> images[0]; else -> "${images.size} images" },
+        if (ports.isEmpty()) null else "ports " + ports.joinToString(", "),
+    ).joinToString(" · ")
+}
+
+/** A forward matches the filter on its name, address, port, project (its alias or [project], its name), what is behind it, or its words. */
+fun forwardMatches(filter: String, f: Forward, d: DockerForward?, project: String = f.project): Boolean =
+    DockerFmt.matches(filter, f.host, f.url, f.port.toString(), f.project, project, f.description, d?.container?.name, fwdState(d))
+
+/** The forwards' groups, in the desktop's order, with their help words. */
+enum class FwdGroup(val state: String?, val title: String, val help: String?) {
+    Orphaned("orphaned", "Nothing behind it", "No container publishes this port and nothing answers on it. Left over from something that is gone, most likely."),
+    Stopped("stopped", "Container stopped", "The container that publishes this port is not running."),
+    Running("container", "Running container", null),
+    Other("other", "Another program", "Something on this machine answers on the port, but not a container."),
+    Unknown(null, "Forwards", null),
+}
+
+/** The count a view shows in the bar, once the engine answers (before that the lists are stand-ins). */
+fun dockerCount(state: DockerState, v: DockerView): Int? = when (v) {
+    DockerView.Containers -> state.containers.valueOrNull?.size
+    DockerView.Stacks -> state.stacks.valueOrNull?.size
+    DockerView.Images -> state.images.valueOrNull?.size
+    DockerView.Volumes -> state.volumes.valueOrNull?.size
+    DockerView.Networks -> state.networks.valueOrNull?.size
+    DockerView.Forwards -> state.forwards.valueOrNull?.size
+    DockerView.System -> null
+}
+
+/** A docker job in flight (stack action, image pull): its title, the output so far, and whether its drawer is open. */
+data class JobView(val id: String, val title: String, val job: DockerJob = DockerJob(), val shown: Boolean = true)
+
+/** A job's output as lines; what said it failed in --bad. */
+fun jobLines(j: DockerJob): List<DsOutLine> = if (j.text.isEmpty()) emptyList() else j.text.trimEnd('\n', '\r').lines().map { DsOutLine(it.trimEnd('\r')) }
+
+/** A job's state in words: running, done, exit 2. */
+fun jobWord(j: DockerJob): Pair<String, DsDotKind> = when {
+    !j.done -> "running" to DsDotKind.Warn
+    (j.code ?: 0) == 0 -> "done" to DsDotKind.Ok
+    else -> "exit ${j.code}" to DsDotKind.Bad
+}
+
+private val PRUNE_WORDS = mapOf(
+    "images" to "Remove untagged images?",
+    "images-all" to "Remove every unused image?",
+    "containers" to "Remove every stopped container?",
+    "volumes" to "Delete every unused volume and its data?",
+    "networks" to "Remove unused networks?",
+    "build" to "Clear the whole build cache?",
+)
+
+private val PRUNE_ITEMS = listOf(
+    "containers" to "Remove stopped containers", "images" to "Remove untagged images", "images-all" to "Remove unused images",
+    "volumes" to "Delete unused volumes", "networks" to "Remove unused networks", "build" to "Clear the build cache",
+)
+
+/** A call to the server where an older server, without the route, says so in words (never a crash, never "Not found"). */
+internal suspend fun <T> dk(block: suspend () -> T): T = try { block() } catch (e: ApiException) {
+    val words = errorOrUnsupported(e)
+    throw if (words == ErrorWords.NOT_SUPPORTED) ApiException(400, words, e.body) else e
+}
 
 data class DockerState(
     val status: Load<DockerStatus> = Load.Loading,
@@ -159,6 +319,15 @@ data class DockerState(
     val job: JobView? = null,
     val busy: String? = null,
     val note: Actions.Note? = null,
+    /** Crundi's forwards, and what is behind each (from Docker), by host. */
+    val forwards: Load<List<Forward>> = Load.Loading,
+    val behind: Map<String, DockerForward> = emptyMap(),
+    val domain: String = "",
+    /** Subdomains can be made (a domain with its certificate). */
+    val subdomains: Boolean = false,
+    val projects: List<String> = emptyList(),
+    /** The stacks folded when the tab opens (each folds by a touch after that). */
+    val folded: Set<String> = emptySet(),
 )
 
 class DockerEvents(
@@ -167,58 +336,82 @@ class DockerEvents(
     val onRefresh: () -> Unit = {},
     val onRetryStatus: () -> Unit = {},
     val onOpen: (Container) -> Unit = {},
+    /** A container by its name (an image's, a volume's, a network's, a forward's). */
+    val onOpenName: (String) -> Unit = {},
+    val onOpenUrl: (String) -> Unit = {},
+    /** Copy a forward's address. */
+    val onCopy: (String) -> Unit = {},
     val onAct: (Container, String) -> Unit = { _, _ -> },
     val onStack: (DockerStack, String) -> Unit = { _, _ -> },
-    val onPull: (String) -> Unit = {},
+    /** Pull an image; [done] says whether it started (the field keeps its words until then: F28). */
+    /** Pull an image; [done] says null once it has started, or why it was refused. */
+    val onPull: (String, done: (String?) -> Unit) -> Unit = { _, _ -> },
     val onRemoveImage: (DockerImage) -> Unit = {},
     val onRemoveVolume: (DockerVolume) -> Unit = {},
     val onRemoveNetwork: (DockerNetwork) -> Unit = {},
     /** images, images-all, containers, volumes, networks, build */
     val onPrune: (String) -> Unit = {},
-    val onForwards: () -> Unit = {},
+    val onMeasure: () -> Unit = {},
+    /** Add a forward; [done] gets null when it was made (the form closes then) or why it was refused (the form stays: F28). */
+    val onAddForward: (NewForward, watch: Boolean, done: (String?) -> Unit) -> Unit = { _, _, _ -> },
+    val onRemoveForward: (Forward) -> Unit = {},
+    val onRemoveOrphans: () -> Unit = {},
+    val onWatch: (Forward, Boolean) -> Unit = { _, _ -> },
+    val onProject: (Forward, String) -> Unit = { _, _ -> },
+    val onShowJob: (Boolean) -> Unit = {},
     val onCloseJob: () -> Unit = {},
     val onCloseNote: () -> Unit = {},
 )
 
 @Composable
 fun DockerRoute() {
-    val api = LocalAppServices.current.api
+    val app = LocalAppServices.current
+    val api = app.api
     val nav = LocalNavigator.current
+    val host = LocalHost.current
+    val shell by app.shell.state.collectAsStateWithLifecycle()
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     val actions = rememberActions()
     val scope = rememberCoroutineScope()
     var view by rememberSaveable { mutableStateOf(DockerView.Containers) }
     var filters by remember { mutableStateOf(mapOf<DockerView, String>()) }
     var force by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<JobView?>(null) }
-    val status = rememberLoad(force) { api.docker.status(force) }
+    // A job's state is asked only while the app is in front; in the background it waits and goes on when back (F74).
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val status = rememberLoad(force) { dk { api.docker.status(force) } }
     val ok = status.value.valueOrNull?.reachable == true
-    val containers = rememberLoad(ok) { if (ok) api.docker.containers(stats = true) else emptyList() }
-    val stacks = rememberLoad(ok) { if (ok) api.docker.stacks() else emptyList() }
-    val images = rememberLoad(ok) { if (ok) api.docker.images() else emptyList() }
-    val volumes = rememberLoad(ok) { if (ok) api.docker.volumes() else emptyList() }
-    val networks = rememberLoad(ok) { if (ok) api.docker.networks() else emptyList() }
-    val engine = rememberLoad(ok, view == DockerView.System) { if (ok) api.docker.engine() else DockerEngine() }
-    val disk = rememberLoad(ok, view == DockerView.System) { if (ok && view == DockerView.System) api.docker.disk() else DockerDisk() }
-    // The desktop's polling: containers every 3 s, stacks every 5 s, while on screen.
-    LaunchedEffect(ok, view) {
-        if (!ok) return@LaunchedEffect
-        while (true) {
-            delay(if (view == DockerView.Stacks) 5000 else 3000)
-            if (view == DockerView.Stacks) stacks.reload() else containers.reload()
-        }
+    val containers = rememberLoad(ok) { if (ok) dk { api.docker.containers(stats = true) } else emptyList() }
+    val stacks = rememberLoad(ok) { if (ok) dk { api.docker.stacks() } else emptyList() }
+    val images = rememberLoad(ok) { if (ok) dk { api.docker.images() } else emptyList() }
+    val volumes = rememberLoad(ok) { if (ok) dk { api.docker.volumes() } else emptyList() }
+    val networks = rememberLoad(ok) { if (ok) dk { api.docker.networks() } else emptyList() }
+    val engine = rememberLoad(ok, view == DockerView.System) { if (ok) dk { api.docker.engine() } else DockerEngine() }
+    val disk = rememberLoad(ok, view == DockerView.System) { if (ok && view == DockerView.System) dk { api.docker.disk() } else DockerDisk() }
+    val forwards = rememberLoad(ok) { if (ok) dk { api.forwards.list() } else mv.obitech.crundi.api.model.Forwards() }
+    // What is behind each forward; an older server without it: nothing said, nothing marked orphaned.
+    val behind = rememberLoad(ok) { if (ok) runCatching { api.docker.forwards() }.getOrDefault(emptyList()) else emptyList() }
+    val opts = rememberLoad(ok) { runCatching { api.forwards.options() }.getOrNull() }
+    // The desktop's polling: containers every 3 s, stacks every 5 s, only while on screen and in front.
+    if (ok) PollWhileShown(if (view == DockerView.Stacks) 5000 else 3000, view) {
+        if (view == DockerView.Stacks) stacks.reload() else if (view == DockerView.Containers) containers.reload()
     }
-    val reloadAll = { containers.reload(); stacks.reload(); images.reload(); volumes.reload(); networks.reload(); engine.reload(); disk.reload() }
-    fun follow(title: String, start: suspend () -> String) = actions.run("job") {
-        val id = start()
+    val reloadForwards = { forwards.reload(); behind.reload() }
+    val reloadAll = { containers.reload(); stacks.reload(); images.reload(); volumes.reload(); networks.reload(); engine.reload(); disk.reload(); reloadForwards() }
+    fun follow(title: String, started: (String?) -> Unit = {}, start: suspend () -> String) = actions.run("job") {
+        val id = try { dk { start() } } catch (e: ApiException) { started(if (e.message == ErrorWords.NOT_SUPPORTED) "This server does not support pulling." else errorText(e)); throw e }
+        started(null)
         job = JobView(id, title)
         scope.launch {
             var from = 0
             var text = ""
             while (true) {
+                lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
                 val j = try { api.docker.job(id, from) } catch (e: ApiException) { job = job?.copy(job = DockerJob(title, text + "\n(lost track of this job)", done = true, code = -1)); break }
                 text = (text + j.text).takeLast(300_000)
                 from = j.next
-                if (job?.id == id) job = job?.copy(job = j.copy(text = text))
+                val next = j.copy(text = text)
+                if (job?.id == id && job?.job != next) job = job?.copy(job = next)
                 if (j.done) {
                     actions.note = Actions.Note(if ((j.code ?: 0) == 0) "$title finished" else "$title failed (exit ${j.code})", (j.code ?: 0) != 0)
                     reloadAll(); break
@@ -228,10 +421,16 @@ fun DockerRoute() {
         }
     }
     val verbs = mapOf("start" to "Started", "stop" to "Stopped", "restart" to "Restarted", "pause" to "Paused", "unpause" to "Resumed", "kill" to "Killed")
+    val o = opts.value.valueOrNull
     DockerScreen(
         DockerState(
             status.value, view, filters[view].orEmpty(), containers.value, stacks.value, images.value, volumes.value, networks.value, engine.value, disk.value,
             job, actions.busy, actions.note,
+            forwards = when (val l = forwards.value) { is Load.Ready -> Load.Ready(l.value.forwards); is Load.Failed -> l; Load.Loading -> Load.Loading },
+            behind = behind.value.valueOrNull.orEmpty().associateBy { it.host },
+            domain = forwards.value.valueOrNull?.domain?.ifEmpty { null } ?: o?.domain.orEmpty(),
+            subdomains = o?.choices?.any { it.id == "subdomain" && it.available } == true,
+            projects = shell.projects.map { it.alias },
         ),
         DockerEvents(
             onView = { view = it },
@@ -239,229 +438,431 @@ fun DockerRoute() {
             onRefresh = reloadAll,
             onRetryStatus = { if (force) status.reload() else force = true },
             onOpen = { c -> nav.to(DockerRoutes.container(c.id)) },
-            onAct = { c, verb -> actions.run(c.id, "${verbs[verb] ?: verb} ${c.name}", containers::reload) { api.docker.act(c.id, verb) } },
+            onOpenName = { n -> nav.to(DockerRoutes.container(n)) },
+            onOpenUrl = host::openExternal,
+            onCopy = { t -> clip.setText(AnnotatedString(t)); actions.note = Actions.Note("Copied", false) },
+            onAct = { c, verb -> actions.run(c.id, "${verbs[verb] ?: verb} ${c.name}", containers::reload) { dk { api.docker.act(c.id, verb) } } },
             onStack = { s, a -> follow("${s.name}: compose $a") { api.docker.stackAction(s.name, a) } },
-            onPull = { ref -> follow("Pull $ref") { api.docker.pull(ref) } },
-            onRemoveImage = { i -> actions.run(i.id, "Removed ${i.name}", images::reload) { api.docker.removeImage(i.id) } },
-            onRemoveVolume = { v -> actions.run(v.name, "Removed ${v.name}", volumes::reload) { api.docker.removeVolume(v.name) } },
-            onRemoveNetwork = { n -> actions.run(n.id, "Removed ${n.name}", networks::reload) { api.docker.removeNetwork(n.id) } },
+            onPull = { ref, done -> follow("Pull $ref", done) { api.docker.pull(ref) } },
+            onRemoveImage = { i -> actions.run(i.id, "Removed ${i.name}", images::reload) { dk { api.docker.removeImage(i.id) } } },
+            onRemoveVolume = { v -> actions.run(v.name, "Removed ${v.name}", volumes::reload) { dk { api.docker.removeVolume(v.name) } } },
+            onRemoveNetwork = { n -> actions.run(n.id, "Removed ${n.name}", networks::reload) { dk { api.docker.removeNetwork(n.id) } } },
             onPrune = { kind ->
                 actions.run("prune-$kind", after = reloadAll) {
-                    val r = api.docker.prune(kind)
+                    val r = dk { api.docker.prune(kind) }
                     actions.note = Actions.Note("Removed ${r.removed}" + (if (r.reclaimed > 0) ", freed ${Fmt.bytes(r.reclaimed)}" else ""), false)
                 }
             },
-            onForwards = { nav.area(Area.Forwards) },
+            // Measured while the old figures stay; the button waits meanwhile, so a second press measures nothing twice (F37, nit 15).
+            onMeasure = {
+                engine.reload()
+                if (actions.busy != "measure") actions.run("measure") { disk.state.value = Load.Ready(dk { api.docker.disk() }) }
+            },
+            onAddForward = { f, watch, done ->
+                actions.run("fwd", after = reloadForwards) {
+                    try {
+                        actions.orSentToOwner {
+                            val made = dk { api.forwards.add(f) }
+                            actions.note = Actions.Note("Forward ready: ${made.url}", false)
+                            // It is there: refusing the form would add it twice (F74, as Info's). The watch's failure is said apart.
+                            if (watch) try { api.forwards.setWatch(made.host, true) } catch (e: ApiException) {
+                                actions.note = Actions.Note("Forward ready: ${made.url}. It is not watched: ${errorText(e)}", true)
+                            }
+                        }
+                        done(null)
+                    } catch (e: ApiException) { done(errorText(e)) }
+                }
+            },
+            onRemoveForward = { f -> actions.run(f.host, "Removed ${f.host}", reloadForwards) { dk { api.forwards.remove(f.host) } } },
+            onRemoveOrphans = {
+                val gone = orphans(forwards.value.valueOrNull?.forwards.orEmpty(), behind.value.valueOrNull.orEmpty().associateBy { it.host })
+                actions.run("orphans", after = reloadForwards) {
+                    var n = 0
+                    // Each that could not be removed is said, with why (F37, nit 15).
+                    val failed = mutableListOf<String>()
+                    for (f in gone) try { api.forwards.remove(f.host); n++ } catch (e: ApiException) { failed += "${f.host}: ${errorText(e)}" }
+                    actions.note = Actions.Note(
+                        "Removed $n orphaned forward${if (n == 1) "" else "s"}" + if (failed.isEmpty()) "" else ". Not removed: " + failed.joinToString("; "),
+                        failed.isNotEmpty(),
+                    )
+                }
+            },
+            onWatch = { f, on -> actions.run(f.host, if (on) "You will be warned when ${f.host} goes down" else "No longer watching ${f.host}", reloadForwards) { dk { api.forwards.setWatch(f.host, on) } } },
+            onProject = { f, p -> actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves ${shell.projects.names().nameOf(p)}", reloadForwards) { dk { api.forwards.setProject(f.host, p) } } },
+            onShowJob = { s -> job = job?.copy(shown = s) },
             onCloseJob = { job = null },
             onCloseNote = actions::clear,
         ),
     )
 }
 
+// ─── The tab ───
+
 @Composable
-fun DockerScreen(state: DockerState, events: DockerEvents = DockerEvents()) {
-    Column(Modifier.fillMaxSize()) {
+fun DockerScreen(state: DockerState, events: DockerEvents = DockerEvents()) = DsTheme {
+    BoxWithConstraints(Modifier.fillMaxSize().background(DsColors.Bg0)) {
+        val width = maxWidth
+        val phone = dsPhone()
         val st = state.status
-        val ready = (st as? Load.Ready)?.value
-        // The title and the sections stay whatever the engine is doing, so the
-        // person always sees where they are and can still switch section.
-        PanelHeader(
-            "Docker",
-            meta = when {
-                ready != null && ready.reachable -> listOf(ready.version.takeIf { it.isNotBlank() }?.let { "Engine $it" }.orEmpty(), ready.os, ready.arch).filter { it.isNotBlank() }.joinToString(" · ")
-                st is Load.Failed -> "Not answering"
-                else -> null
-            },
-        )
+        val ready = st.valueOrNull
         val live = ready != null && ready.installed && ready.reachable
-        if (ready == null || live) DockerNav(state, events, showFilter = live)
-        if (live) NoteBanner(state.note, events.onCloseNote)
-        Box(Modifier.weight(1f)) {
-            when {
-                st is Load.Loading -> LoadingState(text = "Loading…")
-                st is Load.Failed -> ErrorState(st.message, onRetry = events.onRetryStatus)
-                ready != null && !ready.installed -> EmptyState("docker", "Docker is not installed", body = "Install Docker Engine on this machine and this tab will manage it.")
-                ready != null && !ready.reachable -> EmptyState("docker", "Docker is installed, but Crundi cannot reach it", body = ready.error.ifEmpty { null }, action = "Try again", onAction = events.onRetryStatus)
-                else -> when (state.view) {
-                    DockerView.Containers -> ContainersView(state, events)
-                    DockerView.Stacks -> StacksView(state, events)
-                    DockerView.Images -> ImagesView(state, events)
-                    DockerView.Volumes -> VolumesView(state, events)
-                    DockerView.Networks -> NetworksView(state, events)
-                    DockerView.System -> SystemView(state, events)
+        // One search for the tab; each view keeps its own words (the route holds them by view).
+        val search = remember(state.view) { DsSearch(state.filter, open = state.filter.isNotEmpty()) }
+        val said by androidx.compose.runtime.rememberUpdatedState(state.filter)
+        val onFilter by androidx.compose.runtime.rememberUpdatedState(events.onFilter)
+        LaunchedEffect(search) { snapshotFlow { search.query }.collect { if (it != said) onFilter(it) } }
+        var prune by remember { mutableStateOf<String?>(null) }
+        var orphanAsk by remember { mutableStateOf(false) }
+        var adding by remember { mutableStateOf(false) }
+        var pulling by remember { mutableStateOf(false) }
+        if (pulling) PullForm(events.onPull) { pulling = false }
+        Column(Modifier.fillMaxSize()) {
+            DsPageBar(
+                "Docker", phone = phone,
+                search = if (live && state.view != DockerView.System) search else null, searchHint = "Filter",
+                left = if (!live) null else { { ViewPicker(state, width, events) } },
+                actions = if (!live) null else {
+                    {
+                        if (width >= DkDimens.EngineFrom && ready!!.version.isNotBlank()) DsBarMeta { Text(dsFigures("Engine ", ready.version, figure = DsColors.T1)) }
+                        // Only System has Refresh, as the web's: the lists keep themselves up to date.
+                        if (state.view == DockerView.System) DsIconButton("refresh", "Refresh", events.onRefresh, phone = phone)
+                        if (state.view == DockerView.Forwards && !phone) {
+                            DsButton("Add forward", { adding = true }, variant = DsButtonVariant.Primary, small = true, icon = "plus", busy = state.busy == "fwd")
+                        }
+                        // Images: Pull in the bar, as the web's; on the phone in "…" as "Pull an image…".
+                        if (state.view == DockerView.Images && !phone) {
+                            DsButton("Pull", { pulling = true }, variant = DsButtonVariant.Primary, small = true, icon = "download", busy = state.busy == "job")
+                        }
+                        BarMenu(state, phone, onPrune = { prune = it }, onOrphans = { orphanAsk = true }, onAdd = { adding = true }, onPull = { pulling = true })
+                    }
+                },
+            )
+            state.note?.let { n ->
+                DsAlertLine(if (n.error) DsAlertTone.Bad else DsAlertTone.Done, n.text, Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2), actionLabel = "Close", onAction = events.onCloseNote)
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    st is Load.Loading -> DsLoading()
+                    st is Load.Failed -> if (st.message == ErrorWords.NOT_SUPPORTED) DkUnsupported("the Docker tab") else DsFailed(dsCouldNotLoad("Docker", st.message), events.onRetryStatus)
+                    ready != null && !ready.installed -> DsEmpty(
+                        "Docker is not installed", icon = "docker",
+                        body = "Install Docker Engine on this machine and this tab will manage it.", action = "Check again", onAction = events.onRetryStatus,
+                    )
+                    ready != null && !ready.reachable -> DsEmpty(
+                        "Docker is installed, but Crundi cannot reach it", icon = "docker",
+                        body = ready.error.ifEmpty { null }, action = "Try again", onAction = events.onRetryStatus,
+                    )
+                    else -> when (state.view) {
+                        DockerView.Containers -> ContainersView(state, events)
+                        DockerView.Stacks -> StacksView(state, events)
+                        DockerView.Images -> ImagesView(state, events)
+                        DockerView.Volumes -> VolumesView(state, events)
+                        DockerView.Networks -> NetworksView(state, events)
+                        DockerView.Forwards -> ForwardsView(state, events, onAdd = { adding = true }, onOrphans = { orphanAsk = true })
+                        DockerView.System -> SystemView(state, events) { prune = it }
+                    }
                 }
             }
+            state.job?.let { JobDrawer(it, phone, events) }
         }
+        state.job?.let { if (it.shown && phone) JobSheet(it, events) }
+        prune?.let { k ->
+            DsAsk(
+                DsAskSpec(PRUNE_WORDS[k] ?: "Clean up?", "Docker is shared by every project on this machine. A stopped container may be one someone means to start again.", confirm = "Clean", danger = true),
+                onOk = { prune = null; events.onPrune(k) }, onCancel = { prune = null }, icon = "trash",
+            )
+        }
+        if (orphanAsk) {
+            val gone = orphans(state.forwards.valueOrNull.orEmpty(), state.behind)
+            DsAsk(
+                DsAskSpec(
+                    "Remove ${gone.size} orphaned forward${if (gone.size == 1) "" else "s"}?",
+                    "Nothing is behind them: no container publishes their ports and nothing answers on them. " + gone.joinToString(", ") { it.host } + " stop answering.",
+                    confirm = "Remove", danger = true,
+                ),
+                onOk = { orphanAsk = false; events.onRemoveOrphans() }, onCancel = { orphanAsk = false }, icon = "trash",
+            )
+        }
+        if (adding) AddForward(state.domain, state.subdomains, null, null, projects = state.projects, onDismiss = { adding = false }) { f, w, done -> events.onAddForward(f, w) { err -> done(err); if (err == null) adding = false } }
     }
-    state.job?.let { JobDialog(it, events.onCloseJob) }
 }
 
+/** The views: a segment from 700 (only its icons under 1040), a select under that. */
 @Composable
-private fun DockerNav(state: DockerState, events: DockerEvents, showFilter: Boolean = true) {
-    // Counts only once the engine answers: before that the lists are stand-ins, not real empties.
-    val live = showFilter
-    Column(Modifier.fillMaxWidth().background(CrundiColors.BgSecondary)) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.ScreenPad, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (v in DockerView.entries) {
-                val n = if (!live) null else when (v) {
-                    DockerView.Containers -> state.containers.valueOrNull?.size
-                    DockerView.Stacks -> state.stacks.valueOrNull?.size
-                    DockerView.Images -> state.images.valueOrNull?.size
-                    DockerView.Volumes -> state.volumes.valueOrNull?.size
-                    DockerView.Networks -> state.networks.valueOrNull?.size
-                    DockerView.System -> null
-                }
-                CrundiChip(v.label + (n?.let { " $it" } ?: ""), selected = v == state.view, onClick = { events.onView(v) }, icon = v.icon)
+private fun ViewPicker(state: DockerState, width: androidx.compose.ui.unit.Dp, events: DockerEvents) {
+    val views = DockerView.entries
+    if (width >= DkDimens.SelectUnder) {
+        val words = width >= DkDimens.WordsFrom
+        DsSegmented(
+            views.map { it.label }, views.indexOf(state.view), { events.onView(views[it]) },
+            counts = if (words) views.map { v -> dockerCount(state, v)?.toString() } else emptyList(),
+            icons = if (words) emptyList() else views.map { it.icon }, iconOnly = !words,
+        )
+    } else {
+        var open by remember { mutableStateOf(false) }
+        Box {
+            DsSelectField(
+                // Its count beside it, no icon, as the web's select (UAT 7c, Docker and part 1 line 1).
+                state.view.label, { open = true }, Modifier.widthIn(max = DkDimens.SelectW), small = true, open = open, label = "View",
+                note = dockerCount(state, state.view)?.toString(),
+            )
+            DsActionMenu(open, { open = false }, title = "Docker", items = views.map { v ->
+                DsActItem(v.label, icon = v.icon, ticked = v == state.view, value = dockerCount(state, v)?.toString()) { events.onView(v) }
+            })
+        }
+    }
+}
+
+/** The bar's "…": what this view cleans, then every prune; destructive, each asks first. */
+@Composable
+private fun BarMenu(state: DockerState, phone: Boolean, onPrune: (String) -> Unit, onOrphans: () -> Unit, onAdd: () -> Unit, onPull: () -> Unit = {}) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        DsIconButton("more", "More", { open = true }, open = open, phone = phone)
+        val busy = state.busy?.startsWith("prune-") == true
+        val own = when (state.view) {
+            DockerView.Forwards -> {
+                val n = orphans(state.forwards.valueOrNull.orEmpty(), state.behind).size
+                // On the phone the bar has no room for Add forward: it is here, first.
+                listOfNotNull(if (phone) DsActItem("Add forward", icon = "plus", why = if (state.busy == "fwd") "Adding…" else null, onClick = onAdd) else null) +
+                listOf(DsActItem("Remove orphaned forwards", icon = "trash", danger = true, value = if (n > 0) "$n" else null, why = if (n == 0) "None has nothing behind it" else null, onClick = onOrphans))
             }
-            CrundiChip("Forwards", selected = false, onClick = events.onForwards, icon = "globe")
+            DockerView.Images -> if (phone) listOf(DsActItem("Pull an image…", icon = "download", why = if (state.busy == "job") "A job is running" else null, onClick = onPull)) else emptyList()
+            else -> emptyList()
         }
-        if (showFilter && state.view != DockerView.System) Row(Modifier.fillMaxWidth().padding(start = Dimens.ScreenPad, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CrundiTextField(state.filter, events.onFilter, Modifier.weight(1f), placeholder = "Filter", icon = "search")
-            CrundiIconButton("refresh", events.onRefresh, contentDescription = "Refresh")
-        }
-        CrundiDivider(strong = true)
+        DsActionMenu(
+            open, { open = false }, title = if (state.view == DockerView.Forwards) "Forwards" else "Prune", alignEnd = true,
+            items = dsActs(own, PRUNE_ITEMS.map { (k, label) -> DsActItem(label, icon = "trash", danger = true, why = if (busy) "Cleaning…" else null) { onPrune(k) } }),
+        )
     }
 }
 
-/** Loading, failure and empty for one list; [body] draws the rows. */
+/**
+ * Pull an image (the web's pullForm): Image, mono, "nginx:alpine". It stays open until the pull has started;
+ * refused, the words stay and it says why (F28).
+ */
 @Composable
-private fun <T> ListFrame(load: Load<List<T>>, emptyTitle: String, emptyBody: String?, emptyIcon: String, body: LazyListScope.(List<T>) -> Unit, header: (LazyListScope.(List<T>) -> Unit)? = null) {
+internal fun PullForm(onPull: (String, done: (String?) -> Unit) -> Unit, onClose: () -> Unit) {
+    var ref by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val go = { val r = ref.trim(); if (r.isEmpty()) error = "Type the image to pull" else { busy = true; error = null; onPull(r) { why -> busy = false; if (why == null) onClose() else error = why } } }
+    DsDialog({ if (!busy) onClose() }, "Pull an image", closeButton = false) {
+        Column(Modifier.padding(horizontal = DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+            Column {
+                DsFieldLabel("Image")
+                mv.obitech.crundi.ui.ds.DsSmallField(ref, { ref = it; error = null }, Modifier.fillMaxWidth(), placeholder = "nginx:alpine", mono = true, error = error, height = mv.obitech.crundi.ui.ds.dsFieldHeight())
+                // Why, under the field (the web's form error).
+                error?.let { Text(it, style = DsType.Meta.copy(color = DsColors.Bad), modifier = Modifier.padding(top = DsDimens.S1)) }
+            }
+            DsAskButtons("Pull", go, { if (!busy) onClose() }, busy = busy, icon = "download")
+        }
+    }
+}
+
+// ─── Small parts ───
+
+/** A mono tag; with [onClick] a link (a container's name opens its page, a forward opens its address). */
+@Composable
+fun DkTag(text: String, onClick: (() -> Unit)? = null, label: String? = null, color: Color = DsColors.T2) {
+    val m = if (onClick == null) Modifier else Modifier
+        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
+        .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
+    DsTag(text, m.background(Color.Transparent, DsPlanningDimens.TagShape), color = color)
+}
+
+/** An address that reaches a container: the forward's name in the accent, opening it. */
+@Composable
+fun AddrTag(a: AddrChip, onOpenUrl: (String) -> Unit) =
+    DkTag(a.host + if (a.public) " (public)" else "", onClick = if (a.url.isNotEmpty()) ({ onOpenUrl(a.url) }) else null, label = "Open ${a.url.ifEmpty { a.host }}", color = DsColors.Accent)
+
+/** The names of containers, each opening its page; past [max] a "+n". */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NameTags(names: List<String>, max: Int, onOpen: (String) -> Unit, extra: @Composable () -> Unit = {}) {
+    FlowRow(Modifier.padding(top = DsDimens.S1), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1), verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+        extra()
+        for (n in names.take(max)) DkTag(n, { onOpen(n) }, "Open $n", color = DsColors.T1)
+        if (names.size > max) DkTag("+${names.size - max}")
+    }
+}
+
+/** A row's "…" with its menu. */
+@Composable
+private fun RowMenu(title: String, open: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit, items: List<mv.obitech.crundi.ui.ds.DsAct>) {
+    Box {
+        DsIconButton("more", "What to do with $title", onOpen, row = true, open = open)
+        DsActionMenu(open, onDismiss, items, title = title, alignEnd = true)
+    }
+}
+
+/** Loading, failure, and the rows of one list. */
+@Composable
+private fun <T> DkList(load: Load<List<T>>, onRetry: () -> Unit, what: String, unsupported: String, body: LazyListScope.(List<T>) -> Unit) {
     when (load) {
-        Load.Loading -> LoadingState(text = "Loading…")
-        is Load.Failed -> ErrorState(load.message)
-        is Load.Ready -> if (load.value.isEmpty() && header == null) EmptyState(emptyIcon, emptyTitle, body = emptyBody)
-        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-            header?.invoke(this, load.value)
-            if (load.value.isEmpty()) item { EmptyState(emptyIcon, emptyTitle, body = emptyBody, modifier = Modifier.heightIn(max = 260.dp)) }
-            else body(load.value)
-        }
+        Load.Loading -> DsLoading()
+        // A route the server does not have is an empty state, not a failure (ruling 33); it names the thing, as the web's (F59).
+        is Load.Failed -> if (load.message == ErrorWords.NOT_SUPPORTED) DkUnsupported(unsupported)
+            else DsFailed(dsCouldNotLoad(what, load.message), onRetry)
+        is Load.Ready -> DsListPage { body(load.value) }
     }
 }
 
-private fun LazyListScope.noMatch(none: Boolean) {
-    if (none) item { Text("Nothing matches the filter.", style = CrundiType.Small, modifier = Modifier.padding(Dimens.ScreenPad)) }
+/** "This server does not support images": what an older server lacks, named (F59, the web's words). */
+@Composable
+internal fun DkUnsupported(what: String, fill: Boolean = true, icon: String = "docker") =
+    DsEmpty("This server does not support $what", icon = icon, body = "Update the server to use it.", fill = fill)
+
+/** A line's figures in mono --t1 and its words in the line's grey, as the web's summary (UAT 7c, Docker). */
+internal fun dkStrongFigures(s: String): AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
+    var at = 0
+    for (m in DK_FIGURE.findAll(s)) {
+        append(s.substring(at, m.range.first))
+        withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = DsType.Mono, fontFeatureSettings = DsType.Tabular, color = DsColors.T1)) { append(m.value) }
+        at = m.range.last + 1
+    }
+    append(s.substring(at))
 }
+
+private val DK_FIGURE = Regex("""\d[\d.,]*%?(?: [KMGT]?B\b)?""")
+
+/** A line of words over a list: 12 round it on the phone, where the list has none. */
+@Composable
+private fun ListNote(text: AnnotatedString, phone: Boolean) =
+    Text(text, style = DsType.Meta, modifier = Modifier.padding(horizontal = if (phone) DsDimens.S3 else DsDimens.S2, vertical = DsDimens.S2))
 
 // ─── Containers ───
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ContainersView(state: DockerState, events: DockerEvents) {
-    ListFrame(state.containers, "No containers", "Nothing has been created on this machine yet.", "docker", header = { all ->
-        if (all.isNotEmpty()) item {
-            Column(Modifier.padding(horizontal = Dimens.ScreenPad, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    BigStat("${all.count { it.state == "running" }}", "running")
-                    BigStat("${all.count { it.state == "paused" }}", "paused")
-                    BigStat("${all.count { it.state != "running" && it.state != "paused" }}", "stopped")
-                    BigStat(Fmt.pct(all.mapNotNull { it.stats?.cpuPct }.sum()), "cpu, of one core")
-                    BigStat(Fmt.bytes(all.sumOf { it.stats?.memory ?: 0 }), "memory")
-                }
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (c in all) Box(Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(DockerFmt.stateColor(DockerFmt.stateKey(c)).first).clickable { events.onOpen(c) })
-                }
-            }
-            CrundiDivider(Modifier.padding(top = 8.dp))
-        }
-    }, body = { all ->
-        val shown = all.filter { c -> DockerFmt.matches(state.filter, c.name, c.image, c.status, c.project, c.service, c.ports.joinToString(" ") { DockerFmt.port(it) }) }
-        noMatch(shown.isEmpty())
-        items(shown, key = { it.id }) { c -> ContainerRow(c, state.busy == c.id, events) }
-    })
-}
-
-@Composable
-private fun BigStat(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = CrundiType.Code.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
-        Text(label.uppercase(), style = CrundiType.Section.copy(fontSize = 9.sp))
+    val phone = dsPhone()
+    val byPort = remember(state.behind) { forwardsByPort(state.behind.values) }
+    DkList(state.containers, events.onRefresh, "the containers", "the list of containers") { all ->
+        if (all.isEmpty()) { item { DsEmpty("No containers", icon = "docker", body = "Nothing has been created on this machine yet.", fill = false) }; return@DkList }
+        // One line for them all, in place of tiles: how many, in which state, and what they use.
+        item(key = "head") { ListNote(dkStrongFigures(DockerFmt.summary(all)), phone) }
+        val shown = all.filter { c -> DockerFmt.matches(state.filter, c.name, c.image, c.status, c.project, c.service, c.ports.joinToString(" ") { DockerFmt.port(it) }, addressChips(c, byPort).joinToString(" ") { it.host }) }
+        if (shown.isEmpty()) item { DsNoMatch(state.filter, fill = false) }
+        items(shown, key = { it.id }) { c -> ContainerRow(c, state.busy == c.id, addressChips(c, byPort), events) }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ContainerRow(c: Container, busy: Boolean, events: DockerEvents) {
-    var confirmStop by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clickable { events.onOpen(c) }.padding(horizontal = Dimens.ScreenPad, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        ContainerDot(c)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(c.name, style = CrundiType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${c.image} · ${c.status}", style = CrundiType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (c.project.isNotEmpty()) Chip(c.project)
-                for (p in c.ports.filter { it.public > 0 }.take(3)) Chip(DockerFmt.port(p))
-                when (c.health) { "healthy" -> Chip("healthy", BadgeKind.Good); "unhealthy" -> Chip("unhealthy", BadgeKind.Bad); "starting" -> Chip("starting", BadgeKind.Warn) }
+private fun ContainerRow(c: Container, busy: Boolean, addrs: List<AddrChip>, events: DockerEvents) {
+    var menu by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<String?>(null) }
+    val ports = DockerFmt.published(c)
+    DsListRow(
+        // As the web's row: the short id after the name, the state first, then the image and the project (UAT 7c, Docker).
+        c.name, id = c.id.take(12).ifEmpty { null }, sub = listOf(c.status, c.image, c.project).filter { it.isNotEmpty() }.joinToString(" · "), divider = true,
+        // An unhealthy container's state line in --warn.
+        subTone = if (DockerFmt.stateKey(c) == "unhealthy") DsSubTone.Warn else DsSubTone.Plain,
+        lead = { DsStatusDot(DockerFmt.dot(c), label = DockerFmt.stateKey(c)) },
+        rt = if (c.running) listOf(dsFigures("", Fmt.pct(c.stats?.cpuPct), " CPU"), dsFigures("", Fmt.bytes(c.stats?.memory))) else emptyList(),
+        onClick = { events.onOpen(c) }, onLongClick = { menu = true }, onClickLabel = "Open ${c.name}",
+        more = if (ports.isEmpty() && addrs.isEmpty()) null else {
+            {
+                FlowRow(Modifier.padding(top = DsDimens.S1), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1), verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+                    for (p in ports.take(3)) DkTag(DockerFmt.port(p))
+                    for (a in addrs) AddrTag(a, events.onOpenUrl)
+                }
             }
-        }
-        if (c.running) Column(horizontalAlignment = Alignment.End) {
-            Text(Fmt.pct(c.stats?.cpuPct), style = CrundiType.Code.copy(fontSize = 12.sp))
-            Text(Fmt.bytes(c.stats?.memory), style = CrundiType.Meta)
-        }
-        when {
-            c.state == "running" -> CrundiIconButton("stop", { confirmStop = true }, contentDescription = "Stop", enabled = !busy, touch = 40.dp)
-            c.state == "paused" -> CrundiIconButton("play", { events.onAct(c, "unpause") }, contentDescription = "Resume", enabled = !busy, touch = 40.dp)
-            else -> CrundiIconButton("play", { events.onAct(c, "start") }, contentDescription = "Start", tint = CrundiColors.Green, enabled = !busy, touch = 40.dp)
-        }
-    }
-    CrundiDivider(Modifier.padding(horizontal = Dimens.ScreenPad))
-    if (confirmStop) CrundiDialog("Stop ${c.name}?", { confirmStop = false }, confirm = "Stop", danger = true, onConfirm = { confirmStop = false; events.onAct(c, "stop") })
+        },
+        trailing = {
+            RowMenu(c.name, menu, { menu = true }, { menu = false }, containerActs(c, busy, onOpen = { events.onOpen(c) }, onAct = { v -> if (v == "stop" || v == "kill") ask = v else events.onAct(c, v) }))
+        },
+    )
+    ask?.let { v -> StopAsk(c, v, onOk = { ask = null; events.onAct(c, v) }, onCancel = { ask = null }) }
 }
+
+/** What can be done to a container in its state: start or resume, stop, restart, pause, kill (last, in --bad). */
+fun containerActs(c: Container, busy: Boolean, onOpen: (() -> Unit)?, onAct: (String) -> Unit): List<mv.obitech.crundi.ui.ds.DsAct> {
+    val why = if (busy) "Working on it…" else null
+    val open = listOfNotNull(onOpen?.let { DsActItem("Open", icon = "chevron-right", onClick = it) })
+    val run = when (c.state) {
+        "running" -> listOf(
+            DsActItem("Stop", icon = "stop", why = why) { onAct("stop") },
+            DsActItem("Restart", icon = "rotate-ccw", why = why) { onAct("restart") },
+            DsActItem("Pause", icon = "pause", why = why) { onAct("pause") },
+        )
+        "paused" -> listOf(DsActItem("Resume", icon = "play", why = why) { onAct("unpause") }, DsActItem("Stop", icon = "stop", why = why) { onAct("stop") })
+        else -> listOf(DsActItem("Start", icon = "play", why = why) { onAct("start") })
+    }
+    val kill = if (c.state == "running") listOf(DsActItem("Kill", icon = "zap", danger = true, why = why) { onAct("kill") }) else emptyList()
+    return dsActs(open, run, kill)
+}
+
+/** Stop and kill ask first. */
+@Composable
+fun StopAsk(c: Container, verb: String, onOk: () -> Unit, onCancel: () -> Unit) = DsAsk(
+    if (verb == "kill") DsAskSpec("Kill ${c.name} now?", "Docker sends SIGKILL: the processes inside get no chance to finish what they are doing.", confirm = "Kill", danger = true)
+    else DsAskSpec("Stop ${c.name}?", "Docker asks its processes to end, then stops them after 10 seconds.", confirm = "Stop", danger = true),
+    onOk = onOk, onCancel = onCancel, icon = if (verb == "kill") "zap" else "stop",
+)
 
 // ─── Stacks ───
 
 @Composable
 private fun StacksView(state: DockerState, events: DockerEvents) {
-    ListFrame(state.stacks, "No Compose projects", "Projects started with docker compose show here, with their services.", "layers", body = { all ->
-        val shown = all.filter { s -> DockerFmt.matches(state.filter, s.name, s.directory, s.containers.joinToString(" ") { it.name + " " + it.service }) }
-        noMatch(shown.isEmpty())
-        items(shown, key = { it.name }) { s -> StackCard(s, state.busy == "job", events) }
-    })
+    var folded by rememberSaveable { mutableStateOf(state.folded.toList()) }
+    // On the phone the tree sits inside the page's 12, its hairlines too, as the web's ds-page (F74, 18).
+    val inset = if (dsPhone()) Modifier.padding(horizontal = DsDimens.S3) else Modifier
+    DkList(state.stacks, events.onRefresh, "the stacks", "Compose stacks") { all ->
+        if (all.isEmpty()) { item { DsEmpty("No Compose projects", icon = "layers", body = "Projects started with docker compose show here, with their services.", fill = false) }; return@DkList }
+        val shown = all.filter { s -> DockerFmt.matches(state.filter, s.name, s.directory, s.containers.joinToString(" ") { it.name + " " + it.service + " " + it.image }) }
+        if (shown.isEmpty()) item { DsNoMatch(state.filter, fill = false) }
+        for (s in shown) {
+            val open = s.name !in folded
+            item(key = "s-${s.name}") { StackRow(s, open, state.busy == "job", onToggle = { folded = if (open) folded + s.name else folded - s.name }, events, inset) }
+            if (open) items(s.containers, key = { "c-${s.name}-${it.id}" }) { c ->
+                DsTreeRow(
+                    // The state is the dot before the name and the first words under it, so nothing runs to the edge.
+                    DsTreeItem(c.id, c.service.ifEmpty { c.name }, level = 1, sub = listOf(c.status, c.name, c.image, DockerFmt.published(c).take(2).joinToString("  ") { DockerFmt.port(it) }).filter { it.isNotEmpty() }.joinToString(" · ")),
+                    inset,
+                    onOpen = { events.onOpen(c) },
+                    dot = DockerFmt.dot(c),
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun StackCard(s: DockerStack, busy: Boolean, events: DockerEvents) {
-    var confirm by remember { mutableStateOf<String?>(null) }
-    Column(
-        Modifier.padding(horizontal = Dimens.ScreenPad, vertical = 6.dp).fillMaxWidth().clip(Dimens.Shape).background(CrundiColors.BgCard)
-            .border(Dimens.Hairline, CrundiColors.Border, Dimens.Shape).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiIcon("layers", size = Dimens.Icon, tint = CrundiColors.TextSecondary)
-            Text(s.name, style = CrundiType.Heading, modifier = Modifier.weight(1f))
-            Chip("${s.live}/${s.total} running", when { s.total > 0 && s.live == s.total -> BadgeKind.Good; s.live == 0 -> BadgeKind.Neutral; else -> BadgeKind.Warn })
-        }
-        Text((s.files.joinToString(", ").ifEmpty { "compose file unknown" }) + if (!s.filesPresent) "  (not found on this machine)" else "", style = CrundiType.Meta)
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiButton("Up", { events.onStack(s, "up") }, kind = ButtonKind.Primary, icon = "arrow-up", enabled = s.filesPresent && !busy)
-            CrundiButton("Pull", { events.onStack(s, "pull") }, icon = "download", enabled = s.filesPresent && !busy)
-            if (s.live > 0) {
-                CrundiButton("Restart", { events.onStack(s, "restart") }, icon = "rotate-ccw", enabled = !busy)
-                CrundiButton("Stop", { confirm = "stop" }, kind = ButtonKind.Danger, icon = "stop", enabled = !busy)
-            } else CrundiButton("Start", { events.onStack(s, "start") }, icon = "play", enabled = !busy)
-            CrundiButton("Down", { confirm = "down" }, kind = ButtonKind.Danger, icon = "trash", enabled = !busy)
-        }
-        if (s.containers.isNotEmpty()) CrundiDivider()
-        for (c in s.containers) Row(
-            Modifier.fillMaxWidth().clip(Dimens.ShapeSm).clickable { events.onOpen(c) }.padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            ContainerDot(c)
-            Column(Modifier.weight(1f)) {
-                Text(c.service.ifEmpty { c.name }, style = CrundiType.Body)
-                Text(c.name, style = CrundiType.Meta)
-            }
-            Text(c.status, style = CrundiType.Meta, maxLines = 1)
-        }
-    }
-    confirm?.let { a ->
-        CrundiDialog(if (a == "down") "Down: remove its containers?" else "Stop ${s.name}?", { confirm = null },
-            message = if (a == "down") "docker compose down stops and removes the stack's containers and networks. Volumes stay." else null,
-            confirm = if (a == "down") "Down" else "Stop", danger = true, onConfirm = { confirm = null; events.onStack(s, a) })
+private fun StackRow(s: DockerStack, open: Boolean, busy: Boolean, onToggle: () -> Unit, events: DockerEvents, modifier: Modifier = Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<String?>(null) }
+    val kind = when { s.total > 0 && s.live == s.total -> DsDotKind.Ok; s.live == 0 -> DsDotKind.Idle; else -> DsDotKind.Warn }
+    DsTreeRow(
+        DsTreeItem(s.name, s.name, icon = "layers", sub = stackSub(s), children = s.containers.isNotEmpty(), open = open),
+        modifier,
+        onToggle = onToggle,
+        end = {
+            DsStatusDot(kind)
+            Text(dsFigures("", "${s.live}/${s.total}", " running"), maxLines = 1, softWrap = false)
+            val why = when { busy -> "A job is running"; else -> null }
+            val noFile = if (!s.filesPresent) "Needs the compose file, which was not found" else why
+            RowMenu(s.name, menu, { menu = true }, { menu = false }, dsActs(
+                listOf(
+                    DsActItem("Up", icon = "arrow-up", why = noFile, description = "docker compose up -d") { events.onStack(s, "up") },
+                    DsActItem("Pull", icon = "download", why = noFile) { events.onStack(s, "pull") },
+                ),
+                if (s.live > 0) listOf(DsActItem("Restart", icon = "rotate-ccw", why = why) { events.onStack(s, "restart") })
+                else listOf(DsActItem("Start", icon = "play", why = why) { events.onStack(s, "start") }),
+                listOfNotNull(
+                    if (s.live > 0) DsActItem("Stop", icon = "stop", danger = true, why = why) { ask = "stop" } else null,
+                    DsActItem("Down", icon = "trash", danger = true, why = why, description = "Removes its containers and networks") { ask = "down" },
+                ),
+            ))
+        },
+    )
+    ask?.let { a ->
+        DsAsk(
+            if (a == "down") DsAskSpec("Down: remove the containers of ${s.name}?", "docker compose down stops and removes the stack's containers and networks. Volumes stay.", confirm = "Down", danger = true)
+            else DsAskSpec("Stop ${s.name}?", "Every container of the stack stops.", confirm = "Stop", danger = true),
+            onOk = { ask = null; events.onStack(s, a) }, onCancel = { ask = null }, icon = if (a == "down") "trash" else "stop",
+        )
     }
 }
 
@@ -469,220 +870,326 @@ private fun StackCard(s: DockerStack, busy: Boolean, events: DockerEvents) {
 
 @Composable
 private fun ImagesView(state: DockerState, events: DockerEvents) {
-    var ref by remember { mutableStateOf("") }
-    var prune by remember { mutableStateOf<String?>(null) }
-    ListFrame(state.images, "No images", null, "archive", header = { all ->
-        item {
-            Column(Modifier.padding(horizontal = Dimens.ScreenPad, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CrundiTextField(ref, { ref = it }, Modifier.weight(1f), placeholder = "Pull an image, e.g. nginx:alpine", mono = true)
-                    CrundiButton("Pull", { if (ref.isNotBlank()) { events.onPull(ref.trim()); ref = "" } }, kind = ButtonKind.Primary, icon = "download", enabled = state.busy != "job")
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CrundiButton("Clean untagged", { prune = "images" })
-                    CrundiButton("Clean unused", { prune = "images-all" })
-                }
-                Text("${all.size} images, ${all.count { it.usedBy.isNotEmpty() }} in use · ${Fmt.bytes(all.sumOf { it.size })}", style = CrundiType.Meta)
-            }
-            CrundiDivider(Modifier.padding(top = 6.dp))
+    val phone = dsPhone()
+    var ask by remember { mutableStateOf<DockerImage?>(null) }
+    DkList(state.images, events.onRefresh, "the images", "images") { all ->
+        // Pull is the bar's (its form, as the web's); here the list's count and size.
+        item(key = "count") {
+            Text(dsFigures("", "${all.size}", " images, ", "${all.count { it.usedBy.isNotEmpty() }}", " in use · ", Fmt.bytes(all.sumOf { it.size })), style = DsType.Meta, modifier = Modifier.padding(horizontal = if (phone) DsDimens.S3 else 0.dp).padding(bottom = DsDimens.S2))
         }
-    }, body = { all ->
+        if (all.isEmpty()) { item { DsEmpty("No images", icon = "archive", fill = false) }; return@DkList }
         val shown = all.filter { i -> DockerFmt.matches(state.filter, i.name, i.id, i.tags.joinToString(" "), i.usedBy.joinToString(" ")) }
-        noMatch(shown.isEmpty())
+        if (shown.isEmpty()) item { DsNoMatch(state.filter, fill = false) }
         items(shown, key = { it.id }) { i ->
-            ResourceRow(
-                i.name, listOfNotNull(i.id, Fmt.bytes(i.size), DockerFmt.ago(i.created * 1000), i.tags.drop(1).takeIf { it.isNotEmpty() }?.let { "also " + it.joinToString(", ") }).joinToString(" · "),
-                chips = {
-                    i.usedBy.take(4).forEach { Chip(it, BadgeKind.Good) }
-                    if (i.usedBy.size > 4) Chip("+${i.usedBy.size - 4}")
-                    if (i.usedBy.isEmpty()) Chip(if (i.dangling) "untagged" else "unused", if (i.dangling) BadgeKind.Warn else BadgeKind.Neutral)
+            var menu by remember { mutableStateOf(false) }
+            DsListRow(
+                i.name, id = i.id, divider = true,
+                sub = listOfNotNull(DockerFmt.ago(i.created * 1000), i.tags.drop(1).takeIf { it.isNotEmpty() }?.let { "also " + it.joinToString(", ") }).joinToString(" · "),
+                lead = { mv.obitech.crundi.ui.ds.DsIcon("archive", size = DsDimens.IconRow, tint = DsColors.T3) },
+                rt = listOf(dsFigures("", Fmt.bytes(i.size))),
+                onLongClick = { menu = true },
+                more = { NameTags(i.usedBy, 4, events.onOpenName) { if (i.usedBy.isEmpty()) DkTag(if (i.dangling) "untagged" else "unused", color = if (i.dangling) DsColors.Warn else DsColors.T3) } },
+                trailing = {
+                    RowMenu(i.name, menu, { menu = true }, { menu = false }, listOf(
+                        DsActItem("Remove", icon = "trash", danger = true, why = if (i.usedBy.isNotEmpty()) "In use: remove its containers first" else if (state.busy == i.id) "Removing…" else null) { ask = i },
+                    ))
                 },
-                inUse = i.usedBy.isNotEmpty(), inUseWhy = "In use: remove its containers first", removeTitle = "Remove ${i.name}?", busy = state.busy == i.id,
-                onRemove = { events.onRemoveImage(i) },
             )
         }
-    })
-    prune?.let { k -> PruneDialog(k, { prune = null }, events.onPrune) }
+    }
+    ask?.let { i -> DsAsk(DsAskSpec("Remove ${i.name}?", "The image is deleted from this machine. It can be pulled again.", confirm = "Remove", danger = true), onOk = { ask = null; events.onRemoveImage(i) }, onCancel = { ask = null }, icon = "trash") }
 }
 
 @Composable
 private fun VolumesView(state: DockerState, events: DockerEvents) {
-    var prune by remember { mutableStateOf<String?>(null) }
-    ListFrame(state.volumes, "No volumes", null, "hard-drive", header = { all ->
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.ScreenPad, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${all.size} volumes, ${all.count { it.usedBy.isEmpty() }} not used by any container. Sizes are under System.", style = CrundiType.Meta, modifier = Modifier.weight(1f))
-                CrundiButton("Clean unused", { prune = "volumes" })
-            }
-            CrundiDivider(Modifier.padding(top = 6.dp))
-        }
-    }, body = { all ->
-        val shown = all.filter { v -> DockerFmt.matches(state.filter, v.name, v.project, v.driver, v.usedBy.joinToString(" ")) }
-        noMatch(shown.isEmpty())
+    val phone = dsPhone()
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    var ask by remember { mutableStateOf<DockerVolume?>(null) }
+    DkList(state.volumes, events.onRefresh, "the volumes", "volumes") { all ->
+        if (all.isEmpty()) { item { DsEmpty("No volumes", icon = "hard-drive", fill = false) }; return@DkList }
+        item(key = "head") { ListNote(dsFigures("", "${all.size}", " volumes, ", "${all.count { it.usedBy.isEmpty() }}", " not used by any container. Sizes are under System."), phone) }
+        val shown = all.filter { v -> DockerFmt.matches(state.filter, v.name, v.project, v.driver, v.mountpoint, v.usedBy.joinToString(" ")) }
+        if (shown.isEmpty()) item { DsNoMatch(state.filter, fill = false) }
         items(shown, key = { it.name }) { v ->
-            ResourceRow(
-                if (v.anonymous) "anonymous ${v.name.take(12)}" else v.name,
-                listOfNotNull(v.driver, v.project.ifEmpty { null }, DockerFmt.ago(Fmt.iso(v.created))).joinToString(" · "),
-                chips = { if (v.usedBy.isEmpty()) Chip("unused") else v.usedBy.forEach { Chip(it, BadgeKind.Good) } },
-                inUse = v.usedBy.isNotEmpty(), inUseWhy = "In use", removeTitle = "Delete its data?", busy = state.busy == v.name,
-                removeBody = "The volume ${v.name} and everything in it are deleted for good.",
-                onRemove = { events.onRemoveVolume(v) },
+            var menu by remember { mutableStateOf(false) }
+            val name = if (v.anonymous) "anonymous ${v.name.take(12)}" else v.name
+            DsListRow(
+                name, divider = true,
+                sub = listOfNotNull(v.driver, v.project.ifEmpty { null }, DockerFmt.ago(Fmt.iso(v.created))).joinToString(" · "),
+                lead = { mv.obitech.crundi.ui.ds.DsIcon("hard-drive", size = DsDimens.IconRow, tint = DsColors.T3) },
+                onLongClick = { menu = true },
+                more = {
+                    // Its folder on this machine.
+                    if (v.mountpoint.isNotEmpty()) SelectionContainer {
+                        Text(v.mountpoint, style = DsType.Meta.merge(DsType.Figures).copy(fontFamily = DsType.Mono), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = DsDimens.S05))
+                    }
+                    NameTags(v.usedBy, 6, events.onOpenName) { if (v.usedBy.isEmpty()) DkTag("unused", color = DsColors.T3) }
+                },
+                trailing = {
+                    RowMenu(name, menu, { menu = true }, { menu = false }, dsActs(
+                        listOfNotNull(if (v.mountpoint.isNotEmpty()) DsActItem("Copy its folder", icon = "copy", description = v.mountpoint) { clip.setText(AnnotatedString(v.mountpoint)) } else null),
+                        listOf(DsActItem("Delete", icon = "trash", danger = true, why = if (v.usedBy.isNotEmpty()) "In use" else if (state.busy == v.name) "Deleting…" else null) { ask = v }),
+                    ))
+                },
             )
         }
-    })
-    prune?.let { k -> PruneDialog(k, { prune = null }, events.onPrune) }
+    }
+    ask?.let { v -> DsAsk(DsAskSpec("Delete its data?", "The volume ${v.name} and everything in it are deleted for good.", confirm = "Delete", danger = true), onOk = { ask = null; events.onRemoveVolume(v) }, onCancel = { ask = null }, icon = "trash") }
 }
 
 @Composable
 private fun NetworksView(state: DockerState, events: DockerEvents) {
-    var prune by remember { mutableStateOf<String?>(null) }
-    ListFrame(state.networks, "No networks", null, "network", header = { all ->
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.ScreenPad, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${all.size} networks", style = CrundiType.Meta, modifier = Modifier.weight(1f))
-                CrundiButton("Clean unused", { prune = "networks" })
-            }
-            CrundiDivider(Modifier.padding(top = 6.dp))
-        }
-    }, body = { all ->
+    val phone = dsPhone()
+    var ask by remember { mutableStateOf<DockerNetwork?>(null) }
+    DkList(state.networks, events.onRefresh, "the networks", "networks") { all ->
+        if (all.isEmpty()) { item { DsEmpty("No networks", icon = "network", fill = false) }; return@DkList }
+        item(key = "head") { ListNote(dsFigures("", "${all.size}", " networks, ", "${all.count { !it.builtin && it.usedBy.isEmpty() }}", " unused"), phone) }
         val shown = all.filter { n -> DockerFmt.matches(state.filter, n.name, n.driver, n.subnet, n.project, n.usedBy.joinToString(" ")) }
-        noMatch(shown.isEmpty())
+        if (shown.isEmpty()) item { DsNoMatch(state.filter, fill = false) }
         items(shown, key = { it.id }) { n ->
-            ResourceRow(
-                n.name,
-                listOfNotNull(n.driver, n.scope, n.subnet.ifEmpty { null }, n.gateway.ifEmpty { null }?.let { "via $it" }).joinToString(" · "),
-                chips = {
-                    if (n.builtin) Chip("built in")
-                    if (n.internal) Chip("internal")
-                    n.usedBy.take(6).forEach { Chip(it, BadgeKind.Good) }
-                    if (n.usedBy.size > 6) Chip("+${n.usedBy.size - 6}")
+            var menu by remember { mutableStateOf(false) }
+            DsListRow(
+                n.name, divider = true,
+                sub = listOfNotNull(n.driver, n.scope, n.subnet.ifEmpty { null }, n.gateway.ifEmpty { null }?.let { "via $it" }).joinToString(" · "),
+                lead = { mv.obitech.crundi.ui.ds.DsIcon("network", size = DsDimens.IconRow, tint = DsColors.T3) },
+                onLongClick = { menu = true },
+                more = if (!n.builtin && !n.internal && n.usedBy.isEmpty()) null else {
+                    {
+                        NameTags(n.usedBy, 6, events.onOpenName) {
+                            if (n.builtin) DkTag("built in", color = DsColors.T3)
+                            if (n.internal) DkTag("internal", color = DsColors.T3)
+                        }
+                    }
                 },
-                inUse = n.builtin || n.usedBy.isNotEmpty(), inUseWhy = if (n.builtin) "Docker's own" else "In use", removeTitle = "Remove ${n.name}?", busy = state.busy == n.id,
-                onRemove = { events.onRemoveNetwork(n) },
+                trailing = {
+                    RowMenu(n.name, menu, { menu = true }, { menu = false }, listOf(
+                        DsActItem("Remove", icon = "trash", danger = true, why = when { n.builtin -> "Docker's own"; n.usedBy.isNotEmpty() -> "In use"; state.busy == n.id -> "Removing…"; else -> null }) { ask = n },
+                    ))
+                },
             )
         }
-    })
-    prune?.let { k -> PruneDialog(k, { prune = null }, events.onPrune) }
-}
-
-@Composable
-private fun ResourceRow(title: String, sub: String, chips: @Composable () -> Unit, inUse: Boolean, inUseWhy: String, removeTitle: String, busy: Boolean, onRemove: () -> Unit, removeBody: String? = null) {
-    var confirm by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.ScreenPad, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = CrundiType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, style = CrundiType.Meta, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { chips() }
-        }
-        CrundiIconButton("trash", { confirm = true }, contentDescription = if (inUse) inUseWhy else "Remove", tint = CrundiColors.Red, enabled = !inUse && !busy, touch = 40.dp, size = Dimens.IconSm)
     }
-    CrundiDivider(Modifier.padding(horizontal = Dimens.ScreenPad))
-    if (confirm) CrundiDialog(removeTitle, { confirm = false }, message = removeBody, confirm = "Remove", danger = true, onConfirm = { confirm = false; onRemove() })
+    ask?.let { n -> DsAsk(DsAskSpec("Remove ${n.name}?", "Containers can no longer join it.", confirm = "Remove", danger = true), onOk = { ask = null; events.onRemoveNetwork(n) }, onCancel = { ask = null }, icon = "trash") }
 }
 
-private val PRUNE_WORDS = mapOf(
-    "images" to "Remove untagged images?",
-    "images-all" to "Remove every unused image?",
-    "containers" to "Remove every stopped container?",
-    "volumes" to "Delete every unused volume and its data?",
-    "networks" to "Remove unused networks?",
-    "build" to "Clear the whole build cache?",
-)
+// ─── Forwards ───
 
 @Composable
-private fun PruneDialog(kind: String, onDismiss: () -> Unit, onPrune: (String) -> Unit) {
-    CrundiDialog(PRUNE_WORDS[kind] ?: "Clean up?", onDismiss,
-        message = "Docker is shared by every project on this machine. A stopped container may be one someone means to start again.",
-        confirm = "Clean", danger = true, onConfirm = { onDismiss(); onPrune(kind) })
+private fun ForwardsView(state: DockerState, events: DockerEvents, onAdd: () -> Unit, onOrphans: () -> Unit) {
+    val phone = dsPhone()
+    val names = LocalProjectNames.current
+    DkList(state.forwards, events.onRefresh, "the forwards", "forwards in the Docker tab") { all ->
+        if (all.isEmpty()) {
+            item {
+                DsEmpty(
+                    "No forwards", icon = "globe", fill = false,
+                    body = "A forward reaches a port on this machine through Crundi, by name: for a container, or for anything else listening here.",
+                    action = "Add forward", onAction = onAdd,
+                )
+            }
+            return@DkList
+        }
+        val lost = orphans(all, state.behind)
+        item(key = "head") {
+            Column(Modifier.padding(horizontal = if (phone) DsDimens.S3 else 0.dp)) {
+                ListNote(dsFigures("", "${all.size}", if (all.size == 1) " forward" else " forwards", if (state.domain.isNotEmpty()) " · " else "", state.domain), false)
+                if (lost.isNotEmpty()) DsAlertLine(
+                    DsAlertTone.Warn, "${lost.size} with nothing behind ${if (lost.size == 1) "it" else "them"}", Modifier.padding(bottom = DsDimens.S2),
+                    actionLabel = "Remove orphaned", onAction = onOrphans, actionBusy = state.busy == "orphans",
+                )
+            }
+        }
+        val shown = all.filter { f -> forwardMatches(state.filter, f, state.behind[f.host], names.nameOf(f.project)) }
+        if (shown.isEmpty()) item { DsNoMatch(state.filter, fill = false) }
+        val grouped = shown.groupBy { f -> fwdState(state.behind[f.host]).let { s -> FwdGroup.entries.firstOrNull { it.state == s } ?: FwdGroup.Unknown } }
+        for (g in FwdGroup.entries) {
+            val rows = grouped[g] ?: continue
+            if (g != FwdGroup.Unknown || grouped.size > 1) item(key = "g-${g.name}") {
+                Column(Modifier.padding(horizontal = if (phone) DsDimens.S3 else DsDimens.S2).padding(top = DsDimens.S3)) {
+                    DsSectionHead(g.title, count = "${rows.size}")
+                    if (g.help != null) Text(g.help, style = DsType.Desc, modifier = Modifier.padding(bottom = DsDimens.S2, top = if (phone) DsDimens.S2 else 0.dp))
+                }
+            }
+            items(rows, key = { "f-${it.host}" }) { f -> ForwardRow(f, state.behind[f.host], state, events) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ForwardRow(f: Forward, d: DockerForward?, state: DockerState, events: DockerEvents) {
+    var menu by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf(false) }
+    val busy = state.busy == f.host
+    val kind = when (fwdState(d)) { "container" -> DsDotKind.Ok; "stopped" -> DsDotKind.Bad; "orphaned" -> DsDotKind.Warn; "other" -> DsDotKind.Info; else -> DsDotKind.Idle }
+    DsListRow(
+        f.host, divider = true,
+        note = if (f.public) "public" else null,
+        sub = listOfNotNull("port ${f.port}", if (f.mode == "path") "path" else "subdomain", f.project.ifEmpty { null }?.let { projectName(it) }, f.description.ifEmpty { null }).joinToString(" · "),
+        lead = { DsStatusDot(kind, label = FwdGroup.entries.firstOrNull { it.state == fwdState(d) }?.title) },
+        rt = listOfNotNull(if (f.watch) AnnotatedString("watched") else null),
+        onClick = if (f.url.isNotEmpty()) ({ events.onOpenUrl(f.url) }) else null, onLongClick = { menu = true }, onClickLabel = "Open ${f.url}",
+        more = {
+            FlowRow(Modifier.padding(top = DsDimens.S1), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1), verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+                if (f.url.isNotEmpty()) DkTag(f.url.removePrefix("https://").removePrefix("http://"), { events.onOpenUrl(f.url) }, "Open ${f.url}", color = DsColors.Accent)
+                d?.container?.let { c -> DkTag(c.name + if (c.health == "unhealthy") " · unhealthy" else "", { events.onOpenName(c.name) }, "Open ${c.name}", color = if (c.running && c.health != "unhealthy") DsColors.T1 else DsColors.Bad) }
+            }
+        },
+        trailing = {
+            ForwardMenu(
+                f, menu, { menu = it }, f.project.ifEmpty { null }?.let { projectName(it) }, state.projects.map { it to projectName(it) }, busy,
+                onOpenUrl = events.onOpenUrl, onCopy = events.onCopy, onWatch = { events.onWatch(f, it) }, onProject = { events.onProject(f, it) }, onRemove = { ask = true }, noProject = "No project",
+            )
+        },
+    )
+    if (ask) DsAsk(
+        DsAskSpec("Remove ${f.host}?", "${f.url.ifEmpty { f.host }} stops answering. Whatever is on port ${f.port} keeps running.", confirm = "Remove forward", danger = true),
+        onOk = { ask = false; events.onRemoveForward(f) }, onCancel = { ask = false }, icon = "trash",
+    )
+}
+
+/**
+ * The shared add-forward form (AddForward.kt) in its dialog; from a container's port it is filled in and serves the
+ * container's project. [projects]: those a forward can serve, offered when no container chooses one.
+ */
+@Composable
+fun AddForward(
+    domain: String, subdomains: Boolean, port: Int?, c: Container?, project: String = c?.project.orEmpty(), projects: List<String> = emptyList(),
+    onDismiss: () -> Unit,
+    /** Make it; the form stays open, busy, until [done] says it was made (null) or why not (F28: nothing typed is lost). */
+    onCreate: (NewForward, Boolean, done: (String?) -> Unit) -> Unit,
+) {
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val form = ForwardForm(
+        domain = domain, subdomains = subdomains, port = port, name = c?.let { forwardSlug(it.service.ifEmpty { it.name }) }.orEmpty(),
+        projects = if (c != null) emptyList() else projects, project = project,
+    )
+    DsDialog({ if (!busy) onDismiss() }, if (port != null) "Add a forward to port $port" else "Add a forward", description = "A forward reaches a port on this machine by name, through Crundi.", closeButton = false) {
+        error?.let { DsAlertLine(DsAlertTone.Bad, it, Modifier.fillMaxWidth().padding(horizontal = DsDimens.S2, vertical = DsDimens.S1), icon = "alert-circle") }
+        // Its Cancel through the dialog: the form says what changed (AddForwardForm's DsFormLeave) and it may ask first (ruling 34).
+        AddForwardForm(form, dsFormCancel { if (!busy) onDismiss() }, { f, w ->
+            busy = true; error = null
+            onCreate(if (c != null) f.copy(project = project.ifEmpty { null }, description = "Container ${c.name}") else f, w) { why -> busy = false; error = why }
+        }, busy = busy)
+    }
 }
 
 // ─── System ───
 
 @Composable
-private fun SystemView(state: DockerState, events: DockerEvents) {
-    var prune by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        Group("Engine") {
-            when (val l = state.engine) {
-                Load.Loading -> Text("Loading…", style = CrundiType.Small)
-                is Load.Failed -> Text(l.message, style = CrundiType.Small.copy(color = CrundiColors.Red))
-                is Load.Ready -> with(l.value) {
-                    KeyValue("Docker", "$version (API $apiVersion)")
-                    KeyValue("Compose", compose.ifEmpty { "not installed" })
-                    KeyValue("System", os)
-                    KeyValue("Kernel", kernel)
-                    KeyValue("Machine", "$cpus CPUs · ${Fmt.bytes(memory)} · $arch")
-                    KeyValue("Storage", storageDriver)
-                    KeyValue("Cgroups", cgroup)
-                    KeyValue("Data", rootDir)
-                    CrundiDivider()
-                    KeyValue("Containers", "$containers ($running running, $paused paused, $stopped stopped)")
-                    KeyValue("Images", "$images")
-                    for (w in warnings) Text(w, style = CrundiType.Meta.copy(color = CrundiColors.Yellow))
+private fun SystemView(state: DockerState, events: DockerEvents, onPrune: (String) -> Unit) {
+    DsPage {
+        when (val l = state.engine) {
+            Load.Loading -> Column { DsSectionHead("Engine"); DsLoading(fill = false) }
+            is Load.Failed -> Column { DsSectionHead("Engine"); if (l.message == ErrorWords.NOT_SUPPORTED) DkUnsupported("the engine’s details", fill = false) else DsFailed(dsCouldNotLoad("the engine", l.message), events.onMeasure) }
+            is Load.Ready -> with(l.value) {
+                // Its warnings first, then Engine and Contents side by side where there is room, as the web's.
+                if (warnings.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) { for (w in warnings) DsAlertLine(DsAlertTone.Warn, w) }
+                val engine = @Composable { m: Modifier ->
+                    Column(m) {
+                        DsSectionHead("Engine")
+                        DsListCard(null) {
+                            DsKeyValue("Engine", "$version (API $apiVersion)")
+                            DsKeyValue("Compose", compose.ifEmpty { "not installed" })
+                            DsKeyValue("System", os, mono = false)
+                            DsKeyValue("Kernel", kernel)
+                            DsKeyValue("Machine", "$cpus CPUs · ${Fmt.bytes(memory)} · $arch")
+                            DsKeyValue("Storage", storageDriver)
+                            DsKeyValue("Cgroups", cgroup)
+                            DsKeyValue("Data", rootDir, copy = true)
+                        }
+                    }
                 }
+                val contents = @Composable { m: Modifier ->
+                    Column(m) {
+                        DsSectionHead("Contents")
+                        DsListCard(null) {
+                            DsKeyValue("Containers", "$containers ($running running, $paused paused, $stopped stopped)")
+                            DsKeyValue("Images", "$images")
+                        }
+                    }
+                }
+                if (dsPhone()) Column(verticalArrangement = Arrangement.spacedBy(DsPageDimens.SectionGap)) { engine(Modifier.fillMaxWidth()); contents(Modifier.fillMaxWidth()) }
+                else Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S4), verticalAlignment = Alignment.Top) { engine(Modifier.weight(1f)); contents(Modifier.weight(1f)) }
             }
         }
-        Group("Disk use", detail = "Docker is shared by every project on this machine. A stopped container may be one someone means to start again.") {
+        Column {
+            DsSectionHead("Disk use") {
+                DsButton("Measure again", events.onMeasure, variant = DsButtonVariant.Ghost, small = true, icon = "refresh", busy = state.disk is Load.Loading || state.busy == "measure")
+            }
+            Text("Docker is shared by every project on this machine. A stopped container may be one someone means to start again.", style = DsType.Desc, modifier = Modifier.padding(bottom = DsDimens.S2))
             when (val l = state.disk) {
-                Load.Loading -> Text("Measuring… Docker walks every layer for this, which can take a while.", style = CrundiType.Small)
-                is Load.Failed -> Text(l.message, style = CrundiType.Small.copy(color = CrundiColors.Red))
+                Load.Loading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                    DsSpinner()
+                    Text("Measuring… Docker walks every layer for this, which can take a while.", style = DsType.Desc)
+                }
+                is Load.Failed -> if (l.message == ErrorWords.NOT_SUPPORTED) DkUnsupported("measuring disk use", fill = false, icon = "hard-drive") else DsFailed(dsCouldNotLoad("the disk use", l.message), events.onMeasure)
                 is Load.Ready -> {
                     val d = l.value
-                    val rows = listOf(
-                        Triple("Images", "Cleaning removes every image no container uses", d.images to "images-all"),
-                        Triple("Stopped containers", "Their writable layers; running ones are kept", d.containers to "containers"),
-                        Triple("Volumes", "Data in volumes no container uses. Deleted for good.", d.volumes to "volumes"),
-                        Triple("Build cache", "Rebuilt on the next build", d.build to "build"),
-                    )
-                    for ((i, r) in rows.withIndex()) {
-                        if (i > 0) CrundiDivider()
-                        DiskRow(r.first, r.second, r.third.first, kind = r.third.second, busy = state.busy == "prune-${r.third.second}") { prune = it }
+                    DsListCard(null) {
+                        DiskRow("Images", "Cleaning removes every image no container uses", d.images, "images-all", state.busy, onPrune)
+                        DiskRow("Stopped containers", "Their writable layers; running ones are kept", d.containers, "containers", state.busy, onPrune)
+                        DiskRow("Volumes", "Data in volumes no container uses. Deleted for good.", d.volumes, "volumes", state.busy, onPrune)
+                        DiskRow("Build cache", "Rebuilt on the next build", d.build, "build", state.busy, onPrune)
                     }
                 }
             }
         }
     }
-    prune?.let { k -> PruneDialog(k, { prune = null }, events.onPrune) }
 }
 
 @Composable
-private fun DiskRow(label: String, note: String, use: DiskUse?, kind: String, busy: Boolean, onClean: (String) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label + (use?.count?.let { " ($it)" } ?: ""), style = CrundiType.Body)
-            Text(use?.error?.ifEmpty { null } ?: note, style = CrundiType.Small)
-            Text("${Fmt.bytes(use?.size)} · ${Fmt.bytes(use?.reclaimable)} reclaimable", style = CrundiType.Meta)
-        }
-        CrundiButton("Clean", { onClean(kind) }, kind = ButtonKind.Danger, enabled = !busy && (kind == "containers" || (use?.reclaimable ?: 0) > 0 || (use?.error ?: "").isNotEmpty()))
+private fun DiskRow(label: String, note: String, use: DiskUse?, kind: String, busy: String?, onClean: (String) -> Unit) {
+    DsSettingRow(
+        label + (use?.count?.let { " ($it)" } ?: ""),
+        desc = (use?.error?.ifEmpty { null } ?: note) + "\n" + "${Fmt.bytes(use?.size)} · ${Fmt.bytes(use?.reclaimable)} reclaimable",
+    ) {
+        DsButton(
+            "Clean", { onClean(kind) }, variant = DsButtonVariant.Danger, small = true, busy = busy == "prune-$kind",
+            enabled = busy?.startsWith("prune-") != true && (kind == "containers" || (use?.reclaimable ?: 0) > 0 || (use?.error ?: "").isNotEmpty()),
+        )
     }
 }
 
 // ─── Job output ───
 
+/**
+ * A job's drawer at the foot: its title, its state, and its output, which follows its end. Put away, the head
+ * stays (the job keeps running) and Show opens it again; on the phone the output is a sheet over the tab.
+ */
 @Composable
-fun JobCard(job: JobView, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun JobDrawer(job: JobView, phone: Boolean, events: DockerEvents) {
     val j = job.job
-    DialogCard(job.title, modifier, confirm = null, dismiss = "Hide", onDismiss = onClose) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CrundiIcon("terminal", size = Dimens.IconSm, tint = CrundiColors.TextSecondary)
-            when {
-                !j.done -> StatusBadge("running", BadgeKind.Info)
-                (j.code ?: 0) == 0 -> StatusBadge("done", BadgeKind.Good)
-                else -> StatusBadge("exit ${j.code}", BadgeKind.Bad)
+    val (word, kind) = jobWord(j)
+    Column(Modifier.fillMaxWidth().background(DsColors.Bg1).drawTopLine()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = DsDimens.S3, end = DsDimens.S2, top = DsDimens.S1, bottom = DsDimens.S1),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+        ) {
+            if (!j.done) DsSpinner() else DsStatusDot(kind)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                Text(job.title, style = DsType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(word, style = DsType.Meta, maxLines = 1)
             }
-            if (!j.done) Text("Hide keeps it running.", style = CrundiType.Meta)
+            val showing = job.shown
+            DsButton(if (showing) "Put away" else "Show", { events.onShowJob(!showing) }, variant = DsButtonVariant.Ghost, small = true, icon = if (showing) "chevron-down" else "chevron-up")
+            if (j.done) DsIconButton("x", "Close", events.onCloseJob, row = true)
         }
-        val scroll = rememberScrollState()
-        LaunchedEffect(j.text.length) { scroll.scrollTo(scroll.maxValue) }
-        Text(
-            j.text.ifEmpty { "Starting…" }, style = CrundiType.Code.copy(fontSize = 11.5.sp, lineHeight = 16.sp, color = CrundiColors.TextSecondary),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 380.dp).clip(Dimens.ShapeSm).background(CrundiColors.BgPrimary).verticalScroll(scroll).padding(10.dp),
-        )
+        if (job.shown && !phone) DsOutputBox(jobLines(j), Modifier.padding(start = DsDimens.S3, end = DsDimens.S3, bottom = DsDimens.S3), empty = "Starting…")
     }
 }
 
+/** The phone's sheet over the tab with a job's output; put away, it keeps running and its head stays at the foot. */
 @Composable
-private fun JobDialog(job: JobView, onClose: () -> Unit) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) { JobCard(job, onClose, Modifier.padding(16.dp)) }
+fun JobSheet(job: JobView, events: DockerEvents) {
+    val j = job.job
+    DsBottomSheet({ events.onShowJob(false) }, title = job.title, description = if (j.done) jobWord(j).first else "Running. Put it away and it keeps running.", form = true, dialog = true) {
+        DsOutputBox(jobLines(j), Modifier.padding(bottom = DsDimens.S3), empty = "Starting…")
+    }
+}
+
+private fun Modifier.drawTopLine(): Modifier = drawBehind {
+    val h = DsDimens.Hairline.toPx()
+    drawLine(DsColors.Line, androidx.compose.ui.geometry.Offset(0f, h / 2), androidx.compose.ui.geometry.Offset(size.width, h / 2), h)
 }

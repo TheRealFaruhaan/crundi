@@ -1,0 +1,52 @@
+<div class="wna a-wks">
+  <div class="bg"></div>
+  <div class="hd"><b>Studio PC</b><span>Kept here</span><s><i class="n1">41.8 GB</i><i class="n2">12.6 GB</i></s></div>
+  <div class="ln"><i class="c1"></i><i class="c2"></i><i class="c3"></i></div>
+  <div class="cd">
+    <div class="rw"><u></u><span>Shared clone<i>Git clone, jobs run in it</i></span><em>9.4 GB</em></div>
+    <div class="rw go g1"><u class="tk"></u><span>Fix the login redirect<i>Chat worktree, chat over</i></span><em>16.2 GB</em></div>
+    <div class="rw go g2"><u class="tk"></u><span>Try the new build<i>Chat worktree, chat over</i></span><em>13.0 GB</em></div>
+    <div class="rw"><u></u><span>Release notes<i>Chat copy, its chat is running</i></span><em>3.2 GB</em></div>
+  </div>
+  <div class="ft"><span class="s1">2 chosen, 29.2 GB</span><span class="s2">29.2 GB freed</span><b>Remove</b></div>
+  <style>
+    .a-wks{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px}
+    .a-wks .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-wks .hd{position:absolute;left:80px;right:80px;top:44px;display:flex;align-items:baseline;gap:10px}
+    .a-wks .hd > b{font-weight:500;font-size:15px}
+    .a-wks .hd > span{margin-left:auto;color:var(--text-muted);font-size:12px}
+    .a-wks s{position:relative;width:56px;height:16px;text-decoration:none;text-align:right;font:12px/16px var(--mono)}
+    .a-wks s i{position:absolute;right:0;font-style:normal;white-space:nowrap}
+    .a-wks .n1{opacity:0;animation:awO 6s both}
+    .a-wks .n2{animation:awI 6s both}
+    .a-wks .ln{position:absolute;left:80px;right:80px;top:76px;height:8px;display:flex;gap:2px;border-radius:4px;overflow:hidden;background:var(--bg-hover)}
+    .a-wks .ln i{height:8px;flex:none}
+    .a-wks .c1{width:16%;background:var(--accent)}
+    .a-wks .c2{width:0;background:var(--accent-hover);animation:awB 6s ease-in-out both}
+    .a-wks .c3{width:6%;background:var(--text-muted)}
+    .a-wks .cd{position:absolute;left:80px;right:80px;top:104px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);overflow:hidden}
+    .a-wks .rw{display:flex;align-items:center;gap:12px;height:46px;padding:0 14px;overflow:hidden}
+    .a-wks .rw + .rw{border-top:1px solid var(--border)}
+    .a-wks .rw span{flex:1}
+    .a-wks .rw span i{display:block;font-style:normal;color:var(--text-muted);font-size:12px}
+    .a-wks em{font:12px var(--mono);color:var(--text-secondary)}
+    .a-wks u{flex:none;width:14px;height:14px;border:1.5px solid var(--text-muted);border-radius:4px}
+    .a-wks .tk{background:var(--accent);border-color:var(--accent);animation:awT 6s both}
+    .a-wks .go{height:0;border-top-width:0;opacity:0;animation:awG 6s ease-in-out both}
+    .a-wks .rw.go + .rw.go{border-top-width:0}
+    .a-wks .ft{position:absolute;left:80px;right:80px;top:318px;display:flex;align-items:center;height:30px;color:var(--text-secondary)}
+    .a-wks .ft span{position:absolute;left:0}
+    .a-wks .s1{opacity:0;animation:awC 6s both}
+    .a-wks .s2{color:var(--green);animation:awI 6s both}
+    .a-wks .ft b{margin-left:auto;padding:5px 12px;border:1px solid var(--border);border-radius:8px;font-weight:500;font-size:12px;animation:awP 6s both}
+    @keyframes awT{0%,18%{background:transparent;border-color:var(--text-muted)}24%,100%{background:var(--accent);border-color:var(--accent)}}
+    @keyframes awC{0%,18%{opacity:0}24%,58%{opacity:1}66%,100%{opacity:0}}
+    @keyframes awP{0%,44%{background:transparent}48%,54%{background:var(--bg-hover)}60%,100%{background:transparent}}
+    @keyframes awG{0%,56%{height:46px;opacity:1;border-top-width:1px}70%,100%{height:0;opacity:0;border-top-width:0}}
+    @keyframes awB{0%,56%{width:60%}74%,100%{width:0}}
+    @keyframes awO{0%,58%{opacity:1}68%,100%{opacity:0}}
+    @keyframes awI{0%,64%{opacity:0}74%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-wks *{animation:none !important}}
+  </style>
+</div>

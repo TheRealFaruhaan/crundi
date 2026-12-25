@@ -1,24 +1,14 @@
 package mv.obitech.crundi.ui.planning
 
-import mv.obitech.crundi.ui.components.errorText
+import mv.obitech.crundi.api.errorText
+import mv.obitech.crundi.ui.ds.DsAlertLine
+import mv.obitech.crundi.ui.ds.DsEmpty
+import mv.obitech.crundi.ui.theme.DsDimens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -30,29 +20,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import androidx.lifecycle.repeatOnLifecycle
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.ServerEvent
-import mv.obitech.crundi.ui.components.BadgeKind
-import mv.obitech.crundi.ui.components.CrundiDivider
-import mv.obitech.crundi.ui.components.CrundiIconButton
-import mv.obitech.crundi.ui.components.EmptyState
-import mv.obitech.crundi.ui.icons.CrundiIcon
 import mv.obitech.crundi.ui.shell.Area
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
-import mv.obitech.crundi.ui.theme.Dimens
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -72,14 +49,27 @@ sealed interface Load<out T> {
  * "fetch again" signal ([events]) that [accept] lets through, as the desktop
  * does. A refetch keeps showing the old data until the new arrives.
  */
-class Loader<T>(private val scope: CoroutineScope, private val fetch: suspend () -> T) {
+class Loader<T>(
+    private val scope: CoroutineScope,
+    private val fetch: suspend () -> T,
+    /** Whether a fresh answer draws the same as what is shown (a run's clock fields left out): then it is not put in. */
+    private val same: ((T, T) -> Boolean)? = null,
+) {
     var load: Load<T> by mutableStateOf(Load.Loading)
         private set
 
-    /** Fetch again now. Failures only replace the screen when there is nothing yet to show. */
+    /**
+     * Fetch again now. Failures only replace the screen when there is nothing yet to show. An answer equal to
+     * what is shown changes nothing: the state compares structurally (Load.Ready and the models are data
+     * classes), so an idle screen is not drawn again by a refetch.
+     */
     fun refresh() {
         scope.launch {
-            try { load = Load.Ready(fetch()) } catch (e: ApiException) {
+            try {
+                val v = fetch()
+                val now = (load as? Load.Ready<T>)?.value
+                if (now == null || same == null || !same(now, v)) load = Load.Ready(v)
+            } catch (e: ApiException) {
                 if (load !is Load.Ready) load = Load.Failed(errorText(e))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -97,21 +87,75 @@ fun <T> rememberLoader(
     vararg keys: Any?,
     events: Array<String> = emptyArray(),
     accept: (ServerEvent) -> Boolean = { true },
+    same: ((T, T) -> Boolean)? = null,
     fetch: suspend () -> T,
 ): Loader<T> {
     val scope = rememberCoroutineScope()
     val api = LocalAppServices.current.api
     val currentFetch by rememberUpdatedState(fetch)
     val currentAccept by rememberUpdatedState(accept)
-    val loader = remember(*keys) { Loader(scope) { currentFetch() } }
+    val loader = remember(*keys) { Loader(scope, { currentFetch() }, same) }
     LaunchedEffect(loader) { loader.refresh() }
     if (events.isNotEmpty()) {
         LaunchedEffect(loader, events.joinToString()) {
             api.events.changes(*events).collect { if (currentAccept(it)) loader.refresh() }
         }
+        ReadAgain(loader, api.events)
     }
     return loader
 }
+
+/**
+ * Events are not sent again, so what changed while the app was away or the stream was down is lost (F223): a screen
+ * that follows events reads its data again once when it comes back on screen, and once when the stream connects
+ * again. Each is one read on a change, whatever the data says; nothing runs in between.
+ */
+@Composable
+private fun ReadAgain(loader: Loader<*>, live: mv.obitech.crundi.api.LiveEvents) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(loader, lifecycle) {
+        var away = false
+        val seen = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) away = true
+            else if (e == androidx.lifecycle.Lifecycle.Event.ON_START && away) { away = false; loader.refresh() }
+        }
+        lifecycle.addObserver(seen)
+        onDispose { lifecycle.removeObserver(seen) }
+    }
+    LaunchedEffect(loader, live) {
+        // The connection the screen opened on, or its first, is the one its first read goes with.
+        var up = live.status.value == mv.obitech.crundi.api.LiveStatus.Connected
+        var seen = live.connects.value
+        live.connects.collect { n -> if (n != seen) { seen = n; if (up) loader.refresh() else up = true } }
+    }
+}
+
+/**
+ * The one safety refetch of a live screen (D6): every [everyMs] while the screen is shown (lifecycle STARTED) and
+ * [live] holds; events do the rest. Nothing runs while the screen is away or the run is not live (paused, crashed,
+ * ended). Its loader should compare without the clock fields ([sameRun]), so a still run draws nothing new.
+ */
+@Composable
+fun SafetyRefetch(loader: Loader<*>, live: Boolean, everyMs: Long = 60_000L) {
+    if (!live) return
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(loader, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { while (true) { kotlinx.coroutines.delay(everyMs); loader.refresh() } }
+    }
+}
+
+/** The statuses whose run is at work, the ones a safety refetch is for (not paused, crashed or ended). */
+val LIVE_RUN = setOf("starting", "running", "waiting", "finishing")
+
+/** A run with its clock fields left out (the web's CLOCK_FIELDS: timeLeftMs, elapsedMs, usedMinutes, now). */
+private fun stillRun(r: mv.obitech.crundi.api.model.FactoryRun) = r.copy(
+    timeLeftMs = null, updatedAt = null, caps = r.caps?.copy(usedMinutes = 0),
+    view = r.view?.copy(figures = r.view.figures.copy(elapsedMs = 0)),
+)
+
+/** Two answers for a run that draw the same: equal but for the clock, which the screen runs itself from `since`. */
+fun sameRun(a: mv.obitech.crundi.api.model.FactoryRun, b: mv.obitech.crundi.api.model.FactoryRun): Boolean =
+    a.view?.figures?.since != null && a.view.figures.since == b.view?.figures?.since && stillRun(a) == stillRun(b)
 
 /**
  * Runs the screen's actions against the server and keeps the last failure
@@ -155,7 +199,7 @@ fun currentProject(): String? {
 @Composable
 fun WithProject(area: Area, content: @Composable (String) -> Unit) {
     val p = currentProject()
-    if (p == null) EmptyState(area.icon, "Pick a project", body = "${area.label} belongs to a project. Choose one from the menu at the top left.")
+    if (p == null) DsEmpty("Pick a project", icon = area.icon, body = "${area.label} belongs to a project. Choose one from the menu at the top left.")
     else content(p)
 }
 
@@ -169,15 +213,7 @@ fun parseInstant(iso: String?): Instant? = iso?.takeIf { it.isNotBlank() }?.let 
  */
 fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
     if (ms <= 0) return ""
-    val d = (now - ms) / 1000
-    return when {
-        d < 45 -> "just now"
-        d < 3600 -> "${(d + 30) / 60}m ago"
-        d < 86_400 -> "${d / 3600}h ago"
-        d < 2 * 86_400 -> "yesterday"
-        d < 7 * 86_400 -> "${d / 86_400}d ago"
-        else -> DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(ZONE).format(Instant.ofEpochMilli(ms))
-    }
+    return mv.obitech.crundi.ui.ds.DsAgo.PLANNING.words(ms, now) { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(ZONE).format(Instant.ofEpochMilli(it)) }
 }
 
 fun ago(iso: String?, now: Long = System.currentTimeMillis()): String = parseInstant(iso)?.let { ago(it.toEpochMilli(), now) } ?: ""
@@ -185,109 +221,11 @@ fun ago(iso: String?, now: Long = System.currentTimeMillis()): String = parseIns
 /** "21 Oct, 08:30" in the phone's zone. */
 fun shortDateTime(ms: Long): String = if (ms <= 0) "" else DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZONE).format(Instant.ofEpochMilli(ms))
 
-/** A failure from the last action, over the bottom of the screen; tap the cross to close it. */
+/** A failure from the last action, over the bottom of the screen (the design system's alert line); the cross, or a swipe, closes it. */
 @Composable
 fun BoxScope.ActionError(actions: Actions) {
     val m = actions.message ?: return
-    Row(
-        Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .padding(12.dp)
-            .fillMaxWidth()
-            .background(CrundiColors.BgSecondary, Dimens.Shape)
-            .border(Dimens.Hairline, CrundiColors.Red.copy(alpha = 0.5f), Dimens.Shape)
-            .padding(start = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        CrundiIcon("alert-triangle", size = Dimens.IconSm, tint = CrundiColors.Red)
-        Text(m, style = CrundiType.Small.copy(color = CrundiColors.TextPrimary), modifier = Modifier.weight(1f).padding(vertical = 10.dp))
-        CrundiIconButton("x", { actions.message = null }, contentDescription = "Close", size = 14.dp)
-    }
-}
-
-/**
- * A sheet that rises from the bottom (a phone's stand-in for the desktop's
- * side panels and popovers): --bg-secondary, top corners rounded, a title
- * row with a close cross, and scrolling content.
- */
-@Composable
-fun PlanningSheet(title: String, onDismiss: () -> Unit, subtitle: String? = null, actions: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxWidth().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { onDismiss() }) {
-            SheetCard(title, onDismiss, Modifier.align(Alignment.BottomCenter), subtitle, actions, content)
-        }
-    }
-}
-
-/** The sheet's body without the window: used by [PlanningSheet] and by screenshot tests. */
-@Composable
-fun SheetCard(title: String, onDismiss: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = null, actions: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(topStart = Dimens.Radius, topEnd = Dimens.Radius)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(CrundiColors.BgSecondary, shape)
-            .border(Dimens.Hairline, CrundiColors.Border, shape)
-            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-            .navigationBarsPadding(),
-    ) {
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(width = 36.dp, height = 4.dp).background(CrundiColors.Border, RoundedCornerShape(2.dp)))
-        }
-        Row(Modifier.fillMaxWidth().padding(start = Dimens.ScreenPad, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = CrundiType.Heading, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!subtitle.isNullOrEmpty()) Text(subtitle, style = CrundiType.Meta, maxLines = 1)
-            }
-            actions()
-            CrundiIconButton("x", onDismiss, contentDescription = "Close")
-        }
-        CrundiDivider()
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Dimens.ScreenPad),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-    }
-}
-
-/** A row in a sheet's menu: icon and words, red for the destructive ones. */
-@Composable
-fun MenuRow(text: String, icon: String, onClick: () -> Unit, danger: Boolean = false, enabled: Boolean = true) {
-    val c = when { !enabled -> CrundiColors.TextMuted; danger -> CrundiColors.Red; else -> CrundiColors.TextPrimary }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(Dimens.ShapeSm)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        CrundiIcon(icon, size = Dimens.Icon, tint = if (danger && enabled) CrundiColors.Red else CrundiColors.TextSecondary)
-        Text(text, style = CrundiType.Body.copy(color = c))
-    }
-}
-
-
-/** A small label above a form field, as the desktop's form labels. */
-@Composable
-fun FieldLabel(text: String, modifier: Modifier = Modifier, hint: String? = null) {
-    Column(modifier) {
-        Text(text, style = CrundiType.Small.copy(color = CrundiColors.TextSecondary, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
-        if (hint != null) Text(hint, style = CrundiType.Meta)
-    }
-}
-
-/** A kanban status, as the desktop colours it. */
-fun statusKind(status: String): BadgeKind = when (status) {
-    "backlog" -> BadgeKind.Neutral
-    "todo" -> BadgeKind.Info
-    "in_progress" -> BadgeKind.Warn
-    "done" -> BadgeKind.Good
-    else -> BadgeKind.Neutral
+    DsAlertLine(m, onDismiss = { actions.message = null }, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(DsDimens.S3).fillMaxWidth())
 }
 
 /** For a flow that may not exist in tests. */

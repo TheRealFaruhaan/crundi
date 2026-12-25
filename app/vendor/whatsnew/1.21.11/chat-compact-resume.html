@@ -1,0 +1,35 @@
+<div class="wna a-pcr">
+  <div class="bg"></div>
+  <div class="cd">
+    <div class="hd"><i class="dt"></i><b>Closed while idle</b><span>2 days ago</span></div>
+    <p>A long conversation. Compacting summarises it once, so later turns stay small.</p>
+    <div class="bt"><span class="pr">Compact and resume</span><span class="sc">Resume</span><span class="sc">Peek</span></div>
+  </div>
+  <div class="st">Compacting</div>
+  <div class="ga"><i class="g1"></i><i class="g2"></i></div>
+  <style>
+    .a-pcr{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-pcr .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-pcr b{font-weight:500}
+    .a-pcr .m{font-family:var(--mono)}
+    .a-pcr .cd{position:absolute;left:110px;right:110px;top:70px;padding:16px 18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-secondary);animation:pcC 5s both}
+    .a-pcr .hd{display:flex;align-items:center;gap:8px}
+    .a-pcr .hd b{flex:1}
+    .a-pcr .hd span{color:var(--text-muted);font-size:12px}
+    .a-pcr .dt{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--text-muted)}
+    .a-pcr p{margin:10px 0 0;color:var(--text-secondary)}
+    .a-pcr .bt{display:flex;gap:8px;margin-top:16px}
+    .a-pcr .bt span{padding:6px 12px;border-radius:8px;border:1px solid var(--border)}
+    .a-pcr .pr{background:var(--accent);border-color:var(--accent) !important;color:#fff;animation:pcP 5s both}
+    .a-pcr .st{position:absolute;left:0;right:0;top:268px;text-align:center;color:var(--text-muted);animation:pcS 5s both}
+    .a-pcr .ga{position:absolute;left:200px;right:200px;top:300px;height:8px;border-radius:4px;background:var(--border);animation:pcS 5s both;overflow:hidden}
+    .a-pcr .ga i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+    .a-pcr .g1{width:9%;background:var(--green);animation:pcG 5s both}
+    @keyframes pcC{0%,6%{opacity:0}18%,100%{opacity:1}}
+    @keyframes pcP{0%,34%{transform:none}40%{transform:scale(.95)}46%,100%{transform:none}}
+    @keyframes pcS{0%,44%{opacity:0}52%,100%{opacity:1}}
+    @keyframes pcG{0%,56%{width:78%;background:var(--yellow)}86%,100%{width:9%;background:var(--green)}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-pcr *{animation:none !important}}
+  </style>
+</div>

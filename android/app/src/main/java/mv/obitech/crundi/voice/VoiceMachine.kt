@@ -95,6 +95,8 @@ data class VoiceState(
     val speechAt: Long = 0,
     /** The answer that came while he was speaking: it goes on once he has finished (his words first). */
     val heldReply: VoiceEvent.Reply? = null,
+    /** When [heldReply] began waiting for him (0: none): past VoiceMachine.heldMaxMs it goes anyway. */
+    val heldAt: Long = 0,
     /** Cru is saying a line of its turn (say_now, capability "voice-say-now"): the turn goes on after it. */
     val midTurn: Boolean = false,
     /** That line's id, for the server's ack. */
@@ -118,8 +120,11 @@ sealed interface VoiceEvent {
     /** [cancellable]: the server has "voice-cancel". */
     data class Opened(val locked: Boolean, val now: Long, val cancellable: Boolean = false) : VoiceEvent
     /** [live]: the server drops Cru's own words (barge-in with the stream on). */
-    data class Ready(val now: Long, val live: Boolean = false) : VoiceEvent
+    /** [again]: a new stream in place of one that was lost: words half heard then have no end to come. */
+    data class Ready(val now: Long, val live: Boolean = false, val again: Boolean = false) : VoiceEvent
     data class Interim(val text: String, val now: Long) : VoiceEvent
+    /** [text]: a turn that never reached the server, sent again as it was (CruTurns.again). */
+    data class Resend(val text: String, val now: Long) : VoiceEvent
     /** The owner began speaking (Deepgram's speech started), before any words. */
     data class SpeechStarted(val now: Long) : VoiceEvent
     /** [held]: the server ended it while the stream was paused (said just before Cru began speaking). */
@@ -150,6 +155,10 @@ sealed interface VoiceEvent {
     data class CueStarted(val text: String, val now: Long) : VoiceEvent
     data class CueDone(val now: Long) : VoiceEvent
     data class StreamLost(val why: String, val now: Long) : VoiceEvent
+    /** Cru's socket is back (CruLink): no longer Offline. */
+    data class LineBack(val now: Long) : VoiceEvent
+    /** News that came while no socket was open: the newest is shown as when it is told, never said (its moment is gone). */
+    data class Missed(val speak: String, val show: String, val now: Long) : VoiceEvent
     data class Unlocked(val now: Long) : VoiceEvent
     data class Tick(val now: Long) : VoiceEvent
     data object Close : VoiceEvent
@@ -159,6 +168,11 @@ sealed interface VoiceEvent {
     data class Report(val speak: String, val show: String, val now: Long) : VoiceEvent
     /** The owner is doing something that is not words heard (typing in keyboard mode): the microphone's timeout starts again. */
     data class Active(val now: Long) : VoiceEvent
+    /**
+     * The mic held and let go (push to talk, docs/build/redesign-5.md O4): what was heard is asked now, without
+     * waiting for his pause, and the stream drops it so it is not asked twice (crundi-voice.js pttRelease).
+     */
+    data class HoldSend(val now: Long) : VoiceEvent
 }
 
 sealed interface VoiceEffect {
@@ -200,6 +214,12 @@ class VoiceMachine(
     val here: () -> String = Speech.hereLine(),
     /** After a sign he is speaking, how long he counts as still speaking (the server's 2 s pause, and a margin). */
     val talkMs: Long = 2_700,
+    /**
+     * An answer waits for him to finish, but not for ever (18 Dec, as the web's HELD_MAX_MS): signs of speech with
+     * no words (noise, a cue heard back) would hold it, and the screen with it, on Thinking. Past this it goes;
+     * his words, when they come, are asked next (or talk over it).
+     */
+    val heldMaxMs: Long = 8_000,
 ) {
     /**
      * He has begun speaking and not finished (12 Nov, the owner: "first he should be able to finish
@@ -207,10 +227,27 @@ class VoiceMachine(
      */
     private fun talking(s: VoiceState, now: Long) = !s.kid && s.speechAt > 0 && now - s.speechAt < talkMs
 
+    /**
+     * When a Tick next changes something in [s] (0: nothing waits on the clock). The controller sets one wake
+     * for it and none other (UAT F15, as the web's nextDue/arm): no 1 s interval. Each case is one of Tick's.
+     */
+    fun nextDue(s: VoiceState): Long {
+        val due = ArrayList<Long>(4)
+        // What was held for him goes on once he has stopped.
+        if ((s.heldReply != null || s.reports.isNotEmpty()) && s.speechAt > 0) due += if (s.kid) s.speechAt else s.speechAt + talkMs
+        // Held for him too long: it goes anyway.
+        if (s.phase == Phase.Thinking && s.heldReply != null && s.heldAt > 0) due += s.heldAt + heldMaxMs
+        // The server never said it was ready.
+        if (s.phase == Phase.Starting && !s.offline) due += s.quietSince + startMs
+        // The microphone's time is up.
+        if (s.phase == Phase.Listening && s.pending.isEmpty()) due += maxOf(s.activeSince + silenceMs, s.quietSince + graceMs)
+        return due.minOrNull() ?: 0L
+    }
+
     /** He has stopped: the answer held for him goes on (his words, if any, asked first), or news waiting is told. */
     private fun whenQuiet(s: VoiceState, now: Long, fx: List<VoiceEffect> = emptyList()): Pair<VoiceState, List<VoiceEffect>> {
         if (talking(s, now)) return s to fx
-        s.heldReply?.let { r -> val (n, more) = on(s.copy(heldReply = null), r.copy(now = now)); return n to (fx + more) }
+        s.heldReply?.let { r -> val (n, more) = on(s.copy(heldReply = null, heldAt = 0), r.copy(now = now)); return n to (fx + more) }
         if (s.reports.isNotEmpty() && s.phase == Phase.Listening && s.pending.isEmpty() && s.heard.isEmpty()) {
             val (sp, sh) = s.reports.first()
             val (n, more) = tell(s.copy(reports = s.reports.drop(1)), sp, sh, now)
@@ -227,7 +264,7 @@ class VoiceMachine(
             is VoiceEvent.DropLive -> dropLive(s, e.queued, e.now)
             is VoiceEvent.Discard -> takeBack(s, e.now, fromServer = true)
             is VoiceEvent.Cancelled -> if (s.phase == Phase.Listening && s.heard.isEmpty()) s.copy(notice = cancelledNotice(e.acted)) to emptyList() else s to emptyList()
-            is VoiceEvent.Ready -> if (s.phase != Phase.Starting) s.copy(live = e.live && !s.offline) to emptyList() else {
+            is VoiceEvent.Ready -> if (s.phase != Phase.Starting) (if (e.again) unheard(s) else s).copy(live = e.live && !s.offline) to emptyList() else {
                 val ready = s.copy(phase = Phase.Listening, quietSince = e.now, activeSince = e.now, live = e.live && !s.offline)
                 // News that came while it was starting: said now.
                 if (ready.reports.isEmpty()) ready to emptyList() else ready.reports.first().let { (sp, sh) -> tell(ready.copy(reports = ready.reports.drop(1)), sp, sh, e.now) }
@@ -267,12 +304,13 @@ class VoiceMachine(
             is VoiceEvent.Line -> line(s, e)
             is VoiceEvent.Reply -> {
                 // Cancelled: never said or shown as an error; just what had already been done.
-                if (e.cancelled) return (if (s.phase == Phase.Listening && s.heard.isEmpty()) s.copy(notice = cancelledNotice(e.acted)) else s) to emptyList()
-                // A line of this turn is still being said: the answer comes once it has been.
-                if (s.phase == Phase.Speaking && s.midTurn && (e.turn < 0 || e.turn == s.turn)) return s.copy(heldReply = e) to emptyList()
+                if (e.cancelled) return cancelled(s, e)
+                // A line of this turn is still being said: the answer comes once it has been. Held from now: past
+                // heldMaxMs it goes even if speech signs keep coming once the line is done (UAT F2).
+                if (s.phase == Phase.Speaking && s.midTurn && (e.turn < 0 || e.turn == s.turn)) return s.copy(heldReply = e, heldAt = if (s.heldAt > 0) s.heldAt else e.now) to emptyList()
                 if (s.phase != Phase.Thinking || (e.turn >= 0 && e.turn != s.turn)) return s to emptyList()
                 // He has begun speaking again: he finishes first, then his words go (or this is said).
-                if (talking(s, e.now)) return s.copy(heldReply = e) to emptyList()
+                if (talking(s, e.now)) return s.copy(heldReply = e, heldAt = if (s.heldAt > 0) s.heldAt else e.now) to emptyList()
                 // [silent]: typed, so the answer is read, not said (no speech made: Cru works without Deepgram).
                 // Muted: nothing is said (kid mode always talks).
                 val say = if (e.silent || !s.speaks()) "" else if (e.ok) e.speak.trim() else e.error.trim()
@@ -289,6 +327,12 @@ class VoiceMachine(
                 n to (dropped + fx)
             }
             is VoiceEvent.Typed -> if (s.phase == Phase.Ended) s to emptyList() else typed(if (e.tap) s else s.copy(lastTyped = true), e)
+            is VoiceEvent.Resend -> if (s.phase == Phase.Thinking || s.phase == Phase.Ended || (s.phase == Phase.Speaking && s.midTurn)) s to emptyList() else {
+                val (c, stop) = if (s.phase == Phase.Speaking) cutIn(s, e.now) else s to emptyList()
+                // His words again, as asked; the request is the one already made (CruTurns.again), so nothing is asked anew.
+                val (n, fx) = ask(c.copy(pending = "", notice = ""), e.text, e.now)
+                n.copy(pending = c.pending) to (stop + fx.filterNot { it is VoiceEffect.Ask })
+            }
             is VoiceEvent.VoiceOff -> {
                 val n = s.copy(voiceOff = e.on)
                 if (e.on && !s.kid && s.phase == Phase.Speaking) cutIn(n, e.now).let { (c, fx) -> askHeld(c, e.now, fx) } else n to emptyList()
@@ -317,12 +361,18 @@ class VoiceMachine(
             }
             is VoiceEvent.StreamLost -> if (s.offline) s to emptyList() else {
                 // No notice line: the blob turns amber and a small overlaid word says Offline (statuses take no space, the owner, 11 Nov).
-                s.copy(offline = true, live = false, phase = if (s.phase == Phase.Starting) Phase.Listening else s.phase, quietSince = e.now) to listOf(VoiceEffect.UseFallback)
+                // Kid mode: never a bare word, a friendly line.
+                unheard(s).copy(offline = true, live = false, phase = if (s.phase == Phase.Starting) Phase.Listening else s.phase, notice = if (s.kid) KID_LOST else s.notice, quietSince = e.now) to listOf(VoiceEffect.UseFallback)
             }
+            is VoiceEvent.LineBack -> if (!s.offline) s to emptyList() else s.copy(offline = false, notice = if (s.notice == KID_LOST) "" else s.notice) to emptyList()
+            is VoiceEvent.Missed -> if (s.phase != Phase.Listening || s.pending.isNotEmpty() || s.heard.isNotEmpty() || talking(s, e.now)) s to emptyList()
+                else s.copy(reply = e.speak, detail = e.show, notice = "", question = "", quietSince = e.now) to emptyList()
             is VoiceEvent.Unlocked -> s.copy(locked = false, notice = "", quietSince = e.now, activeSince = e.now) to emptyList()
             is VoiceEvent.Tick -> when {
                 // He has stopped without words (a cough): what was held for him goes on.
                 (s.heldReply != null || s.reports.isNotEmpty()) && s.speechAt > 0 && !talking(s, e.now) -> whenQuiet(s.copy(speechAt = 0), e.now)
+                // Held for him too long (speech signs with no words): the answer goes now.
+                s.phase == Phase.Thinking && s.heldReply != null && s.heldAt > 0 && e.now - s.heldAt >= heldMaxMs -> whenQuiet(s.copy(speechAt = 0), e.now)
                 s.phase == Phase.Starting && !s.offline && e.now - s.quietSince >= startMs ->
                     on(s, VoiceEvent.StreamLost("no answer from the server", e.now))
                 s.phase == Phase.Listening && s.pending.isEmpty() && e.now - s.activeSince >= silenceMs && e.now - s.quietSince >= graceMs ->
@@ -331,9 +381,20 @@ class VoiceMachine(
             }
             VoiceEvent.Close -> s.copy(phase = Phase.Ended) to listOf(VoiceEffect.StopSaying, VoiceEffect.Finish)
             is VoiceEvent.Active -> s.copy(activeSince = e.now, quietSince = e.now) to emptyList()
+            is VoiceEvent.HoldSend -> if (s.phase != Phase.Listening || s.heard.isBlank()) s to emptyList() else {
+                val (n, fx) = utterance(s.copy(speechAt = 0, lastTyped = false), s.heard.trim(), e.now)
+                n to (listOf<VoiceEffect>(VoiceEffect.DiscardStream) + fx)
+            }
             is VoiceEvent.Report -> if (s.phase == Phase.Listening && s.pending.isEmpty() && s.heard.isEmpty() && !talking(s, e.now)) tell(s, e.speak, e.show, e.now)
                 else s.copy(reports = s.reports + (e.speak to e.show)) to emptyList()
         }
+    }
+
+    /** The words being heard, gone with the stream that heard them. */
+    private fun unheard(s: VoiceState): VoiceState = when (s.phase) {
+        Phase.Listening -> if (s.heard.isEmpty() && s.speechAt == 0L) s else s.copy(heard = "", speechAt = 0)
+        Phase.Thinking -> if (CruChat.hearing(s).isEmpty()) s else s.copy(heard = s.pending.ifEmpty { s.asked })
+        else -> s
     }
 
     /** Words he said, heard in full. */
@@ -404,6 +465,24 @@ class VoiceMachine(
         if (CruChat.hearing(s).isEmpty()) return s to emptyList()
         val heard = if (s.phase == Phase.Thinking) s.pending.trim().ifEmpty { s.asked } else ""
         return s.copy(heard = heard, quietSince = now, activeSince = now) to listOf(VoiceEffect.DiscardStream)
+    }
+
+    /**
+     * The answer says the turn was cancelled. Still thinking about that turn (cancelled from another device, or
+     * "scratch that" heard by the server): the turn ends here, as any answer ends it (UAT F5): listening again,
+     * the cue stopped, lines waiting only shown, what was said meanwhile asked next. Already listening: the note.
+     */
+    private fun cancelled(s: VoiceState, e: VoiceEvent.Reply): Pair<VoiceState, List<VoiceEffect>> {
+        if (s.phase == Phase.Thinking && (e.turn < 0 || e.turn == s.turn)) {
+            val fx = ArrayList<VoiceEffect>()
+            if (s.cue.isNotEmpty()) { fx += VoiceEffect.StopCue; fx += doneFx(s) }
+            fx += s.lines.map { VoiceEffect.LineDone(it.first, "shown") }
+            val settled = s.copy(phase = Phase.Listening, heard = "", cue = "", lines = emptyList(), heldReply = null, heldAt = 0, notice = cancelledNotice(e.acted), quietSince = e.now, activeSince = e.now)
+            if (s.pending.isBlank()) return settled to fx
+            val (n, more) = ask(settled.copy(pending = ""), s.pending, e.now)
+            return n to (fx + more)
+        }
+        return (if (s.phase == Phase.Listening && s.heard.isEmpty()) s.copy(notice = cancelledNotice(e.acted)) else s) to emptyList()
     }
 
     private fun cancelledNotice(acted: List<String>) =
@@ -514,6 +593,8 @@ class VoiceMachine(
     companion object {
         /** About how long a cue lasts: its echo is looked for from its end. */
         const val CUE_ECHO_MS = 1_500L
+        /** Kid mode while the server is away (the web's KID_LOST). */
+        const val KID_LOST = "Hold on, I am getting ready again!"
     }
 }
 

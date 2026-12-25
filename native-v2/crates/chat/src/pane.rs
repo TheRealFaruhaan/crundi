@@ -19,46 +19,36 @@ pub struct ChatPane {
     pub store: Entity<ChatStore>,
     pub log: Entity<LogView>,
     pub composer: Entity<Composer>,
-    /// Mini's layer over the pane (F101; the main pane's only).
-    pub mini: Option<Entity<crate::mini::MiniLayer>>,
+    /// The widgets docked to the chat (widgets.rs): none on a transcript
+    /// placed elsewhere (`plain`).
+    pub dock: Option<Entity<crate::widgets::DockView>>,
 }
 
 impl ChatPane {
-    pub fn new(store: Entity<ChatStore>, window: &mut Window, cx: &mut App) -> Self {
+    pub fn new(store: Entity<ChatStore>, window: &mut Window, cx: &mut App) -> Self { Self::make(store, true, window, cx) }
+
+    fn make(store: Entity<ChatStore>, docked: bool, window: &mut Window, cx: &mut App) -> Self {
         let log = cx.new(|cx| LogView::new(store.clone(), cx));
         let composer = cx.new(|cx| Composer::new(store.clone(), window, cx));
-        // Where Mini goes (the box, Send, the queue, the suggestion, the
-        // parked card): this pane's views note it (crundi_shell::spots).
-        log.update(cx, |l, _| l.spots = true);
-        composer.update(cx, |c, _| c.spots = true);
-        let id = store.read(cx).id.clone();
-        let mini = Some(crate::mini::attach(&id, &store, &composer, &log, cx));
         // The streaming reply's last block draws itself (log/tail.rs).
         crate::log::tail::watch(&log, window, cx);
-        ChatPane { store, log, composer, mini }
+        let chat = store.read(cx).id.clone();
+        let dock = docked.then(|| cx.new(|cx| crate::widgets::DockView::new(chat, cx)));
+        ChatPane { store, log, composer, dock }
     }
 
-    /// A chat's log and message box without Mini (F169: the factory
-    /// panel's transcript over its graph), on a store of the caller's: the
-    /// same log (its streaming tail and activity row included) and box, no
-    /// spots noted, nothing attached to the chat's id, so a workbench pane
-    /// of the same chat keeps its own Mini. Placed with `body`.
-    pub fn plain(store: Entity<ChatStore>, window: &mut Window, cx: &mut App) -> Self {
-        let log = cx.new(|cx| LogView::new(store.clone(), cx));
-        let composer = cx.new(|cx| Composer::new(store.clone(), window, cx));
-        crate::log::tail::watch(&log, window, cx);
-        ChatPane { store, log, composer, mini: None }
-    }
+    /// A chat's log and message box on a store of the caller's (F169: the
+    /// factory panel's transcript over its graph): the same log (its
+    /// streaming tail and activity row included) and box, nothing attached
+    /// to the chat's id. Placed with `body`.
+    pub fn plain(store: Entity<ChatStore>, window: &mut Window, cx: &mut App) -> Self { Self::make(store, false, window, cx) }
 
     /// The pane's body (the workbench's PaneParts::body).
     pub fn body(&self, cx: &App) -> AnyElement {
         // The composer is cached at the height it measured itself (it grows
         // with its text: a change of height notifies it, and so the
         // Workbench, its ancestor).
-        // The schedule panel (2.10), while open, is a view of its own over
-        // the chat's foot (the web's .cc-schedpanel), at its measured height.
-        let c = self.composer.read(cx);
-        let (h, sched) = (c.height, c.sched.clone());
+        let h = self.composer.read(cx).height;
         // A parked chat shows no composer unless peeked at (2.23).
         let parked = self.log.read(cx).hides_composer();
         // The streaming tail at the log's foot (log/tail.rs), over the list's
@@ -77,33 +67,44 @@ impl ChatPane {
         // system (the dashed outline) and a reference dragged from another
         // panel (w::ref_target); either goes in at the box's caret (2.7).
         let (c1, c2) = (self.composer.clone(), self.composer.clone());
-        let chat = self.store.read(cx).id.clone();
-        let body = div().id(("chat-body", self.store.entity_id().as_u64() as usize)).relative().flex().flex_col().size_full().min_h_0().bg(T::bg())
+        // The panel's height, for the field's cap (40% of it, 9.1): told to
+        // the composer only when it changes.
+        let (c3, ph) = (self.composer.downgrade(), self.composer.read(cx).panel_h);
+        let measure = canvas(move |b, window, cx| if (b.size.height - ph).abs() > px(0.5) {
+            let c3 = c3.clone();
+            window.defer(cx, move |_, cx| { let _ = c3.update(cx, |c, cx| { c.panel_h = b.size.height; cx.notify(); }); });
+        }, |_, _, _, _| {}).absolute().size_full();
+        let body = div().id(("chat-body", self.store.entity_id().as_u64() as usize)).relative().flex().flex_col().size_full().min_h_0()
             .child(self.log.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0()))
             .children(tail)
             .children(act)
             .when(!parked, |d| d.child(self.composer.clone().cached(StyleRefinement::default().w_full().h(h).flex_none())))
-            .when_some(sched.filter(|_| !parked), |d, (v, sh)| d.child(v.cached(StyleRefinement::default().absolute().left(T::SP_8).right(T::SP_8).bottom(T::SP_8).h(sh).max_h(relative(0.82)))))
-            // Mini (F101): drawn at window level by MiniPanes over the bounds
-            // noted here (F179), so its frames never render the Workbench.
-            // The recorder runs whenever the Workbench lays the pane out; a
-            // move redraws the layer once, after the frame. A key in the chat
-            // is the person getting on with things.
-            .when_some(self.mini.clone(), |d, m| {
-                let (layer, clip) = m.read(cx).anchor();
-                let id = m.entity_id();
-                d.child(canvas(move |b, window, cx| {
-                    // (What is shown: inside a wide clip, its real clip, not
-                    // the wider mask its content is recorded under.)
-                    let c = window.visible_mask().intersect(&b);
-                    if layer.get() != b || clip.get() != c { layer.set(b); clip.set(c); cx.defer(move |cx| cx.notify(id)); }
-                }, |_, _, _, _| {}).absolute().inset_0())
-            })
-            .when(self.mini.is_some(), |d| d.capture_key_down(move |_, _, cx| crate::mini::acted(&chat, cx)))
+            .child(measure)
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_dashed().border_color(T::accent()))
             // (Deferred, as the reference below: the composer's box is
             // reached through the window, which a drop's handler is inside.)
             .on_drop(move |p: &ExternalPaths, _, cx| { let (c1, p) = (c1.clone(), p.paths().to_vec()); cx.defer(move |cx| crate::composer::os_drop(&c1, p, cx)); cx.stop_propagation(); });
-        w::ref_target(body, move |text, _, cx| { let (c2, t) = (c2.clone(), text.to_string()); cx.defer(move |cx| crate::composer::ref_drop(&c2, &t, cx)) }).into_any_element()
+        let chat = w::ref_target(body, move |text, _, cx| { let (c2, t) = (c2.clone(), text.to_string()); cx.defer(move |cx| crate::composer::ref_drop(&c2, &t, cx)) }).into_any_element();
+        // The dock (the web's wf-docked): above the chat, or beside it on the
+        // right in a body 900 or wider; its own cached view, told the body's
+        // size when it changes.
+        let Some(dock) = &self.dock else { return chat };
+        let d = dock.read(cx);
+        let (shown, dh, side, area) = (d.shown, d.h, d.beside(cx), d.area);
+        let dm = dock.downgrade();
+        let sized = canvas(move |b, window, cx| if (b.size.width - area.width).abs() > px(0.5) || (b.size.height - area.height).abs() > px(0.5) {
+            let dm = dm.clone();
+            window.defer(cx, move |_, cx| { let _ = dm.update(cx, |d, cx| { d.area = b.size; cx.notify(); }); });
+        }, |_, _, _, _| {}).absolute().size_full();
+        let dv = dock.clone();
+        let outer = div().relative().flex().size_full().min_w_0().min_h_0().child(sized);
+        match (shown, side) {
+            (true, Some(w)) => outer.flex_row()
+                .child(div().flex_1().min_w_0().h_full().child(chat))
+                .child(dv.cached(StyleRefinement::default().flex_none().w(w).h_full())),
+            _ => outer.flex_col()
+                .child(dv.cached(StyleRefinement::default().flex_none().w_full().h(if shown { dh } else { px(0.) })))
+                .child(div().flex_1().min_h_0().w_full().child(chat)),
+        }.into_any_element()
     }
 }

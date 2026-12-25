@@ -112,6 +112,14 @@ export function systemPromptFor({ factory, employee, project, paths, managerMode
   // Managers and branches (docs/factory-branches.md): for the Director and
   // for a manager, when their node has branches.
   const own = factory.nodes.find(n => n.type === 'manager' && rosterOfNode(n) === employee.id);
+  // A manager whose Finish leads on to a step of its parent's branch (phase 7a), not back to the parent.
+  const onward = (() => {
+    const m = own && tree.managers.get(own.id);
+    const fin = own && factory.edges.find(e => e.kind === 'flow' && e.source === own.id && e.sourceHandle === 'finish');
+    if (!m || !m.parent || !fin || fin.target === m.parent) return null;
+    const name = (n) => (n ? n.label || factory.roster.find(r => r.id === rosterOfNode(n))?.name || n.type : '?');
+    return { to: name(factory.nodes.find(n => n.id === fin.target)), then: name(factory.nodes.find(n => n.id === m.parent)) };
+  })();
   if (own && branchesOf(own).length) {
     const list = branchesOf(own).map(b => `"${b.name || b.id}"`).join(', ');
     const dept = [...departmentOf(factory, tree, own.id)].map(id => factory.roster.find(r => r.id === id)?.name).filter(Boolean).join(', ');
@@ -121,7 +129,7 @@ export function systemPromptFor({ factory, employee, project, paths, managerMode
       `- You run these branches: ${list}. Each is a line of work with its own people. Send one or more out with ${TOOL}: send: [{ branch: "<name>", message: "<what this round is for>" }]. Branches that are out work at the same time, each in its own loop.`,
       '- Each round of a branch works in its own folder. When it comes back, its work is merged into yours (the one your steps name) before you are told, also while you are in the middle of a turn: commit nothing yourself, and do not leave half-made edits of your own in your folder while branches are out. A merge that does not fit is told to you with that return; the branch is kept.',
       '- After sending, your turn is over and you wait. You are woken each time a branch comes back, one return at a time, in the order they came back, while the others keep working. Then send it out again for another round, send another branch, or hand off with only a summary to keep waiting.',
-      `- finish: true is refused while one of your branches is out or a return is unread. ${isManager ? 'Your Finish ends the run.' : `Your Finish goes to ${boss}, who is woken with your summary; only the Director\'s Finish ends the run.`}`,
+      `- finish: true is refused while one of your branches is out or a return is unread. ${isManager ? 'Your Finish ends the run.' : onward ? `Your Finish hands your report on to "${onward.to}"; the branch carries on from there and comes back to "${onward.then}". If it is sent back to you, that is your department's next round: your branches' loops start afresh. Only the Director\'s Finish ends the run.` : `Your Finish goes to ${boss}, who is woken with your summary; only the Director\'s Finish ends the run.`}`,
     );
     if (!isManager) lines.push(
       `- factory_message (mcp__crundi__factory_message): tell someone in your department who is working right now something they need to know. Your department: ${dept || 'nobody yet'}. Anyone outside it is refused; reach them through ${boss}.`,
@@ -178,6 +186,7 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
     if (context.shared && context.shared.length) lines.push('', 'In the team\'s shared folder: ' + context.shared.map(f => f.name).join(', '));
   }
   if (c.returned) lines.push('', `Your branch "${c.returned.name}" has come back (round ${c.returned.round}).`);
+  if (c.deptRound) lines.push('', `Your department is sent back for round ${c.deptRound}${c.message ? ' (the message below says why)' : ''}. Its loops start afresh: send your branches out again for this round, then finish as before.`);
   if (c.escalation) lines.push('', `Escalated to you: ${c.escalation}`);
   if (notice) lines.push('', notice);
   if (c.from && c.summary) lines.push('', `From ${c.from.name}${c.from.label && c.from.label !== c.from.name ? ` (${c.from.label})` : ''}:`, indent(c.summary));
@@ -230,8 +239,9 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
     if (B.unread) lines.push(`- ${B.unread === 1 ? 'one more return waits' : B.unread + ' more returns wait'} for you: the next comes right after this handoff`);
     lines.push(req.who === MANAGER_ID
       ? '- finish: true, instead of send, when the whole task is done (refused while a branch is out or a return is unread)'
-      : '- finish: true, instead of send, when your department\'s work is done: your summary goes back to your own manager (refused while a branch is out or a return is unread)');
-  } else if (req && req.canFinish) lines.push(req.who === MANAGER_ID ? '- finish: true, instead of answers, when the whole task is done' : '- finish: true, instead of answers, when your part is done: your summary goes back to your own manager');
+      : req.finishTo ? `- finish: true, instead of send, when your department's work is done: your summary goes on to "${req.finishTo.label}", and the branch carries on from there back to "${req.finishTo.then}" (refused while a branch is out or a return is unread)`
+        : '- finish: true, instead of send, when your department\'s work is done: your summary goes back to your own manager (refused while a branch is out or a return is unread)');
+  } else if (req && req.canFinish) lines.push(req.who === MANAGER_ID ? '- finish: true, instead of answers, when the whole task is done' : req.finishTo ? `- finish: true, instead of answers, when your part is done: your summary goes on to "${req.finishTo.label}", and the branch carries on from there back to "${req.finishTo.then}"` : '- finish: true, instead of answers, when your part is done: your summary goes back to your own manager');
   // Findings, for anyone: reviewers raise and verify them, fixers mark them done.
   const reviewGate = req && req.route && hasReview(req.route);
   if (reviewGate) lines.push('- this includes a review: answer "no" only with at least one open blocking finding (new, or reopened); answer "yes" only when no blocking finding is left open (approving also verifies what was marked fixed).');
@@ -249,12 +259,18 @@ export function stepMessage({ run, effect, req, wsPath, notice = '', recovery = 
  * What the Director is told first when a run is recovered: why it stopped,
  * where everyone was, and what is in the worktree.
  */
-export function recoveryOverview({ run, reason, tokens, recent, dropped, status, diffStat, note, wasFinishing }) {
+export function recoveryOverview({ run, reason, tokens, recent, dropped, status, diffStat, note, wasFinishing, departments = [] }) {
   const lines = [`[Factory] This run is being recovered. It stopped because: ${reason}`, ''];
   if (wasFinishing) lines.push('You had already finished (finish: true). When everyone is settled, present the result to the person again.');
   if (tokens.length) {
     lines.push('Where the work stood:');
     for (const t of tokens) lines.push(`- ${t.employee || 'the person'}: ${t.what}`);
+  }
+  // Departments whose Finish led on (phase 7a): where their branch is now.
+  const onward = departments.filter(d => d.finished || d.round > 1);
+  if (onward.length) {
+    lines.push('', 'Departments:');
+    for (const d of onward) lines.push(`- ${d.name}${d.round > 1 ? ` (round ${d.round})` : ''}: ${d.finished ? `finished; its branch is on ${d.onAt ? `"${d.onAt}"` : 'its way back'}` : 'at work again after being sent back'}`);
   }
   if (recent.length) {
     lines.push('', 'The last handoffs:');

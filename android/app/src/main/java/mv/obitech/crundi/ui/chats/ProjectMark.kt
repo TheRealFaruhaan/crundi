@@ -2,6 +2,7 @@ package mv.obitech.crundi.ui.chats
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,18 +11,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import mv.obitech.crundi.api.rememberServerImage
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import mv.obitech.crundi.api.rememberServerImage
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 
 /**
  * A project's mark: one or two letters on a colour worked out from the name,
@@ -79,22 +80,33 @@ fun chatMark(project: String, title: String): Mark {
 fun Color.hex(): String = "#%06x".format((value shr 32).toLong() and 0xffffff)
 
 /**
- * The tile itself (#cp-mark): the project's own icon when the server found one
+ * The tile itself (#cp-mark): the project's own icon when the server has one
  * (/api/project-icon?..&v=.., through the client's images, so a new v= is a new
- * picture), otherwise the letters on the mark's gradient.
+ * picture), otherwise its letters as the design system draws them everywhere
+ * (DsProjectPicture: Geist Mono 500 in --t2 on --bg2), at any size. The radius
+ * and the letters scale with the size as the four DsPicSize steps do.
  */
 @Composable
-fun MarkTile(mark: Mark, icon: String?, size: Dp = 38.dp, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(size * 0.32f)
+fun MarkTile(mark: Mark, icon: String?, size: Dp = TileSize, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(size * 0.28f)
     val img = if (!icon.isNullOrEmpty()) rememberServerImage(icon, 128) else null
     if (img != null) {
-        Image(img, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.size(size).clip(shape).background(CrundiColors.BgPrimary))
+        Image(img, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.size(size).clip(shape).background(DsColors.Bg2))
         return
     }
-    Box(
-        modifier.size(size).clip(shape).background(Brush.linearGradient(listOf(mark.color, mark.colorDeep))),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(mark.initials, style = CrundiType.Body.copy(color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.4f).sp, letterSpacing = 0.3.sp))
+    // The letters tile's 1 px --line inner edge, as DsProjectPicture's (design system README 25).
+    Box(modifier.size(size).clip(shape).background(DsColors.Bg2).border(DsDimens.Hairline, DsColors.Line, shape), contentAlignment = Alignment.Center) {
+        Text(
+            mark.initials,
+            style = DsType.MonoSmall.copy(
+                color = DsColors.T2, fontWeight = FontWeight.Medium,
+                fontSize = (size.value * 0.31f).sp, lineHeight = (size.value * 0.31f).sp,
+            ),
+            maxLines = 1, softWrap = false,
+        )
     }
 }
+
+// ─── Its own sizes ───
+
+private val TileSize = 38.dp

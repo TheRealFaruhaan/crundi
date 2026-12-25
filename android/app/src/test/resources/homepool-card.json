@@ -1,0 +1,75 @@
+{
+  "_note": "The words of a homepool request's card in a chat (docs/build/redesign-3.md, 3.14). Read by scripts/test-chat-x.mjs against CrundiChatCards (app/vendor/crundi-chat-homepool.js) and by Android's HomepoolCardTest against HomepoolWords (ui/chats/HomepoolCard.kt); android/app/src/test/resources/chat/homepool-card.json is a copy, byte for byte. now, at and expiresAt are local times, \"YYYY-MM-DD HH:MM\" in the zone the test runs in. until: the time on the same local day, the weekday and time within six days after it, else the day and month with the time, or the day, month and year when the year is not now's.",
+  "titles": [
+    { "req": { "kind": "chat" }, "title": "This chat asks for access" },
+    { "req": { "kind": "project" }, "title": "This chat asks for access for its whole project" },
+    { "req": { "kind": "software", "name": "scraper" }, "title": "This chat asks for a software key “scraper”" },
+    { "req": { "kind": "software" }, "title": "This chat asks for a software key “software”" },
+    { "req": { "kind": "browser" }, "title": "This chat asks to browse through the PC browser’s homepool tabs" },
+    { "req": { "kind": "something new" }, "title": "This chat asks for access" }
+  ],
+  "until": [
+    { "name": "later today", "now": "2026-12-17 10:00", "at": "2026-12-17 14:00", "words": "14:00" },
+    { "name": "tomorrow", "now": "2026-12-17 10:00", "at": "2026-12-18 14:00", "words": "Fri 14:00" },
+    { "name": "six days on", "now": "2026-12-17 23:30", "at": "2026-12-23 09:05", "words": "Wed 09:05" },
+    { "name": "a week on", "now": "2026-12-17 10:00", "at": "2026-12-24 09:05", "words": "24 Dec 09:05" },
+    { "name": "next year", "now": "2026-12-17 10:00", "at": "2027-01-02 08:00", "words": "2 Jan 2027" },
+    { "name": "already past", "now": "2026-12-17 10:00", "at": "2026-12-10 08:00", "words": "10 Dec 08:00" }
+  ],
+  "answered": [
+    {
+      "name": "approved here, one network, until a weekday",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "chat" }, "networks": [{ "id": "server", "name": "This server" }, { "id": "home", "name": "Home Wi-Fi" }], "status": "approved", "decided": { "by": "chat", "key": { "networks": ["home"], "expiresAt": "2026-12-18 14:00", "dailyCapMb": 0, "fallbackToServer": false } } },
+      "line": "Homepool access approved, through Home Wi-Fi, until Fri 14:00"
+    },
+    {
+      "name": "approved in Settings, two networks, no expiry",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "project" }, "networks": [{ "id": "server", "name": "This server" }, { "id": "home", "name": "Home Wi-Fi" }], "status": "approved", "decided": { "by": "settings", "key": { "networks": ["home", "server"], "expiresAt": 0, "dailyCapMb": 50, "fallbackToServer": true } } },
+      "line": "Homepool access approved, through Home Wi-Fi and This server, in Settings"
+    },
+    {
+      "name": "approved in the inbox, three networks, a network it does not name",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "chat" }, "networks": [{ "id": "home", "name": "Home Wi-Fi" }, { "id": "pool", "name": "Standalone homepool" }], "status": "approved", "decided": { "by": "approvals", "key": { "networks": ["home", "pool", "office"], "expiresAt": "2026-12-17 18:30" } } },
+      "line": "Homepool access approved, through Home Wi-Fi, Standalone homepool and office, until 18:30, in Things waiting on you"
+    },
+    {
+      "name": "a software key",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "software", "name": "scraper" }, "networks": [{ "id": "home", "name": "Home Wi-Fi" }], "status": "approved", "decided": { "by": "chat", "key": { "networks": ["home"], "expiresAt": 0 } } },
+      "line": "Homepool key “scraper” approved, through Home Wi-Fi"
+    },
+    {
+      "name": "approved in Settings, nothing to name: no comma before where",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "chat" }, "networks": [], "status": "approved", "decided": { "by": "settings", "key": { "networks": [], "expiresAt": 0 } } },
+      "line": "Homepool access approved in Settings"
+    },
+    {
+      "name": "browsing approved",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "browser" }, "networks": [], "status": "approved", "decided": { "by": "chat", "key": null } },
+      "line": "Homepool browsing approved"
+    },
+    {
+      "name": "refused here",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "chat" }, "networks": [], "status": "refused", "decided": { "by": "chat", "key": null } },
+      "line": "Homepool request refused"
+    },
+    {
+      "name": "refused in the inbox",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "chat" }, "networks": [], "status": "refused", "decided": { "by": "approvals" } },
+      "line": "Homepool request refused in Things waiting on you"
+    },
+    {
+      "name": "still waiting",
+      "now": "2026-12-17 10:00",
+      "entry": { "req": { "kind": "chat" }, "networks": [], "status": "pending" },
+      "line": ""
+    }
+  ]
+}

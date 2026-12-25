@@ -1,0 +1,43 @@
+{
+  "$comment": "A sample of \"form\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "form",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Form",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "form",
+      "id": "order",
+      "reset": true,
+      "children": [
+        {"type":"input","id":"name","label":"Name","required":true,"minLength":2},
+        {
+          "type": "input",
+          "id": "qty",
+          "kind": "number",
+          "label": "Quantity",
+          "min": 1,
+          "max": 10,
+          "error": "Enter a number from 1 to 10"
+        },
+        {
+          "type": "choice",
+          "id": "size",
+          "label": "Size",
+          "options": [{"value":"s","label":"Small"},{"value":"m","label":"Medium"},{"value":"l","label":"Large"}],
+          "required": true
+        }
+      ],
+      "submit": {
+        "label": "Send",
+        "icon": "send",
+        "action": [
+          {"kind":"save"},
+          {"kind":"emit","name":"order","payload":{"name":"{{store.order.name}}","qty":"{{store.order.qty}}"}}
+        ]
+      }
+    }
+  },
+  "data": {}
+}

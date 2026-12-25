@@ -1,0 +1,33 @@
+<div class="wna a-pac">
+  <div class="bg"></div>
+  <div class="mn">
+    <div class="r"><span>Model</span><b>Opus 5.5</b></div>
+    <div class="r"><span>Effort</span><b>High</b></div>
+    <div class="r"><span>Ultracode</span><b>Off</b></div>
+    <div class="r hi"><span>Auto-compact</span><b class="v"><em class="a">Auto</em><em class="b">400k</em></b></div>
+  </div>
+  <div class="mt"><div class="bar"><i class="f"></i><u class="tk"></u></div><span class="m">96k</span></div>
+  <style>
+    .a-pac{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-pac .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-pac b{font-weight:500}
+    .a-pac .m{font-family:var(--mono)}
+    .a-pac .mn{position:absolute;left:170px;right:170px;top:60px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-pac .r{display:flex;justify-content:space-between;padding:9px 12px;border-radius:8px;color:var(--text-secondary)}
+    .a-pac .r b{color:var(--text-primary);font-weight:500}
+    .a-pac .hi{background:var(--accent-dim);animation:paH 5s both}
+    .a-pac .v{position:relative;display:inline-block;width:44px;text-align:right}
+    .a-pac .v em{position:absolute;right:0;font-style:normal}
+    .a-pac .a{opacity:0;animation:paA 5s both}.a-pac .b{animation:paB 5s both}
+    .a-pac .mt{position:absolute;left:170px;right:170px;top:300px;display:flex;align-items:center;gap:12px;color:var(--text-muted)}
+    .a-pac .bar{position:relative;flex:1;height:4px;border-radius:2px;background:var(--border)}
+    .a-pac .f{position:absolute;left:0;top:0;bottom:0;width:24%;border-radius:2px;background:var(--accent)}
+    .a-pac .tk{position:absolute;top:-4px;width:2px;height:12px;background:var(--text-primary);left:40%;animation:paT 5s both}
+    @keyframes paH{0%,30%{background:transparent}38%,100%{background:var(--accent-dim)}}
+    @keyframes paA{0%,50%{opacity:1}56%,100%{opacity:0}}
+    @keyframes paB{0%,50%{opacity:0}56%,100%{opacity:1}}
+    @keyframes paT{0%,58%{left:83%}80%,100%{left:40%}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-pac *{animation:none !important}}
+  </style>
+</div>

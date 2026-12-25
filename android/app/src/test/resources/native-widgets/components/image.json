@@ -1,0 +1,23 @@
+{
+  "$comment": "A sample of \"image\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "image",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Image",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "grid",
+      "columns": {"wide":3,"narrow":1},
+      "children": [
+        {"type":"image","src":"./preview.png","alt":"The widget's own picture","ratio":"4:3"},
+        {"type":"image","src":"store.photo","alt":"The last photo taken","fit":"cover","height":160},
+        {"type":"image","src":"docs/logo.png","alt":"A picture of the project","fit":"contain","ratio":"16:9"}
+      ]
+    }
+  },
+  "data": {},
+  "store": {
+    "photo": {"ref":"files/1734600000000-photo.jpg","name":"photo.jpg","size":482113,"mime":"image/jpeg","at":1734600000000}
+  }
+}

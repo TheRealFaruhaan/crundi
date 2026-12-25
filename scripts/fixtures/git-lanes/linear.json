@@ -1,0 +1,76 @@
+{
+ "name": "linear",
+ "about": "Three commits in a row: one lane, one colour.",
+ "commits": [
+  {
+   "hash": "c",
+   "parents": [
+    "b"
+   ]
+  },
+  {
+   "hash": "b",
+   "parents": [
+    "a"
+   ]
+  },
+  {
+   "hash": "a",
+   "parents": []
+  }
+ ],
+ "rows": [
+  {
+   "hash": "c",
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "b",
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "a",
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "carry": {
+  "lanes": [],
+  "next": 1
+ }
+}

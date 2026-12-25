@@ -1,5 +1,9 @@
 package mv.obitech.crundi.ui.chats
 
+import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsDimens
+import mv.obitech.crundi.ui.theme.DsType
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -11,13 +15,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
@@ -26,9 +28,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.DialogProperties
-import mv.obitech.crundi.ui.components.CrundiIconButton
 import mv.obitech.crundi.ui.icons.CrundiIcon
-import mv.obitech.crundi.ui.theme.CrundiType
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -54,12 +54,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import mv.obitech.crundi.api.model.ChatMedia
 import mv.obitech.crundi.ui.shell.LocalAppServices
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.Dimens
 
 /** A video in the log: its poster (or a dark frame), a play button and its length, the size a picture gets. */
 @Composable
-fun VideoPreview(m: ChatMedia, rowHeight: androidx.compose.ui.unit.Dp? = null, maxWidth: androidx.compose.ui.unit.Dp = 360.dp, onOpen: () -> Unit) {
+fun VideoPreview(m: ChatMedia, rowHeight: androidx.compose.ui.unit.Dp? = null, maxWidth: androidx.compose.ui.unit.Dp = DsDimens.MediaMaxW, onOpen: () -> Unit) {
     val posterLoad = rememberMediaImage(m.posterPath, 1280)
     val poster = posterLoad.image
     val ratio = when {
@@ -69,24 +67,23 @@ fun VideoPreview(m: ChatMedia, rowHeight: androidx.compose.ui.unit.Dp? = null, m
     }.coerceIn(0.3f, 3f)
     // In a row of several: that tall, as wide as its shape, within the row's cap.
     val frame = if (rowHeight != null) Modifier.height(rowHeight).width((rowHeight * ratio).coerceIn(90.dp, maxWidth))
-    else Modifier.widthIn(max = 360.dp).heightIn(max = 420.dp).aspectRatio(ratio)
+    else Modifier.widthIn(max = DsDimens.MediaMaxW).heightIn(max = DsDimens.MediaMaxH).aspectRatio(ratio)
     Box(
-        frame.clip(Dimens.ShapeSm).background(Color.Black)
-            .border(Dimens.Hairline, CrundiColors.Border, Dimens.ShapeSm)
-            // The poster's sweep while it loads. A poster that fails leaves the
-            // dark frame: the video itself may still play, so the play button stays.
-            .then(if (m.posterPath != null && posterLoad.loading) Modifier.shimmer() else Modifier)
+        frame.clip(DsDimens.ShapeCtl).background(DsColors.Ink)
+            .border(DsDimens.Hairline, DsColors.Line, DsDimens.ShapeCtl)
+            // A poster that fails leaves the dark frame: the video itself may still play, so the play button stays.
             .clickable(onClickLabel = "Play", onClick = onOpen),
         contentAlignment = Alignment.Center,
     ) {
         if (poster != null) Image(poster, contentDescription = m.caption.ifEmpty { "Video" }, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-        Box(Modifier.size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-            CrundiIcon("play", size = 24.dp, tint = Color.White)
+        // The sound card's Play, as the web's (.wg-pl-big).
+        Box(Modifier.size(DsDimens.Touch).clip(CircleShape).background(DsColors.T1), contentAlignment = Alignment.Center) {
+            CrundiIcon("play", size = DsDimens.IconSheet, tint = DsColors.Bg0, modifier = Modifier.padding(start = DsDimens.S05))
         }
         if (m.durationSec > 0) Text(
             "%d:%02d".format((m.durationSec / 60).toInt(), (m.durationSec % 60).toInt()),
-            style = CrundiType.Meta.copy(color = Color.White),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 5.dp, vertical = 1.dp),
+            style = DsType.MonoSmall.copy(color = DsColors.T1),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(DsDimens.S2).clip(DsDimens.ShapeKbd).background(DsColors.Scrim).padding(horizontal = DsDimens.S1, vertical = DsDimens.S05),
         )
     }
 }
@@ -151,7 +148,7 @@ fun VideoViewer(m: ChatMedia, onSave: () -> Unit, onClose: () -> Unit) {
             } else activity?.requestedOrientation = before
         }
         DisposableEffect(Unit) { onDispose { ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) } }
-        Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(Modifier.fillMaxSize().background(DsColors.Ink)) {
             // Pinch and double-tap zoom the picture only (its TextureView), as
             // in the picture viewer; the controls stay where they are.
             var scale by remember { mutableStateOf(1f) }
@@ -196,18 +193,24 @@ fun VideoViewer(m: ChatMedia, onSave: () -> Unit, onClose: () -> Unit) {
                         }
                     },
             )
-            if (failed) Box(Modifier.size(200.dp, 120.dp)) {
+            if (failed) Box(Modifier.size(FailedVideoW, FailedVideoH)) {
                 LoadFailed({ failed = false; buffering = true; player.prepare(); player.play() })
             } else if (!firstFrame || buffering) LoadingRing()
             }
             if (!full) Row(
-                Modifier.fillMaxWidth().background(Color.Black).navigationBarsPadding().padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                Modifier.fillMaxWidth().background(DsColors.Ink).navigationBarsPadding().padding(start = DsDimens.S3, end = DsDimens.S1, top = DsDimens.S05, bottom = DsDimens.S05),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(m.caption.ifEmpty { m.filename }, style = CrundiType.Small.copy(color = CrundiColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                CrundiIconButton("download", onSave, contentDescription = "Save to Downloads", tint = CrundiColors.TextPrimary)
-                CrundiIconButton("x", onClose, contentDescription = "Close", tint = CrundiColors.TextPrimary)
+                Text(m.caption.ifEmpty { m.filename }, style = DsType.Desc, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                DsIconButton("download", "Save to Downloads", onSave, phone = true, tint = DsColors.T1)
+                DsIconButton("x", "Close", onClose, phone = true, tint = DsColors.T1)
             }
         }
     }
 }
+
+// ─── Its own sizes ───
+
+/** A video that did not load. */
+private val FailedVideoW = 200.dp
+private val FailedVideoH = 120.dp

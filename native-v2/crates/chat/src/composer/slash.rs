@@ -25,7 +25,7 @@ pub struct State {
 pub fn items(c: &Composer, cx: &App) -> Vec<(String, String)> {
     let text = c.text(cx);
     if c.slash.dismissed.as_deref() == Some(text.as_str()) || c.exited { return vec![]; }
-    match slash::query(&text) { Some(q) => slash::filter(&c.meta.slash, q), None => vec![] }
+    match slash::query(&text) { Some(q) => slash::filter(&c.meta.slash, q, crundi_shell::caps::has(cx, "chat-aside") != Some(false)), None => vec![] }
 }
 
 /// The box's text changed: the first item selected again.
@@ -78,9 +78,9 @@ pub fn render(c: &mut Composer, cx: &mut Context<Composer>) -> Option<AnyElement
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| { cx.stop_propagation(); choose(this, &n, window, cx); }))
             .into_any_element()
     }).collect();
-    Some(deferred(div().absolute().left_0().right_0().bottom(relative(1.)).mb(T::SP_4)
-        .child(div().id("slash-menu").occlude().flex().flex_col().w_full().max_h(T::COMPOSER_MAX).overflow_y_scroll().track_scroll(&c.slash.scroll)
-            .bg(T::bg_secondary()).border_1().border_color(T::border()).rounded(T::R_CONTROL).shadow_md().children(rows)))
+    Some(deferred(div().absolute().left_0().right_0().bottom(relative(1.)).mb(T::S_1)
+        .child(div().id("slash-menu").occlude().flex().flex_col().w_full().max_h(T::SLASH_MAX).overflow_y_scroll().track_scroll(&c.slash.scroll)
+            .bg(T::bg1()).border_1().border_color(T::line_2()).rounded(T::R_CTL).shadow_md().children(rows)))
         .with_priority(1).into_any_element())
 }
 

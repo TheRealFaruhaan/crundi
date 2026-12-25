@@ -9,8 +9,6 @@ import mv.obitech.crundi.api.model.ChatSecretGrant
 import mv.obitech.crundi.ui.chats.ChatSecretPreauth
 import mv.obitech.crundi.ui.chats.ChatSecretsForm
 import mv.obitech.crundi.ui.chats.chatMenu
-import mv.obitech.crundi.ui.components.ErrorWords
-import mv.obitech.crundi.ui.components.errorOrUnsupported
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

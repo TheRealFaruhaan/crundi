@@ -1,0 +1,174 @@
+/* The Kanban (phase 7a, docs/build/redesign-7a.md 3.1): the tab and the workbench panel's body.
+   kan- is the Kanban's own layout; everything a control looks like is the design system's (ds-btn, ds-ib, ds-seg,
+   ds-sect, ds-card, ds-check, ds-mline, ds-lrow, ds-menu, ds-sheet, ds-pop, the shared dialog). Tokens only, no
+   keyframes: menus and sheets rise with ds.css's own 180 ms, and nothing here moves on its own. */
+
+.kan-root {
+  box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 100%; min-width: 0;
+  padding: var(--s-3); color: var(--t1);
+}
+
+/* ─── The toolbar: Add task, Trash, History, Media, then Board | List at the right ─── */
+/* It folds by its own width (never cutting Board | List): under 480 the three are icon buttons with their counts,
+   under 360 Board | List is its two icons, under 300 Add task is its plus (its label stays for a screen reader). */
+.kan-bar { container: kan-bar / inline-size; display: flex; align-items: center; flex: none; gap: var(--s-2); min-width: 0; margin: 0 0 var(--s-3); }
+.kan-bar__add { flex: none; }
+.kan-bar__w { flex: none; }
+.kan-bar__w[aria-pressed="true"] { background: var(--bg3); color: var(--t1); }
+.kan-bar__n { color: var(--t3); }
+.kan-bar__i { display: none; flex: none; }
+.kan-bar__i[aria-pressed="true"] { background: var(--bg3); }
+.kan-seg { flex: none; margin-left: auto; }
+.kan-seg .ds-seg__ic { display: none; }
+@container kan-bar (max-width: 479px) {
+  .kan-bar__w { display: none; }
+  .kan-bar__i { display: inline-flex; }
+}
+@container kan-bar (max-width: 359px) {
+  .kan-seg .kan-seg__l { display: none; }
+  .kan-seg .ds-seg__ic { display: inline-block; margin-right: 0; }
+  .kan-seg .kan-seg__it { padding: 0 var(--s-2); }
+}
+@container kan-bar (max-width: 299px) {
+  .kan-bar .kan-bar__l { display: none; }
+  .kan-bar .kan-bar__add { width: var(--h-sm); padding: 0; justify-content: center; }
+}
+
+/* ─── Board: columns side by side, 272 to 360, 8 apart, scrolling sideways in their own box ─── */
+.kan-board { display: flex; align-items: flex-start; flex: 1 1 auto; gap: var(--s-2); min-height: 0; overflow-x: auto; overflow-y: hidden; }
+.kan-col { display: flex; flex-direction: column; flex: 1 1 0; min-width: 272px; max-width: 360px; max-height: 100%; min-height: 0; }
+.kan-col__h { flex: none; color: var(--t1); font-size: 13px; font-weight: 500; }
+.kan-col__h .ds-sect__tg { padding: 0 var(--s-1); }
+.kan-col__h .ds-sect__n { font-size: 12px; font-weight: 400; }
+.kan-col__h--other, .kan-col__h--other .ds-sect__n { color: var(--warn); }
+.kan-col__body { display: flex; flex-direction: column; gap: var(--s-2); min-height: 0; overflow-y: auto; padding: 0 0 var(--s-05); }
+.kan-col__body[hidden], .kan-grp__body[hidden], .kan-tsec__body[hidden] { display: none; }
+/* Under 700 (the panel's own width) the columns stack as folding sections, one under the other. */
+.kan-root--stack .kan-board { flex-direction: column; align-items: stretch; gap: var(--s-3); overflow-x: hidden; overflow-y: auto; }
+.kan-root--stack .kan-col { flex: none; min-width: 0; max-width: none; max-height: none; }
+.kan-root--stack .kan-col__body { overflow: visible; }
+.kan-root--stack .kan-col.is-folded .kan-col__h { margin-bottom: 0; }
+/* The phone's section head has a hairline and no margin of its own (ds.css): its first card sits 8 under it. */
+@media (max-width: 640px) { .kan-root--stack .kan-col:not(.is-folded) .kan-col__h { margin-bottom: var(--s-2); } }
+
+/* ─── Card ─── */
+.kan-card { position: relative; flex: none; cursor: grab; transition: background-color var(--t-fast) var(--ease); }
+@media (hover: hover) { .kan-card:hover { background: var(--bg3); } }
+.kan-card:active { cursor: grabbing; }
+.kan-card.dragging, .kan-li.dragging { opacity: .35; }
+.kan-card__top { display: flex; align-items: flex-start; gap: var(--s-2); }
+.kan-card__t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.kan-card__more { flex: none; }
+.kan-card__top > .kan-card__more { margin-top: calc(var(--s-05) * -1); }
+.kan-card__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Subtasks, under a hairline 12 below: a 16 checkbox, the text 12.5 --t2 (done: --t3, never struck through), the
+   paperclip count, a row "…" (on a pointer it shows with the row's hover). */
+.kan-subs { display: flex; flex-direction: column; margin-top: var(--s-3); padding-top: var(--s-2); border-top: 1px solid var(--line); }
+.kan-sub { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: start; column-gap: var(--s-2); padding: var(--s-05) 0; }
+.kan-sub[data-drag-ref] { cursor: grab; }
+.kan-sub__ck { margin-top: 2px; }
+.kan-sub__t { font-size: 12.5px; line-height: 1.5; color: var(--t2); overflow-wrap: anywhere; }
+.kan-sub__t.is-done { color: var(--t3); }
+.kan-sub__more { grid-column: 4; }
+.kan-sub__clip { grid-column: 3; }
+@media (hover: hover) {
+  .kan-sub__more { opacity: 0; }
+  .kan-sub:hover .kan-sub__more, .kan-sub:focus-within .kan-sub__more, .kan-sub__more[aria-expanded="true"] { opacity: 1; }
+}
+.kan-sub--new { align-items: center; }
+.kan-sub__ghost { box-sizing: border-box; width: 16px; height: 16px; border: 1px dashed var(--line-2); border-radius: 4px; }
+.kan-sub__in { grid-column: 2 / -1; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--t1); font: 400 12.5px/1.5 var(--sans); }
+.kan-sub__in::placeholder { color: var(--t3); }
+
+/* The meta row: the done count, the progress line (2 high; --ok only when all are done), attachments, the Mind map
+   link, the run (O3), then "…" or "+ Subtask". */
+/* One row, always: the run's line shrinks with an ellipsis, so "…" (or "+ Subtask") keeps the row's end (UAT WS-5). */
+.kan-meta { container: kan-meta / inline-size; flex-wrap: nowrap; min-width: 0; }
+.kan-meta > .kan-card__more { margin-left: auto; }
+/* Attachments, ideas and a run on a narrow card: the count says what the progress line does, so the line gives its room; so do
+   the run's words, which would be a cut letter: its dot has their tone, its title has them. */
+@container kan-meta (max-width: 300px) { .kan-meta > .kan-meta__b ~ .kan-meta__b ~ .kan-run > .kan-run__l { display: none; } }
+@container kan-meta (max-width: 300px) { .kan-meta > .kan-mline:has(~ .kan-meta__b ~ .kan-meta__b ~ .kan-run) { display: none; } }
+@container kan-meta (max-width: 300px) { .kan-meta > .kan-meta__b:has(~ .kan-run) { margin: 0 calc(-1 * var(--s-1)); } .kan-meta > .kan-meta__b + .kan-run { margin-left: calc(-1 * var(--s-1)); } }
+.kan-meta > .ds-card__stat, .kan-meta > .kan-meta__b, .kan-meta > .ds-ib, .kan-meta > .ds-btn { flex: none; }
+.kan-mline { flex: 1 1 40px; height: 2px; min-width: 24px; border-radius: 1px; }
+.kan-mline .ds-mline__fill { border-radius: 1px; }
+.kan-meta__sp { flex: 1 1 0; min-width: 0; }
+.kan-meta__b, .kan-run {
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; height: var(--h-pill); margin: 0; padding: 0 var(--s-1);
+  border: 0; border-radius: var(--r-ctl); background: none; color: var(--t3); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.kan-meta__b .ic, .kan-run .ic { width: 13px; height: 13px; }
+@media (hover: hover) { .kan-meta__b:hover, .kan-run:is(button):hover { background: var(--bg3); color: var(--t1); } }
+.kan-meta__b:focus-visible, .kan-run:focus-visible, .kan-slot:focus-visible, .kan-thumb:focus-visible, .kan-li__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.kan-run { flex: 0 1 auto; gap: 6px; overflow: hidden; cursor: default; }
+.kan-run:is(button) { cursor: pointer; }
+.kan-run__f { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); white-space: nowrap; }
+.kan-run__l { flex: 0 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); }
+/* The run's words take its tone (waiting on you --warn, failed --bad); "Factory r7" stays --t2. */
+.kan-run__l--warn { color: var(--warn); }
+.kan-run__l--bad { color: var(--bad); }
+.kan-card__addsub { flex: none; }
+
+/* A column's foot: the dashed Add task, and the blank card it opens. */
+.kan-slot {
+  box-sizing: border-box; display: flex; align-items: center; flex: none; gap: 6px; width: 100%; height: var(--h-ctl); margin: 0; padding: 0 var(--s-3);
+  border: 1px dashed var(--line-2); border-radius: var(--r-ctl); background: none; color: var(--t3); font: 400 12px/1.5 var(--sans); text-align: left; cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
+}
+.kan-slot .ic { width: 13px; height: 13px; }
+@media (hover: hover) { .kan-slot:hover { color: var(--t2); } }
+.kan-new { flex: none; border-color: var(--line-2); }
+.kan-new__in { box-sizing: border-box; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--t1); font: 500 13px/1.45 var(--sans); }
+.kan-new__in::placeholder { color: var(--t3); font-weight: 400; }
+/* The inline fields keep a focus ring (no outline is removed anywhere, 7a): the system's accent ring. */
+.kan-sub__in:focus-visible, .kan-new__in:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Where a dragged card lands. */
+.kan-drop { flex: none; height: 0; margin: 0 var(--s-05); border-top: 2px solid var(--accent); border-radius: 1px; }
+
+/* ─── List (O2), Trash and History ─── */
+.kan-list, .kan-page { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* On touch a row's "…" is tapped 10 past its right edge (ds.css). The List runs to the root's own edge there, over
+   its padding, so that area lies inside it: whole, and nothing to scroll sideways to. */
+@media (pointer: coarse) { .kan-list { margin-right: calc(-1 * var(--s-3)); padding-right: var(--s-3); } }
+.kan-grp + .kan-grp, .kan-tsec + .kan-tsec { margin-top: var(--s-3); }
+.kan-grp__h .ds-sect__tg, .kan-tsec .ds-sect__tg { flex: 0 1 auto; }
+.kan-grp__body, .kan-tsec__body { display: flex; flex-direction: column; }
+.kan-li { position: relative; display: flex; align-items: center; gap: var(--s-1); min-width: 0; border-radius: var(--r-ctl); }
+.kan-li__row { flex: 1 1 auto; min-width: 0; }
+.kan-li__row[role="button"] { cursor: pointer; }
+@media (hover: hover) { .kan-li__row[role="button"]:hover { background: var(--bg2); } }
+.kan-li__row[role="button"]:active { background: var(--bg3); }
+.kan-li__more, .kan-li__act { flex: none; }
+.kan-li__act { margin-right: var(--s-1); }
+@media (max-width: 640px) {
+  /* Square, so the hairline between two rows runs straight to both ends. */
+  .kan-li { border-radius: 0; }
+  .kan-li + .kan-li { border-top: 1px solid var(--line); }
+  .kan-li__row.ds-lrow + .kan-li__row.ds-lrow { border-top: 0; }
+}
+.kan-hist { display: flex; align-items: baseline; gap: var(--s-3); padding: 6px var(--s-1); border-bottom: 1px solid var(--line); }
+.kan-hist__t { flex: none; min-width: 88px; font-size: 12px; color: var(--t3); }
+.kan-hist__m { min-width: 0; font-size: 13px; line-height: 1.5; color: var(--t1); overflow-wrap: anywhere; }
+.kan-empty { margin: 0; padding: var(--s-2) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
+
+/* No project, loading, a failure with Retry: the words alone, in the middle. */
+.kan-state { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); margin: auto; padding: var(--s-6) var(--s-4); font-size: 13px; line-height: 1.5; color: var(--t2); text-align: center; }
+.kan-state > p { margin: 0; }
+.kan-state--bad { align-self: stretch; align-items: stretch; margin: 0; padding: var(--s-3); text-align: left; }
+
+/* ─── A card's attachments: 56 squares, 8 apart, then "+" (a popover; a sheet on the phone) ─── */
+.kan-clip { width: 288px; }
+.kan-clip.ds-pop--sheet { width: auto; }
+.kan-clip__grid { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-1) var(--s-2) var(--s-2); }
+.kan-thumb {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 56px; height: 56px; margin: 0; padding: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg3); color: var(--t3); cursor: pointer;
+}
+.kan-thumb > img { width: 100%; height: 100%; object-fit: cover; }
+.kan-thumb > .ic { width: 18px; height: 18px; }
+.kan-thumb--add { border-style: dashed; border-color: var(--line-2); background: none; }
+@media (hover: hover) { .kan-thumb:hover { border-color: var(--line-2); color: var(--t1); } }

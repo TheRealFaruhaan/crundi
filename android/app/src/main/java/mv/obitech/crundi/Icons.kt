@@ -9,16 +9,23 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.compose.ui.graphics.toArgb
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import mv.obitech.crundi.ui.theme.DsColors
 
 /**
  * A project's own icon, kept on the phone.
  *
- * The server finds an icon in a project's folder and names it by an address
- * that changes whenever the file does. So an address is fetched once, kept
- * as a file, and never asked for again; a changed icon arrives under a new
- * address and is fetched then. One file is kept per project, the newest.
+ * The server names a project's picture by an address that changes whenever
+ * the picture does: one found in the project's folder ("&v=<mtime>-<size>")
+ * and one the owner uploaded with Icon… ("&v=o<mtime>-<size>-<sha1>", build
+ * spec 2.6). Everything here is keyed by that whole address (the file's name,
+ * the memory, the failures), never by the project: an address is fetched
+ * once, kept as a file, and never asked for again; a new picture arrives
+ * under a new address and is fetched then. One file is kept per project, the
+ * newest.
  *
  * Fetching is done where a message from the server is handled, which is off
  * the main thread and is where an address is first heard of. Everything that
@@ -86,6 +93,7 @@ object Icons {
                 val mine = stem(serverId, path) + "-"
                 dir.listFiles()?.forEach { if (it.name.startsWith(mine) && it.name != target.name) it.delete() }
                 memory.keys.removeAll { it.startsWith("$serverId|${projectPart(path)}&v=") && it != key }
+                failed.keys.removeAll { it.startsWith("$serverId|${projectPart(path)}&v=") && it != key }
             }.onFailure { tmp.delete() }
             failed.remove(key)
         }
@@ -102,7 +110,7 @@ object Icons {
         svg.setDocumentHeight("100%")
         val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         svg.renderToCanvas(Canvas(bmp), RectF(0f, 0f, side.toFloat(), side.toFloat()))
-        val out = java.io.ByteArrayOutputStream()
+        val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         out.toByteArray()
     }.getOrNull()
@@ -144,7 +152,7 @@ object Icons {
         fun opaque(x: Int, y: Int) = Color.alpha(small.getPixel(x, y)) > 200
         val tile = opaque(1, 12) && opaque(22, 12) && opaque(12, 1) && opaque(12, 22)
         val covers = clear < 6 || tile
-        val ground = if (seen > 0 && lum / seen > 0.6) 0xFF15151C.toInt() else 0xFFF4F4F7.toInt()
+        val ground = if (seen > 0 && lum / seen > 0.6) DsColors.IconGroundDark.toArgb() else DsColors.IconGroundLight.toArgb()
         // What a tile is made of at its edge, to carry on with where the
         // shape it is cut to reaches past it.
         val edge = small.getPixel(1, 12) or 0xFF000000.toInt()

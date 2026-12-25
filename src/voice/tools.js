@@ -314,7 +314,7 @@ export function makeTools(deps) {
     },
     {
       name: 'list_panels',
-      description: 'The chats (Claude Code conversations) and terminals on the workbench, by project, with their state. Parked (sleeping) chats are listed too, with parked: true: they have no process, so read_chat and send_to_chat do not reach them until resume_chat; close_chat closes them as they are. reason says why it was parked: idle (sat unused), restart (Crundi restarted under it) or manual (someone parked it).',
+      description: 'The workbench panels: the chats (Claude Code conversations) and terminals on the workbench, by project, with their state (widgets are list_widgets). Parked (sleeping) chats are listed too, with parked: true: they have no process, so read_chat and send_to_chat do not reach them until resume_chat; close_chat closes them as they are. reason says why it was parked: idle (sat unused), restart (Crundi restarted under it) or manual (someone parked it).',
       input_schema: obj(),
       run: () => ({
         chats: [
@@ -400,7 +400,7 @@ export function makeTools(deps) {
     },
     {
       name: 'list_widgets',
-      description: 'The widgets (live panels Claude built in Crundi: dashboards, progress boards, charts) in every project or one, with their state and any faults Crundi has noticed. Read only.',
+      description: 'The widgets (live views Claude built in Crundi: dashboards, progress boards, charts) in every project or one, with their state and any faults Crundi has noticed. Read only.',
       input_schema: obj({ project: str('Optional project alias; omit for every project') }, []),
       run: async ({ project: alias } = {}) => {
         if (!deps.widgets) return { error: 'Widgets are not available here.' };

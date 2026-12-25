@@ -1,0 +1,33 @@
+{
+  "$comment": "A sample of \"audio\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "audio",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "Audio",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "when": [
+      {
+        "if": {"path":"demo.state","eq":"failed"},
+        "do": [{"kind":"sound","sound":"error"},{"kind":"speak","text":"The build failed"}]
+      }
+    ],
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"audio","src":"./chime.mp3","title":"Chime"},
+        {"type":"audio","src":"store.memo","title":"Last voice memo"},
+        {"type":"audio","src":"https://example.com/ambient.mp3","title":"Ambient, loops","loop":true},
+        {"type":"button","label":"Play the chime","icon":"play","action":{"kind":"sound","sound":"chime"}},
+        {
+          "type": "button",
+          "label": "Say the status",
+          "icon": "speaking-head",
+          "action": {"kind":"speak","text":"The build {{demo.state}}"}
+        }
+      ]
+    }
+  },
+  "data": {"demo":{"state":"passed"}},
+  "store": {"memo":{"ref":"files/1734600000000-memo.m4a","name":"memo.m4a","size":182113,"mime":"audio/mp4","at":1734600000000}}
+}

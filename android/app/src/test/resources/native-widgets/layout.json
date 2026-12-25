@@ -1,0 +1,77 @@
+{
+  "$comment": "Layout (redesign-6.md 4.2), by the width of the component's own container in CSS px (dp on Android): the width classes (narrow under 480, medium to 899, wide from 900); a responsive value for a class (its own, else the next wider given, else the next narrower); a grid's columns (given for the class, else auto-fit: floor((width + gap) / (min + gap)), at least 1, at most the children; min 140 and gap 8 by default); a split or row stacked under stackBelow (split 600); a table drawn as a list (narrow, more than three columns shown, narrowAs list); a chart's height (sm 96, md 140 or 120 under 480, lg 220, or the figure; none given is sm under 360); a metric's size (sm in a narrow grid when none given).",
+  "widthClass": [
+    {"width":0,"expect":"narrow"},
+    {"width":320,"expect":"narrow"},
+    {"width":390,"expect":"narrow"},
+    {"width":479,"expect":"narrow"},
+    {"width":480,"expect":"medium"},
+    {"width":560,"expect":"medium"},
+    {"width":899,"expect":"medium"},
+    {"width":900,"expect":"wide"},
+    {"width":1440,"expect":"wide"}
+  ],
+  "resolve": [
+    {"value":4,"class":"narrow","expect":4},
+    {"value":{"wide":4,"medium":2,"narrow":1},"class":"narrow","expect":1},
+    {"value":{"wide":4,"medium":2,"narrow":1},"class":"medium","expect":2},
+    {"value":{"wide":4,"medium":2,"narrow":1},"class":"wide","expect":4},
+    {"value":{"wide":4},"class":"narrow","expect":4},
+    {"value":{"narrow":1},"class":"wide","expect":1},
+    {"value":{"narrow":1,"wide":3},"class":"medium","expect":3},
+    {"value":{"medium":2},"class":"narrow","expect":2},
+    {"value":{"medium":2},"class":"wide","expect":2},
+    {"value":{"narrow":"full","wide":2},"class":"medium","expect":2},
+    {"value":{"wide":280,"medium":240},"class":"narrow","expect":240}
+  ],
+  "gridColumns": [
+    {"width":390,"expect":2},
+    {"width":560,"expect":3},
+    {"width":900,"expect":6},
+    {"width":1440,"expect":9},
+    {"width":1440,"count":3,"expect":3},
+    {"width":560,"min":200,"expect":2},
+    {"width":560,"min":200,"gap":16,"expect":2},
+    {"width":287,"min":140,"gap":8,"expect":1},
+    {"width":288,"min":140,"gap":8,"expect":2},
+    {"width":390,"columns":{"wide":4,"medium":2,"narrow":1},"expect":1},
+    {"width":560,"columns":{"wide":4,"medium":2,"narrow":1},"expect":2},
+    {"width":1440,"columns":{"wide":4,"medium":2,"narrow":1},"expect":4},
+    {"width":1440,"columns":3,"expect":3},
+    {"width":300,"columns":3,"expect":3},
+    {"width":700,"gap":{"narrow":4,"wide":24},"expect":4}
+  ],
+  "splitStacked": [
+    {"width":599,"expect":true},
+    {"width":600,"expect":false},
+    {"width":900,"stackBelow":480,"expect":false},
+    {"width":479,"stackBelow":480,"expect":true}
+  ],
+  "tableAsList": [
+    {"width":390,"columnsShown":4,"narrowAs":"list","expect":true},
+    {"width":390,"columnsShown":3,"narrowAs":"list","expect":false},
+    {"width":480,"columnsShown":5,"narrowAs":"list","expect":false},
+    {"width":390,"columnsShown":5,"narrowAs":"scroll","expect":false},
+    {"width":479,"columnsShown":4,"expect":true}
+  ],
+  "chartHeight": [
+    {"width":300,"expect":96},
+    {"width":359,"expect":96},
+    {"width":360,"expect":120},
+    {"width":479,"expect":120},
+    {"width":480,"expect":140},
+    {"width":900,"height":"sm","expect":96},
+    {"width":900,"height":"lg","expect":220},
+    {"width":390,"height":"md","expect":120},
+    {"width":900,"height":250,"expect":250},
+    {"width":390,"height":{"narrow":"sm","wide":"lg"},"expect":96},
+    {"width":1000,"height":{"narrow":"sm","wide":"lg"},"expect":220}
+  ],
+  "metricSize": [
+    {"width":390,"inGrid":true,"expect":"sm"},
+    {"width":390,"inGrid":false,"expect":"md"},
+    {"width":600,"inGrid":true,"expect":"md"},
+    {"size":"lg","width":390,"inGrid":true,"expect":"lg"},
+    {"size":{"narrow":"sm","wide":"lg"},"width":1000,"inGrid":true,"expect":"lg"}
+  ]
+}

@@ -1,6 +1,6 @@
 # Factory branches: a Director, managers and departments
 
-Status: design agreed with the owner on 6 Dec 2026, not built yet. Kanban card: "Factory: branches (departments) in the default factory". Roadmap: Stage A, item A8 in `docs/redesign-plan.md`.
+Status: design agreed with the owner on 6 Dec 2026; built in Stage A; Finish onward in phase 7a (`docs/build/redesign-7a.md`, 2.1). Kanban card: "Factory: branches (departments) in the default factory". Roadmap: Stage A, item A8 in `docs/redesign-plan.md`.
 
 ![The example factory with its departments: the Director's department is the whole factory; inside it, the Mobile department (created when the Mobile lead was made a manager) holds the Backend and UI branches, whose returns stay inside its frame; the Web branch belongs to the Director directly](assets/factory-branches.png)
 
@@ -99,10 +99,10 @@ Branches multiply the moving parts, so recovery has to be exact, not best effort
 | Place | Change |
 | --- | --- |
 | Words | "Manager" becomes **Director** everywhere a person reads it: editor, run view, roster, the workbench chat, notifications, the `factory_*` tool text, `factory_guide`, the crundi-factories skill. The stored roster id `manager` stays, so saved factories, running runs and older clients keep working. |
-| Editor | A person in the roster, or a step on the canvas, can be switched to **Manager** (a role choice, off by default). Turning it on changes the node to a manager node (crown, its own Finish output, wired to its parent) and **creates its department at once**: an empty frame around it, named after it, into which its branches and their people are drawn. Turning it off removes the department and is refused while the department still holds branches or people. Branches can be drawn only from the Director and managers: name it, and it ends back there. **Each manager-led department is drawn as its own contained flowchart:** a framed box around the manager and all of its branches, titled with the department's name and its manager, and its branches' returns are routed inside that frame back to the manager, never round the whole canvas. Only the manager's Finish leaves the frame, to its parent. Frames nest when managers nest. Today's palette and nodes stay. |
+| Editor | A person in the roster, or a step on the canvas, can be switched to **Manager** (a role choice, off by default). Turning it on changes the node to a manager node (crown, its own Finish output, wired to its parent or on along its parent's branch) and **creates its department at once**: an empty frame around it, named after it, into which its branches and their people are drawn. Turning it off removes the department and is refused while the department still holds branches or people. Branches can be drawn only from the Director and managers: name it, and it ends back there. **Each manager-led department is drawn as its own contained flowchart:** a framed box around the manager and all of its branches, titled with the department's name and its manager, and its branches' returns are routed inside that frame back to the manager, never round the whole canvas. Only the manager's Finish leaves the frame: to its parent, or on to a step of its parent's branch (phase 7a, "A department's Finish can lead on"). Frames nest when managers nest. Today's palette and nodes stay. |
 | Run view | The same frames as the editor. Each branch shows whether it is out or back, its round and its current step. A manager shows which of its branches are out. |
-| Engine | Per-branch tokens: a manager can have several branches out at once, wakes on each return, and can dispatch again. Finish of a manager hands its report to its parent instead of ending the run. |
-| Validator | Branches start only at the Director or a person marked as manager, and every branch closes back to it; every manager's Finish goes to its parent and only the Director's to the Result; a manager with no branches is a warning; a manager set to forget (Memory "fresh") is a warning, since managers are recommended to remember; no employee in two branches; round limits on loops inside branches. |
+| Engine | Per-branch tokens: a manager can have several branches out at once, wakes on each return, and can dispatch again. Finish of a manager hands its report to its parent, or on to the next step of its parent's branch (phase 7a), instead of ending the run. |
+| Validator | Branches start only at the Director or a person marked as manager, and every branch closes back to it; every manager's Finish goes to its parent or on to a step of its parent's same branch (phase 7a), and only the Director's to the Result; a manager with no branches is a warning; a manager set to forget (Memory "fresh") is a warning, since managers are recommended to remember; no employee in two branches; round limits on loops inside branches. |
 | Tools | `factory_message` from the Director reaches anyone in the tree; from a manager it reaches only its own department (its branches and what is nested in them) and is refused, with the reason, for anyone else. The Director's tools work as the Manager's do today. |
 | Docs and prompts | factory_guide, the factory_* tool descriptions, the crundi-factories skill, specs/factory.md and src/factory-prompts.js explain the Director, managers, departments and branches, and what they make possible: handing whole areas down to managers (see "What managers are for"); it is described, not recommended. |
 | Clients | Web, PC client and Android show branched factories and runs. Older clients still run them and show the steps, without the branch grouping. |
@@ -121,6 +121,27 @@ Apart from this, the way managers are used is a capability, not advice. Nothing 
 
 The factory guide, the MCP tool descriptions, the crundi-factories skill, `specs/factory.md` and the Director's and managers' own prompts say plainly what managers and departments are, what they make possible (the paragraph above), and how they behave, with the example in this document. The Director's and managers' prompts also tell them what they can do with their branches and departments, so they know the option is there when they run.
 
+## A department's Finish can lead on
+
+Phase 7a. A manager's Finish may go back to its parent, as above, or **on to the next step of its parent's branch**. The department has finished its round; its report goes on to that step, and the branch carries on from there and comes back to the parent as any branch does. Something after the department can send it back for **another round of its department**.
+
+The example (the card's, `scripts/fixtures/factory-finish-onward.json`): the Director sends **Web** to **Web lead**, a manager with the branches Shell and Panels. When both are back, Web lead's **Finish** goes on to **Web tester**, then **Approved?** (yes/no, answered by the tester):
+
+- **yes**: back to the Director, as Web's return.
+- **no** (round limit 2, with a note "What to fix"): back to **Web lead**, round 2 of its department.
+
+How it behaves:
+
+- Web lead's Finish is checked as before: refused while a branch is out or a return is unread. The Director is not woken by it; it keeps waiting for Web.
+- In round 2 the department's own loops start afresh (the loop counts of the nodes inside it, their limits used and the no-progress check), and Web lead is told it is round 2 with the tester's note. The route back keeps its own count, so a third "no" is past the limit of 2 and goes to the Director as an escalation.
+- Escalations and permission requests from Web tester go to the Director, as from any step of the Director's branch.
+- The validator allows the Finish to go to the parent or on to a step of the parent's branch, never to End or Start and never out of that branch: "The Finish of "Web lead" must stay in "Director"'s branch "Web": go back to "Director", or on to a step of that branch."
+- In the run view the department shows as finished with an "After Finish: Web tester" row inside its frame, live while the tester works, with the route back's rounds ("max 2", then "1 of 2").
+
+**The journal.** Nothing new is written for it: the Finish is the manager's `handoff`. The folded run gains `deptDone` and `deptRounds`, and the history `dept-finish` and `dept-round` lines. The journal version stays 2.
+
+**A downgrade.** A run of this shape started on this server and later replayed by an older server folds without `deptDone` and `deptRounds`; the onward Finish still walks on (the older engine already allows a Finish edge to any node), but the reset of the department's loops on a new round is missing there, so a round 2 counts its loops on from round 1. That case is not supported further: finish such a run on the server that started it. The one runner event of phase 7a, `autocompact-off` (a Claude Code without `--autocompact` started someone without it), is skipped by an older server's journal fold (its unknown-event case), so the run replays the same there except for that one line of its history.
+
 ## Today's factories
 
 A factory saved before this change is a Director with a single branch: the decision, steps and join it has today, ending back at the Director. It loads, validates and runs exactly as before. Nothing needs migrating.
@@ -134,3 +155,4 @@ A factory saved before this change is a Director with a single branch: the decis
 - An existing factory runs unchanged; an older client opens a branched run without breaking.
 - "Director" is shown everywhere a person reads it; the guide and skill explain branches with this example.
 - The recovery tests above pass: restarts, crashes, pauses and resumes at every point leave the run exactly as an uninterrupted run would.
+- Phase 7a: the Finish onward example validates and runs end to end; a "no" sends Web lead's department its round 2 with its loops afresh; the recovery tests hold at each new point (K1 to K7 in `scripts/test-factory-branches-run.mjs`).

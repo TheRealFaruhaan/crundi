@@ -61,6 +61,37 @@ app has been run on one.
   `docs/privacy.html`; it is live once that file is on `main`).
 - The steps to a public release are in `PLAY_RELEASE.md`, beside this file.
 
+## Release notes, 1.1.5 (en-US)
+
+Version code 78. Production (first on the Internal track, promoted to
+production later), since 1.1.4 (code 76): everything in 1.1.5-dev.1. Server 1.21.11.
+
+```
+<en-US>
+- A fresh look across the app: new Home, chat, panels and Settings.
+- Cru: talk to Crundi hands-free, on its own screen.
+- Git: see changes, commit, branch and push from the app.
+- Widgets: live panels that draw right away and keep what you enter.
+- Chats show their token use, with compact and resume from the card.
+- Kanban list view and factory screens with each run's progress.
+</en-US>
+```
+
+## Release notes, 1.1.5-dev.1 (en-US)
+
+Version code 77. Internal track, since 1.1.4 (code 76): the redesign. Server 1.21.11-dev.1.
+
+```
+<en-US>
+- A fresh look across the app: new Home, chat, panels and Settings.
+- Cru: talk to Crundi hands-free, on its own screen.
+- Git: see changes, commit, branch and push from the app.
+- Widgets: live panels that draw right away and keep what you enter.
+- Chats show their token use, with compact and resume from the card.
+- Kanban list view and factory screens with each run's progress.
+</en-US>
+```
+
 ## Release notes, 1.1.4 (en-US)
 
 Version code 76. Production (first on the Internal track, promoted to

@@ -1,0 +1,447 @@
+{
+ "ok": true,
+ "file": "data/big.csv",
+ "from": null,
+ "status": "untracked",
+ "binary": false,
+ "submodule": false,
+ "eol": "lf",
+ "add": 6000,
+ "del": 0,
+ "note": "It is too long to show all of it",
+ "truncated": true,
+ "token": "tok-1",
+ "hunks": [
+  {
+   "id": 0,
+   "oldStart": 0,
+   "oldLines": 0,
+   "newStart": 1,
+   "newLines": 6000,
+   "head": "",
+   "lines": [
+    {
+     "k": "+",
+     "o": null,
+     "n": 1,
+     "t": "line 1 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 2,
+     "t": "line 2 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 3,
+     "t": "line 3 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 4,
+     "t": "line 4 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 5,
+     "t": "line 5 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 6,
+     "t": "line 6 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 7,
+     "t": "line 7 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 8,
+     "t": "line 8 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 9,
+     "t": "line 9 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 10,
+     "t": "line 10 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 11,
+     "t": "line 11 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 12,
+     "t": "line 12 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 13,
+     "t": "line 13 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 14,
+     "t": "line 14 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 15,
+     "t": "line 15 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 16,
+     "t": "line 16 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 17,
+     "t": "line 17 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 18,
+     "t": "line 18 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 19,
+     "t": "line 19 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 20,
+     "t": "line 20 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 21,
+     "t": "line 21 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 22,
+     "t": "line 22 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 23,
+     "t": "line 23 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 24,
+     "t": "line 24 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 25,
+     "t": "line 25 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 26,
+     "t": "line 26 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 27,
+     "t": "line 27 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 28,
+     "t": "line 28 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 29,
+     "t": "line 29 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 30,
+     "t": "line 30 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 31,
+     "t": "line 31 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 32,
+     "t": "line 32 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 33,
+     "t": "line 33 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 34,
+     "t": "line 34 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 35,
+     "t": "line 35 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 36,
+     "t": "line 36 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 37,
+     "t": "line 37 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 38,
+     "t": "line 38 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 39,
+     "t": "line 39 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 40,
+     "t": "line 40 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 41,
+     "t": "line 41 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 42,
+     "t": "line 42 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 43,
+     "t": "line 43 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 44,
+     "t": "line 44 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 45,
+     "t": "line 45 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 46,
+     "t": "line 46 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 47,
+     "t": "line 47 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 48,
+     "t": "line 48 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 49,
+     "t": "line 49 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 50,
+     "t": "line 50 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 51,
+     "t": "line 51 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 52,
+     "t": "line 52 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 53,
+     "t": "line 53 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 54,
+     "t": "line 54 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 55,
+     "t": "line 55 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 56,
+     "t": "line 56 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 57,
+     "t": "line 57 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 58,
+     "t": "line 58 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 59,
+     "t": "line 59 of a long new file",
+     "w": []
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 60,
+     "t": "line 60 of a long new file",
+     "w": []
+    }
+   ]
+  }
+ ],
+ "about": "The answer as sent, its one hunk cut to its first 60 lines here to keep this file small: the server sends up to 5,000 lines or 400 KB, then truncated: true."
+}

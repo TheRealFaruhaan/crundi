@@ -1,0 +1,588 @@
+/* Crundi's shell: the app's own frame on the main page (docs/build/redesign-2.md, Q14, Q15).
+ *
+ * The top bar, the rail and its expanded list, the tab bar and its More, each
+ * panel's header and frame, the terminal panel's input foot, the phone's strip
+ * and bottom bar, and the menus and sheets the shell opens. The shared pieces
+ * they are built from are ds-… in ds.css; what is only the shell's layout is
+ * here, as shl-….
+ *
+ * Rules for this file (scripts/test-shell.mjs holds them):
+ * - every selector starts with .shl- or .ds; no element, page-level or :root
+ *   selector, no "important" flag;
+ * - no infinite animation (the only loops are ds-dot.is-live and the reconnect
+ *   sweep in ds.css, each only while its state lasts);
+ * - the phone is (max-width: 640px), the one breakpoint of the shell;
+ * - sizes come from the custom properties on .shl-app (--shl-top, --shl-rail,
+ *   --shl-tabs, --shl-ph, --shl-strip, --shl-nav) and the design system's
+ *   tokens, never from --topbar-height or --sidebar-width.
+ *
+ * Read by src/design-system.js (SHELL_CSS) and put once into the main page,
+ * directly after the design system's stylesheet. Owned by the Web shell from
+ * phase 2's round 2.
+ *
+ * This file comes before the page's own rules, so where an old rule of the page
+ * still names the same element (a .tab-btn, a .term-cell) a rule here is written
+ * one class more specific.
+ */
+
+/* ─── Sizes (2.2): size custom properties only, so nothing inside repaints ─── */
+
+.shl-app { --shl-top: 44px; --shl-rail: 56px; --shl-tabs: 40px; --shl-ph: 40px; --shl-strip: 44px; --shl-nav: 60px; background: var(--bg0); }
+@media (max-width: 640px) { .shl-app { --shl-top: 48px; } }
+
+/* Hidden means hidden for the shell's own pieces that set a display of their own. */
+.shl-chipfold[hidden], .shl-chipfold > [hidden], .shl-tg[hidden], .shl-win[hidden], .shl-appr-panel[hidden], .shl-proj[hidden], .shl-search[hidden], .shl-tabs__grp[hidden], .shl-rail__it[hidden] { display: none; }
+
+/* Screen-reader text (the reconnect line's words). */
+.shl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ─── Top bar (3.1) ─────────────────────────────────────────────────────── */
+
+.shl-top {
+  position: relative; z-index: 20; box-sizing: border-box; display: flex; align-items: center; flex: none; gap: var(--s-2);
+  height: var(--shl-top); min-width: 0; padding: 0 var(--s-2) 0 0; border-bottom: 1px solid var(--line); background: var(--bg0);
+  color: var(--t1); --ds-reach: 4px;
+}
+.shl-top button { -webkit-app-region: no-drag; }
+
+/* The mark: Cru's button, in a column as wide as the rail; the 36 square and its states are on the inner span. */
+.shl-mark { position: relative; flex: none; margin: 0 var(--s-2); padding: 0; border: 0; border-radius: 10px; background: none; color: var(--t1); cursor: pointer; }
+.shl-mark__in { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; transition: background-color var(--t-fast) var(--ease); }
+.shl-mark__in .cb-headmark { width: 26px; height: 26px; }
+@media (hover: hover) { .shl-mark:hover .shl-mark__in { background: var(--bg2); } }
+.shl-mark.is-open .shl-mark__in { background: var(--bg3); }
+/* Cru floating from the mark (phase 5, 3.1): the open button also wears a 1 px ring in Cru's listening colour. */
+.shl-mark.is-float .shl-mark__in { box-shadow: inset 0 0 0 1px var(--cru-listen); }
+.shl-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.shl-mark__un { display: none; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--cru-listen); box-shadow: 0 0 0 2px var(--bg0); }
+.shl-mark.cru-unread .shl-mark__un { display: block; }
+.shl-mark.cru-unread::after { content: none; }
+.shl-mark .cru-ic { display: none; }
+/* A collaborator's mark is the logo: no press, no hover. */
+.shl-mark.shl-mark--logo { cursor: default; pointer-events: none; }
+
+.shl-where { display: flex; align-items: center; flex: 0 1 auto; gap: 6px; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
+.shl-word { flex: none; font: 500 13px/1 var(--sans); color: var(--t1); cursor: default; }
+.shl-slash { flex: none; color: var(--t3); }
+.shl-proj {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: var(--h-sm);
+  margin: 0; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--t1); font: 500 13px/1 var(--sans); cursor: pointer;
+  -webkit-appearance: none; appearance: none; transition: background-color var(--t-fast) var(--ease);
+}
+@media (hover: hover) { .shl-proj:hover { background: var(--bg2); } }
+.shl-proj[aria-expanded="true"] { background: var(--bg3); }
+.shl-proj:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shl-proj > .ic { width: 14px; height: 14px; flex: none; color: var(--t3); }
+.shl-proj__n { min-width: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shl-proj__n.is-flash { color: var(--t2); font-weight: 400; }
+
+.shl-search {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--s-2); flex: 0 1 320px; min-width: 160px; height: var(--h-sm);
+  margin: 0 0 0 var(--s-4); padding: 0 var(--s-1) 0 var(--s-3); border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--bg1);
+  color: var(--t3); font: 400 12px/1 var(--sans); text-align: left; cursor: pointer; -webkit-appearance: none; appearance: none;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.shl-search > .ic { width: 14px; height: 14px; flex: none; }
+.shl-search__t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shl-search > .ds-kbd { flex: none; margin-left: auto; }
+/* Its words whole or not at all: under their width (160 at 12 px, with the icon and Ctrl K 242) the icon and the keys alone, never "Ju…". */
+.shl-search { container-type: inline-size; }
+@container (max-width: 243px) { .shl-search__t { display: none; } }
+@media (hover: hover) { .shl-search:hover { background: var(--bg2); border-color: var(--line-2); } }
+.shl-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shl-fill { flex: 1 1 0; min-width: 0; }
+
+/* Widget chips (the chip slot): the chips are widgets.css's wf-chip; Q23 folds them by fit, and a folded chip's frame is removed (D13). They never shrink: a row that does not fit folds them. */
+.shl-top .wf-chips { flex: none; gap: 6px; }
+.shl-chipfold {
+  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex: none; height: var(--h-sm); margin: 0; padding: 0 var(--s-3);
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: none; color: var(--t3); font: 400 12px/1 var(--sans); cursor: pointer;
+}
+.shl-chipfold__n { font-family: var(--mono); color: var(--t1); }
+@media (hover: hover) { .shl-chipfold:hover { background: var(--bg2); } }
+.shl-chipfold[aria-expanded="true"] { background: var(--bg3); }
+.shl-chipfold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.shl-collab { flex: none; }
+.shl-tg {
+  box-sizing: border-box; display: inline-flex; align-items: center; flex: none; height: var(--h-pill); padding: 0 var(--s-2); border-radius: var(--r-ctl);
+  background: var(--warn-dim); color: var(--warn); font: 500 12px/1 var(--sans); white-space: nowrap;
+}
+.shl-appr { flex: none; color: var(--warn); }
+.shl-appr .ds-ib__n { color: var(--warn); }
+.shl-meters { flex: none; }
+.shl-sep { flex: none; width: 1px; height: 16px; background: var(--line); }
+.shl-conn { flex: none; }
+.shl-win { display: flex; align-items: center; gap: var(--s-05); flex: none; margin-left: var(--s-1); }
+.shl-win .ds-ib { width: 36px; color: var(--t2); }
+@media (hover: hover) { .shl-win .shl-win__x:hover { background: var(--bad); color: var(--t1); } }
+.shl-access.ds-meters { cursor: default; }
+@media (hover: hover) { .shl-top .shl-access.ds-meters:hover { background: none; } }
+.shl-top .shl-access.ds-meters:active { background: none; }
+
+/* What folds. By the window: the search under 1180 (above it, it gives way first, down to 120); the wordmark
+   under 380. By fit, the one rule both clients follow (F236, F243): when the row does not fit, shlTopFit folds, in
+   this order and only as far as needed, (1) the widget chips into "Widgets n", (2) the meters' pace word and reset
+   ("last known" stays in words), (3) the meters into the phone's stacked pair (5h / Wk, the stale dot), (4) the
+   connection's word (its dot stays), (5) the Telegram pill (the connection's popover still says it, F255), (6) a
+   stale sample's 'last known' words, for the phone's dot (F330). The
+   project's name keeps 36 at least, with its ellipsis and its chevron: its
+   place never goes under 152, so the row folds rather than clip it. */
+@media (max-width: 1179px) { .shl-search { display: none; } .shl-fill { flex: 1 1 0; } }
+@media (min-width: 1180px) { .shl-top .shl-search { flex-shrink: 400; min-width: 120px; } }
+@media (min-width: 641px) {
+  .shl-where { min-width: 152px; }
+  /* ds.css drops the connection's word under 740 by the window; on a desktop it goes by fit (4). */
+  .shl-top .ds-conn__t { display: inline; }
+  .shl-top.shl-top--f2 .ds-meter__p, .shl-top.shl-top--f2 .ds-meter__r { display: none; }
+  .shl-top.shl-top--f4 .ds-conn__t { display: none; }
+  .shl-top.shl-top--f5 .shl-tg { display: none; }
+  /* 'last known' stays in words after the meters at every desktop width, the stacked pair included (F221, F330):
+     the pair and the words side by side. Only if even that cannot fit does it go to the phone's dot, the last fold
+     of all (6). */
+  .shl-top:not(.shl-top--f6) .ds-meters--compact.is-stale { display: inline-grid; grid-auto-flow: column; grid-template-rows: auto auto; align-items: center; column-gap: var(--s-4); padding-right: var(--s-1); }
+  .shl-top:not(.shl-top--f6) .ds-meters--compact.is-stale > .ds-meter__stale {
+    position: static; grid-row: 1 / span 2; width: auto; height: auto; overflow: visible; border-radius: 0; background: none;
+    color: var(--t3); font-size: 12px; line-height: 1; white-space: nowrap;
+  }
+}
+@media (max-width: 379px) { .shl-word, .shl-slash { display: none; } }
+
+/* Things waiting on you: a dialog under its button. */
+.shl-appr-panel {
+  position: fixed; z-index: 1002; box-sizing: border-box; width: 360px; max-width: calc(100vw - 16px); max-height: 70vh; overflow: auto; padding: var(--s-2);
+  border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--bg2); box-shadow: var(--shadow-float);
+}
+.shl-sheet .shl-appr-panel { position: static; width: auto; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* Its rows: where it comes from in a word, the request, then ds buttons; a command is code, the rest is words. */
+.shl-appr__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: 0 var(--s-1) var(--s-2); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--t3); }
+.shl-appr__it { display: flex; flex-direction: column; gap: 6px; padding: var(--s-3) var(--s-1); border-bottom: 1px solid var(--line); }
+.shl-appr__it:last-child { border-bottom: 0; }
+.shl-appr__head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.shl-appr__t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; color: var(--t1); }
+.shl-appr__src { flex: none; font-size: 12px; line-height: 1.5; color: var(--t3); }
+.shl-appr__proj { font-size: 12px; line-height: 1.5; color: var(--t3); }
+.shl-appr__detail { max-height: 140px; overflow-y: auto; padding: 6px var(--s-2); border-radius: var(--r-ctl); background: var(--bg1); font-size: 12px; line-height: 1.5; color: var(--t2); white-space: pre-wrap; word-break: break-word; }
+.shl-appr__detail.is-code { font-family: var(--mono); }
+.shl-appr__acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.shl-sheet .shl-appr__it, .shl-sheet .shl-appr__bar { padding-left: var(--s-3); padding-right: var(--s-3); }
+
+/* ─── Rail and its expanded list (3.3) ──────────────────────────────────── */
+
+.shl-rail { width: var(--shl-rail); height: 100%; flex: none; }
+.shl-rail__list { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); width: 100%; }
+.shl-rail__it > .ds-pic, .shl-rail__pw > .ds-pic { pointer-events: none; }
+.shl-rail__it .ds-pic__img { border-radius: inherit; }
+.shl-rail__name, .shl-rail__marks { display: none; }
+.shl-rail__it.dragging { opacity: .4; }
+.shl-dropline { flex: none; width: 36px; height: 2px; border-radius: 1px; background: var(--t1); pointer-events: none; }
+/* The toggle's arrow points the way the list goes; it turns at once (no motion: the rail's width does not
+   animate either, so the workbench is laid out once, not on every frame). */
+.shl-names .ic { transform: rotate(180deg); }
+.shl-names[aria-pressed="true"] .ic { transform: none; }
+
+/* Wide: 240, rows 36 with the picture at 24 (ds-row and ds-pic--24, drawn so by renderProjects), the name, then
+   the marks. The status dot sits on the picture's corner, as in the rail. */
+.shl-rail.shl-rail--wide { width: 240px; align-items: stretch; padding: var(--s-2); }
+.shl-rail--wide .shl-rail__list { align-items: stretch; }
+/* Under 1024 (641 to 1023) the 240 list lies over the workbench instead of taking its width (F224): it keeps the rail's 56 in
+   the layout (the margin gives the rest back), so opening and closing it lays the panels out not at all. */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .shl-rail.shl-rail--wide { position: relative; z-index: 40; margin-right: calc(var(--shl-rail) - 240px); border-right: 1px solid var(--line-2); box-shadow: var(--shadow-float); }
+}
+.shl-rail__row { height: calc(var(--h-ctl) + var(--s-1)); color: var(--t2); font-weight: 500; cursor: pointer; }
+.shl-rail__row.is-on { color: var(--t1); }
+.shl-rail__pw { position: relative; display: inline-flex; flex: none; }
+.shl-rail--wide .shl-rail__name { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shl-rail--wide .shl-rail__marks { display: inline-flex; }
+.shl-rail--wide .ds-rail__add { justify-content: flex-start; gap: var(--s-2); width: 100%; height: calc(var(--h-ctl) + var(--s-1)); padding: 0 var(--s-2); border-radius: var(--r-ctl); }
+.shl-rail--wide .ds-rail__add .shl-rail__name { flex: 1 1 auto; color: var(--t2); font: 400 13px/1 var(--sans); text-align: left; }
+.shl-rail--wide .ds-rail__foot { flex-direction: row; justify-content: flex-start; }
+.shl-rail--wide .shl-dropline { width: 100%; }
+
+/* The marks: schedule, factory (amber while it needs you), services as "2/3" with a still heartbeat. */
+.shl-rail__marks { align-items: center; flex: none; gap: 6px; color: var(--t3); }
+.shl-mk { display: inline-flex; align-items: center; gap: var(--s-05); color: var(--t3); font-size: 12px; }
+.shl-mk > .ic { width: 13px; height: 13px; }
+.shl-mk--warn { color: var(--warn); }
+.shl-mk--ok { color: var(--ok); }
+.shl-mk--svc .ds-mono { font-size: 12px; color: var(--t3); }
+
+/* ─── What is said over every tab ───────────────────────────────────────── */
+/* Kid mode's card and "A backup is due" have a place of their own between the tab bar and the page: they never lie over a
+   control. Empty it is not there, and neither is a card while the Settings page that says the same is open. */
+.shl-notices { flex: none; min-width: 0; padding: 0 var(--s-3); container: shl-notices / inline-size; }
+.shl-notices > .kid-card, .shl-notices > .st-due { margin-top: var(--s-2); margin-bottom: var(--s-2); }
+.shl-notices[data-page="kid"] > .kid-card, .shl-notices[data-page="backup"] > .st-due { display: none; }
+/* Where there is room the kid mode card is one line: what, how long, its buttons, the fold; a question or a refusal has a line of its own. */
+@container shl-notices (min-width: 720px) {
+  .shl-notices > .kid-card { max-width: 720px; }
+  .shl-notices > .kid-card > .kid-box:not([hidden]) { flex-flow: row wrap; align-items: center; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  .shl-notices > .kid-card .kid-top { display: contents; }
+  .shl-notices > .kid-card .kid-name { flex: none; }
+  .shl-notices > .kid-card .kid-line { flex: 1 1 0; min-width: 160px; }
+  .shl-notices > .kid-card .kid-top > .ds-ib { order: 1; }
+  .shl-notices > .kid-card .kid-ask, .shl-notices > .kid-card .kid-err { order: 2; flex: 1 0 100%; }
+}
+
+/* ─── Tabs (3.5) ────────────────────────────────────────────────────────── */
+
+.shl-tabs {
+  box-sizing: border-box; flex: none; height: var(--shl-tabs); min-width: 0; padding: 0 var(--s-3); overflow: hidden; border-bottom: 1px solid var(--line);
+  background: var(--bg0); white-space: nowrap;
+}
+.shl-tabs .ds-tab { position: relative; flex: none; }
+.shl-tabs .tab-btn.shl-folded, .shl-tabs .tab-btn.dk-absent { display: none; }
+.shl-tabs__add { flex: none; color: var(--t3); }
+.shl-tabs__grp { flex: none; margin: 0 6px 0 var(--s-3); padding-left: var(--s-3); border-left: 1px solid var(--line); font: 400 12px/1 var(--sans); color: var(--t3); }
+.shl-tabs__more > .ic:last-child { width: 12px; height: 12px; }
+.shl-tabs__sp { flex: 1 1 0; min-width: 0; }
+.shl-tab__n { margin-left: 2px; font: 400 12px/1 var(--mono); color: var(--t3); }
+.shl-tab__dot { margin-left: 2px; align-self: center; }
+
+/* ─── Menus and sheets the shell opens ──────────────────────────────────── */
+
+.shl-menu { min-width: 240px; max-width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; }
+.shl-menu .ds-menu__title, .shl-menu .ds-mi__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shl-title--cut.ds-menu__title, .shl-title--cut.ds-sheet__title { display: flex; min-width: 0; overflow: hidden; white-space: pre; }
+/* The cut part takes its own text's width at most; shlFitCut writes its ellipsis (text-overflow stays as a guard). */
+.shl-title--cut > .shl-title__cut { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shl-menu__grp { padding: var(--s-2) var(--s-2) var(--s-1); font-size: 12px; line-height: 1.5; color: var(--t3); }
+.shl-menu .ds-mi > .ds-pic, .shl-menu .ds-mi > svg:not(.ic) { flex: none; margin-top: 2px; }
+.shl-menu .lay-ic, .shl-addmenu .lay-ic, .shl-laymenu .lay-ic { flex: none; width: 16px; height: 12px; margin-top: 4px; color: var(--t3); }
+.shl-sheet .lay-ic { flex: none; width: 18px; height: 14px; color: var(--t2); }
+.shl-addmenu, .shl-laymenu { min-width: 240px; }
+
+.shl-sheet__body { display: flex; flex-direction: column; }
+.shl-row__t { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.shl-row__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shl-row__desc { font-size: 12px; line-height: 1.45; color: var(--t2); }
+.shl-row.is-on { background: var(--bg3); }
+.shl-row.is-unavailable { color: var(--t3); cursor: default; }
+.shl-row.is-unavailable > .ic, .shl-row.is-unavailable .shl-row__desc { color: var(--t3); }
+.shl-row > .ds-pic, .shl-row > svg:not(.ic) { flex: none; }
+
+/* On the desktop a few sheets are dialogs (the Icon… sheet): centred, 400 wide. */
+@media (min-width: 641px) {
+  .shl-sheet.shl-sheet--dialog {
+    top: 50%; bottom: auto; left: 50%; right: auto; width: 400px; max-width: calc(100vw - 32px); max-height: calc(100vh - 64px); transform: translate(-50%, -50%);
+    padding: var(--s-2) var(--s-2) var(--s-4); border: 1px solid var(--line-2); border-radius: var(--r-panel); box-shadow: var(--shadow-float);
+  }
+  .shl-sheet.shl-sheet--dialog.is-open { animation-name: ds-fade; }
+  .shl-sheet.shl-sheet--dialog .ds-sheet__grab { display: none; }
+}
+
+/* Ask on the side (the compact page's #cp-aside, in the shell's names), and a collaborator's Push and Ask to
+   merge: 520 wide as a dialog. */
+@media (min-width: 641px) { .shl-sheet.shl-sheet--dialog.shl-ask { width: 520px; } }
+/* The words are the type styles, as on the compact page (F313): ds-t-desc for the explanation and the question,
+   ds-t-meta for the wait line and the note; these rules place them only. */
+.shl-ask__why { padding: 0 var(--s-3) var(--s-2); }
+.shl-ask__comp { margin: 0 var(--s-3); }
+.shl-ask .ds-composer__text { min-height: calc(var(--s-6) * 3); max-height: 30vh; }
+.shl-ask__q { margin: 0 var(--s-3); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); max-height: 20vh; overflow: auto; color: var(--t2); white-space: pre-wrap; word-break: break-word; }
+.shl-ask__a { margin: var(--s-2) var(--s-3) 0; max-height: 46vh; overflow: auto; font-size: 14px; line-height: 1.6; color: var(--t1); word-break: break-word; user-select: text; -webkit-user-select: text; }
+/* A plain answer keeps its line breaks; a Markdown one is the shared ds-md (ds.css, F321). */
+.shl-ask__a:not(.ds-md) { white-space: pre-wrap; }
+.shl-ask__wait { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) var(--s-3) 0; }
+.shl-ask__err { margin: var(--s-2) var(--s-3) 0; padding: var(--s-2); border-radius: var(--r-ctl); background: var(--bad-dim); color: var(--bad); }
+.shl-ask__row { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); padding: var(--s-3) var(--s-3) 0; }
+.shl-ask__note { flex: 1; min-width: 0; }
+
+/* The key tray (F175): when it wraps, its three groups stay three. A wrapped row inside a group is 6 below the
+   last; the next group starts 12 below. On the phone each group takes its own row. */
+.shl-tin__keys.ds-keys { row-gap: var(--s-3); }
+@media (max-width: 640px) { .shl-tin__keys > .ds-keys__grp { flex: 1 0 100%; } }
+
+/* ─── Panel frame and header (3.6) ──────────────────────────────────────── */
+
+/* A terminal's output reaches its input on --bg0: xterm's own viewport is #000 under the canvas, and showed as a
+   band below the last whole row (F170, F228). */
+.shl-panel.term-cell[data-tid]:not([data-chat]) > .term-body { background: var(--bg0); }
+.shl-panel .xterm .xterm-viewport { background-color: var(--bg0); }
+
+.shl-panel.term-cell { min-width: 340px; }
+.shl-panel.term-cell.focused { box-shadow: none; }
+.shl-panel > .ds-ph { flex: none; user-select: none; -webkit-user-select: none; }
+.shl-panel > .ds-ph .ds-ph__ic { cursor: grab; }
+.shl-panel > .ds-ph .ds-ph__title { flex: 0 1 auto; max-width: none; padding: 0; font-size: 13px; font-weight: 500; line-height: 1.5; border-radius: 4px; }
+.shl-panel > .ds-ph button.ds-ph__title { cursor: pointer; }
+.shl-panel > .ds-ph .ds-ph__tools { margin-left: auto; }
+.shl-panel > .ds-ph .ds-ph__close.is-armed { font: 500 12px/1 var(--sans); }
+.shl-ph__txt { font: 500 12px/1 var(--sans); }
+.shl-ph__word { white-space: nowrap; }
+/* Phase 3, the chat header (docs/build/redesign-3.md 3.7): Agents and Background commands (ds-ib--count, the live
+   green dot after the count while one of its kind runs), the working timer after the state's word (D15), and on the
+   phone the one mark on "…" (O3e: the rail dot, live green while any runs, --t3 when all listed have finished). The
+   two counts never fold on a desktop; on the phone they are the sheet's rows. */
+.shl-ph-ag[hidden], .shl-ph-ag > .ds-dot[hidden] { display: none; }
+.shl-ph__time { font: 400 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t2); }
+.ds-ph__fold { position: relative; }
+.shl-ph__mk { position: absolute; top: var(--s-1); right: var(--s-1); display: none; pointer-events: none; }
+@media (max-width: 640px) {
+  .shl-ph-ag { display: none; }
+  .shl-ph__mk:not([hidden]) { display: block; }
+}
+@media (max-width: 640px) {
+  .shl-panel.term-cell { min-width: 0; }
+  .shl-panel > .ds-ph .ds-ph__title { font-size: 15px; }
+}
+/* Full screen: the frame goes, the header stays with "Leave full screen". */
+.shl-panel.ds-pn--full { border-radius: 0; }
+/* A chat in full screen: its centred column on the surround's --bg0, so its edges do not show as a darker slab
+   (F171). */
+.shl-panel.pane-full .chat-mount { background: var(--bg0); }
+
+/* ─── A terminal's own input (3.7) ──────────────────────────────────────── */
+
+.shl-tin { flex: none; box-sizing: border-box; padding: var(--s-2); border-top: 1px solid var(--line); background: var(--bg1); }
+.shl-tin__keys { margin: 0 0 var(--s-2); padding: 0; }
+.shl-tin__box { padding: var(--s-2) var(--s-1) var(--s-1) var(--s-3); }
+.shl-tin__text { display: block; box-sizing: border-box; width: 100%; min-height: 20px; max-height: 40vh; margin: 0 0 var(--s-1); padding: 0; resize: none; overflow-y: auto; font: 400 12px/1.5 var(--mono); }
+.shl-tin__sp { flex: 1 1 0; min-width: 0; }
+.shl-tin__hint { display: inline-flex; align-items: center; gap: var(--s-05); flex: none; font-size: 12px; color: var(--t3); white-space: nowrap; }
+.shl-tin .ds-split__main { width: 32px; }
+.shl-tin .term-upload { display: none; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-2); padding: 0; }
+.shl-tin .term-upload.on { display: flex; }
+.shl-tin .tu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
+.shl-tin .tu-bar { flex: 2; height: 4px; overflow: hidden; border-radius: 2px; background: var(--bg3); }
+.shl-tin .tu-fill { display: block; width: 0; height: 100%; background: var(--t2); transition: width var(--t-fast) var(--ease); }
+.shl-tin .tu-pct { flex: none; min-width: 4ch; font: 400 12px/1 var(--mono); color: var(--t3); text-align: right; }
+.shl-arw { display: inline-flex; }
+.shl-arw > .ic { width: 12px; height: 12px; }
+.ds-ring__slot .shl-arw > .ic { width: 11px; height: 11px; }
+@media (max-width: 640px) { .shl-tin { border-top: 1px solid var(--line); background: var(--bg0); } }
+
+/* ─── The phone shell (3.8) ─────────────────────────────────────────────── */
+
+.shl-strip { background: var(--bg0); }
+.shl-strip[hidden] { display: none; }
+.shl-strip__sp { flex: 1 0 0; }
+.shl-strip__more { flex: none; }
+/* A narrow desktop's workbench (shlNarrowFit): columns that cannot have 360 are out of view, listed in the strip. */
+.shl-dropped.mosaic-leaf, .shl-dropped.mosaic-split, .shl-dropped.mosaic-gutter { display: none; }
+.shl-narrow.term-grid.mosaic { overflow-x: hidden; }
+.shl-nav { display: none; }
+
+/* The empty workbench (3.12). */
+.shl-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); flex: 1; padding: var(--s-6); text-align: center; }
+.shl-empty__ic { display: inline-flex; color: var(--t3); }
+.shl-empty__ic > .ic { width: 20px; height: 20px; }
+.shl-empty__t { font-size: 13px; color: var(--t2); }
+.shl-empty__s { margin-top: var(--s-2); font-size: 12px; color: var(--t3); }
+
+@media (max-width: 640px) {
+  .shl-top { gap: 6px; padding-right: var(--s-1); }
+  .shl-mark { margin: 0 var(--s-1); }
+  .shl-meters { margin-left: auto; }
+  .shl-collab, .shl-tg, .shl-sep, .shl-chipfold { display: none; }
+  .shl-rail, .shl-tabs { display: none; }
+  .shl-nav { display: flex; }
+  .shl-nav[hidden] { display: none; }
+  .shl-app.shl-kb .shl-nav { display: none; }
+  /* Meters, then things waiting on you, then the connection dot (3.8). */
+  .shl-top .shl-appr { order: 1; }
+  .shl-top .shl-conn { order: 2; }
+  /* All stacked: one panel under the other, a hairline between. */
+  .shl-panel + .shl-panel { border-top: 1px solid var(--line); }
+  /* A panel alone on screen (owner's try, issue 5; .shl-alone, shlMarkAlone): no header row, the shown panel's strip
+     chip carries its "…" and close and says its state. A panel in full screen keeps its header (its way back), as
+     does one being renamed (the field). Two or more on screen at once keep their headers and the chips stay plain
+     (owner, 17 Dec): a stack of several, a column split top and bottom. */
+  .shl-panel.shl-alone:not(.pane-full):not(:has(.shl-lh-rename)) > .term-head { display: none; }
+}
+
+/* The project sheet's rows (3.4): the row, then its grip. */
+.shl-prow { display: flex; align-items: center; gap: var(--s-1); }
+.shl-prow .shl-prow__go { flex: 1 1 auto; min-width: 0; }
+.shl-prow.is-on .shl-prow__go { background: var(--bg3); }
+.shl-prow__grip { flex: none; margin-right: var(--s-2); color: var(--t3); touch-action: none; }
+.shl-prow .shl-rail__marks { display: inline-flex; }
+.shl-prow.dragging { opacity: .4; }
+.shl-sheet .shl-dropline { width: auto; margin: 0 var(--s-3); }
+
+/* ─── Usage history: dialog and sheet (3.2.3) ───────────────────────────── */
+
+/* The scrim alone, no blur over the page (F160). The bordered box does not scroll, its body does, and only when it
+   must: no scrollbar track along the box's rounded edge (F161). */
+/* At the shared scrim's level; opened from Cru's rings (O5) it stands over floating Cru (1900), its scrim over her as well. */
+.shl-usage { display: none; position: fixed; inset: 0; z-index: 1000; box-sizing: border-box; align-items: center; justify-content: center; padding: var(--s-5); background: var(--scrim); }
+.shl-usage.is-over-cru { z-index: 1901; }
+.shl-usage.visible { display: flex; }
+.shl-usage .shl-usage__box { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 680px; max-height: calc(100vh - 40px); overflow: hidden; padding: var(--s-5) 0; border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--bg2); box-shadow: var(--shadow-float); }
+.shl-usage .shl-usage__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--s-5); }
+.shl-usage .shl-usage__foot { padding: 0 var(--s-5); }
+.shl-usage .shl-usage__h { margin: 0 0 var(--s-3); font: 500 15px/1.4 var(--sans); color: var(--t1); }
+.shl-usage__meters, .shl-usage__models { display: flex; flex-direction: column; gap: var(--s-3); margin: 0 0 var(--s-4); }
+.shl-usage__models { margin: var(--s-4) 0 0; }
+.shl-usage__models[hidden] { display: none; }
+.shl-um { display: flex; flex-direction: column; gap: var(--s-1); }
+.shl-um__s { font-size: 12px; line-height: 1.5; color: var(--t2); }
+.shl-um__n { color: var(--t3); }
+.shl-um__fig { font-family: var(--mono); }
+.shl-um__s[hidden] { display: none; }
+/* The tracks start in one line: the names have one width. */
+.shl-um > .ds-meter > .ds-meter__l { width: 84px; }
+.shl-um__none { font-size: 13px; color: var(--t3); }
+/* Never a sample: the reason, then Retry at the end of the row (F345, Android's failed sheet). */
+.shl-um__fail { display: flex; align-items: center; gap: var(--s-2); }
+.shl-um__fail .shl-um__none { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.shl-um__fail .ds-btn { flex: none; }
+.shl-um__plan[hidden] { display: none; }
+.shl-usage__foot { display: flex; justify-content: flex-end; margin-top: var(--s-4); }
+.shl-usage .uc-controls { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-3); }
+.shl-usage__ctl { display: inline-flex; align-items: center; gap: var(--s-2); }
+.shl-usage__ctl-l { font-size: 12px; line-height: 1.5; color: var(--t3); }
+/* The voice assistant's spend, as Android's SheetSpend (F333): --bg2, a --line-2 hairline, radius 8, padding 12;
+   the title in the label style, the amount a figure (mono, tabular, --t2), the lines under it meta (ds-t-meta). */
+.shl-spend { box-sizing: border-box; margin-top: var(--s-3); padding: var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg2); }
+.shl-spend[hidden] { display: none; }
+.shl-spend__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); }
+.shl-spend__t { flex: 1 1 auto; min-width: 0; font-weight: 600; }
+.shl-spend__amt { flex: none; font: 400 13px/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--t2); white-space: nowrap; }
+.shl-spend__bar { height: var(--s-2); margin: var(--s-2) 0; overflow: hidden; border-radius: var(--s-1); background: var(--bg0); }
+.shl-spend__bar > i { display: block; width: 0; height: 100%; border-radius: var(--s-1); background: var(--accent); }
+.shl-spend.over .shl-spend__bar > i { background: var(--bad); }
+.shl-spend__meta { font-variant-numeric: tabular-nums; }
+.shl-spend__meta[hidden] { display: none; }
+.shl-spend__warn { font-weight: 600; color: var(--bad); }
+.shl-spend__warn[hidden] { display: none; }
+.shl-sheet .shl-usage__body { padding: 0 var(--s-3) var(--s-3); }
+.shl-sheet .shl-usage__h { display: none; }
+/* One meter, a collaborator's: its whole word, for which there is room (the pair's have 16). */
+.shl-access .ds-meter--compact > .ds-meter__s { width: auto; }
+/* The usage is long: its grab and its name stay, and what is under them scrolls. */
+.shl-sheet--long:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+.shl-sheet--long > :is(.ds-sheet__grab, .ds-sheet__title) { flex: none; }
+.shl-sheet--long > .ds-sheet__title { font-size: 15px; font-weight: 500; color: var(--t1); }
+.shl-sheet--long > .shl-sheet__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.shl-sheet .uc-controls { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); margin-bottom: var(--s-3); }
+.shl-sheet .shl-usage__ctl-l { width: 52px; }
+
+/* ─── Icon… (3.10) ──────────────────────────────────────────────────────── */
+
+.shl-icon__now { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3) var(--s-3); }
+.shl-icon__now > .ds-pic { background: var(--bg3); }
+.shl-icon__src { font-size: 12px; line-height: 1.5; color: var(--t2); }
+.shl-icon__crop { padding: var(--s-2) var(--s-3); }
+/* The stage stays square at any width (F235): squeezed, it gives up height with its width. */
+.shl-icon__crop .ds-crop__stage { height: auto; aspect-ratio: 1 / 1; }
+.shl-icon__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: 0 var(--s-3) var(--s-2); }
+.shl-icon__err { padding: 0 var(--s-3) var(--s-2); font-size: 12px; line-height: 1.5; color: var(--bad); }
+.shl-icon__path { font-family: var(--mono); color: var(--t2); word-break: break-all; }
+.shl-icon__step { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3) 0; font-size: 13px; line-height: 1.5; color: var(--t2); }
+.shl-icon__step > .ic { width: 14px; height: 14px; color: var(--t3); }
+.shl-icon__hint { display: inline-flex; align-items: center; gap: 6px; }
+.shl-icon__hint > .ic { flex: none; width: 13px; height: 13px; color: var(--t3); }
+/* Save and Cancel under the crop, on the stage's column: centred, the stage's 240 wide (F158). */
+.shl-icon__acts--crop { box-sizing: border-box; justify-content: center; width: 100%; max-width: calc(240px + var(--s-3) * 2); margin: 0 auto; }
+.shl-icon__foot { display: flex; justify-content: flex-end; padding: var(--s-2) var(--s-3) 0; }
+
+/* ─── The launcher's look (Q24): the shared buttons, today's layout ─────── */
+
+.shl-launch__ic { display: inline-flex; color: var(--t3); }
+.shl-launch__ic > .ic { width: 20px; height: 20px; }
+.shl-launch .ds-btn { justify-content: center; }
+.shl-launch .tl-row .ds-btn { height: var(--h-field); }
+
+/* A terminal's own input: the box shows the focus, not the words. */
+.shl-tin .shl-tin__text:focus { outline: none; }
+
+/* ─── Resume chooser (phase 4, 3.4): a dialog on the desktop, a bottom sheet on the phone ─── */
+/* The shell's sheet with the popover's head: the title 13/500 --t1, the description 12 --t2, an x at the top right
+   on the desktop (the sheet's scrim and drag close it on the phone). 560 wide, at most 70vh. New session, then
+   "Earlier in this project", then one two-line row per conversation (48, 56 on the phone): the chat's icon in a 16
+   status slot, the last title over "1a2b3c4d · 3h ago · Opus 5.5", the context meter or the size right. The long
+   step: Back, the title, the gauge, the note, Compact and resume (primary) then Resume. */
+.shl-cr .ds-sheet__title { padding-right: calc(var(--s-6) + var(--s-2)); font-weight: 500; color: var(--t1); }
+.shl-cr__desc { margin: calc(var(--s-1) * -1) 0 0; padding: 0 var(--s-3) var(--s-2); font-size: 12px; line-height: 1.5; color: var(--t2); }
+.shl-cr__x { position: absolute; top: var(--s-2); right: var(--s-2); }
+.shl-cr__list { display: flex; flex-direction: column; }
+.shl-cr__row > .ds-row__main { grid-template-columns: 16px minmax(0, 1fr) auto; }
+/* A long title wraps, never cut to one line (phase 3, 3.13): the row grows past its 48 (56 on the phone). */
+.shl-cr__row.ds-row--2 { height: auto; min-height: 48px; }
+.shl-cr__row > .ds-row__main { min-height: 48px; padding-top: 6px; padding-bottom: 6px; }
+.shl-cr__row .ds-row__name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.shl-cr__row .ds-row__st > .ic { width: 14px; height: 14px; color: var(--t2); }
+.shl-cr__row .ds-row__sub { font-size: 12px; color: var(--t2); }
+.shl-cr__row .ds-row__time > .ds-ctx { height: auto; }
+/* A long conversation of a model whose window is not known has no meter: its figure is the long mark, in --warn. */
+.shl-cr__row .ds-ctx.is-heavy > .ds-ctx__bar[hidden] ~ .ds-ctx__v { color: var(--warn); }
+.shl-cr__copy { color: var(--t2); }
+.shl-cr__wait { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3); font-size: 12.5px; line-height: 1.45; color: var(--t2); }
+.shl-cr__step { padding: 0 var(--s-3) var(--s-1); }
+.shl-cr__step .shl-cr__list { align-items: stretch; gap: 0; }
+.shl-cr__back { align-self: flex-start; margin-left: calc(var(--s-2) * -1); }
+.shl-cr__title { display: flex; align-items: center; gap: 6px; margin-top: var(--s-2); font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--t1); }
+.shl-cr__title > span { min-width: 0; overflow-wrap: anywhere; }
+.shl-cr__gauge { margin-top: var(--s-3); }
+.shl-cr__step .shl-cr__copy { margin-top: var(--s-2); font-size: 12.5px; line-height: 1.45; }
+.shl-cr__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
+.shl-cr .ds-btn--primary.cr-busy::after { border-color: rgba(0, 0, 0, .2); border-top-color: var(--bg0); }
+@media (min-width: 641px) {
+  /* Its top stays put (15vh) whichever step it shows, so Back and the title stay where the eye is (no re-centring). */
+  .shl-sheet.shl-sheet--dialog.shl-cr { top: 15vh; width: 560px; max-height: 70vh; padding-bottom: var(--s-3); transform: translate(-50%, 0); }
+}
+@media (max-width: 640px) {
+  .shl-cr__x { display: none; }
+  .shl-cr .ds-sheet__title { padding-right: var(--s-3); }
+  .shl-cr__row.ds-row--2, .shl-cr__row > .ds-row__main { min-height: 56px; }
+}
+
+/* ─── Cru's frames (phase 5, docs/build/redesign-5.md 3.2 to 3.4) ─────────
+   The shell owns the frames; Cru (crundi-voice.js) draws into .shl-cru__host and fills it. One form at a time:
+   floating under the mark, docked as a column at the window's edge (after the browser drawer), or the phone's
+   whole screen. Cru marks its host data-screen="on" while its screen shows and "full" in Full view (O9). */
+
+.shl-cru[hidden], .shl-colsplit[hidden] { display: none; }
+/* The drawer's splitter while it is closed, or on a page with no drawer (a web browser: its own stylesheet never loads). */
+.shl-colsplit.brd-closed { display: none; }
+.shl-cru { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; color: var(--t1); }
+.shl-cru__host { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+
+/* Floating (3.2): 400 x 600 under the top bar, left 10; the 180 ms fade with a 4 px drop as it opens. Over the page's
+   dialogs, menus and pictures (1000 to 1300), so she can be talked to and pressed while a question is open; under a toast
+   (2000). What is opened from her stands over her (is-over-cru, 1901 to 1904). */
+.shl-cru-float {
+  position: fixed; z-index: 1900; left: 10px; top: 52px; width: 400px; height: min(600px, calc(100vh - 60px));
+  border: 1px solid var(--line-2); border-radius: var(--r-sheet); background: var(--bg0); box-shadow: var(--shadow-cru);
+}
+/* While the PC lock is up (kid.css, 8990) Cru floats over it: Hey Cru still answers. */
+.shl-locked .shl-cru-float { z-index: 8995; }
+.shl-cru-float.is-in { animation: shl-cru-drop var(--t-enter) var(--ease); }
+@keyframes shl-cru-drop { from { opacity: 0; transform: translateY(-4px); } }
+.shl-cru-float:has(> .shl-cru__host[data-screen="on"]) { width: min(580px, calc(100vw - 20px)); height: min(760px, calc(100vh - 60px)); }
+.shl-cru-float:has(> .shl-cru__host[data-screen="full"]) { width: min(1000px, calc(100vw - 20px)); height: calc(100vh - 60px); }
+
+/* Docked (3.3): a column under the top bar, full height, on --bg1 with a hairline left border; its 6 px splitter
+   before it (320 to 560, double-click resets to 380). A panel in full screen covers it, as it covers the drawer. */
+/* The side columns' splitter, the browser drawer's and Cru's alike: 6 px on --bg0, the accent while hovered or dragged. */
+.shl-colsplit { position: relative; z-index: 3; flex: 0 0 6px; cursor: col-resize; touch-action: none; background: var(--bg0); }
+.shl-colsplit::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background-color var(--t-fast) var(--ease); }
+@media (hover: hover) { .shl-colsplit:hover::after { background: var(--accent); } }
+.shl-colsplit.is-drag::after, .shl-colsplit.on::after { background: var(--accent); }
+/* Cru's splitter is in the tab order (a separator the arrow keys move): the same accent line shows its focus. */
+.shl-colsplit:focus-visible { outline: none; }
+.shl-colsplit:focus-visible::after { background: var(--accent); }
+/* While the splitter is dragged: a full-window shield, so the drawer's pages under the pointer do not swallow the moves. */
+.shl-cru-shield { position: fixed; inset: 0; z-index: 2147483646; cursor: col-resize; }
+.shl-cru-dock { flex: 0 0 var(--shl-cru-w, 380px); width: var(--shl-cru-w, 380px); border-left: 1px solid var(--line); background: var(--bg1); }
+/* Its header on the tab rows' line (F44): the same band as the workbench's tabs and the drawer's, centred on it. */
+.shl-cru-dock .crv--dock .crv-head { height: var(--shl-tabs); padding-top: 0; }
+
+/* Phone (3.4): the whole viewport on --bg0, inside the safe areas; Back top left in place of close: the arrow
+   alone (20, --t1), no background, border or shadow, a 40 round touch area 10 from the top and the left. */
+.shl-cru-phone {
+  position: fixed; z-index: 900; inset: 0; background: var(--bg0);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.shl-cru-phone.is-in { animation: ds-fade var(--t-enter) var(--ease); }
+.shl-cru-back {
+  position: absolute; z-index: 2; top: calc(env(safe-area-inset-top) + 10px); left: calc(env(safe-area-inset-left) + 10px);
+  display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin: 0; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--t1); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.shl-cru-back > .ic { width: 20px; height: 20px; }
+.shl-cru-back:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+@media (prefers-reduced-motion: reduce) { .shl-cru-float.is-in, .shl-cru-phone.is-in { animation: none; } }

@@ -79,6 +79,41 @@ ok(R.every((e) => e.steps.every((s) => s.page && artFile(realDir, e.version, s.p
 const newest = R.length ? R[R.length - 1].version : '';
 ok(!!newest && (compareVersions(newest, pkg) <= 0 || isPrerelease(pkg)), `the newest edition (${newest || 'none found'}) is not ahead of the package version (${pkg})`);
 
+// ─── The steps waiting for their version (whatsnew/next): nothing drawn while idle ───
+// Rule 2 holds in the tour too: each animation plays once (or a fixed number of times), stays on its last
+// frame, and does not move at all under reduced motion. Earlier editions are left as they are.
+{
+  const nextDir = join(realDir, 'next');
+  let arts = [];
+  try { arts = readdirSync(nextDir).filter((n) => n.endsWith('.html')).map((n) => [n, readFileSync(join(nextDir, n), 'utf8').replace(/\r\n/g, '\n')]); } catch { arts = []; }
+  // The steps themselves are valid as they will be once the folder is given its version: each with an id, a tag,
+  // a title, a line of text and its animation; no id used before; no animation left without its step.
+  let next = null;
+  try { next = JSON.parse(readFileSync(join(nextDir, 'steps.json'), 'utf8')); } catch { next = null; }
+  if (next || arts.length) {
+    const steps = (next && Array.isArray(next.steps)) ? next.steps : [];
+    ok(steps.length > 0 && steps.every((s) => /^[a-z0-9][a-z0-9-]*$/.test(s.id || '') && s.tag && s.title && s.body && s.art), 'whatsnew/next: every step has an id, a tag, a title, a line of text and an animation', steps.filter((s) => !(s.id && s.tag && s.title && s.body && s.art)).map((s) => s.id).join(', '));
+    ok(new Set(steps.map((s) => s.id)).size === steps.length && steps.every((s) => !allIds.includes(s.id)), 'whatsnew/next: no step id twice, none used by a released edition', steps.map((s) => s.id).filter((id) => allIds.includes(id)).join(', '));
+    ok(steps.every((s) => arts.some(([n]) => n === s.art)) && arts.every(([n]) => steps.some((s) => s.art === n)), 'whatsnew/next: each step\'s animation is there, and each animation has its step');
+    ok(arts.every(([, a]) => !/<script|javascript:|\son[a-z]+\s*=/i.test(a)), 'whatsnew/next: the animations are markup and styles only');
+  }
+  if (arts.length) {
+    const looping = arts.filter(([, a]) => /\binfinite\b/.test(a)).map(([n]) => n);
+    ok(!looping.length, 'the steps in whatsnew/next play once and stop: no infinite animation', looping.join(', '));
+    const still = arts.filter(([, a]) => !/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*animation:\s*none/.test(a)).map(([n]) => n);
+    ok(!still.length, 'and each has a reduced-motion form with no motion at all', still.join(', '));
+    // Icons in the art are flat SVG from the set, never a Unicode mark standing in for one (F39): a chevron or a "…" button.
+    const marks = arts.filter(([, a]) => /&rsaquo;|&lsaquo;|&raquo;|&middot;&middot;|>\s*(?:&hellip;|\u2026)\s*<|[\u203a\u2039\u00bb]/.test(a.replace(/<style[\s\S]*?<\/style>/g, ''))).map(([n]) => n);
+    ok(!marks.length, 'whatsnew/next: no Unicode mark drawn as an icon (a chevron, a "…" button)', marks.join(', '));
+    // The header timer is not a step of its own and the art does not show it (F38); an owner's wait reads "Needs input" (D14).
+    const panel = (arts.find(([n]) => n === 'chat-panel.html') || ['', ''])[1];
+    const waitArt = (arts.find(([n]) => n === 'chat-waiting-on.html') || ['', ''])[1];
+    const panelStep = (next && Array.isArray(next.steps) ? next.steps : []).find((s) => s.id === 'chat-panel');
+    ok(!/\d+:\d\d/.test(panel.replace(/<style[\s\S]*?<\/style>/g, '')) && !(panelStep && /time Claude has been working|timer/i.test(panelStep.body)), 'whatsnew/next: the chat panel step neither names nor draws the header timer');
+    ok(!waitArt || /class="st">Needs input</.test(waitArt), 'whatsnew/next: the art\'s wait on "allow npm test" reads Needs input in the header');
+  }
+}
+
 try { rmSync(t, { recursive: true, force: true }); } catch { /* leave it */ }
 console.log(failed ? `\n${failed} FAILED` : '\nAll whats-new checks passed.');
 process.exit(failed ? 1 : 0);

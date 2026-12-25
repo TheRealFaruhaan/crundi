@@ -47,7 +47,7 @@ class CruChatScrollTest {
             CrundiTheme {
                 Box(Modifier.height(room.value.dp)) {
                     VoiceScreen(
-                        ui.value, mic = { 0f }, voice = { 0f }, onMic = {}, onClose = {},
+                        ui.value, mic = kotlinx.coroutines.flow.MutableStateFlow(0f), voice = kotlinx.coroutines.flow.MutableStateFlow(0f), onMic = {}, onClose = {},
                         more = VoiceMore(onSend = { t ->
                             val u = ui.value
                             ui.value = u.copy(history = u.history + CruMsg(at = 99_000, said = t, speak = "", show = "", live = true, key = "sent"))

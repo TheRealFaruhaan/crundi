@@ -140,6 +140,23 @@ function entered(alias, task) {
   for (const fn of statusListeners) { try { fn(String(alias || '').toLowerCase(), JSON.parse(JSON.stringify(task)), task.status); } catch { /* a listener's problem */ } }
 }
 
+/** What kanban_add_task takes (alias and sessionId are added by Crundi). */
+const ADD_ARGS = new Set(['title', 'description', 'status', 'todos', 'alias', 'sessionId']);
+
+/**
+ * Check a kanban_add_task call. A new card goes in Backlog unless a column is
+ * asked for: To do can start a factory run. A field it does not know ("column"
+ * for "status") or a status that is not a column is refused, never quietly put
+ * in To do.
+ * @returns {{ok:true, task:{title, description, status, todos}} | {ok:false, error:string}}
+ */
+export function checkAddArgs(a = {}) {
+  const extra = Object.keys(a).filter(k => !ADD_ARGS.has(k));
+  if (extra.length) return { ok: false, error: `kanban_add_task does not take ${extra.map(k => `"${k}"`).join(', ')}. The column is "status": backlog | todo | in_progress | done (default backlog).` };
+  if (a.status != null && a.status !== '' && !STATUSES.includes(a.status)) return { ok: false, error: `"${a.status}" is not a column. Use status: backlog | todo | in_progress | done.` };
+  return { ok: true, task: { title: a.title, description: a.description, status: a.status || 'backlog', todos: a.todos } };
+}
+
 export function addTask(alias, { title, description = '', status = DEFAULT_STATUS, todos = [] } = {}) {
   const t = String(title || '').trim();
   if (!t) return { ok: false, error: 'Task title is required' };

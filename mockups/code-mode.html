@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crundi, Code mode (PC client)</title>
+<!-- States: #enter, #context, #diff, #point, #lang, #remote, #exit, #places. Desktop 1440 x 900.
+     Mockup only, nothing is wired. Spec: docs/code-mode.md. A first draft: it will be refined. -->
+<style>
+  @font-face { font-family: "Geist"; src: url(fonts/geist.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: "Geist Mono"; src: url(fonts/geist-mono.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
+  :root {
+    --bg0:#0e0f11; --bg1:#141518; --bg2:#1a1b1f; --bg3:#212226;
+    --line:rgba(230,232,238,.07); --line-2:rgba(230,232,238,.12);
+    --t1:#e7e8eb; --t2:#a2a4ac; --t3:#6b6e77; --accent:#8b8ef5;
+    --ok:#5fb98a; --warn:#d6a24a; --bad:#d0736c; --sky:#38bdf8;
+    --sans:"Geist",ui-sans-serif,system-ui,sans-serif; --mono:"Geist Mono",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg0);color:var(--t1);font:400 13px/1.5 var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  .mono{font-family:var(--mono)}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block;flex:none}
+  .kc{white-space:nowrap;font:500 11px var(--mono);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--t3)}
+
+  /* shell */
+  .app{display:grid;grid-template-columns:56px 240px 1fr 420px;grid-template-rows:44px 1fr 24px;height:100vh}
+  .top{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 16px 0 10px;border-bottom:1px solid var(--line);background:var(--bg1)}
+  .cru{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;position:relative}
+  .cru img{width:28px;height:28px}
+  .cru .u{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--sky);box-shadow:0 0 0 2px var(--bg1)}
+  .proj{font-weight:500}.sep{color:var(--t3)}
+  .search{margin:0 auto;width:460px;height:28px;border-radius:8px;background:var(--bg2);border:1px solid var(--line-2);color:var(--t3);display:flex;align-items:center;justify-content:center;gap:8px;font-size:12.5px}
+  .meters{display:grid;grid-template-columns:auto auto auto;gap:2px 6px;align-items:center;font:11px var(--mono);color:var(--t3)}
+  .trk{display:flex;gap:2px}.trk i{width:10px;height:6px;border-radius:2px;background:var(--bg3)}
+  .badge{display:flex;align-items:center;gap:6px;color:var(--t2);font-size:12.5px}
+
+  .rail{background:var(--bg1);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:10px}
+  .sq{width:36px;height:36px;border-radius:10px;background:var(--bg1);border:1px solid var(--line);display:grid;place-items:center;font:500 12px var(--mono);color:var(--t2);position:relative}
+  .sq.sel{background:var(--bg3);border-color:var(--line-2);color:var(--t1)}
+  .sq.sel:before{content:"";position:absolute;left:-10px;width:2px;height:20px;background:var(--t1);border-radius:2px}
+  .sq.add{border-style:dashed;border-color:var(--line-2);color:var(--t3)}
+
+  .side{background:var(--bg1);border-right:1px solid var(--line);padding:6px 0;overflow:hidden}
+  .sh{padding:6px 14px;color:var(--t3);font-size:12px}
+  .f{height:24px;padding:0 14px;color:var(--t2);display:flex;align-items:center;white-space:nowrap}
+  .f.d{color:var(--t1)}.f.cur{background:var(--bg3);color:var(--t1)}
+  .f .m{margin-left:auto;font-size:11px}
+  .in1{padding-left:34px}
+  .fi{width:16px;flex:none;display:inline-flex;justify-content:center;font:700 9.5px var(--mono);letter-spacing:-.3px;margin-right:4px}
+  .tw{width:16px;flex:none;display:inline-flex;margin:0 2px 0 -2px}
+  .js{color:#cbcb41}
+
+  .ed{display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line)}
+  .etabs{display:flex;height:40px;flex:none;background:var(--bg1);border-bottom:1px solid var(--line)}
+  .et{padding:0 14px;display:flex;align-items:center;gap:2px;color:var(--t3);border-right:1px solid var(--line);font-size:12.5px}
+  .et.on{background:var(--bg0);color:var(--t1)}
+  .et .x{margin-left:8px;color:var(--t3)}
+  .crumb{height:26px;flex:none;padding:0 14px;display:flex;align-items:center;color:var(--t3);font-size:12px;gap:4px}
+  .code{flex:1;overflow:hidden;font:13px/21px var(--mono);position:relative;padding-top:2px}
+  .ln{display:flex;white-space:pre;position:relative}
+  .ln .n{width:56px;text-align:right;padding-right:18px;color:var(--t3);flex:none}
+  .ln.cl{background:rgba(255,255,255,.03)}.ln.cl .n{color:var(--t1)}
+  .ln.sel .tx{background:rgba(139,142,245,.25)}
+  .ln.add{background:rgba(95,185,138,.10)}.ln.add .n{color:var(--ok)}
+  .ln.del{background:rgba(208,115,108,.10)}.ln.del .n{color:var(--bad)}
+  .ln.del .tx{text-decoration:line-through;text-decoration-color:rgba(208,115,108,.5)}
+  .ln.pt{background:rgba(56,189,248,.10);box-shadow:inset 2px 0 0 var(--sky)}
+  .k{color:#c792ea}.s{color:#c3e88d}.c{color:var(--t3)}.fn{color:#82aaff}.nu{color:#f78c6c}
+  .sq-err{text-decoration:underline wavy var(--bad);text-underline-offset:3px}
+  .zone{margin:4px 16px 4px 56px;border:1px solid var(--line-2);border-radius:10px;background:var(--bg2);padding:8px 10px;display:flex;align-items:center;gap:8px;font-size:12.5px}
+  .btn{height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--line-2);background:var(--bg2);color:var(--t1);display:inline-flex;align-items:center;gap:6px;font:500 12.5px var(--sans)}
+  .btn.p{background:var(--t1);color:var(--bg0);border-color:var(--t1)}
+  .btn.g{border-color:transparent;background:none;color:var(--t2)}
+  .btn.x{color:var(--bad)}
+  .pointer{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--sky);box-shadow:0 0 0 4px rgba(56,189,248,.25);pointer-events:none}
+  .pop{font-family:var(--sans);line-height:1.5;white-space:normal;position:absolute;background:var(--bg2);border:1px solid var(--line-2);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.45);font-size:12.5px;z-index:3}
+  .hover{padding:10px 12px;width:420px}
+  .hover .sig{font:12.5px var(--mono);color:var(--t1);padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:8px}
+  .hover .err{color:var(--t2)}.hover .err b{color:var(--bad);font-weight:500}
+  .hover .acts{display:flex;gap:14px;margin-top:8px;color:var(--accent)}
+  
+
+  .col{grid-column:4;grid-row:2/4;background:var(--bg1);display:flex;flex-direction:column;min-width:0}
+  .strip{height:40px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid var(--line)}
+  .chip{height:30px;padding:0 12px;border-radius:8px;color:var(--t2);display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}
+  .chip.on{background:var(--bg3);color:var(--t1)}
+  .more{margin-left:auto;color:var(--t3)}
+  .log{flex:1;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+  .me{align-self:flex-end;max-width:85%;background:var(--bg3);border-radius:12px 12px 4px 12px;padding:8px 12px}
+  .ref{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:5px;background:rgba(139,142,245,.14);color:#b9bbfa;font:12px var(--mono)}
+  .ref.sky{background:rgba(56,189,248,.16);color:#7dd3fc}
+  .tool{display:flex;gap:8px;align-items:center;height:28px;border-top:1px solid var(--line);font-size:12.5px}
+  .tool b{font-weight:500}.tool .a{color:var(--t2);font-family:var(--mono)}.tool .r{margin-left:auto;color:var(--t3);font-family:var(--mono)}
+  .tool.run{background:var(--bg2);border-radius:8px;padding:0 8px;border-top:0}
+  .ask{border:1px solid var(--line-2);background:var(--bg2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
+  .ask .t{font-weight:500}.ask .row{display:flex;gap:6px;flex-wrap:wrap}
+  .sugl{align-self:flex-end;color:var(--t3);font-size:12px}
+  .sugb{align-self:flex-end;border:1px solid var(--line-2);border-radius:12px;padding:7px 12px}
+  .ctxrow{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px 0}
+  .ctx{height:24px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border-radius:6px;border:1px solid var(--line-2);background:var(--bg2);font:12px var(--mono);color:var(--t2)}
+  .ctx i{font-style:normal;color:var(--t3)}
+  .comp{margin:8px 12px 12px;border-radius:12px;background:var(--bg2);border:1px solid var(--line-2);padding:10px 12px;color:var(--t3)}
+  .comp .row{display:flex;gap:6px;align-items:center;margin-top:14px}
+  .pill{height:26px;padding:0 9px;border-radius:8px;border:1px solid var(--line-2);color:var(--t1);font-size:12.5px;display:inline-flex;align-items:center;gap:5px}
+  .send{margin-left:auto;display:flex;border-radius:8px;overflow:hidden}.send i{width:28px;height:28px;background:var(--t3)}.send b{width:22px;height:28px;background:var(--t1)}
+  .nav{height:56px;flex:none;display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line)}
+  .nav div{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--t3);font-size:11px;position:relative}
+  .nav div.on{color:var(--t1)}
+  .nav svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6}
+  .bdg{position:absolute;top:6px;left:calc(50% + 4px);min-width:16px;height:16px;border-radius:8px;background:var(--t1);color:var(--bg0);font-size:10px;display:grid;place-items:center}
+
+  .sb{grid-column:1/4;grid-row:3;display:flex;align-items:center;gap:16px;padding:0 12px;background:var(--bg1);border-top:1px solid var(--line);color:var(--t3);font-size:12px}
+  .sb .r{margin-left:auto;display:flex;gap:16px}
+  .sb .e{color:var(--bad)}
+
+  .menu{position:absolute;z-index:5;width:320px;background:var(--bg2);border:1px solid var(--line-2);border-radius:12px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+  .mi{display:flex;gap:10px;padding:8px;border-radius:6px;align-items:flex-start}
+  .mi.on{background:var(--bg3)}
+  .mi .t{font-weight:500}.mi .d{font-size:12px;color:var(--t2)}.mi .kc{margin-left:auto;margin-top:2px}
+  .mi.rest{color:var(--t3);font-size:12px}
+
+  /* normal workbench (behind the Code mode menu) */
+  .wb{display:none;grid-template-columns:56px 1fr 1fr;grid-template-rows:44px 1fr;height:100vh}
+  .wb .top{grid-column:1/-1}
+  .pn{margin:10px 5px;background:var(--bg1);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .pn .ph{font-weight:500;margin-bottom:12px}
+
+  /* places */
+  .places{display:none;padding:28px;gap:16px;grid-template-columns:repeat(3,1fr);align-content:start;height:100vh;overflow:auto}
+  .pc{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .pc h3{font-size:15px;font-weight:500;margin-bottom:4px}.pc p{color:var(--t2);font-size:12.5px;margin-bottom:12px}
+  .box{border:1px solid var(--line-2);border-radius:10px;padding:9px 12px;background:var(--bg1);font-size:12.5px}
+  .box.hl{border-color:var(--accent)}
+  .box small{display:block;color:var(--t3);font-size:12px}
+  .arrow{text-align:center;color:var(--t3);font:12px var(--mono);padding:6px 0}
+
+  body[data-s="enter"] .app,body[data-s="places"] .app{display:none}
+  body[data-s="enter"] .wb{display:grid}
+  body[data-s="places"] .places{display:grid}
+</style>
+</head>
+<body data-s="context">
+
+<!-- ======== normal workbench, for #enter ======== -->
+<div class="wb">
+  <div class="top"><div class="cru"><img src="logo-head.svg" alt=""></div><span class="proj">crundi</span><span class="sep">/</span><span style="color:var(--t2)">Board fix</span>
+    <div class="search">Search files, symbols, chats <span class="kc">Ctrl P</span></div>
+    <div class="meters"><span>5h</span><span class="trk"><i></i><i></i><i></i><i></i><i></i></span><span></span><span>Wk</span><span class="trk"><i style="background:var(--t2)"></i><i style="background:#f59e0b"></i><i></i><i></i><i></i><i></i><i></i></span><span style="color:#f59e0b">28%</span></div>
+    <span class="badge"><span class="dot"></span></span></div>
+  <div class="rail"><div class="sq sel">CR</div><div class="sq">DH</div><div class="sq">KG</div><div class="sq add">+</div></div>
+  <div class="pn"><div class="ph">Board fix</div><div class="me" style="width:fit-content;margin-left:auto">delete the service too</div><div style="margin-top:12px">I deleted the devproj-hello service, and Crundi now has no services registered.</div></div>
+  <div class="pn"><div class="ph">Terminal</div><div class="mono" style="color:var(--t2)">crundi@dev:~/projects/crundi$ git status<br>On branch dev<br>nothing to commit, working tree clean</div></div>
+  <div class="menu" style="left:14px;top:46px"><div class="mi on"><span style="width:16px"></span><div><div class="t">Code mode</div><div class="d">Editor on the left, Crundi's compact layout on the right</div></div><span class="kc">Ctrl ⇧ E</span></div></div>
+  <div class="menu" style="left:62px;top:300px;width:280px"><div class="mi on"><span style="width:16px"></span><div><div class="t">Code mode</div><div class="d">Open crundi in the editor</div></div></div></div>
+</div>
+
+<!-- ======== code mode ======== -->
+<div class="app">
+  <div class="top">
+    <div class="cru"><img src="logo-head.svg" alt=""><span class="u"></span></div>
+    <span class="proj">crundi</span><span class="sep">/</span><span style="color:var(--t2)">dev</span>
+    <div class="search">Search files, symbols, chats <span class="kc">Ctrl P</span></div>
+    <div class="meters"><span>5h</span><span class="trk"><i></i><i></i><i></i><i></i><i></i></span><span></span><span>Wk</span><span class="trk"><i style="background:var(--t2)"></i><i style="background:#f59e0b"></i><i></i><i></i><i></i><i></i><i></i></span><span style="color:#f59e0b">28%</span></div>
+    <span class="badge"><span class="dot"></span><span id="place"></span></span>
+  </div>
+  <div class="menu" id="exitmenu" style="display:none;left:10px;top:42px"><div class="mi on"><span style="width:16px">✓</span><div><div class="t">Exit code mode</div><div class="d">Back to the full workbench</div></div><span class="kc">Ctrl ⇧ E</span></div></div>
+
+  <div class="rail"><div class="sq sel">CR</div><div class="sq">DH</div><div class="sq">KG</div><div class="sq add">+</div></div>
+
+  <div class="side">
+    <div class="sh">Explorer</div>
+    <div class="f d"><span class="tw"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#a2a4ac" stroke-width="1.4"><path d="M4 6l4 4 4-4"/></svg></span>src</div>
+    <div class="f in1"><span class="fi js">JS</span>claude-ui.js</div>
+    <div class="f in1 cur"><span class="fi js">JS</span>kanban-store.js<span class="m" id="fm"></span></div>
+    <div class="f in1"><span class="fi js">JS</span>factory-triggers.js</div>
+    <div class="f in1"><span class="fi js">JS</span>mcp-tools.js</div>
+    <div class="f in1"><span class="fi js">JS</span>webapp.js<span class="m" style="color:var(--warn)">M</span></div>
+    <div class="f d"><span class="tw"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#a2a4ac" stroke-width="1.4"><path d="M6 4l4 4-4 4"/></svg></span>native-gpui</div>
+    <div class="f d"><span class="tw"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#a2a4ac" stroke-width="1.4"><path d="M6 4l4 4-4 4"/></svg></span>android</div>
+    <div class="f d"><span class="tw"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#a2a4ac" stroke-width="1.4"><path d="M6 4l4 4-4 4"/></svg></span>scripts</div>
+    <div class="f in1" style="padding-left:34px"><span class="fi"><svg width="14" height="14" viewBox="0 0 16 16"><rect x="1" y="4" width="14" height="8" fill="#cc3e44"/><path d="M3 10V6h3v4M4.5 6v4M7 10V6h3v3H8.5M11 10V6h3v4M12.5 6v4" stroke="#fff" stroke-width=".9" fill="none"/></svg></span>package.json</div>
+    <div class="sh" style="margin-top:16px">Changes by Claude</div>
+    <div class="f" id="chg" style="color:var(--t3)">None yet</div>
+  </div>
+
+  <div class="ed">
+    <div class="etabs">
+      <div class="et on"><span class="fi js">JS</span>kanban-store.js<span class="x">×</span></div>
+      <div class="et"><span class="fi js">JS</span>webapp.js</div>
+      <div class="et" id="dtab" style="display:none;color:var(--accent)"><span class="fi"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#8b8ef5" stroke-width="1.3"><rect x="1.5" y="2.5" width="5" height="11" rx="1"/><rect x="9.5" y="2.5" width="5" height="11" rx="1"/></svg></span>kanban-store.js ↔ Claude</div>
+    </div>
+    <div class="crumb">src › <span class="fi js">JS</span>kanban-store.js › <span id="sym">checkAddArgs</span></div>
+    <div class="code" id="code"></div>
+  </div>
+
+  <div class="col">
+    <div class="strip"><div class="chip"><span class="dot"></span>Terminal</div><div class="chip on"><span class="dot" id="cdot"></span>Board fix</div><div class="chip">Files</div><div class="chip"><span class="dot"></span>Services</div><span class="more">···</span></div>
+    <div class="log" id="log"></div>
+    <div class="ctxrow" id="ctxrow"></div>
+    <div class="comp">Message Claude<div class="row"><span style="color:var(--t3)">⌇</span><span class="pill">✎ Edits ⌄</span><span class="pill">Opus ⌄</span><span class="send"><i></i><b></b></span></div></div>
+    <div class="nav">
+      <div class="on"><svg viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 18h7"/></svg>Workbench</div>
+      <div><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9.5 5v14M14.5 5v14"/></svg>Kanban</div>
+      <div><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="8" r="2"/><path d="M7 8v8M17 10c0 4-10 2-10 6"/></svg>Git</div>
+      <div><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"/><path d="M4 8l8 5 8-5"/></svg><span class="bdg">7</span>Inbox</div>
+      <div><svg viewBox="0 0 24 24"><rect x="5" y="5" width="5" height="5" rx="1"/><rect x="14" y="5" width="5" height="5" rx="1"/><rect x="5" y="14" width="5" height="5" rx="1"/><rect x="14" y="14" width="5" height="5" rx="1"/></svg>More</div>
+    </div>
+  </div>
+
+  <div class="sb"><span>⎇ dev</span><span id="probs">0 problems</span><div class="r"><span id="lc"></span><span>Spaces: 2</span><span>JavaScript</span></div></div>
+</div>
+
+<!-- ======== where the files live ======== -->
+<div class="places">
+  <div class="pc"><h3>This PC</h3><p>The project is on this computer. The editor reads and writes the files itself; Claude runs here.</p>
+    <div class="box hl">Crundi PC client<small>editor, extension host, language servers, agent column</small></div>
+    <div class="arrow">the disk</div>
+    <div class="box">The project's files</div>
+    <div class="arrow">IDE bridge, local</div>
+    <div class="box">Claude Code<small>header badge: just the dot</small></div></div>
+  <div class="pc"><h3>WSL or an SSH machine</h3><p>Like VS Code Remote: a small Crundi agent runs next to the files; the window stays native.</p>
+    <div class="box hl">Crundi PC client<small>draws everything, holds no source</small></div>
+    <div class="arrow">wsl.exe or an SSH tunnel</div>
+    <div class="box">crundi-agent<small>files, watching, search, terminals, git, the extension host and language servers</small></div>
+    <div class="arrow">IDE bridge, through the tunnel</div>
+    <div class="box">Claude Code on that machine<small>header badge: "● WSL: Ubuntu"</small></div></div>
+  <div class="pc"><h3>A Crundi server</h3><p>dev.faruhaan.com: the server already runs the chats and serves the files.</p>
+    <div class="box hl">Crundi PC client<small>the same editor</small></div>
+    <div class="arrow">the existing connection</div>
+    <div class="box">Crundi server<small>files, watching, search, git; the extension host and language servers</small></div>
+    <div class="arrow">the chats as today</div>
+    <div class="box">Claude chats<small>header badge: "● dev.faruhaan.com"</small></div></div>
+</div>
+
+<script>
+var L=[
+'<span class="k">export function</span> <span class="fn">checkAddArgs</span>(a) {',
+'  <span class="k">const</span> allowed = <span class="k">new</span> Set([<span class="s">\'title\'</span>, <span class="s">\'description\'</span>, <span class="s">\'status\'</span>,',
+'    <span class="s">\'todos\'</span>, <span class="s">\'alias\'</span>, <span class="s">\'sessionId\'</span>]);',
+'  <span class="k">for</span> (<span class="k">const</span> k <span class="k">of</span> Object.keys(a || {})) {',
+'    <span class="k">if</span> (!allowed.has(k)) <span class="k">return</span> { ok: <span class="nu">false</span>, error: <span class="s">`unknown field ${k}`</span> };',
+'  }',
+'  <span class="k">const</span> status = a.status || <span class="s">\'backlog\'</span>;',
+'  <span class="k">if</span> (!COLUMNS.includes(status)) <span class="k">return</span> { ok: <span class="nu">false</span>, error: <span class="s">\'no such column\'</span> };',
+'  <span class="k">return</span> { ok: <span class="nu">true</span>, task: { ...a, status } };',
+'}',
+'',
+'<span class="k">export function</span> <span class="fn">addTask</span>(alias, t) {',
+'  <span class="c">// the web UI still adds to To do</span>',
+'  <span class="k">const</span> task = { id: newId(), status: <span class="s">\'todo\'</span>, ...t };',
+'  store(alias).tasks.push(task);',
+'  <span class="k">return</span> { ok: <span class="nu">true</span>, task };',
+'}'];
+var ASK='<div class="me">Why would an unknown field like <span class="mono">column</span> be refused here?</div><div>Because <span class="ref">kanban-store.js:92</span> checks every key against the allow-list on <span class="ref">:89-90</span>. A typo like <span class="mono">column</span> fails loudly instead of silently landing the card in To do, which would start a factory run.</div>';
+var S={
+ context:{sel:[88,93],cl:88,lc:'Ln 88, Col 14 (6 selected lines)',ctx:['kanban-store.js:88-93','open: webapp.js'],log:ASK+'<div class="sugl">Suggested, tap to send</div><div class="sugb">Show me where COLUMNS is defined</div>'},
+ diff:{diff:true,cl:94,lc:'Ln 94, Col 1',dot:'var(--warn)',ctx:['kanban-store.js:88-93'],log:'<div class="me">Make the default column configurable.</div><div class="tool"><b>Read</b><span class="a">kanban-store.js</span><span class="r">96 lines</span></div><div class="tool run"><b>Edit</b><span class="a">kanban-store.js</span><span class="r" style="color:var(--ok)">+2 −1</span></div><div class="ask"><div class="t">Claude wants to edit kanban-store.js</div><div class="row"><button class="btn p">Accept <span class="kc" style="color:var(--bg0);border-color:rgba(0,0,0,.2)">Ctrl ↵</span></button><button class="btn">Accept all edits this chat</button><button class="btn x">Reject</button></div></div>'},
+ point:{pt:[94,94],cl:94,lc:'Ln 94, Col 1',dot:'var(--sky)',ctx:['kanban-store.js'],log:'<div class="me">Where does a new card\'s column get decided?</div><div class="tool"><b>Grep</b><span class="a">status: \'todo\'</span><span class="r">2 hits</span></div><div>In two places. The MCP path defaults to Backlog at <span class="ref sky">kanban-store.js:94</span>, but <span class="ref">addTask</span> itself still defaults to To do at <span class="ref sky">:101</span>, so the web UI keeps its old behaviour.</div>'},
+ lang:{lang:true,cl:95,lc:'Ln 95, Col 8',probs:'<span class="e">1 problem</span>',ctx:['kanban-store.js'],log:'<div class="me">Run the linter and fix what it finds.</div><div class="tool"><b>Diagnostics</b><span class="a">kanban-store.js</span><span class="r" style="color:var(--bad)">1 error</span></div><div><span class="mono">COLUMNS</span> is never imported in <span class="ref">kanban-store.js:95</span>. It lives in <span class="ref">board-columns.js:3</span>; I\'ll add the import.</div>'},
+ remote:{sel:[88,93],cl:88,lc:'Ln 88, Col 14 (6 selected lines)',place:'WSL: Ubuntu',ctx:['kanban-store.js:88-93'],log:ASK},
+ exit:{sel:[88,93],cl:88,lc:'Ln 88, Col 14 (6 selected lines)',exit:true,ctx:['kanban-store.js:88-93','open: webapp.js'],log:ASK}
+};
+function code(s){var h='';for(var i=0;i<L.length;i++){var n=88+i,c='ln',t=L[i]||' ';
+  if(s.sel&&n>=s.sel[0]&&n<=s.sel[1])c+=' sel';
+  if(s.pt&&n>=s.pt[0]&&n<=s.pt[1])c+=' pt';
+  if(n===s.cl)c+=' cl';
+  if(s.lang&&n===95)t=t.replace('COLUMNS','<span class="sq-err">COLUMNS</span>');
+  if(s.diff&&n===94){
+    h+='<div class="ln del"><span class="n">94</span><span class="tx">'+t+'</span></div>';
+    h+='<div class="ln add"><span class="n">94</span><span class="tx">  <span class="k">const</span> status = a.status || config.defaultColumn || <span class="s">\'backlog\'</span>;</span></div>';
+    h+='<div class="ln add"><span class="n">95</span><span class="tx">  <span class="c">// Settings › Board › New cards go to</span></span></div>';
+    h+='<div class="zone"><span style="color:var(--t2)">1 of 1</span><span style="margin-left:auto"></span><button class="btn p">Accept</button><button class="btn x">Reject</button><button class="btn g">Edit first</button><span class="kc">Alt ]</span></div>';
+    continue}
+  h+='<div class="'+c+'"><span class="n">'+(s.diff&&n>94?n+1:n)+'</span><span class="tx">'+t+'</span></div>'}
+ if(s.pt)h+='<div class="pointer" style="left:370px;top:131px"></div>';
+ if(s.lang){
+  h+='<div class="pop hover" style="left:120px;top:172px"><div class="sig">COLUMNS: any</div><div class="err"><b>\'COLUMNS\' is not defined.</b> eslint(no-undef)</div><div class="acts"><span>Quick fix: import from ./board-columns.js</span><span>Go to definition <span class="kc">F12</span></span></div></div>'}
+ return h}
+function show(k){
+ if(!S[k]&&k!=='enter'&&k!=='places')k='context';
+ document.body.dataset.s=k;
+ var s=S[k];if(!s)return;
+ document.getElementById('code').innerHTML=code(s);
+ document.getElementById('log').innerHTML=s.log;
+ document.getElementById('lc').textContent=s.lc;
+ document.getElementById('probs').innerHTML=s.probs||'0 problems';
+ document.getElementById('cdot').style.background=s.dot||'var(--ok)';
+ document.getElementById('ctxrow').innerHTML=s.ctx.map(function(c){return '<span class="ctx">'+c+' <i>×</i></span>'}).join('');
+ document.getElementById('dtab').style.display=s.diff?'flex':'none';
+ document.getElementById('fm').innerHTML=s.diff?'<span style="color:var(--warn)">●</span>':'';
+ document.getElementById('chg').innerHTML=s.diff?'<span class="fi js">JS</span><span style="color:var(--t1)">kanban-store.js</span><span class="m mono" style="color:var(--ok)">+2 −1</span>':'None yet';
+ document.getElementById('chg').style.paddingLeft=s.diff?'14px':'';
+ document.getElementById('sym').textContent=s.sym||'checkAddArgs';
+ document.getElementById('place').textContent=s.place||'';
+ document.getElementById('exitmenu').style.display=s.exit?'block':'none'}
+window.onhashchange=function(){show(location.hash.slice(1))};
+show(location.hash.slice(1));
+</script>
+</body>

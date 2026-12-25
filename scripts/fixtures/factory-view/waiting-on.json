@@ -1,0 +1,25 @@
+{
+  "about": "The Director chat's waitingOn (chat-waiting.js shape) while the person is needed by the run: kind 'factory', target { runId, id } (id = the permission's id, or the ask's tokenId).",
+  "cases": [
+    {
+      "kind": "factory",
+      "words": "Waiting for you: allow pnpm build",
+      "code": "pnpm build",
+      "target": {
+        "runId": "run_r7",
+        "id": "p7"
+      },
+      "more": 1
+    },
+    {
+      "kind": "factory",
+      "words": "Waiting for your answer: Which goes first in phase 2?",
+      "code": "",
+      "target": {
+        "runId": "run_r7",
+        "id": "t9"
+      },
+      "more": 0
+    }
+  ]
+}

@@ -1,6 +1,15 @@
 package mv.obitech.crundi.ui.planning
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import mv.obitech.crundi.ui.theme.DsDimens
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -10,8 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsType
 
 /**
  * A note block's text. The server keeps it as sanitised inline HTML
@@ -134,16 +143,72 @@ object NoteText {
                     r.s -> TextDecoration.LineThrough
                     else -> null
                 },
-                fontFamily = if (r.code) CrundiType.Mono else null,
-                background = if (r.code) CrundiColors.BgTertiary else androidx.compose.ui.graphics.Color.Unspecified,
-                color = if (r.code) CrundiColors.AccentHover else androidx.compose.ui.graphics.Color.Unspecified,
-            )
-            if (r.href != null) withLink(LinkAnnotation.Url(r.href, TextLinkStyles(SpanStyle(color = CrundiColors.AccentHover, textDecoration = TextDecoration.Underline)))) { withStyle(st) { append(r.text) } }
+            ).merge(if (r.code) CODE_READ else SpanStyle())
+            val at = length
+            if (r.href != null) withLink(LinkAnnotation.Url(r.href, TextLinkStyles(LINK))) { withStyle(st) { append(r.text) } }
             else withStyle(st) { append(r.text) }
+            // Its box (radius 4, a --line edge) is drawn behind it by [noteCodeBoxes]; a span cannot round its ground.
+            if (r.code && length > at) addStringAnnotation(CODE_TAG, "", at, length)
         }
     }
 
     fun annotatedHtml(html: String) = annotated(parseHtml(html))
+
+    /** Inline code while its marks show (editing): mono, .88 of the text, on --bg2. */
+    val CODE = SpanStyle(fontFamily = DsType.Mono, fontSize = androidx.compose.ui.unit.TextUnit(.88f, androidx.compose.ui.unit.TextUnitType.Em), background = DsColors.Bg2)
+    /** Inline code as read: mono, .88 of the text; its box comes from [noteCodeBoxes] (the web's .nt-root code). */
+    val CODE_READ = SpanStyle(fontFamily = DsType.Mono, fontSize = androidx.compose.ui.unit.TextUnit(.88f, androidx.compose.ui.unit.TextUnitType.Em))
+    const val CODE_TAG = "nt-code"
+    /** A link: --t1, underlined, as the web's .nt-root a and the chat's links (UAT 7c). */
+    val LINK = SpanStyle(color = DsColors.T1, textDecoration = TextDecoration.Underline)
+    private val MARK = SpanStyle(color = DsColors.T3)
+
+    /**
+     * The editing source with its marks shown (the web edits the text styled): the same characters, so a field's
+     * offsets map one to one, with `**`, `*`, `__`, `~~`, the backticks and a link's brackets and address in --t3
+     * and what they mark bold, italic, underlined, struck, code or a link. It reads marks as [parseSource] does.
+     */
+    fun marked(src: String): AnnotatedString = buildAnnotatedString {
+        append(src)
+        var b = -1; var i = -1; var u = -1; var s = -1
+        // A link's "](address)", drawn as a mark and stepped over when reached.
+        val tails = HashMap<Int, Int>()
+        var p = 0
+        fun opens(tok: String) = src.indexOf(tok, p + tok.length) >= 0
+        fun toggle(open: Int, tok: String, style: SpanStyle): Int {
+            addStyle(MARK, p, p + tok.length)
+            val r = if (open >= 0) { addStyle(style, open, p); -1 } else p + tok.length
+            p += tok.length
+            return r
+        }
+        while (p < src.length) {
+            val tail = tails[p]
+            if (tail != null) { addStyle(MARK, p, tail); p = tail; continue }
+            when {
+                src[p] == '`' && src.indexOf('`', p + 1) > p -> {
+                    val e = src.indexOf('`', p + 1)
+                    addStyle(MARK, p, p + 1); addStyle(MARK, e, e + 1); addStyle(CODE, p + 1, e)
+                    p = e + 1
+                }
+                src[p] == '[' && link.find(src.substring(p)) != null -> {
+                    val m = link.find(src.substring(p))!!
+                    val inner = m.groupValues[1].length
+                    addStyle(MARK, p, p + 1); addStyle(LINK, p + 1, p + 1 + inner)
+                    tails[p + 1 + inner] = p + m.value.length
+                    p += 1
+                }
+                src.startsWith("**", p) && (b >= 0 || opens("**")) -> b = toggle(b, "**", SpanStyle(fontWeight = FontWeight.Bold))
+                src.startsWith("__", p) && (u >= 0 || opens("__")) -> u = toggle(u, "__", SpanStyle(textDecoration = TextDecoration.Underline))
+                src.startsWith("~~", p) && (s >= 0 || opens("~~")) -> s = toggle(s, "~~", SpanStyle(textDecoration = TextDecoration.LineThrough))
+                src[p] == '*' && (i >= 0 || opens("*")) -> i = toggle(i, "*", SpanStyle(fontStyle = FontStyle.Italic))
+                else -> p++
+            }
+        }
+        if (b >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Bold), b, src.length)
+        if (i >= 0) addStyle(SpanStyle(fontStyle = FontStyle.Italic), i, src.length)
+        if (u >= 0) addStyle(SpanStyle(textDecoration = TextDecoration.Underline), u, src.length)
+        if (s >= 0) addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), s, src.length)
+    }
 
     private fun merge(runs: List<Run>): List<Run> {
         val out = mutableListOf<Run>()
@@ -157,4 +222,39 @@ object NoteText {
 
     fun decode(s: String): String = s.replace("&nbsp;", "\u00A0").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'").replace("&amp;", "&")
     fun encode(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+/**
+ * The web's inline code box (.nt-root code: --bg2 under a 1 px --line edge, radius 4, 4 each side) behind every
+ * `code` run of [text], line by line, from the text's [layout]. Drawn with the words, never on its own.
+ */
+fun Modifier.noteCodeBoxes(text: AnnotatedString, layout: () -> TextLayoutResult?): Modifier {
+    val runs = text.getStringAnnotations(NoteText.CODE_TAG, 0, text.length)
+    if (runs.isEmpty()) return this
+    return drawBehind {
+        val l = layout() ?: return@drawBehind
+        val r = CornerRadius(4.dp.toPx())
+        val padX = 3.dp.toPx()
+        val sw = DsDimens.Hairline.toPx()
+        for (a in runs) {
+            var i = a.start.coerceAtMost(l.layoutInput.text.length)
+            val end = a.end.coerceAtMost(l.layoutInput.text.length)
+            while (i < end) {
+                val line = l.getLineForOffset(i)
+                val lineEnd = minOf(end, l.getLineEnd(line))
+                val first = l.getBoundingBox(i)
+                val last = l.getBoundingBox((lineEnd - 1).coerceAtLeast(i))
+                val left = minOf(first.left, last.left) - padX
+                val right = maxOf(first.right, last.right) + padX
+                // As high as the code's own letters (.88 of the line's text), in the middle of the line.
+                val mid = (l.getLineTop(line) + l.getLineBottom(line)) / 2
+                val h = (l.getLineBottom(line) - l.getLineTop(line)) * .78f
+                val tl = Offset(left, mid - h / 2)
+                val sz = Size(right - left, h)
+                drawRoundRect(DsColors.Bg2, tl, sz, r)
+                drawRoundRect(DsColors.Line, tl + Offset(sw / 2, sw / 2), Size(sz.width - sw, sz.height - sw), r, style = Stroke(sw))
+                i = if (lineEnd > i) lineEnd else i + 1
+            }
+        }
+    }
 }

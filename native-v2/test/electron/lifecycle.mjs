@@ -12,24 +12,23 @@ const keys = (combo) => execFileSync('python3', ['-I', XKEYS, combo, '--steal-fo
 
 export async function run(T, t) {
   const D = T.D;
-  const st = (p) => p.areas.ops.settings;
+  const st = (p) => p.areas.ops.settings.pages?.device || {};
 
   // Launch at startup: one implementation with Electron's names (the client
   // edition here: no server/ beside the binary), toggled from Settings.
   const entry = join(process.env.XDG_CONFIG_HOME, 'autostart', 'Crundi Client.desktop');
   await T.ops('settings-open', 'desktop');
-  await T.until('startup: Settings > Desktop App', (p) => /v\d/.test(st(p).desktop.status));
+  await T.until('startup: Settings > This PC', (p) => p.areas.ops.settings.page === 'device' && st(p).state === 'data');
   t.check('startup: off before it is turned on', !existsSync(entry));
   await T.ops('settings-do', 'launch-toggle', 'true');
-  await T.until('startup: Launch at startup on', (p) => st(p).desktop.launch === true);
+  await T.until('startup: Launch at startup on', (p) => st(p).launch === true);
   const text = existsSync(entry) ? readFileSync(entry, 'utf8') : '';
   t.check('startup: Electron\'s entry, ~/.config/autostart/Crundi Client.desktop', text === `[Desktop Entry]\nType=Application\nName=Crundi Client\nExec="${process.env.NATIVE_BIN}"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`, text);
   const r = await T.act('startup');
   t.check('startup: the driver reads the same entry (one implementation)', r.enabled === true && r.entry === entry, r);
   t.check('startup: no second entry under another name', !existsSync(join(process.env.XDG_CONFIG_HOME, 'autostart', 'crundi-native.desktop')) && !existsSync(join(process.env.XDG_CONFIG_HOME, 'autostart', 'Crundi.desktop')));
   await T.ops('settings-do', 'launch-toggle', 'false');
-  await T.until('startup: off again, the entry gone', (p) => st(p).desktop.launch === false && !existsSync(entry));
-  await T.ops('settings-open', 'desktop', 'false');
+  await T.until('startup: off again, the entry gone', (p) => st(p).launch === false && !existsSync(entry));
 
   // The log file in the config folder.
   let p = await T.state();
@@ -68,19 +67,8 @@ export async function run(T, t) {
   await T.key('Enter');
   await T.until('keys: …and unlocks with the PIN', (p) => !D(p).lock?.on && !D(p).windowLocked, 10000);
 
-  // ─── T20: Mini on/off on this device (Settings > Desktop App, client.json "mini") ───
+  // ─── T20: Mini is gone (redesign-8.md 8.7): Settings > This PC has no Show Mini ───
   await T.ops('settings-open', 'desktop');
-  await T.until('T20: Settings > Desktop App shows Mini on by default', (p) => st(p).desktop.mini === true);
-  await T.ops('settings-do', 'mini-toggle', 'false');
-  await T.until('T20: Show Mini off', (p) => st(p).desktop.mini === false);
-  const cj = () => { try { return JSON.parse(readFileSync(join(T.configDir, 'client.json'), 'utf8')); } catch { return {}; } };
-  t.check('T20: saved in client.json ("mini": false)', cj().mini === false, cj());
-  let m = await T.ui('mini-top', 'party');
-  t.check('T20: off, Mini does not come out', m?.ok === false, m);
-  await T.ops('settings-do', 'mini-toggle', 'true');
-  await T.until('T20: Show Mini on again', (p) => st(p).desktop.mini === true);
-  t.check('T20: saved in client.json ("mini": true)', cj().mini === true, cj());
-  m = await T.ui('mini-top', 'party');
-  t.check('T20: on, Mini comes out again', m?.ok === true, m);
-  await T.ops('settings-open', 'desktop', 'false');
+  const dk = await T.until('T20: Settings > This PC', (p) => st(p).launch !== undefined);
+  t.check('T20: no Show Mini', dk && !('mini' in st(dk)) && (await T.ui('find', 'Show Mini'))?.ok !== true, dk && st(dk));
 }

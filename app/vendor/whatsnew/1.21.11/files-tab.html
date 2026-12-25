@@ -1,0 +1,46 @@
+<div class="wna a-ftb">
+  <div class="tr">
+    <div class="d"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg>src</div>
+    <div class="d in"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg>seats</div>
+    <div class="nw"><div class="d in2"><svg viewBox="0 0 12 12"><path d="M4.5 3l3 3-3 3"/></svg><span class="nm">fixtures</span></div></div>
+    <div class="f">hold.js</div>
+    <div class="f on"><span class="ol">map2.js</span><span class="rn">seat-map.js</span></div>
+    <div class="f">prices.json</div>
+    <div class="d in"><svg viewBox="0 0 12 12"><path d="M4.5 3l3 3-3 3"/></svg>checkout</div>
+    <div class="f1">README.md</div>
+  </div>
+  <div class="ed">
+    <div class="tb"><span>hold.js</span><span class="t2"><span class="ol">map2.js</span><span class="rn">seat-map.js</span></span></div>
+    <div class="cd"><u>1</u><b>import</b> { holds } <b>from</b> './store.js';</div>
+    <div class="cd"><u>2</u></div>
+    <div class="cd"><u>3</u><b>export function</b> drawMap(deck) {</div>
+    <div class="cd"><u>4</u>&nbsp; <b>const</b> rows = deck.rows;</div>
+    <div class="cd"><u>5</u>&nbsp; <b>return</b> rows.map(drawRow);</div>
+    <div class="cd"><u>6</u>}</div>
+  </div>
+  <style>
+    .a-ftb{position:absolute;inset:0;background:var(--bg-primary);font-family:system-ui,sans-serif;font-size:14px;color:var(--text-primary)}
+    .a-ftb .tr{position:absolute;left:0;top:0;bottom:0;width:230px;padding:26px 10px;border-right:1px solid var(--border);box-sizing:border-box}
+    .a-ftb .d,.a-ftb .f,.a-ftb .f1{position:relative;display:flex;align-items:center;gap:7px;height:34px;padding:0 10px;border-radius:6px}
+    .a-ftb svg{width:12px;height:12px;fill:none;stroke:var(--text-muted);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+    .a-ftb .in{padding-left:28px}.a-ftb .in2{padding-left:46px}.a-ftb .f{padding-left:65px}.a-ftb .f1{padding-left:29px}
+    .a-ftb .nw{height:34px;overflow:hidden;animation:aftN 6s ease both}
+    .a-ftb .nm{display:inline-block;overflow:hidden;white-space:nowrap;animation:aftT 6s steps(8,end) both}
+    .a-ftb .on{background:var(--bg-hover)}
+    .a-ftb .on .ol,.a-ftb .t2 .ol{position:absolute;opacity:0;animation:aftO 6s ease both}
+    .a-ftb .rn{animation:aftI 6s ease both}
+    .a-ftb .ed{position:absolute;left:230px;right:0;top:0;bottom:0}
+    .a-ftb .tb{display:flex;gap:4px;height:48px;padding:8px;border-bottom:1px solid var(--border);box-sizing:border-box;margin-bottom:12px}
+    .a-ftb .tb>span{position:relative;height:32px;line-height:32px;padding:0 14px;border-radius:6px;color:var(--text-secondary)}
+    .a-ftb .tb .t2{background:var(--bg-hover);color:var(--text-primary)}
+    .a-ftb .cd{height:28px;font:13px/28px var(--mono);white-space:pre}
+    .a-ftb .cd u{display:inline-block;width:40px;margin-right:14px;text-align:right;text-decoration:none;color:var(--text-muted)}
+    .a-ftb .cd b{font-weight:400;color:var(--accent)}
+    @keyframes aftN{0%,12%{height:0}20%,100%{height:34px}}
+    @keyframes aftT{0%,22%{max-width:0}40%,100%{max-width:90px}}
+    @keyframes aftO{0%,62%{opacity:1}68%,100%{opacity:0}}
+    @keyframes aftI{0%,66%{opacity:0}72%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-ftb .nw,.a-ftb .nm,.a-ftb .on .ol,.a-ftb .t2 .ol,.a-ftb .rn{animation:none}}
+  </style>
+</div>

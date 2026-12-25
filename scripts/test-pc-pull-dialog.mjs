@@ -29,6 +29,7 @@ class El {
   constructor(tag) { this.tagName = String(tag).toUpperCase(); this.children = []; this.parentNode = null; this.className = ''; this._text = ''; this.attrs = {}; this.dataset = {}; this.style = {}; this.listeners = {}; this.disabled = false; }
   get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
   set textContent(v) { for (const c of this.children) c.parentNode = null; this.children = []; this._text = String(v == null ? '' : v); }
+  insertAdjacentHTML(_where, v) { this._html = (this._html || '') + String(v); }
   set innerHTML(v) { this.textContent = ''; this._html = String(v); }
   get firstChild() { return this.children[0] || null; }
   appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; }
@@ -84,7 +85,7 @@ const apiFetch = (path, opts) => {
 };
 PP.configure({ apiFetch, toast: (m, t) => toasts.push([m, t]), openPlace: () => {} });
 
-const dialog = () => doc.body.children.find(e => e.className === 'pcp-scrim') || null;
+const dialog = () => doc.body.children.find(e => e.className === 'ds cc-pcp') || null;
 const text = () => { const d = dialog(); return d ? d.all().filter(e => !e.children.length && e._text).map(e => e._text).join(' | ') : '(no dialog)'; };
 const button = (label) => (dialog() ? dialog().querySelectorAll('button') : []).find(b => b.textContent === label) || null;
 const click = async (label) => { const b = button(label); if (!b) throw new Error(`no button "${label}" in: ${text()}`); if (b.disabled) throw new Error(`button "${label}" is disabled`); b.onclick(); await sleep(15); };
@@ -223,7 +224,7 @@ async function openOn(statusAnswer) {
   ok(/pc\.pulling \? '\. Bringing changes back now\. Click: see how far it is'/.test(html), 'its title says a pull is under way and what a click does');
   ok(/\.term-pc-tag\.busy \{[^}]*opacity/.test(html), 'with the busy look the page already has');
   ok(/\(meta\.pc\.pulling \? 'bringing back from ' : 'on '\) \+ meta\.pc\.name/.test(pageJs), 'chat page: the line under the title says "bringing back from <PC>" (at any width, before what a phone cuts off)');
-  ok(/var busy = on && !!meta\.pc\.pulling;/.test(pageJs) && /\(busy \? ' busy' : ''\)/.test(pageJs) && /Bringing changes back from /.test(pageJs) && /#cp-pc\.busy\{/.test(page), 'chat page: the header button is busy and it and the menu line say so');
+  ok(/var busy = on && !!meta\.pc\.pulling;/.test(pageJs) && /rowText\('pull', busy \? 'Bringing changes back from ' \+ \(meta\.pc\.name \|\| 'the PC'\) \+ ': see how far it is'/.test(pageJs) && page.includes("act: 'pull'") && !page.includes('id="cp-pc"'), 'chat page: the "Bring changes back" row of the "…" list (phase 2: no header button) says a pull is under way, and opens the dialog to see how far it is');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

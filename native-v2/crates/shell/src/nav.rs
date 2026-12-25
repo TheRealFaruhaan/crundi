@@ -1,17 +1,12 @@
 //! Where the window is (the shell's store): the project tab on show, the
-//! projects list folded or not (and its fold's ease), the browser drawer
-//! open or not and its width.
+//! projects list folded or not, the browser drawer open or not and its width.
 
 use crundi_theme::T;
 use gpui::*;
-use std::time::Instant;
 
 pub struct Nav {
     pub tab: String,
     pub folded: bool,
-    /// The sidebar folding or unfolding: its width eases (the web's 220 ms):
-    /// from, and since when.
-    pub fold_from: Option<(Pixels, Instant)>,
     pub drawer_open: bool,
     /// The project's browser has tabs (Desktop tells it): hidden, the tab
     /// bar's Browser shows a dot (.brd-toggle.brd-running).
@@ -23,12 +18,12 @@ pub struct Nav {
 }
 
 impl Default for Nav {
-    fn default() -> Self { Nav { tab: "workbench".into(), folded: false, fold_from: None, drawer_open: false, drawer_running: false, drawer_w: T::DRAWER_W, docker: None } }
+    fn default() -> Self { Nav { tab: "workbench".into(), folded: false, drawer_open: false, drawer_running: false, drawer_w: T::DRAWER_W, docker: None } }
 }
 
 /// The tabs that mean something with no project open (the web's
 /// GLOBAL_TABS; its "widgets" is the Panels tab): the others are hidden then.
-pub const GLOBAL_TABS: &[&str] = &["media", "mindmap", "panels", "docker", "homepool", "info", "secrets", "settings"];
+pub const GLOBAL_TABS: &[&str] = &["media", "mindmap", "panels", "docker", "homepool", "workers", "info", "secrets", "settings"];
 
 /// Whether the tab bar shows `tab` (the web's syncTabScope and
 /// checkDockerPresence): with no project, only the global tabs; Docker only
@@ -69,26 +64,32 @@ impl Nav {
     }
 
     pub fn toggle_fold(&mut self, cx: &mut Context<Self>) {
-        let from = self.sidebar_width().0;
         self.folded = !self.folded;
-        self.fold_from = Some((from, Instant::now()));
+        keep_names(!self.folded);
         cx.notify();
     }
 
-    /// The sidebar's width now, and whether it is still easing.
-    pub fn sidebar_width(&self) -> (Pixels, bool) { sidebar_width(self.folded, self.fold_from) }
+    /// The names list shown or not (the test driver's, and the toggle's end).
+    pub fn set_names(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.folded == on { self.toggle_fold(cx); }
+    }
 }
 
-/// The sidebar's width now (folded or not, easing from `fold_from`), and
-/// whether it is still easing.
-pub fn sidebar_width(folded: bool, fold_from: Option<(Pixels, Instant)>) -> (Pixels, bool) {
-    let to = if folded { T::SIDEBAR_FOLDED } else { T::SIDEBAR_W };
-    let Some((from, at)) = fold_from else { return (to, false) };
-    let t = (at.elapsed().as_secs_f32() / T::LAYOUT_EASE.as_secs_f32()).min(1.0);
-    if t >= 1.0 { return (to, false); }
-    let e = 1.0 - (1.0 - t).powi(3);
-    (from + (to - from) * e, true)
+/// The names list as last left: client.json's "railNames" (the web's
+/// crundi_rail_names), none kept being the rail alone, as on the web.
+pub fn kept_names() -> bool { crate::local::client_raw()["railNames"].as_bool().unwrap_or(false) }
+
+fn keep_names(on: bool) {
+    let mut v = crate::local::client_raw();
+    v["railNames"] = serde_json::json!(on);
+    let p = crundi_core::store::config_dir().join("client.json");
+    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+    let _ = std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default());
 }
+
+/// The sidebar's width: it turns at once (the web's: no motion, so the
+/// workbench is laid out once).
+pub fn sidebar_width(folded: bool) -> Pixels { if folded { T::SHL_RAIL } else { T::SHL_RAIL_WIDE } }
 
 #[cfg(test)]
 mod tests {
@@ -102,6 +103,7 @@ mod tests {
         assert!(tab_shown("info", false, None));
         assert!(tab_shown("panels", false, None));
         assert!(!tab_shown("browsers", false, None));
+        assert!(tab_shown("workers", false, None));
         assert!(tab_shown("docker", true, None));
         assert!(tab_shown("docker", false, Some(true)));
         assert!(!tab_shown("docker", true, Some(false)));

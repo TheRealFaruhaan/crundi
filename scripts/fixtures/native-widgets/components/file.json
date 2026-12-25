@@ -1,0 +1,21 @@
+{
+  "$comment": "A sample of \"file\": every client mounts manifest.view with data at now (UTC) and draws it as /dev/style #native-widgets does.",
+  "component": "file",
+  "now": "2026-12-19T12:00:00Z",
+  "manifest": {
+    "title": "File",
+    "slot": "cell",
+    "sources": {"demo":{"kind":"push"}},
+    "view": {
+      "type": "stack",
+      "children": [
+        {"type":"file","id":"doc","label":"Attach a document","accept":".pdf,.txt,image/*"},
+        {"type":"file","id":"many","label":"Several files","multiple":true,"maxSize":5242880}
+      ]
+    }
+  },
+  "data": {},
+  "store": {
+    "many": [{"ref":"files/1734600000000-notes.txt","name":"notes.txt","size":2210,"mime":"text/plain","at":1734600000000}]
+  }
+}

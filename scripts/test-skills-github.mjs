@@ -287,14 +287,14 @@ addRepo('solo/one-skill', { files: { 'SKILL.md': MD('solo-helper'), 'more/x.md':
 {
   const web = readFileSync(new URL('../src/webapp.js', import.meta.url), 'utf8');
   const mcp = readFileSync(new URL('../src/mcp-stdio.js', import.meta.url), 'utf8') + readFileSync(new URL('../src/mcp-tools.js', import.meta.url), 'utf8');
-  const html = readFileSync(new URL('../src/webapp-html.js', import.meta.url), 'utf8');
+  const store = readFileSync(new URL('../app/vendor/crundi-settings-store.js', import.meta.url), 'utf8');
   ok(CAPABILITIES.includes('skills-install-link'), 'the server lists the skills-install-link capability');
   ok(MIN_CLIENT.web === '1.20.0-dev.1' && MIN_CLIENT.android === '1.0.0-dev.10', 'and no minimum client was raised');
   ok(web.includes("'/api/skills/install-from-link'") && web.includes("'/api/skills/update-from-source'"), 'the two new routes exist');
   ok(web.includes("path === '/api/skills/upload'"), 'the upload route is still there');
   const tool = /name: 'skill_install'[^\n]*/.exec(mcp)[0];
   ok(/url: \{/.test(tool) && /skill: \{/.test(tool) && /all: \{/.test(tool), 'skill_install takes url, skill and all');
-  ok(html.includes('/api/skills/install-from-link') && html.includes('skills-install-link'), 'the web page uses the route, gated on the capability');
+  ok(store.includes('/api/skills/install-from-link') && store.includes('skills-install-link'), 'the web page uses the route, gated on the capability');
   ok(!/child_process|\bspawn\(|execSync|execFile|\bimport\(/.test(readFileSync(new URL('../src/skills-github.js', import.meta.url), 'utf8')), 'skills-github.js runs no processes');
 }
 

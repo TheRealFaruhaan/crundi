@@ -1,0 +1,50 @@
+{
+ "ok": true,
+ "file": "libs/shared",
+ "from": null,
+ "status": "modified",
+ "binary": false,
+ "submodule": true,
+ "eol": "lf",
+ "add": 1,
+ "del": 1,
+ "note": "Its commit moved from ec23536 to 45b5bdd",
+ "truncated": false,
+ "token": "tok-1",
+ "hunks": [
+  {
+   "id": 0,
+   "oldStart": 1,
+   "oldLines": 1,
+   "newStart": 1,
+   "newLines": 1,
+   "head": "",
+   "lines": [
+    {
+     "k": "-",
+     "o": 1,
+     "n": null,
+     "t": "Subproject commit ec23536b8d34ae83237807309781413b2f373990",
+     "w": [
+      [
+       18,
+       58
+      ]
+     ]
+    },
+    {
+     "k": "+",
+     "o": null,
+     "n": 1,
+     "t": "Subproject commit 45b5bddf9ad96014f93a0602e45201d91be2ea41",
+     "w": [
+      [
+       18,
+       58
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

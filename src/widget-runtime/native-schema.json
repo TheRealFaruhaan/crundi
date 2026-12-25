@@ -1,0 +1,1278 @@
+{
+  "$comment": "The native widget format (docs/build/redesign-6.md section 4; looks in docs/design-system.md, Native widgets: the components). The server lints every native widget against this file (src/widget-native.js); the web renderer (app/vendor/crundi-native-widgets.js) and Android (ui/widgets/native/) draw exactly what it allows. Change it and the samples in scripts/fixtures/native-widgets/ together.",
+  "version": 1,
+  "widthClasses": {"narrow":0,"medium":480,"wide":900},
+  "gaps": [0,4,8,12,16,20,24,32],
+  "formats": ["num","int","compact","pct","pct1","money","bytes","duration","clock","ago","time","date","datetime"],
+  "icons": "from ICON_PATHS",
+  "limits": {
+    "depth": 12,
+    "components": 600,
+    "manifest": 65536,
+    "drawnItems": 500,
+    "series": 8,
+    "pointsPerSeries": 2000,
+    "slices": 8,
+    "graphNodes": 60,
+    "graphEdges": 120,
+    "svgBytes": 65536,
+    "templateLength": 2000,
+    "speakLength": 300,
+    "soundSeconds": 10,
+    "upload": 20971520,
+    "uploadVideo": 62914560,
+    "uploadsPerWidget": 209715200,
+    "download": 209715200,
+    "generatedDownload": 20971520,
+    "write": 65536
+  },
+  "pathRoots": ["store","state","row","index","error","now"],
+  "chipTypes": ["text","icon","badge","chart","progress"],
+  "chipKinds": {"chart":["spark"],"progress":["bar"]},
+  "sounds": ["chime","success","warning","error","tick"],
+  "svg": {
+    "elements": ["svg","g","path","rect","circle","ellipse","line","polyline","polygon","text","tspan","title","desc"],
+    "attributes": [
+      "viewBox",
+      "width",
+      "height",
+      "d",
+      "x",
+      "y",
+      "x1",
+      "y1",
+      "x2",
+      "y2",
+      "cx",
+      "cy",
+      "r",
+      "rx",
+      "ry",
+      "points",
+      "transform",
+      "fill",
+      "stroke",
+      "stroke-width",
+      "stroke-linecap",
+      "stroke-linejoin",
+      "stroke-dasharray",
+      "fill-opacity",
+      "stroke-opacity",
+      "opacity",
+      "font-size",
+      "font-weight",
+      "text-anchor",
+      "dominant-baseline",
+      "xmlns",
+      "fill-rule",
+      "clip-rule"
+    ],
+    "colors": [
+      "t1",
+      "t2",
+      "t3",
+      "line",
+      "line-2",
+      "bg0",
+      "bg1",
+      "bg2",
+      "bg3",
+      "ok",
+      "warn",
+      "bad",
+      "series-1",
+      "series-2",
+      "series-3",
+      "series-4",
+      "series-5",
+      "series-6",
+      "series-7",
+      "series-8",
+      "none",
+      "currentColor"
+    ],
+    "fontSizes": [12,13]
+  },
+  "types": {
+    "text": "Words shown as text, never markup: a string that may hold {{path|format}} templates, a number or boolean shown as written, or { \"bind\": path, \"format\", \"empty\" }",
+    "value": "A data value: a number, boolean or null as written; a string is a path unless it holds {{ }} (then a template); or { \"bind\": path, \"format\", \"empty\" }",
+    "src": "A file: ./x (the widget's folder), files/x (its uploads), a project path with its folder, an https address where allowed, a {{template}}, or a path to a value naming one",
+    "literal": "JSON as written; its strings may hold {{path|format}}, filled when it runs",
+    "path": "A path: <source>.<a>.<b>[0], store.<key>, state.<key>, row.<key> (in a row template), index, error.<source>, now",
+    "field": "The name of a field of each row (a key of the row objects), e.g. \"status\"",
+    "bind": "store.<key> or state.<key> (dots go deeper)",
+    "id": "A name unique in the widget: a letter, then letters, digits, _ or -, at most 40",
+    "cond": "A path (truthy), or { \"path\", \"eq\" | \"ne\" | \"gt\" | \"gte\" | \"lt\" | \"lte\" | \"in\" | \"empty\": … }, { \"not\": cond }, { \"all\": [cond] }, { \"any\": [cond] }",
+    "tone": "One of the listed tones, or { \"path\", \"map\": { value: tone }, \"else\": tone }",
+    "icon": "A name from the icon set (ICON_PATHS)",
+    "format": "One of formats",
+    "action": "One action, or an array run in order (see actions)",
+    "component": "One component",
+    "components": "One component or an array of them (the view gets arrays)",
+    "responsive": "A field marked responsive takes one value or { \"narrow\", \"medium\", \"wide\" }, chosen by the width of the component's own container"
+  },
+  "common": {
+    "id": {"type":"id"},
+    "show": {"type":"cond","doc":"Drawn only while this holds"},
+    "hide": {"type":"cond","doc":"Not drawn while this holds"},
+    "span": {
+      "oneOf": [{"type":"number","min":1,"max":6,"integer":true},{"type":"enum","values":["full"]}],
+      "doc": "In a grid: columns taken",
+      "responsive": true
+    },
+    "rowSpan": {"type":"number","min":1,"max":6,"integer":true,"doc":"In a grid: rows taken","responsive":true},
+    "width": {
+      "oneOf": [
+        {"type":"enum","values":["auto","fill","1fr","2fr","3fr","4fr","5fr","6fr"]},
+        {"type":"number","min":24,"max":960}
+      ],
+      "default": "auto",
+      "doc": "In a row: auto, fill, a share (1fr to 6fr) or a width",
+      "responsive": true
+    },
+    "minWidth": {"type":"number","min":0,"max":960,"doc":"In a row: the narrowest it gets","responsive":true},
+    "label": {"type":"text","doc":"A name for assistive tech when there is no visible text"}
+  },
+  "components": {
+    "stack": {
+      "kind": "layout",
+      "doc": "Children top to bottom",
+      "slots": ["children"],
+      "fields": {
+        "children": {"type":"components"},
+        "gap": {"type":"number","values":"gaps","default":12,"responsive":true},
+        "align": {"type":"enum","values":["start","center","end","stretch"],"default":"stretch","responsive":true}
+      }
+    },
+    "row": {
+      "kind": "layout",
+      "doc": "Children side by side, wrapping when they do not fit",
+      "slots": ["children"],
+      "fields": {
+        "children": {"type":"components"},
+        "gap": {"type":"number","values":"gaps","default":8,"responsive":true},
+        "align": {"type":"enum","values":["start","center","end","stretch","baseline"],"default":"center","responsive":true},
+        "justify": {"type":"enum","values":["start","center","end","between"],"default":"start","responsive":true},
+        "wrap": {"type":"boolean","default":true},
+        "stackBelow": {"type":"number","min":240,"max":1200,"doc":"Under this width of its container it is a stack"}
+      }
+    },
+    "grid": {
+      "kind": "layout",
+      "doc": "Columns of equal width; children span",
+      "slots": ["children","item"],
+      "fields": {
+        "children": {"type":"components"},
+        "columns": {
+          "type": "number",
+          "min": 1,
+          "max": 6,
+          "integer": true,
+          "doc": "With none, columns auto-fit at least min wide",
+          "responsive": true
+        },
+        "min": {"type":"number","min":80,"max":480,"default":140},
+        "gap": {"type":"number","values":"gaps","default":8,"responsive":true},
+        "align": {"type":"enum","values":["start","center","end","stretch"],"default":"stretch","responsive":true},
+        "items": {"type":"path","doc":"Draw item once per row of this array"},
+        "item": {"type":"component","doc":"The template drawn per row (row.*, index)"},
+        "key": {"type":"field","doc":"The row field that names a row (default id)"},
+        "empty": {"type":"text","doc":"Shown when items is empty"}
+      }
+    },
+    "split": {
+      "kind": "layout",
+      "doc": "A sidebar and a main area",
+      "slots": ["sidebar","main"],
+      "fields": {
+        "sidebar": {"type":"components","required":true},
+        "main": {"type":"components","required":true},
+        "side": {"type":"enum","values":["start","end"],"default":"start"},
+        "sidebarWidth": {"type":"enum","values":[200,240,280,320],"default":240,"responsive":true},
+        "sidebarAt": {"type":"enum","values":["first","last"],"default":"first","doc":"Where the sidebar goes when stacked"},
+        "stackBelow": {"type":"number","min":240,"max":1200,"default":600}
+      }
+    },
+    "section": {
+      "kind": "layout",
+      "doc": "A titled group",
+      "slots": ["children","actions"],
+      "fields": {
+        "title": {"type":"text","required":true},
+        "meta": {"type":"text"},
+        "icon": {"type":"icon"},
+        "actions": {"type":"components","only":["button"],"doc":"Small ghost buttons at the end of the head"},
+        "collapsible": {"type":"boolean","default":false},
+        "collapsed": {
+          "oneOf": [{"type":"boolean"},{"type":"bind"}],
+          "default": false,
+          "doc": "true, false, or a state path that holds it"
+        },
+        "children": {"type":"components"},
+        "gap": {"type":"number","values":"gaps","default":12,"responsive":true}
+      }
+    },
+    "tabs": {
+      "kind": "layout",
+      "doc": "The shared tabs over the shown tab's body",
+      "slots": ["items.view"],
+      "fields": {
+        "items": {
+          "type": "array",
+          "of": {
+            "type": "object",
+            "fields": {
+              "label": {"type":"text","required":true},
+              "icon": {"type":"icon"},
+              "count": {"type":"value"},
+              "view": {"type":"components","required":true},
+              "show": {"type":"cond"}
+            }
+          },
+          "min": 1,
+          "max": 12,
+          "required": true
+        },
+        "selected": {"type":"bind","doc":"The state path that holds the shown tab's index (default its own)"}
+      }
+    },
+    "accordion": {
+      "kind": "layout",
+      "doc": "Rows that open to show their body",
+      "slots": ["items.view"],
+      "fields": {
+        "items": {
+          "type": "array",
+          "of": {
+            "type": "object",
+            "fields": {
+              "title": {"type":"text","required":true},
+              "sub": {"type":"text"},
+              "open": {"type":"boolean","default":false},
+              "view": {"type":"components","required":true},
+              "show": {"type":"cond"}
+            }
+          },
+          "min": 1,
+          "max": 40,
+          "required": true
+        },
+        "multiple": {"type":"boolean","default":false}
+      }
+    },
+    "card": {
+      "kind": "layout",
+      "doc": "A card: header, body, footer",
+      "slots": ["header","body","footer","children","header.actions"],
+      "fields": {
+        "header": {
+          "oneOf": [
+            {
+              "type": "object",
+              "fields": {
+                "title": {"type":"text","required":true},
+                "meta": {"type":"text"},
+                "icon": {"type":"icon"},
+                "actions": {"type":"components","only":["button"],"doc":"Small ghost buttons at the end of the head"}
+              }
+            },
+            {"type":"components"}
+          ]
+        },
+        "body": {"type":"components"},
+        "children": {"type":"components","doc":"Another name for body"},
+        "footer": {"type":"components"},
+        "gap": {"type":"number","values":"gaps","default":12,"responsive":true},
+        "density": {"type":"enum","values":["regular","compact"]},
+        "clickable": {"type":"boolean","default":false},
+        "action": {"type":"action","doc":"Run when the card is pressed (clickable)"}
+      }
+    },
+    "divider": {"kind":"layout","doc":"A 1 px line","slots":[],"fields":{}},
+    "form": {
+      "kind": "layout",
+      "doc": "Inputs saved together by one submit",
+      "slots": ["children"],
+      "fields": {
+        "id": {"type":"id","required":true},
+        "children": {"type":"components","required":true},
+        "gap": {"type":"number","values":"gaps","default":12,"responsive":true},
+        "submit": {
+          "type": "object",
+          "fields": {"label":{"type":"text","required":true},"icon":{"type":"icon"},"action":{"type":"action","required":true}},
+          "required": true
+        },
+        "reset": {"type":"boolean","default":false,"doc":"Clear the fields after a success"}
+      }
+    },
+    "text": {
+      "kind": "content",
+      "doc": "A line or paragraph",
+      "fields": {
+        "text": {"type":"text","required":true},
+        "tone": {"type":"tone","values":["default","muted","meta","ok","warn","bad"],"default":"default"},
+        "size": {"type":"enum","values":["sm","md","lg"],"default":"md"},
+        "mono": {"type":"boolean","default":false},
+        "lines": {"type":"number","min":1,"max":12,"integer":true},
+        "align": {"type":"enum","values":["start","center","end"],"default":"start"}
+      }
+    },
+    "heading": {
+      "kind": "content",
+      "doc": "A heading or a small label",
+      "fields": {
+        "text": {"type":"text","required":true},
+        "level": {"type":"enum","values":["lg","md","label"],"default":"md"},
+        "meta": {"type":"text"}
+      }
+    },
+    "metric": {
+      "kind": "content",
+      "doc": "A figure with its label, delta and spark",
+      "fields": {
+        "label": {"type":"text"},
+        "value": {"type":"value","required":true},
+        "format": {"type":"format"},
+        "sub": {"type":"text"},
+        "delta": {
+          "type": "object",
+          "fields": {
+            "value": {"type":"value","required":true},
+            "format": {"type":"format"},
+            "good": {"type":"enum","values":["up","down"],"doc":"Which way is good: up or down. Unset, the delta is drawn in --t2 with no tone"}
+          }
+        },
+        "spark": {"type":"object","fields":{"values":{"type":"path","doc":"An array of numbers","required":true}}},
+        "icon": {"type":"icon"},
+        "iconAt": {"type":"enum","values":["start","top"],"default":"start"},
+        "labelAt": {"type":"enum","values":["top","bottom"],"default":"top"},
+        "size": {"type":"enum","values":["sm","md","lg"],"default":"md","responsive":true},
+        "align": {"type":"enum","values":["start","center","end"],"default":"start"},
+        "tone": {"type":"tone","values":["default","ok","warn","bad"],"default":"default"}
+      }
+    },
+    "kv": {
+      "kind": "content",
+      "doc": "Key and value rows",
+      "fields": {
+        "items": {"type":"path","doc":"An array of { key, value } or an object (its keys in order)"},
+        "pairs": {
+          "type": "array",
+          "of": {
+            "type": "object",
+            "fields": {
+              "key": {"type":"text","required":true},
+              "value": {"type":"value"},
+              "format": {"type":"format"},
+              "mono": {"type":"boolean"}
+            }
+          },
+          "max": 100
+        },
+        "columns": {"type":"enum","values":[1,2],"default":1,"responsive":true},
+        "keyWidth": {"oneOf":[{"type":"enum","values":["auto"]},{"type":"number","min":80,"max":240}],"default":"auto"},
+        "format": {"type":"format"}
+      }
+    },
+    "list": {
+      "kind": "content",
+      "doc": "Rows from data",
+      "slots": ["item"],
+      "fields": {
+        "items": {
+          "oneOf": [{"type":"path"},{"type":"array","of":{"type":"any"},"max":500}],
+          "doc": "A path to an array, or the rows written out",
+          "required": true
+        },
+        "item": {"type":"component","doc":"A row template (row.*, index) instead of the simple fields"},
+        "title": {"type":"text"},
+        "sub": {"type":"text"},
+        "value": {"type":"text"},
+        "dot": {"type":"tone","values":["default","ok","warn","bad"]},
+        "icon": {"type":"icon"},
+        "action": {"type":"action","doc":"Run when a row is pressed (row.* in its fields)"},
+        "empty": {"type":"text"},
+        "dense": {"type":"boolean","default":false},
+        "key": {"type":"field","doc":"The row field that names a row (default id)"},
+        "selected": {"type":"cond","doc":"A row drawn as chosen (row.*)"}
+      }
+    },
+    "table": {
+      "kind": "content",
+      "doc": "A table that becomes a list when narrow",
+      "fields": {
+        "items": {
+          "oneOf": [{"type":"path"},{"type":"array","of":{"type":"any"},"max":500}],
+          "doc": "A path to an array, or the rows written out",
+          "required": true
+        },
+        "columns": {
+          "type": "array",
+          "of": {
+            "type": "object",
+            "fields": {
+              "key": {"type":"field","required":true},
+              "label": {"type":"text"},
+              "align": {"type":"enum","values":["start","center","end"]},
+              "format": {"type":"format"},
+              "width": {"oneOf":[{"type":"enum","values":["auto"]},{"type":"number","min":40,"max":480}]},
+              "narrow": {"type":"boolean","default":true,"doc":"Shown when narrow"},
+              "cell": {"type":"component","doc":"A cell template (row.*)"}
+            }
+          },
+          "min": 1,
+          "max": 12,
+          "required": true
+        },
+        "sortable": {"type":"boolean","default":false},
+        "sort": {
+          "type": "object",
+          "fields": {"by":{"type":"field","required":true},"order":{"type":"enum","values":["asc","desc"],"default":"asc"}}
+        },
+        "filter": {"type":"bind","doc":"A state or store path holding the text rows must contain"},
+        "limit": {"type":"number","min":1,"max":500,"integer":true},
+        "narrowAs": {"type":"enum","values":["list","scroll"],"default":"list"},
+        "action": {"type":"action"},
+        "empty": {"type":"text"},
+        "key": {"type":"field"},
+        "selected": {"type":"cond","doc":"A row drawn as chosen (row.*)"}
+      }
+    },
+    "badge": {
+      "kind": "content",
+      "doc": "A small tag",
+      "fields": {
+        "text": {"type":"text","required":true},
+        "tone": {"type":"tone","values":["default","ok","warn","bad","info"],"default":"default"},
+        "dot": {"type":"boolean","default":false}
+      }
+    },
+    "progress": {
+      "kind": "content",
+      "doc": "Bar, segmented, ring, gauge or steps",
+      "fields": {
+        "kind": {"type":"enum","values":["bar","segmented","ring","gauge","steps"],"default":"bar"},
+        "value": {"type":"value"},
+        "max": {"type":"value","default":100},
+        "tone": {"type":"tone","values":["default","ok","warn","bad"],"default":"default"},
+        "label": {"type":"text"},
+        "showValue": {"type":"boolean","default":true},
+        "format": {"type":"format"},
+        "segments": {"type":"number","min":2,"max":40,"integer":true},
+        "target": {"type":"value"},
+        "items": {
+          "oneOf": [
+            {"type":"path"},
+            {
+              "type": "array",
+              "of": {
+                "type": "object",
+                "fields": {
+                  "text": {"type":"text","required":true},
+                  "status": {"type":"enum","values":["done","current","failed","todo"],"required":true}
+                }
+              },
+              "max": 40
+            }
+          ],
+          "doc": "steps: a path to the rows, or [{ text, status }]"
+        },
+        "text": {"type":"text","doc":"steps from data: the words of a row (row.*)"},
+        "status": {
+          "type": "tone",
+          "values": ["done","current","failed","todo"],
+          "doc": "steps from data: a row's status, e.g. { \"path\": \"row.status\", \"map\": { \"completed\": \"done\" } }"
+        },
+        "live": {"type":"boolean","default":false,"doc":"The current step is live (its spinner)"},
+        "size": {"type":"enum","values":["sm","md","lg"],"default":"md"},
+        "labelAt": {"type":"enum","values":["top","start"],"default":"top"},
+        "direction": {"type":"enum","values":["row","column"],"default":"column","doc":"steps"}
+      }
+    },
+    "checklist": {
+      "kind": "content",
+      "doc": "Rows with tick boxes",
+      "fields": {
+        "items": {
+          "oneOf": [
+            {"type":"path"},
+            {
+              "type": "array",
+              "of": {
+                "type": "object",
+                "fields": {"text":{"type":"text","required":true},"done":{"type":"boolean","default":false},"id":{"type":"id"}}
+              },
+              "max": 500
+            }
+          ],
+          "doc": "A path to an array, or the rows written out",
+          "required": true
+        },
+        "text": {"type":"text","doc":"From data: a row's words"},
+        "done": {"type":"cond","doc":"From data: when a row is ticked"},
+        "bind": {"type":"bind","doc":"A store or state key holding the ticked rows' keys; ticks then set it"},
+        "action": {"type":"action","doc":"Run on a tick (row.*, done)"},
+        "key": {"type":"field"}
+      }
+    },
+    "timeline": {
+      "kind": "content",
+      "doc": "Events down a line",
+      "fields": {
+        "items": {
+          "oneOf": [{"type":"path"},{"type":"array","of":{"type":"any"},"max":500}],
+          "doc": "A path to an array, or the rows written out",
+          "required": true
+        },
+        "time": {"type":"value","doc":"A row's time"},
+        "timeFormat": {"type":"format"},
+        "title": {"type":"text","required":true},
+        "sub": {"type":"text"},
+        "tone": {"type":"tone","values":["default","ok","warn","bad"]},
+        "order": {"type":"enum","values":["newest-first","oldest-first"],"default":"newest-first"},
+        "key": {"type":"field"}
+      }
+    },
+    "calendar": {
+      "kind": "content",
+      "doc": "A month",
+      "fields": {
+        "month": {"type":"value","doc":"\"2026-12\", a date, or a path; default this month"},
+        "marks": {
+          "type": "object",
+          "fields": {
+            "path": {"type":"path","doc":"The rows to mark","required":true},
+            "date": {"type":"value","doc":"A row's date (row.*)","required":true},
+            "tone": {"type":"tone","values":["default","ok","warn","bad"]}
+          }
+        },
+        "select": {"type":"object","fields":{"bind":{"type":"bind","required":true}}},
+        "min": {"type":"value"},
+        "max": {"type":"value"}
+      }
+    },
+    "heatmap": {
+      "kind": "content",
+      "doc": "Cells shaded by value",
+      "fields": {
+        "items": {
+          "oneOf": [{"type":"path"},{"type":"array","of":{"type":"any"},"max":500}],
+          "doc": "A path to an array, or the rows written out",
+          "required": true
+        },
+        "x": {"type":"field","doc":"The row field of the column (a date for week)"},
+        "y": {"type":"field","doc":"The row field of the row (category)"},
+        "value": {"type":"field","doc":"The row field of the amount","required":true},
+        "columns": {"type":"enum","values":["week","category"],"default":"week"},
+        "format": {"type":"format"}
+      }
+    },
+    "countdown": {
+      "kind": "content",
+      "doc": "Time left to a moment",
+      "fields": {
+        "to": {"type":"value","required":true},
+        "from": {"type":"value"},
+        "label": {"type":"text"},
+        "size": {"type":"enum","values":["sm","md","lg"],"default":"md"},
+        "endText": {"type":"text"}
+      }
+    },
+    "log": {
+      "kind": "content",
+      "doc": "Log lines",
+      "fields": {
+        "lines": {"oneOf":[{"type":"path"},{"type":"text"}],"required":true},
+        "level": {
+          "oneOf": [
+            {"type":"object","fields":{"field":{"type":"field","required":true}}},
+            {
+              "type": "object",
+              "fields": {
+                "patterns": {
+                  "type": "object",
+                  "fields": {"bad":{"type":"regex"},"warn":{"type":"regex"},"ok":{"type":"regex"}},
+                  "required": true
+                }
+              }
+            }
+          ]
+        },
+        "wrap": {"type":"boolean","default":false},
+        "show": {"type":"number","min":1,"max":40,"default":12,"integer":true},
+        "max": {"type":"number","min":1,"max":500,"default":500,"integer":true}
+      }
+    },
+    "code": {
+      "kind": "content",
+      "doc": "A block of code or output with Copy",
+      "fields": {
+        "text": {"type":"text","required":true},
+        "language": {"type":"string","max":20},
+        "wrap": {"type":"boolean","default":false}
+      }
+    },
+    "image": {
+      "kind": "content",
+      "doc": "A picture from the widget's folder, its files or its project",
+      "fields": {
+        "src": {
+          "type": "src",
+          "doc": "./x.png (the widget's folder), files/x.jpg (its uploads), a project path with its folder (docs/x.png), or a path to a value naming one (store.photo); never a web address",
+          "required": true
+        },
+        "alt": {"type":"text","required":true},
+        "fit": {"type":"enum","values":["contain","cover"],"default":"contain"},
+        "height": {"type":"number","min":40,"max":600},
+        "ratio": {"type":"string","pattern":"^[1-9][0-9]?:[1-9][0-9]?$","doc":"e.g. 4:3"}
+      }
+    },
+    "icon": {
+      "kind": "content",
+      "doc": "An icon from the set",
+      "fields": {
+        "name": {"type":"icon","required":true},
+        "size": {"type":"enum","values":[13,14,15,18,20],"default":14},
+        "tone": {"type":"tone","values":["default","muted","meta","ok","warn","bad"],"default":"default"}
+      }
+    },
+    "alert": {
+      "kind": "content",
+      "doc": "The alert line",
+      "fields": {
+        "tone": {"type":"enum","values":["bad","warn","info"],"default":"info"},
+        "text": {"type":"text","required":true},
+        "action": {"type":"action"},
+        "actionLabel": {"type":"text"}
+      }
+    },
+    "empty": {
+      "kind": "content",
+      "doc": "An empty state",
+      "fields": {
+        "icon": {"type":"icon"},
+        "text": {"type":"text","required":true},
+        "action": {"type":"action"},
+        "actionLabel": {"type":"text"}
+      }
+    },
+    "audio": {
+      "kind": "content",
+      "doc": "A sound player: play or pause, a track bar and the time",
+      "fields": {
+        "src": {
+          "type": "src",
+          "web": true,
+          "doc": "files/x.m4a, ./x.mp3, a project path with its folder, an https address, or a path to a value naming one (a microphone capture in store.<key>)",
+          "required": true
+        },
+        "title": {"type":"text"},
+        "loop": {"type":"boolean","default":false}
+      }
+    },
+    "chart": {
+      "kind": "chart",
+      "doc": "Bar, line, area, pie, scatter or spark",
+      "fields": {
+        "kind": {"type":"enum","values":["bar","line","area","pie","scatter","spark"],"required":true},
+        "items": {
+          "oneOf": [{"type":"path"},{"type":"array","of":{"type":"any"},"max":500}],
+          "doc": "The rows (each a point or a bar group)"
+        },
+        "x": {"type":"field","doc":"The row field of the x value (pie: the slice label)"},
+        "series": {
+          "type": "array",
+          "of": {
+            "type": "object",
+            "fields": {
+              "name": {"type":"text"},
+              "y": {"type":"field"},
+              "values": {"type":"path","doc":"An array of numbers"},
+              "tone": {
+                "type": "enum",
+                "values": [
+                  "series-1",
+                  "series-2",
+                  "series-3",
+                  "series-4",
+                  "series-5",
+                  "series-6",
+                  "series-7",
+                  "series-8",
+                  "ok",
+                  "warn",
+                  "bad",
+                  "t2"
+                ]
+              }
+            }
+          },
+          "max": 8
+        },
+        "slices": {
+          "oneOf": [
+            {"type":"path"},
+            {
+              "type": "array",
+              "of": {
+                "type": "object",
+                "fields": {
+                  "label": {"type":"text","required":true},
+                  "value": {"type":"value","required":true},
+                  "tone": {
+                    "type": "enum",
+                    "values": [
+                      "series-1",
+                      "series-2",
+                      "series-3",
+                      "series-4",
+                      "series-5",
+                      "series-6",
+                      "series-7",
+                      "series-8",
+                      "ok",
+                      "warn",
+                      "bad",
+                      "t2"
+                    ]
+                  }
+                }
+              },
+              "max": 8
+            }
+          ]
+        },
+        "horizontal": {"type":"boolean","default":false},
+        "stacked": {"type":"boolean","default":false},
+        "xType": {"type":"enum","values":["category","time","number"],"default":"category"},
+        "xFormat": {"type":"format"},
+        "yMin": {"type":"number","min":-1000000000000000,"max":1000000000000000},
+        "yMax": {"type":"number","min":-1000000000000000,"max":1000000000000000},
+        "format": {"type":"format"},
+        "ref": {
+          "type": "array",
+          "of": {"type":"object","fields":{"value":{"type":"value","required":true},"label":{"type":"text"}}},
+          "max": 4
+        },
+        "lastPoint": {"type":"boolean","default":false},
+        "total": {"type":"boolean","default":false},
+        "height": {
+          "oneOf": [{"type":"enum","values":["sm","md","lg"]},{"type":"number","min":80,"max":400}],
+          "default": "md",
+          "responsive": true
+        },
+        "legend": {"type":"enum","values":["top","bottom","end","none"],"default":"top"},
+        "density": {"type":"enum","values":["regular","compact"]},
+        "empty": {"type":"text"}
+      }
+    },
+    "svg": {
+      "kind": "diagram",
+      "doc": "A limited drawing coloured by token names",
+      "fields": {
+        "svg": {"type":"svg","required":true},
+        "alt": {"type":"text","required":true},
+        "width": {"type":"number","min":24,"max":960}
+      }
+    },
+    "graph": {
+      "kind": "diagram",
+      "doc": "Nodes and edges laid out by Crundi",
+      "fields": {
+        "nodes": {
+          "oneOf": [
+            {"type":"path"},
+            {
+              "type": "array",
+              "of": {
+                "type": "object",
+                "fields": {
+                  "id": {"type":"string","max":40,"required":true},
+                  "title": {"type":"text","required":true},
+                  "sub": {"type":"text"},
+                  "tone": {"type":"enum","values":["default","ok","warn","bad"]}
+                }
+              },
+              "max": 60
+            }
+          ],
+          "required": true
+        },
+        "edges": {
+          "oneOf": [
+            {"type":"path"},
+            {
+              "type": "array",
+              "of": {
+                "type": "object",
+                "fields": {
+                  "from": {"type":"string","max":40,"required":true},
+                  "to": {"type":"string","max":40,"required":true},
+                  "label": {"type":"text"}
+                }
+              },
+              "max": 120
+            }
+          ]
+        },
+        "direction": {"type":"enum","values":["lr","tb"],"default":"lr"},
+        "action": {"type":"action","doc":"Run when a node is pressed (row is the node)"}
+      }
+    },
+    "button": {
+      "kind": "input",
+      "doc": "The shared button",
+      "fields": {
+        "label": {"type":"text","required":true},
+        "icon": {"type":"icon"},
+        "variant": {"type":"enum","values":["primary","default","ghost","danger"],"default":"default"},
+        "size": {"type":"enum","values":["sm","md"],"default":"md"},
+        "block": {"type":"boolean","default":false,"responsive":true},
+        "align": {"type":"enum","values":["start","center","end"],"default":"start"},
+        "action": {"type":"action","required":true},
+        "check": {"oneOf":[{"type":"id"},{"type":"array","of":{"type":"id"},"max":40}],"doc":"The inputs checked first"},
+        "disabled": {"type":"cond"}
+      }
+    },
+    "choice": {
+      "kind": "input",
+      "doc": "One or several of a set",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "options": {
+          "type": "array",
+          "of": {
+            "type": "object",
+            "fields": {
+              "value": {"oneOf":[{"type":"string","max":200},{"type":"number"},{"type":"boolean"}],"required":true},
+              "label": {"type":"text","required":true},
+              "icon": {"type":"icon"}
+            }
+          },
+          "min": 1,
+          "max": 100
+        },
+        "from": {
+          "type": "object",
+          "fields": {
+            "items": {"type":"path","required":true},
+            "value": {"type":"field","required":true},
+            "label": {"type":"field","required":true}
+          }
+        },
+        "multiple": {"type":"boolean","default":false},
+        "style": {"type":"enum","values":["auto","segmented","pills","menu"],"default":"auto"}
+      }
+    },
+    "input": {
+      "kind": "input",
+      "doc": "A text or number field",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "kind": {"type":"enum","values":["text","number","email","url","multiline"],"default":"text"},
+        "placeholder": {"type":"text"},
+        "min": {"type":"number","min":-1000000000000000,"max":1000000000000000},
+        "max": {"type":"number","min":-1000000000000000,"max":1000000000000000},
+        "minLength": {"type":"number","min":0,"max":10000,"integer":true},
+        "maxLength": {"type":"number","min":1,"max":10000,"integer":true},
+        "pattern": {"type":"regex"},
+        "width": {"oneOf":[{"type":"enum","values":["auto","fill"]},{"type":"number","min":24,"max":960}],"responsive":true}
+      }
+    },
+    "date": {
+      "kind": "input",
+      "doc": "A date, a time, or both",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "kind": {"type":"enum","values":["date","time","datetime"],"default":"date"},
+        "min": {"type":"value"},
+        "max": {"type":"value"}
+      }
+    },
+    "slider": {
+      "kind": "input",
+      "doc": "A value on a track",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "min": {"type":"number","min":-1000000000000000,"max":1000000000000000,"default":0},
+        "max": {"type":"number","min":-1000000000000000,"max":1000000000000000,"default":100},
+        "step": {"type":"number","min":0.000001,"max":1000000000000000,"default":1},
+        "format": {"type":"format"},
+        "showValue": {"type":"boolean","default":true}
+      }
+    },
+    "switch": {
+      "kind": "input",
+      "doc": "On or off",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "description": {"type":"text"}
+      }
+    },
+    "stepper": {
+      "kind": "input",
+      "doc": "A number with minus and plus",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "min": {"type":"number","min":-1000000000000000,"max":1000000000000000},
+        "max": {"type":"number","min":-1000000000000000,"max":1000000000000000},
+        "step": {"type":"number","min":0.000001,"max":1000000000000000,"default":1}
+      }
+    },
+    "rating": {
+      "kind": "input",
+      "doc": "Stars",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "max": {"type":"number","min":3,"max":10,"default":5,"integer":true}
+      }
+    },
+    "color": {
+      "kind": "input",
+      "doc": "A colour from swatches",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "colors": {"type":"array","of":{"type":"color"},"min":1,"max":16},
+        "other": {"type":"boolean","default":false,"doc":"Offer a hex field"}
+      }
+    },
+    "file": {
+      "kind": "input",
+      "doc": "Choose files to keep with the widget",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "accept": {"type":"string","max":200,"doc":"e.g. \"image/*,.pdf\""},
+        "maxSize": {"type":"number","min":1,"max":20971520,"default":20971520,"integer":true},
+        "multiple": {"type":"boolean","default":false}
+      }
+    },
+    "draw": {
+      "kind": "input",
+      "doc": "A drawing pad",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "ratio": {"type":"string","pattern":"^[1-9][0-9]?:[1-9][0-9]?$","default":"4:3"},
+        "background": {"type":"enum","values":["bg0","bg2"],"default":"bg0"}
+      }
+    },
+    "camera": {
+      "kind": "input",
+      "doc": "A photo or a video taken in the widget",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "mode": {"type":"enum","values":["photo","video"],"default":"photo"},
+        "facing": {"type":"enum","values":["back","front"],"default":"back"},
+        "maxSeconds": {"type":"number","min":1,"max":60,"default":60,"integer":true}
+      }
+    },
+    "mic": {
+      "kind": "input",
+      "doc": "A sound recorded in the widget",
+      "fields": {
+        "label": {"type":"text","doc":"Its visible label (also the name assistive tech reads)","required":true},
+        "bind": {
+          "type": "bind",
+          "doc": "Where the value is kept: store.<key> (saved, shared by every copy) or state.<key> (this copy only). Default store.<id>; inside a form store.<form>.<field>"
+        },
+        "labelAt": {
+          "type": "enum",
+          "values": ["top","start"],
+          "default": "top",
+          "doc": "start only applies when medium or wide",
+          "responsive": true
+        },
+        "disabled": {"type":"cond","doc":"Greyed out while this holds"},
+        "required": {"type":"boolean","default":false},
+        "error": {"type":"text","doc":"Your own words when its check fails"},
+        "maxSeconds": {"type":"number","min":1,"max":120,"default":120,"integer":true}
+      }
+    },
+    "download": {
+      "kind": "input",
+      "doc": "Hands the person a file",
+      "fields": {
+        "label": {"type":"text","required":true},
+        "from": {"type":"downloadFrom","required":true},
+        "name": {"type":"text","doc":"The file's name"},
+        "style": {"type":"enum","values":["button","row"],"default":"button"}
+      }
+    }
+  },
+  "downloadFrom": [
+    {"key":"path","fields":{"path":{"type":"text","doc":"./x, files/x or a project path","required":true}}},
+    {"key":"url","fields":{"url":{"type":"text","doc":"An http or https address","required":true}}},
+    {
+      "key": "table",
+      "fields": {"table":{"type":"id","required":true},"as":{"type":"enum","values":["csv","json"],"default":"csv"}}
+    },
+    {
+      "key": "chart",
+      "fields": {"chart":{"type":"id","required":true},"as":{"type":"enum","values":["png","svg"],"default":"png"}}
+    },
+    {"key":"draw","fields":{"draw":{"type":"bind","doc":"The store key of a drawing or any capture","required":true}}},
+    {"key":"file","fields":{"file":{"type":"bind","doc":"The store key of any capture","required":true}}},
+    {
+      "key": "data",
+      "fields": {"data":{"type":"path","required":true},"as":{"type":"enum","values":["json"],"default":"json"}}
+    }
+  ],
+  "actions": {
+    "prompt": {
+      "doc": "Send text to the widget's chat (needs \"allow\": [\"prompt\"] and approval)",
+      "fields": {"text":{"type":"text","required":true},"attach":{"type":"array","of":{"type":"bind"},"max":10}}
+    },
+    "link": {"doc":"Open an http or https address","fields":{"url":{"type":"text","required":true}}},
+    "set": {
+      "doc": "Set a state key, or save a store key",
+      "fields": {"key":{"type":"bind","required":true},"value":{"type":"literal"}}
+    },
+    "toggle": {"doc":"Flip a true or false key","fields":{"key":{"type":"bind","required":true}}},
+    "save": {
+      "doc": "Save a form's fields, or the named store keys, now",
+      "fields": {"keys":{"type":"array","of":{"type":"bind"},"max":40},"form":{"type":"id"}}
+    },
+    "copy": {"doc":"Copy text to the clipboard","fields":{"text":{"type":"text","required":true}}},
+    "sort": {
+      "doc": "Sort a table",
+      "fields": {
+        "table": {"type":"id","required":true},
+        "by": {"type":"field","required":true},
+        "order": {"type":"enum","values":["asc","desc","toggle"],"default":"toggle"}
+      }
+    },
+    "filter": {"doc":"Filter a table by text","fields":{"table":{"type":"id","required":true},"value":{"type":"text"}}},
+    "emit": {
+      "doc": "Leave a note for Claude (widget_get)",
+      "fields": {
+        "name": {"type":"string","max":40,"pattern":"^[a-zA-Z_][a-zA-Z0-9_-]{0,39}$","required":true},
+        "payload": {"type":"map","of":{"type":"literal"}}
+      }
+    },
+    "run": {
+      "doc": "Run one of the manifest's actions",
+      "fields": {"name":{"type":"string","max":40,"required":true},"params":{"type":"map","of":{"type":"literal"}}}
+    },
+    "download": {"doc":"Hand the person a file","fields":{"from":{"type":"downloadFrom","required":true},"name":{"type":"text"}}},
+    "sound": {
+      "doc": "Play a short sound: a built-in one, a widget file or an https address (at most 10 s)",
+      "fields": {
+        "sound": {"type":"enum","values":["chime","success","warning","error","tick"]},
+        "src": {"type":"src","web":true,"doc":"files/x.m4a, ./x.mp3, a capture in store.<key>, or an https address"},
+        "maxSeconds": {"type":"number","min":0.1,"max":10,"default":10}
+      }
+    },
+    "speak": {
+      "doc": "Say a text aloud (Crundi's voice when it is set up, else the device's)",
+      "fields": {"text":{"type":"text","required":true}}
+    }
+  },
+  "triggerActions": ["sound","speak"],
+  "manifestActions": {
+    "command": {
+      "doc": "Run a shell command (today's)",
+      "fields": {
+        "run": {"oneOf":[{"type":"string","max":4000},{"type":"array","of":{"type":"string","max":4000}}],"required":true},
+        "timeout": {"type":"number","min":1,"max":600}
+      }
+    },
+    "tool": {
+      "doc": "Call an allowed Crundi tool (today's)",
+      "fields": {"tool":{"type":"string","max":60,"required":true},"args":{"type":"map","of":{"type":"any"}}}
+    },
+    "prompt": {"doc":"Send a message to the chat (today's)","fields":{"text":{"type":"string","max":4000,"required":true}}},
+    "event": {"doc":"A note for Claude (today's)","fields":{}},
+    "sqlite": {
+      "doc": "One insert, update, delete or replace into a database of the widget or its project",
+      "fields": {"path":{"type":"string","max":400,"required":true},"sql":{"type":"string","max":4000,"required":true}}
+    },
+    "file": {
+      "doc": "Append a line or a JSON object to a file, or set one key of a JSON file",
+      "fields": {
+        "path": {"type":"string","max":400,"required":true},
+        "write": {"type":"enum","values":["append-line","append-json","set-json"],"required":true},
+        "key": {"type":"string","max":200},
+        "line": {"type":"string","max":4000},
+        "value": {"type":"any"}
+      }
+    }
+  },
+  "manifest": {
+    "title": {"type":"string","max":200},
+    "slot": {"type":"enum","values":["dock","cell","tab","inline","chip"]},
+    "icon": {"type":"icon"},
+    "density": {"type":"enum","values":["regular","compact"],"default":"regular"},
+    "meta": {"type":"any","doc":"A template, or { source, path, format } (6a)"},
+    "sources": {"type":"any"},
+    "actions": {"type":"any"},
+    "allow": {"type":"array","of":{"type":"string","max":40}},
+    "background": {"type":"boolean"},
+    "chip": {"type":"any"},
+    "store": {"type":"object","doc":"Defaults for store keys"},
+    "state": {"type":"object","doc":"Starting values of local keys"},
+    "view": {"type":"component"},
+    "complex": {"type":"boolean","default":false},
+    "when": {
+      "type": "array",
+      "of": {"type":"object","fields":{"if":{"type":"cond","required":true},"do":{"type":"action","required":true}}},
+      "max": 20,
+      "doc": "Sounds or speech when a condition becomes true"
+    },
+    "size": {"type":"any"},
+    "description": {"type":"string","max":400},
+    "version": {"type":"any"}
+  }
+}

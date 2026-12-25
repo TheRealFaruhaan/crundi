@@ -284,16 +284,19 @@ fn wide_clip_replays_entering_views_and_cuts_hits(cx: &mut TestAppContext) {
     assert_eq!(n.get(), r + 1, "a view with a listener settles with one render");
     let r = n.get();
 
-    // Wholly outside the real clip (inside the wider mask): skipped; back
-    // in, it renders (nothing of it was recorded), then is replayed.
+    // Wholly outside the real clip but inside the wider mask: still
+    // recorded (skipped only past the margin, F213), so back in view it is
+    // replayed, and pressed where it shows.
     at(cx, 260.);
     assert_eq!(n.get(), r, "a view wholly outside the real clip isn't rendered");
     press(cx, 270.);
     assert_eq!(hits.get(), h0 + 2, "…nor pressed");
     at(cx, 190.);
-    assert_eq!(n.get(), r + 1, "back from outside, it renders");
+    assert_eq!(n.get(), r, "back from the margin, it is replayed (it was recorded there)");
+    press(cx, 195.);
+    assert_eq!(hits.get(), h0 + 3, "…and pressed where the clip shows it");
     at(cx, 150.);
-    assert_eq!(n.get(), r + 1, "…then is replayed");
+    assert_eq!(n.get(), r, "…and replayed as it moves on");
 }
 
 /// (e) A big content view panned inside a 300x200 wide clip recorded 100 px
@@ -385,12 +388,13 @@ impl Render for NestRoot {
     }
 }
 
-/// (e) A view inside a wide clip whose cached child was skipped (wholly
-/// outside the real clip: nothing of it recorded) is not replayed over
-/// that child's place: moving it so the child comes into view renders it,
-/// and the child with it.
+/// (e) Inside a wide clip a cached child is skipped only wholly outside
+/// what is recorded (the clip and its margin), F213: one outside the real
+/// clip but in the margin is recorded, so it is replayed, not rendered, as
+/// it comes into view (its parent stays whole). A child wholly past the
+/// margin is skipped (nothing of it recorded) and renders once it is back.
 #[gpui::test]
-fn wide_clip_never_replays_over_a_skipped_child(cx: &mut TestAppContext) {
+fn wide_clip_records_a_child_in_its_margin_and_skips_one_past_it(cx: &mut TestAppContext) {
     let (na, nb) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let (a, b) = (na.clone(), nb.clone());
     let (root, cx) = cx.add_window_view(move |_, cx| {
@@ -404,17 +408,76 @@ fn wide_clip_never_replays_over_a_skipped_child(cx: &mut TestAppContext) {
     draw(cx);
     draw(cx);
     let b0 = nb.get();
-    // The second leaf (300..400) is outside the 200 px clip: while the pane
-    // renders there, it is skipped (nothing of it recorded).
+    // The second leaf (280..380) is outside the 200 px clip, in its 300 px
+    // margin: while the pane renders there, it is recorded (drawn cut).
     at(cx, -20.);
     pane.update(cx, |_, cx| cx.notify());
     draw(cx);
-    assert_eq!(nb.get(), b0, "a leaf wholly outside the real clip isn't rendered");
-    // Moved so it comes into view (130..230): it must be drawn, not left out.
+    assert_eq!(nb.get(), b0, "a clean leaf in the margin is reused as its pane renders");
+    // Moved so it comes into view (130..230): replayed, not drawn again.
     at(cx, -170.);
-    assert_eq!(nb.get(), b0 + 1, "a skipped child coming into view renders (its parent isn't replayed over it)");
+    assert_eq!(nb.get(), b0, "a leaf recorded in the margin comes into view replayed (F213)");
     at(cx, -150.);
-    assert_eq!(nb.get(), b0 + 1, "…then, drawn whole, it is replayed as it moves on");
+    assert_eq!(nb.get(), b0, "…and is replayed as it moves on");
+    // Past the margin (the pane at 700..1100, the mask -300..500): skipped.
+    at(cx, 700.);
+    // Back in view: drawn, not left out.
+    at(cx, -170.);
+    assert_eq!(nb.get(), b0 + 1, "a leaf skipped past the margin renders once back in view");
+    at(cx, -150.);
+    assert_eq!(nb.get(), b0 + 1, "…then it is replayed as it moves on");
+}
+
+/// A pane that clips its own body, the leaf in it taller than the body (a
+/// chat's log scrolled inside its pane).
+struct ClipPane { leaf: Entity<Leaf>, renders: Rc<Cell<u32>> }
+impl Render for ClipPane {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.renders.set(self.renders.get() + 1);
+        div().relative().size_full().overflow_hidden()
+            .child(div().absolute().left(px(0.)).top(px(-20.)).w(px(100.)).h(px(80.)).child(self.leaf.clone().cached(StyleRefinement::default().size_full())))
+    }
+}
+struct EnterClip { pane: Entity<ClipPane>, left: Pixels }
+impl Render for EnterClip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().relative().w(px(200.)).h(px(200.)).overflow_hidden().wide_clip(size(px(300.), px(0.))).child(
+            div().absolute().top(px(20.)).left(self.left).w(px(100.)).h(px(40.))
+                .child(self.pane.clone().cached(StyleRefinement::default().size_full())),
+        )
+    }
+}
+struct EnterRoot { clip: Entity<EnterClip> }
+impl Render for EnterRoot {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.clip.clone().cached(StyleRefinement::default().size_full()))
+    }
+}
+
+/// (e) F213: a pane drawn in a wide clip's margin whose own clip cuts the
+/// cached view inside it (its log, scrolled) is whole all the same: coming
+/// into view across the clip's edge it is replayed, not drawn again.
+#[gpui::test]
+fn wide_clip_replays_an_entering_pane_that_clips_its_own_child(cx: &mut TestAppContext) {
+    let (np, nl) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (p, l) = (np.clone(), nl.clone());
+    let (root, cx) = cx.add_window_view(move |_, cx| {
+        let leaf = cx.new(|_| Leaf { renders: l });
+        let pane = cx.new(|_| ClipPane { leaf, renders: p });
+        EnterRoot { clip: cx.new(|_| EnterClip { pane, left: px(-250.) }) }
+    });
+    let (clip, pane) = root.read_with(cx, |r, cx| (r.clip.clone(), r.clip.read(cx).pane.clone()));
+    let at = |cx: &mut VisualTestContext, left: f32| { clip.update(cx, |c, cx| { c.left = px(left); cx.notify(); }); draw(cx); };
+    draw(cx);
+    draw(cx);
+    // In the margin (-250..-150, the real clip 0..200): drawn there.
+    pane.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    let (p0, l0) = (np.get(), nl.get());
+    for left in [-60., -40., -20., 0.] {
+        at(cx, left);
+        assert_eq!((np.get(), nl.get()), (p0, l0), "the pane entering at {left} is replayed, its clipped leaf too (F213)");
+    }
 }
 
 // ─── Downstream checks of patch (a) (the Manager's, F247's step) ───
@@ -741,4 +804,264 @@ fn a_layer_on_top_owns_every_scroll_over_it(cx: &mut TestAppContext) {
     // Beside the popover the chat scrolls as before.
     wheel(cx, 50., 300., -40.);
     assert!(back.offset().y < b0.y, "beside it the chat scrolls");
+}
+
+/// (i) A list whose item asks to be revealed lays its items out again in the
+/// same frame (`Window::transact`); the first try's a11y nodes go back with
+/// it, so each row is in the tree once (it was a duplicate-id assert:
+/// kanban's text box in a new card, round 3).
+struct Rows { list: gpui::ListState, asked: Rc<Cell<bool>> }
+impl Render for Rows {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let asked = self.asked.clone();
+        div().id("rows").role(gpui::Role::List).aria_label("rows").w(px(300.)).h(px(190.)).child(gpui::list(self.list.clone(), move |ix, _, _| {
+            let asked = asked.clone();
+            div().id(("row", ix)).role(gpui::Role::ListItem).aria_label(format!("{ix}")).h(px(20.)).child(format!("row {ix}"))
+                .when(ix == 9, |d| d.child(gpui::canvas(move |b, window, _| if !asked.replace(true) { window.request_autoscroll(gpui::Bounds::new(b.origin + point(px(0.), px(200.)), b.size)) }, |_, _, _, _| {}).size_full()))
+                .into_any_element()
+        }).size_full())
+    }
+}
+
+#[gpui::test]
+fn a_list_laid_out_again_puts_each_row_in_the_a11y_tree_once(cx: &mut TestAppContext) {
+    let asked = Rc::new(Cell::new(false));
+    let a = asked.clone();
+    let (root, cx) = cx.add_window_view(move |_, _| Rows { list: gpui::ListState::new(40, gpui::ListAlignment::Top, px(0.)), asked: a });
+    // The window's first frame came before a11y: start the list again.
+    cx.update(|window, _| window.crundi_a11y_on());
+    root.read_with(cx, |r, _| r.list.reset(40));
+    asked.set(false);
+    draw(cx);
+    assert!(asked.get(), "row 9 asked to be revealed");
+    let json = cx.update(|window, _| window.debug_a11y_tree_json()).expect("an a11y tree");
+    let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let nodes = tree["nodes"].as_object().unwrap();
+    assert_eq!(tree["frame"]["node_count"].as_u64().unwrap() as usize, nodes.len(), "no node twice");
+    let list = nodes.values().find(|n| n["aria"]["label"] == "rows").expect("the list's node");
+    let kids: Vec<&str> = list["children"].as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect();
+    let mut once = kids.clone(); once.sort(); once.dedup();
+    assert_eq!(once.len(), kids.len(), "each row once under the list");
+    assert!(!kids.is_empty(), "the rows in view are there");
+    let top = root.read_with(cx, |r, _| r.list.logical_scroll_top().item_ix);
+    assert!(top >= 5, "scrolled past the first try's top rows: {top}");
+    for k in &kids {
+        // By its label: a node's element id is in the tree of debug builds only.
+        let ix: usize = nodes[*k]["aria"]["label"].as_str().and_then(|t| t.parse().ok()).expect("a row's number");
+        assert!(ix >= top, "a row of the first try stayed in the tree: {ix}");
+    }
+}
+
+// ─── (j) a view's window listeners follow the window that draws it ───
+
+type Log = Rc<std::cell::RefCell<Vec<(&'static str, gpui::WindowId)>>>;
+
+/// Hears focus, blur, activation, bounds and visibility of "its" window,
+/// and writes down what and from which.
+struct Probe { handle: gpui::FocusHandle, _subs: Vec<gpui::Subscription> }
+impl Probe {
+    fn new(log: Log, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let handle = cx.focus_handle();
+        let at = |w: &Window| w.window_handle().window_id();
+        let (a, b, c, d, e) = (log.clone(), log.clone(), log.clone(), log.clone(), log);
+        let _subs = vec![
+            cx.on_focus(&handle, window, move |_, w, _| a.borrow_mut().push(("focus", at(w)))),
+            cx.on_blur(&handle, window, move |_, w, _| b.borrow_mut().push(("blur", at(w)))),
+            cx.observe_window_activation(window, move |_, w, _| c.borrow_mut().push(("activation", at(w)))),
+            cx.observe_window_bounds(window, move |_, w, _| d.borrow_mut().push(("bounds", at(w)))),
+            cx.observe_window_visibility(window, move |_, _, w, _| e.borrow_mut().push(("visibility", at(w)))),
+        ];
+        Probe { handle, _subs }
+    }
+}
+impl Render for Probe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().track_focus(&self.handle).child("probe")
+    }
+}
+
+/// A window's root: draws `probe` if it has one, and only reads `peek`.
+struct Host { probe: Option<Entity<Probe>>, peek: Option<Entity<Probe>> }
+impl Render for Host {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(p) = &self.peek { let _ = p.read(cx).handle.is_focused(window); }
+        div().size_full().children(self.probe.clone())
+    }
+}
+
+fn frame(cx: &mut TestAppContext, w: gpui::WindowHandle<Host>) {
+    cx.update_window(w.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
+}
+
+/// Everything the probe heard since the last call, emptied.
+fn heard(log: &Log) -> Vec<(&'static str, gpui::WindowId)> { std::mem::take(&mut *log.borrow_mut()) }
+
+/// Each event of a window once: visibility (hidden and back), a resize,
+/// and activation (this window, then the other one).
+fn poke(cx: &mut TestAppContext, w: gpui::WindowHandle<Host>, other: Option<gpui::WindowHandle<Host>>) {
+    cx.simulate_window_visibility_change(w.into(), gpui::WindowVisibility::Hidden);
+    cx.simulate_window_visibility_change(w.into(), gpui::WindowVisibility::Visible);
+    cx.simulate_window_resize(w.into(), size(px(640.), px(480.)));
+    w.update(cx, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    if let Some(o) = other { o.update(cx, |_, window, _| window.activate_window()).unwrap(); cx.run_until_parked(); }
+}
+
+#[gpui::test]
+fn j_a_moved_view_hears_the_window_that_draws_it(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let w1 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let w2 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let (id1, id2) = (w1.window_id(), w2.window_id());
+    let l = log.clone();
+    let probe = w1.update(cx, |h, window, cx| {
+        let p = cx.new(|cx| Probe::new(l, window, cx));
+        h.probe = Some(p.clone());
+        cx.notify();
+        p
+    }).unwrap();
+    frame(cx, w1);
+    frame(cx, w2);
+    heard(&log);
+
+    // Drawn in window 1: it hears 1, and nothing of 2.
+    poke(cx, w2, None);
+    assert!(heard(&log).iter().all(|(_, w)| *w == id1), "nothing of window 2 while drawn in 1");
+    poke(cx, w1, Some(w2));
+    let got = heard(&log);
+    for what in ["visibility", "bounds", "activation"] {
+        assert!(got.iter().any(|e| *e == (what, id1)), "{what} of window 1 while drawn there: {got:?}");
+    }
+    assert!(got.iter().all(|(_, w)| *w == id1), "only window 1: {got:?}");
+
+    // Moved: window 1 lets go and draws, then window 2 draws it.
+    w1.update(cx, |h, _, cx| { h.probe = None; cx.notify(); }).unwrap();
+    frame(cx, w1);
+    w2.update(cx, |h, _, cx| { h.probe = Some(probe.clone()); cx.notify(); }).unwrap();
+    frame(cx, w2);
+    heard(&log);
+
+    // Focus and blur in window 2: each once, from 2.
+    w2.update(cx, |_, window, cx| probe.read(cx).handle.clone().focus(window, cx)).unwrap();
+    frame(cx, w2);
+    assert_eq!(heard(&log), vec![("focus", id2)], "focus once, from window 2");
+    w2.update(cx, |_, window, cx| window.blur(cx)).unwrap();
+    frame(cx, w2);
+    assert_eq!(heard(&log), vec![("blur", id2)], "blur once, from window 2");
+
+    // Window 1's events reach it no more; window 2's do.
+    poke(cx, w1, None);
+    let got = heard(&log);
+    assert!(got.iter().all(|(_, w)| *w == id2), "nothing of window 1 after the move: {got:?}");
+    poke(cx, w2, Some(w1));
+    let got = heard(&log);
+    for what in ["visibility", "bounds", "activation"] {
+        assert!(got.iter().any(|e| *e == (what, id2)), "{what} of window 2 after the move: {got:?}");
+    }
+    assert!(got.iter().all(|(_, w)| *w == id2), "only window 2: {got:?}");
+
+    // Window 1 closed: it still hears 2 (focus goes to the active window: 2 again).
+    w1.update(cx, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    w2.update(cx, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    heard(&log);
+    w2.update(cx, |_, window, cx| probe.read(cx).handle.clone().focus(window, cx)).unwrap();
+    frame(cx, w2);
+    cx.simulate_window_resize(w2.into(), size(px(500.), px(400.)));
+    let got = heard(&log);
+    assert_eq!(got.iter().filter(|e| **e == ("focus", id2)).count(), 1, "focus once with window 1 gone: {got:?}");
+    assert!(got.iter().any(|e| *e == ("bounds", id2)), "bounds of window 2 with window 1 gone: {got:?}");
+}
+
+#[gpui::test]
+fn j_a_view_never_drawn_or_only_read_hears_its_own_window(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let w1 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let w2 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let (id1, id2) = (w1.window_id(), w2.window_id());
+    // Made in window 1, drawn by nobody.
+    let l = log.clone();
+    let probe = w1.update(cx, |_, window, cx| cx.new(|cx| Probe::new(l, window, cx))).unwrap();
+    frame(cx, w1);
+    frame(cx, w2);
+    heard(&log);
+    poke(cx, w2, None);
+    assert!(heard(&log).iter().all(|(_, w)| *w == id1), "never drawn: nothing of window 2");
+    poke(cx, w1, None);
+    assert!(heard(&log).iter().any(|e| *e == ("bounds", id1)), "never drawn: its own window 1");
+
+    // Drawn by window 1 and read in window 2's render: it stays with 1.
+    w1.update(cx, |h, _, cx| { h.probe = Some(probe.clone()); cx.notify(); }).unwrap();
+    w2.update(cx, |h, _, cx| { h.peek = Some(probe.clone()); cx.notify(); }).unwrap();
+    frame(cx, w1);
+    frame(cx, w2);
+    heard(&log);
+    poke(cx, w2, None);
+    let got = heard(&log);
+    assert!(got.iter().all(|(_, w)| *w != id2), "read by window 2, drawn by 1: nothing of 2: {got:?}");
+    // (Focus goes to the active window: 1 again.)
+    w1.update(cx, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    heard(&log);
+    w1.update(cx, |_, window, cx| probe.read(cx).handle.clone().focus(window, cx)).unwrap();
+    frame(cx, w1);
+    frame(cx, w2);
+    assert_eq!(heard(&log), vec![("focus", id1)], "its focus from window 1");
+}
+
+/// Patch (k): a callback deferred in a window's update runs as of that
+/// window (`crundi_window_now`), so a menu a header opens after its update
+/// goes to the header's window; one deferred outside any window runs
+/// outside any; one whose window has closed meanwhile, too.
+#[gpui::test]
+fn k_a_deferred_callback_runs_as_of_its_window(cx: &mut TestAppContext) {
+    let seen: Rc<std::cell::RefCell<Vec<Option<gpui::WindowId>>>> = Rc::default();
+    let w1 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let w2 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let (id1, id2) = (w1.window_id(), w2.window_id());
+    for w in [w2, w1] {
+        let s = seen.clone();
+        w.update(cx, |_, _, cx| cx.defer(move |cx| {
+            s.borrow_mut().push(cx.crundi_window_now());
+            // (Deferred again from there: still that window.)
+            let s = s.clone();
+            cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now()));
+        })).unwrap();
+    }
+    cx.run_until_parked();
+    let got = std::mem::take(&mut *seen.borrow_mut());
+    assert!(got.iter().filter(|x| **x == Some(id1)).count() == 2 && got.iter().filter(|x| **x == Some(id2)).count() == 2, "{got:?}");
+    // Outside any window: none.
+    let s = seen.clone();
+    cx.update(|cx| cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now())));
+    cx.run_until_parked();
+    assert_eq!(std::mem::take(&mut *seen.borrow_mut()), vec![None]);
+    // As of a window taken earlier (a server call's answer): it, and a
+    // defer from inside it too; after it, none again.
+    let s = seen.clone();
+    cx.update(|cx| {
+        cx.crundi_as_of(Some(id1), |cx| { s.borrow_mut().push(cx.crundi_window_now()); let s = s.clone(); cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now())); });
+        s.borrow_mut().push(cx.crundi_window_now());
+    });
+    cx.run_until_parked();
+    assert_eq!(std::mem::take(&mut *seen.borrow_mut()), vec![Some(id1), None, Some(id1)]);
+    // Its window closed before it runs: none.
+    let s = seen.clone();
+    w2.update(cx, |_, window, cx| { cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now())); window.remove_window(); }).unwrap();
+    cx.run_until_parked();
+    assert_eq!(std::mem::take(&mut *seen.borrow_mut()), vec![None]);
+}
+
+/// Patch (l): a highlight's font family becomes its runs' family; a later
+/// highlight's wins; none keeps the text's.
+#[test]
+fn l_a_highlight_carries_a_font_family() {
+    let base = gpui::TextStyle { font_family: "Sans".into(), ..Default::default() };
+    let code = gpui::HighlightStyle { font_family: Some("Mono"), ..Default::default() };
+    assert_eq!(base.clone().highlight(code).font_family.as_ref(), "Mono");
+    assert_eq!(base.clone().highlight(gpui::HighlightStyle::color(gpui::black())).font_family.as_ref(), "Sans");
+    let both = gpui::HighlightStyle { font_family: Some("Other"), ..Default::default() }.highlight(code);
+    assert_eq!(both.font_family, Some("Mono"));
+    assert_eq!(gpui::HighlightStyle::from(&base).font_family, None);
 }

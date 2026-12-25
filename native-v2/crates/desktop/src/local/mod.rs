@@ -187,6 +187,16 @@ pub fn import_voice_wake(electron: &Path, cfg: &Path) -> Vec<String> {
 // ─── Local mode ───
 
 /// Set up at the desktop's init (before the session starts): the import,
+/// The setup wizard's step 6 (rdp:status, rdp:setup, crate::rpa).
+fn rdp_status() -> Option<bool> {
+    let v = crate::rpa::status();
+    v["supported"].as_bool().unwrap_or(false).then(|| v["installed"].as_bool().unwrap_or(false))
+}
+fn rdp_setup() -> Result<(), String> {
+    let v = crate::rpa::setup();
+    if v["ok"].as_bool() == Some(true) { Ok(()) } else { Err(v["error"].as_str().unwrap_or_default().to_string()) }
+}
+
 /// the edition and mode, the shell's hooks; local mode starts its server.
 pub fn init(cx: &mut gpui::App) {
     let took = if import_allowed_for(crundi_core::driver::port().is_some(), &config_home(), &real_config_home()) {
@@ -197,7 +207,7 @@ pub fn init(cx: &mut gpui::App) {
     if !took.is_empty() { eprintln!("[lifecycle] Took from Electron's settings: {}", took.join(", ")); }
     let b = bundled();
     let active = b && crundi_shell::local::client_config(b).0 == "local";
-    crundi_shell::local::set_hooks(cx, crundi_shell::local::Hooks { start, stop, restart, save_setup, browse });
+    crundi_shell::local::set_hooks(cx, crundi_shell::local::Hooks { start, stop, restart, save_setup, browse, rdp_status, rdp_setup });
     crundi_shell::local::update(cx, |l| { l.bundled = b; l.active = active; });
     if active {
         let s = crundi_shell::stores(cx);
@@ -448,42 +458,47 @@ mod tests {
     }
 }
 
-// ─── Settings › This PC as a worker (the web's #pc-worker-on) ───
+// ─── Settings › This PC as a worker (the web's crundi-settings.js `worker`) ───
 
-struct DirInput(gpui::Entity<crundi_widgets::InputState>);
-impl gpui::Global for DirInput {}
-
-/// The switch, its status, the work folder and Save (webapp-html.js 15939).
-pub fn worker_part(window: &mut gpui::Window, cx: &mut gpui::App) -> gpui::AnyElement {
-    use crundi_theme::T;
+/// The switch with its state under it, and the work folder, in the page's
+/// shared list (`w::list_card`, `w::set_row`) as the rest of This PC.
+pub fn worker_part(_window: &mut gpui::Window, _cx: &mut gpui::App) -> gpui::AnyElement {
     use crundi_widgets as w;
-    use gpui::*;
+    use gpui::{prelude::FluentBuilder as _, *};
     crundi_core::driver::rendered("pc-worker");
     let s = worker::status();
-    let input = match cx.try_global::<DirInput>() {
-        Some(d) => d.0.clone(),
-        None => {
-            let e = cx.new(|cx| w::InputState::new(window, cx));
-            let dir = s["workDir"].as_str().unwrap_or("").to_string();
-            e.update(cx, |i, cx| i.set_value(dir, window, cx));
-            cx.set_global(DirInput(e.clone()));
-            e
-        }
-    };
     let (on, avail) = (s["enabled"].as_bool().unwrap_or(false), s["available"].as_bool().unwrap_or(false));
-    let hint = |t: &str| div().text_size(T::TEXT_12).text_color(T::text_muted()).child(t.to_string());
-    let inp = input.clone();
-    div().flex().flex_col().gap(T::SP_10)
-        .child(hint("Lets this server use this PC for heavy work: builds, renders, and later whole chats. It shows in the Workers tab, with a terminal on this PC for you. Turn it off at any time."))
-        .child(div().flex().flex_wrap().items_center().gap(T::SP_8)
-            .child(gpui_component::Disableable::disabled(w::check("pc-worker-on", "Use this PC as a worker", on, move |v: &bool, _, cx| worker_toggle(*v, cx)), !avail && !on))
-            .child(div().id("pc-worker-status").text_size(T::TEXT_12).text_color(T::text_muted()).child(worker::words(&s))))
-        .child(div().flex().flex_wrap().items_center().gap(T::SP_8)
-            .child(div().text_size(T::TEXT_12).text_color(T::text_secondary()).child("Work folder"))
-            .child(div().flex_1().min_w(T::SP_48 * 4.).child(w::input(&input)))
-            .child(w::button("pc-worker-dir", "Save").on_click(move |_, _, cx| worker_dir(inp.read(cx).value().to_string(), cx))))
-        .child(hint("Where projects are cloned or copied for work on this PC."))
+    let dir = s["workDir"].as_str().unwrap_or("").to_string();
+    let toggle = w::switch("pc-worker-on", on, move |v: &bool, _, cx| worker_toggle(*v, cx));
+    w::list_card()
+        .row(w::set_row("pc-worker-row", "Use this PC as a worker").desc(worker::words(&s)).clip().off(!avail && !on)
+            .control(gpui_component::Disableable::disabled(toggle, !avail && !on))
+            .when(avail || on, |r| r.press(move |_, cx| worker_toggle(!on, cx))))
+        .row(w::set_row("pc-worker-dir", "Work folder").desc("Where projects are cloned or copied for the work.").value(dir.clone())
+            .go(move |window, cx| ask_dir(&dir, window, cx)))
         .into_any_element()
+}
+
+/// The work folder, asked in a form (the web's DS().form).
+fn ask_dir(now: &str, window: &mut gpui::Window, cx: &mut gpui::App) {
+    use crundi_widgets as w;
+    let f = w::Form { title: "Work folder".into(), fields: vec![w::FormField::new("dir", "Folder on this PC", now.to_string()).required().mono()], ok: "Save".into(), ..Default::default() };
+    w::form(window, cx, f, |values, reply, window, cx| {
+        let dir = values.first().map(|v| v.1.trim().to_string()).unwrap_or_default();
+        match worker::set_dir(&dir) {
+            Ok(()) => { reply.done(window, cx); crundi_widgets::toast(window, cx, "Saved", crundi_widgets::Toast::Success); crundi_operations::settings_part_changed(cx); }
+            Err(e) => reply.refused(e, Some("dir"), cx),
+        }
+    }, |_, _, _| {});
+}
+
+/// The work folder set without the form (the driver's "worker-dir").
+pub fn worker_dir(dir: String, _cx: &mut gpui::App) {
+    let r = worker::set_dir(&dir);
+    crate::ctx::on_app(move |win, cx| {
+        match r { Ok(()) => crundi_widgets::toast(win, cx, "Saved", crundi_widgets::Toast::Success), Err(e) => crundi_widgets::toast(win, cx, e, crundi_widgets::Toast::Error) }
+        crundi_operations::settings_part_changed(cx);
+    });
 }
 
 /// The switch (pcWorkerToggle).
@@ -492,16 +507,7 @@ pub fn worker_toggle(on: bool, cx: &mut gpui::App) {
     let s = crundi_shell::stores(cx);
     let Some(api) = s.session.read(cx).api.clone() else { return };
     let base = crundi_core::store::load().server;
-    let dir = cx.try_global::<DirInput>().map(|d| d.0.read(cx).value().to_string()).unwrap_or_default();
+    let dir = worker::status()["workDir"].as_str().unwrap_or("").to_string();
     worker::join(api, base, dir, worker::joined);
 }
 
-/// The work folder's Save (worker:setDir).
-pub fn worker_dir(dir: String, _cx: &mut gpui::App) {
-    if dir.trim().is_empty() { return; }
-    let r = worker::set_dir(&dir);
-    crate::ctx::on_app(move |win, cx| {
-        match r { Ok(()) => crundi_widgets::toast(win, cx, "Saved", crundi_widgets::Toast::Success), Err(e) => crundi_widgets::toast(win, cx, e, crundi_widgets::Toast::Error) }
-        crundi_operations::settings_part_changed(cx);
-    });
-}

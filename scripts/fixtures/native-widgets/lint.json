@@ -1,0 +1,2433 @@
+{
+  "$comment": "The lint (redesign-6.md 4.9): lintNative(manifest, { icons, hasHtml }) gives exactly these errors and warnings, each as \"<at>: <message>\". icons is this file's small set, so the words do not move when the app's set grows.",
+  "icons": ["check","x","server","cpu","refresh","send","download","grid","star","play"],
+  "cases": [
+    {
+      "rule": "format",
+      "name": "complex widget passes untouched",
+      "manifest": {"title":"Old","slot":"cell","sources":{"a":{"kind":"push"}}},
+      "ok": true,
+      "native": false,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "format",
+      "name": "complex: true with a view: the view is not used",
+      "manifest": {"title":"Old","complex":true,"view":{"type":"text","text":"x"}},
+      "ok": true,
+      "native": false,
+      "errors": [],
+      "warnings": ["view: \"view\" is not used: this widget is complex (its index.html draws it)"]
+    },
+    {
+      "rule": "format",
+      "name": "complex must be a boolean",
+      "manifest": {"title":"x","complex":"yes","view":{"type":"text","text":"x"}},
+      "ok": false,
+      "native": false,
+      "errors": ["complex: \"complex\" is true or false"],
+      "warnings": []
+    },
+    {
+      "rule": "format",
+      "name": "native: a view",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"Hello"}},
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "format",
+      "name": "native with index.html: warned",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"Hello"}},
+      "hasHtml": true,
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": ["index.html: index.html is not used: this widget is native. Set \"complex\": true to use it."]
+    },
+    {
+      "rule": "format",
+      "name": "unknown top-level key: warned",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"colour":"red","view":{"type":"text","text":"Hello"}},
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": [
+        "colour: \"colour\" is not a field of widget.json (title, slot, icon, density, meta, sources, actions, allow, background, chip, store, state, view, complex, when, size, description, version)"
+      ]
+    },
+    {
+      "rule": "format",
+      "name": "density",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"density":"tight","view":{"type":"text","text":"x"}},
+      "ok": false,
+      "native": true,
+      "errors": ["density: \"tight\" is not a density (regular, compact)"],
+      "warnings": []
+    },
+    {
+      "rule": "format",
+      "name": "store must be an object",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"store":3,"view":{"type":"text","text":"x"}},
+      "ok": false,
+      "native": true,
+      "errors": ["store: \"store\" is an object of keys and their starting values"],
+      "warnings": []
+    },
+    {
+      "rule": "type",
+      "name": "unknown component",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"stack","children":[{"type":"text","text":"a"},{"type":"map","center":[0,0]}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.children[1].type: \"map\" is not a native component. Native components: stack, row, grid, split, section, tabs, accordion, card, divider, form, text, heading, metric, kv, list, table, badge, progress, checklist, timeline, calendar, heatmap, countdown, log, code, image, icon, alert, empty, audio, chart, svg, graph, button, choice, input, date, slider, switch, stepper, rating, color, file, draw, camera, mic, download. Set \"complex\": true to build this widget in HTML instead."
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "type",
+      "name": "a component without type",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"stack","children":[{"text":"a"}]}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.children[0].type: a component needs a \"type\""],
+      "warnings": []
+    },
+    {
+      "rule": "type",
+      "name": "not an object",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"stack","children":["text"]}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.children[0]: \"text\" is not a component (an object with a \"type\")"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "unknown field",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"a","colour":"red"}},
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.colour: not a field of text (text, tone, size, mono, lines, align, id, show, hide, span, rowSpan, width, minWidth, label)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "gap off the scale",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"stack","gap":10,"children":[{"type":"text","text":"a"}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.gap: 10 is not on the scale (0, 4, 8, 12, 16, 20, 24, 32, or { narrow, medium, wide })"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "gap on the scale, by width",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"stack","gap":{"narrow":4,"wide":24},"children":[{"type":"text","text":"a"}]}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "columns more than 6",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "stack",
+          "children": [
+            {"type":"text","text":"a"},
+            {"type":"text","text":"b"},
+            {"type":"grid","columns":7,"children":[{"type":"text","text":"c"}]}
+          ]
+        }
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.children[2].columns: 7 is more than 6 (1 to 6, or { narrow, medium, wide })"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "columns by width, one wrong",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"grid","columns":{"wide":4,"narrow":0},"children":[{"type":"text","text":"c"}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.columns.narrow: 0 is less than 1 (1 to 6, or { narrow, medium, wide })"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "a width class that is not one",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"grid","columns":{"tablet":3},"children":[{"type":"text","text":"c"}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.columns: {\"tablet\":3}: by width is { narrow, medium, wide } (not tablet)"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "span full and by width",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"grid","children":[{"type":"text","text":"a","span":{"wide":2,"narrow":"full"}}]}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "span 9",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"grid","children":[{"type":"text","text":"a","span":9}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.children[0].span: 9 is more than 6 (1 to 6, or { narrow, medium, wide })"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "width 7fr",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"row","children":[{"type":"text","text":"a","width":"7fr"}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.children[0].width: \"7fr\" is not allowed (auto, fill, 1fr, 2fr, 3fr, 4fr, 5fr, 6fr, or 24 to 960, or { narrow, medium, wide })"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "enum",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"a","tone":"red"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.tone: \"red\" is not a tone here (default, muted, meta, ok, warn, bad)"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "boolean",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"a","mono":"yes"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.mono: \"yes\" must be true or false"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "number range",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"a","lines":20}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.lines: 20 is more than 12 (1 to 12)"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "whole number",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"a","lines":2.5}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.lines: 2.5 must be a whole number (1 to 12)"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "sidebarWidth not on its list",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"split","sidebar":{"type":"text","text":"s"},"main":{"type":"text","text":"m"},"sidebarWidth":250}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.sidebarWidth: 250 is not one of 200, 240, 280, 320, or { narrow, medium, wide }"],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "icon not in the set",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"icon","name":"rocket-ship"}},
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.name: \"rocket-ship\" is not an icon of the set (check, cpu, download, grid, play, refresh, send, server, star, x)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "format not known",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"metric","label":"CPU","value":"demo.cpu","format":"percent"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.format: \"percent\" is not a format (num, int, compact, pct, pct1, money, bytes, duration, clock, ago, time, date, datetime)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "required field missing",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"heading","level":"lg"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.text: heading needs \"text\""],
+      "warnings": []
+    },
+    {
+      "rule": "field",
+      "name": "chart height by name or figure",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"chart","kind":"line","series":[{"values":"demo.v"}],"height":500}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.height: 500 is more than 400 (80 to 400, or { narrow, medium, wide })"],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "undeclared source: warned",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"{{other.x}}"}},
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": ["view.text: \"other\" is not a declared source (it may be pushed with widget_set_data)"]
+    },
+    {
+      "rule": "path",
+      "name": "row outside a row template",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"{{row.name}}"}},
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.text: \"row\" is only known inside a row template (a list, table, grid, timeline, checklist, steps or graph)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "row inside a list",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"list","items":"demo.rows","title":"{{row.name}}","sub":"{{index}}"}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "not a path",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"progress","value":"demo..x"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.value: \"demo..x\" is not a path (source.key.key[0], store.key, state.key, row.key)"],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "unknown format in a template",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"{{demo.x|wat}}"}},
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.text: \"wat\" is not a format (num, int, compact, pct, pct1, money, bytes, duration, clock, ago, time, date, datetime)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "unclosed template",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"{{demo.x"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.text: \"{{demo.x\" has a {{ without its }} (write {{path}} or {{path|format}})"],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "store and state need a key",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"{{store}} {{state}}"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.text: \"store\" needs a key (store.<key>)","view.text: \"state\" needs a key (state.<key>)"],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "error of a source",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"text","text":"{{error.demo}}"}},
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "a date is a value, not a path",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"countdown","to":"2026-12-24T18:00:00Z"}},
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "path",
+      "name": "binding object",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"text","text":{"bind":"demo.x","format":"pct","empty":"–","extra":1}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.text.extra: not a part of a binding (bind, format, empty)"],
+      "warnings": []
+    },
+    {
+      "rule": "cond",
+      "name": "a comparison",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"text","text":"a","show":{"path":"demo.x","gt":3}}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "cond",
+      "name": "two comparisons at once",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"text","text":"a","show":{"path":"demo.x","gt":3,"lt":9}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.show: one comparison at a time (has gt, lt); use { all: [...] }"],
+      "warnings": []
+    },
+    {
+      "rule": "cond",
+      "name": "gt needs a number",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"text","text":"a","hide":{"path":"demo.x","gt":"big"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.hide.gt: \"gt\" compares with a number"],
+      "warnings": []
+    },
+    {
+      "rule": "cond",
+      "name": "not a comparison",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"text","text":"a","show":{"path":"demo.x","like":"a%"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.show.like: \"like\" is not a comparison (eq, ne, gt, gte, lt, lte, in, empty)"],
+      "warnings": []
+    },
+    {
+      "rule": "cond",
+      "name": "all, any, not",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"text","text":"a","show":{"all":["demo.a",{"not":"demo.b"},{"any":[{"path":"demo.c","in":[1,2]}]}]}}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "tone",
+      "name": "a tone map",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "badge",
+          "text": "{{demo.s}}",
+          "tone": {"path":"demo.s","map":{"passed":"ok","failed":"bad"},"else":"default"}
+        }
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "tone",
+      "name": "a tone map with a wrong tone",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"badge","text":"x","tone":{"path":"demo.s","map":{"passed":"green"}}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.tone.map.passed: \"green\" is not a tone here (default, ok, warn, bad, info)"],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "an input needs bind or id",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"input","label":"Name"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view: an input needs \"bind\" (store.<key> or state.<key>) or \"id\" (kept as store.<id>)"],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "an input needs a label",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"input","id":"name"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.label: input needs \"label\""],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "bind must be store or state",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"switch","label":"On","bind":"demo.on"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.bind: \"demo.on\" is not a key to keep it in (store.<key> or state.<key>)"],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "pattern that looks behind",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"input","id":"a","label":"A","pattern":"(?<=x)y"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.pattern: a pattern may not look behind ((?<= or (?<!): Android and the web read patterns differently there"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "pattern with a named group",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"input","id":"a","label":"A","pattern":"(?<year>\\d{4})"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.pattern: a pattern may not name groups ((?<name>)): Android and the web read them differently"],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "pattern that does not compile",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"input","id":"a","label":"A","pattern":"([a-z"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.pattern: the pattern does not compile: Invalid regular expression: /([a-z/: Unterminated character class"],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "a good pattern",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"input","id":"a","label":"A","pattern":"^[A-Z]{2}-\\d{3}$"}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "min not under max",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"slider","id":"a","label":"A","min":10,"max":5}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.min: min must be less than max"],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "choice takes options or from",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"choice","id":"a","label":"A"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view: a choice takes \"options\" or \"from\", one of them"],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "file size over 20 MB",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"file","id":"a","label":"A","maxSize":50000000}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.maxSize: 50000000 is more than 20971520 (1 to 20971520)"],
+      "warnings": []
+    },
+    {
+      "rule": "input",
+      "name": "camera longer than 60 s",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"camera","id":"a","label":"A","mode":"video","maxSeconds":90}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.maxSeconds: 90 is more than 60 (1 to 60)"],
+      "warnings": []
+    },
+    {
+      "rule": "id",
+      "name": "the same id twice",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"stack","children":[{"type":"text","text":"a","id":"x"},{"type":"text","text":"b","id":"x"}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.children[1].id: \"x\" is used twice (also at view.children[0])"],
+      "warnings": []
+    },
+    {
+      "rule": "id",
+      "name": "check names an input",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "stack",
+          "children": [
+            {"type":"input","id":"name","label":"Name","required":true},
+            {"type":"button","label":"Go","action":{"kind":"emit","name":"go"},"check":["name"]}
+          ]
+        }
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "id",
+      "name": "check names something else",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "stack",
+          "children": [
+            {"type":"text","text":"a","id":"note"},
+            {"type":"button","label":"Go","action":{"kind":"emit","name":"go"},"check":"note"}
+          ]
+        }
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.children[1].check: \"note\" is not the id of an input in this widget"],
+      "warnings": []
+    },
+    {
+      "rule": "id",
+      "name": "sort names a table",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "stack",
+          "children": [
+            {"type":"table","id":"procs","items":"demo.rows","columns":[{"key":"name"}]},
+            {"type":"button","label":"Go","action":{"kind":"sort","table":"procs","by":"name"}}
+          ]
+        }
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "id",
+      "name": "sort names no table",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"sort","table":"nope","by":"name"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.action.table: \"nope\" is not the id of a table in this widget"],
+      "warnings": []
+    },
+    {
+      "rule": "id",
+      "name": "download of a chart that is not there",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"PNG","from":{"chart":"cpu","as":"png"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.chart: \"cpu\" is not the id of a chart in this widget"],
+      "warnings": []
+    },
+    {
+      "rule": "form",
+      "name": "a form",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "form",
+          "id": "f",
+          "children": [{"type":"input","id":"n","label":"Name"}],
+          "submit": {"label":"Send","action":{"kind":"save"}}
+        }
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "form",
+      "name": "a form without submit",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"form","id":"f","children":[{"type":"input","id":"n","label":"Name"}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.submit: form needs \"submit\""],
+      "warnings": []
+    },
+    {
+      "rule": "form",
+      "name": "submit without an action",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"form","id":"f","children":[{"type":"input","id":"n","label":"Name"}],"submit":{"label":"Send"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.submit.action: is required"],
+      "warnings": []
+    },
+    {
+      "rule": "form",
+      "name": "save outside a form names keys or a form",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"button","label":"Go","action":{"kind":"save"}}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.action: save names \"keys\" or \"form\" (or sits in a form)"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "unknown action",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"shell","run":"ls"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.action.kind: \"shell\" is not an action (prompt, link, set, toggle, save, copy, sort, filter, emit, run, download, sound, speak)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "run names a manifest action",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"retry":{"kind":"command","run":"npm test"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"run","name":"retry"}}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "run names nothing declared",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"run","name":"retry"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.action.name: \"retry\" is not an action of widget.json (it has none)"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "prompt needs allow prompt",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"prompt","text":"Hi"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.action: a prompt needs \"allow\": [\"prompt\"] in widget.json"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "prompt with allow and attach",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "allow": ["prompt"],
+        "view": {"type":"button","label":"Go","action":{"kind":"prompt","text":"Look at this","attach":["store.photo"]}}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "link only http and https",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"link","url":"javascript:alert(1)"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.action.url: only http and https addresses"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "an action list",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "button",
+          "label": "Go",
+          "action": [{"kind":"set","key":"state.open","value":true},{"kind":"copy","text":"{{demo.v}}"}]
+        }
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "an empty action list",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"button","label":"Go","action":[]}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.action: an action list has 1 to 10 actions"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "emit with a payload",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"emit","name":"picked","payload":{"id":"{{demo.id}}","n":2}}}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download from two places",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"./a.txt","url":"https://a"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from: \"from\" takes one of path, url, table, chart, draw, file, data (has path and url)"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download from outside the project",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"../secrets.txt"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: the path may not hold \"..\""],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path that is a web address",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"https://evil.example/x"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path with a scheme around a template",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"file:{{store.x}}"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path that is a host",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"//evil.example/x"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path with an address after a template",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"{{store.host}}://x"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path with a one-letter scheme (the renderer's check: a scheme of any length)",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"x:{{store.p}}"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path that is a host after spaces (judged trimmed, as the renderer does)",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"  //evil.example/x"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path that is a host written with backslashes",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"\\\\evil.example\\x"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path that is a host written slash, backslash",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"/\\evil.example/x"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path that is a host written backslash, slash",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"\\/evil.example/x"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download path with a scheme after spaces",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":" javascript:{{store.p}}"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: a path, not an address: a web address goes in { \"url\": … }"],
+      "warnings": []
+    },
+    {
+      "rule": "action",
+      "name": "download from an absolute path",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"download","label":"x","from":{"path":"/etc/passwd"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.from.path: the path must be inside the widget's folder (./) or its project, not absolute"],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "a built-in sound",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"sound","sound":"chime"}}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "not a built-in sound",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"sound","sound":"airhorn"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.action.sound: \"airhorn\" is not one of chime, success, warning, error, tick"],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "a sound and a file at once",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"sound","sound":"chime","src":"./a.mp3"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.action: a sound plays one of the built-in sounds (\"sound\": chime, success, warning, error, tick) or a file (\"src\"), not both"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "a sound over 10 s",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"sound","src":"./a.mp3","maxSeconds":30}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.action.maxSeconds: 30 is more than 10 (0.1 to 10)"],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "a sound from plain http",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"sound","src":"http://example.com/a.mp3"}}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.action.src: only https addresses"],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "audio never autoplays",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"audio","src":"./a.mp3","autoplay":true}},
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.autoplay: a sound never starts by itself: the person presses play (use a \"sound\" action on a change instead)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "speech over 300 characters",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "button",
+          "label": "Go",
+          "action": {
+            "kind": "speak",
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.action.text: speech is at most 300 characters"],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "when: a sound on a change",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "when": [{"if":{"path":"demo.state","eq":"failed"},"do":{"kind":"sound","sound":"error"}}],
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "sound",
+      "name": "when runs only sound and speech",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "when": [{"if":"demo.state","do":{"kind":"emit","name":"x"}}],
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["when[0].do.kind: only sound, speak can run here"],
+      "warnings": []
+    },
+    {
+      "rule": "src",
+      "name": "image from the web refused",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"image","src":"https://example.com/a.png","alt":"A"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.src: it comes from the widget's folder, its files or its project, never a web address"],
+      "warnings": []
+    },
+    {
+      "rule": "src",
+      "name": "image needs alt",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"image","src":"./a.png"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.alt: image needs \"alt\""],
+      "warnings": []
+    },
+    {
+      "rule": "src",
+      "name": "image from a store value",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"image","src":"store.photo","alt":"The photo"}},
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "src",
+      "name": "image path outside",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"image","src":"../../a.png","alt":"A"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view.src: the path may not hold \"..\""],
+      "warnings": []
+    },
+    {
+      "rule": "svg",
+      "name": "a clean drawing",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "svg",
+          "alt": "A box",
+          "svg": "<svg viewBox=\"0 0 10 10\"><rect x=\"1\" y=\"1\" width=\"8\" height=\"8\" fill=\"bg2\" stroke=\"line-2\"/></svg>"
+        }
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "svg",
+      "name": "script, events and raw colours",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"svg","alt":"x","svg":"<svg><script>alert(1)</script><rect onclick=\"x()\" fill=\"#f00\"/></svg>"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.svg: <script> is not allowed in a drawing (allowed: svg, g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, title, desc)",
+        "view.svg: the attribute onclick is not allowed in a drawing",
+        "view.svg: fill=\"#f00\" is not a token name (t1, t2, t3, line, line-2, bg0, bg1, bg2, bg3, ok, warn, bad, series-1, series-2, series-3, series-4, series-5, series-6, series-7, series-8, none, currentColor)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "svg",
+      "name": "outside links and pictures",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"svg","alt":"x","svg":"<svg><image href=\"https://a/b.png\"/><use href=\"#a\"/></svg>"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.svg: <image> is not allowed in a drawing (allowed: svg, g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, title, desc)",
+        "view.svg: <use> is not allowed in a drawing (allowed: svg, g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, title, desc)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "svg",
+      "name": "style and foreignObject",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"svg","alt":"x","svg":"<svg><style>*{}</style><foreignObject><div/></foreignObject></svg>"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.svg: <style> is not allowed in a drawing (allowed: svg, g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, title, desc)",
+        "view.svg: <foreignObject> is not allowed in a drawing (allowed: svg, g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, title, desc)",
+        "view.svg: <div> is not allowed in a drawing (allowed: svg, g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, title, desc)"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "graph",
+      "name": "a graph",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"graph","nodes":[{"id":"a","title":"A"},{"id":"b","title":"B"}],"edges":[{"from":"a","to":"b"}]}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "graph",
+      "name": "an edge to no node",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"graph","nodes":[{"id":"a","title":"A"}],"edges":[{"from":"a","to":"z"}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.edges[0].to: \"z\" is not a node"],
+      "warnings": []
+    },
+    {
+      "rule": "graph",
+      "name": "more than 60 nodes",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "graph",
+          "nodes": [
+            {"id":"n0","title":"N0"},
+            {"id":"n1","title":"N1"},
+            {"id":"n2","title":"N2"},
+            {"id":"n3","title":"N3"},
+            {"id":"n4","title":"N4"},
+            {"id":"n5","title":"N5"},
+            {"id":"n6","title":"N6"},
+            {"id":"n7","title":"N7"},
+            {"id":"n8","title":"N8"},
+            {"id":"n9","title":"N9"},
+            {"id":"n10","title":"N10"},
+            {"id":"n11","title":"N11"},
+            {"id":"n12","title":"N12"},
+            {"id":"n13","title":"N13"},
+            {"id":"n14","title":"N14"},
+            {"id":"n15","title":"N15"},
+            {"id":"n16","title":"N16"},
+            {"id":"n17","title":"N17"},
+            {"id":"n18","title":"N18"},
+            {"id":"n19","title":"N19"},
+            {"id":"n20","title":"N20"},
+            {"id":"n21","title":"N21"},
+            {"id":"n22","title":"N22"},
+            {"id":"n23","title":"N23"},
+            {"id":"n24","title":"N24"},
+            {"id":"n25","title":"N25"},
+            {"id":"n26","title":"N26"},
+            {"id":"n27","title":"N27"},
+            {"id":"n28","title":"N28"},
+            {"id":"n29","title":"N29"},
+            {"id":"n30","title":"N30"},
+            {"id":"n31","title":"N31"},
+            {"id":"n32","title":"N32"},
+            {"id":"n33","title":"N33"},
+            {"id":"n34","title":"N34"},
+            {"id":"n35","title":"N35"},
+            {"id":"n36","title":"N36"},
+            {"id":"n37","title":"N37"},
+            {"id":"n38","title":"N38"},
+            {"id":"n39","title":"N39"},
+            {"id":"n40","title":"N40"},
+            {"id":"n41","title":"N41"},
+            {"id":"n42","title":"N42"},
+            {"id":"n43","title":"N43"},
+            {"id":"n44","title":"N44"},
+            {"id":"n45","title":"N45"},
+            {"id":"n46","title":"N46"},
+            {"id":"n47","title":"N47"},
+            {"id":"n48","title":"N48"},
+            {"id":"n49","title":"N49"},
+            {"id":"n50","title":"N50"},
+            {"id":"n51","title":"N51"},
+            {"id":"n52","title":"N52"},
+            {"id":"n53","title":"N53"},
+            {"id":"n54","title":"N54"},
+            {"id":"n55","title":"N55"},
+            {"id":"n56","title":"N56"},
+            {"id":"n57","title":"N57"},
+            {"id":"n58","title":"N58"},
+            {"id":"n59","title":"N59"},
+            {"id":"n60","title":"N60"}
+          ]
+        }
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.nodes: has 61 items; at most 60"],
+      "warnings": []
+    },
+    {
+      "rule": "chart",
+      "name": "a line needs series",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"chart","kind":"line","items":"demo.rows","x":"day"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.series: a line chart needs \"series\""],
+      "warnings": []
+    },
+    {
+      "rule": "chart",
+      "name": "a series takes y or values",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"chart","kind":"bar","items":"demo.rows","x":"day","series":[{"name":"a"}]}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.series[0]: a series takes \"y\" (a field of the rows) or \"values\" (a path to numbers), one of them"],
+      "warnings": []
+    },
+    {
+      "rule": "chart",
+      "name": "more than 8 series",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "chart",
+          "kind": "line",
+          "series": [
+            {"values":"demo.v"},
+            {"values":"demo.v"},
+            {"values":"demo.v"},
+            {"values":"demo.v"},
+            {"values":"demo.v"},
+            {"values":"demo.v"},
+            {"values":"demo.v"},
+            {"values":"demo.v"},
+            {"values":"demo.v"}
+          ]
+        }
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.series: has 9 items; at most 8"],
+      "warnings": []
+    },
+    {
+      "rule": "chart",
+      "name": "only bars are horizontal",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"chart","kind":"line","series":[{"values":"demo.v"}],"horizontal":true}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.horizontal: only bars are horizontal"],
+      "warnings": []
+    },
+    {
+      "rule": "chart",
+      "name": "a pie",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {"type":"chart","kind":"pie","slices":[{"label":"A","value":3},{"label":"B","value":"demo.b"}]}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "chart",
+      "name": "a pie without slices",
+      "manifest": {"title":"Lint","sources":{"demo":{"kind":"push"}},"view":{"type":"chart","kind":"pie"}},
+      "ok": false,
+      "native": true,
+      "errors": ["view: a pie needs \"slices\", or \"items\" with \"x\" (the label) and one series' \"y\""],
+      "warnings": []
+    },
+    {
+      "rule": "chip",
+      "name": "a chip face",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "chip": {
+          "view": [
+            {"type":"badge","text":"{{demo.s}}","dot":true},
+            {"type":"chart","kind":"spark","series":[{"values":"demo.v"}]}
+          ]
+        },
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "chip",
+      "name": "a chip face with a table",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "chip": {"view":[{"type":"table","items":"demo.rows","columns":[{"key":"a"}]}]},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["chip.view[0].type: a chip face holds only text, icon, badge, chart, progress"],
+      "warnings": []
+    },
+    {
+      "rule": "chip",
+      "name": "a chip face with a line chart",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "chip": {"view":[{"type":"chart","kind":"line","series":[{"values":"demo.v"}]}]},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["chip.view[0].kind: a chip face's chart is spark only"],
+      "warnings": []
+    },
+    {
+      "rule": "chip",
+      "name": "a chip face that is not a list",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "chip": {"view":{"type":"text","text":"x"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["chip.view: a chip face is a list of 1 to 8 parts on one line"],
+      "warnings": []
+    },
+    {
+      "rule": "limit",
+      "name": "deeper than 12",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "stack",
+          "children": [
+            {
+              "type": "stack",
+              "children": [
+                {
+                  "type": "stack",
+                  "children": [
+                    {
+                      "type": "stack",
+                      "children": [
+                        {
+                          "type": "stack",
+                          "children": [
+                            {
+                              "type": "stack",
+                              "children": [
+                                {
+                                  "type": "stack",
+                                  "children": [
+                                    {
+                                      "type": "stack",
+                                      "children": [
+                                        {
+                                          "type": "stack",
+                                          "children": [
+                                            {
+                                              "type": "stack",
+                                              "children": [
+                                                {
+                                                  "type": "stack",
+                                                  "children": [{"type":"stack","children":[{"type":"text","text":"bottom"}]}]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ok": false,
+      "native": true,
+      "errors": [
+        "view.children[0].children[0].children[0].children[0].children[0].children[0].children[0].children[0].children[0].children[0].children[0].children[0]: deeper than 12 levels"
+      ],
+      "warnings": []
+    },
+    {
+      "rule": "limit",
+      "name": "more than 600 components",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "stack",
+          "children": [
+            {"type":"text","text":"t0"},
+            {"type":"text","text":"t1"},
+            {"type":"text","text":"t2"},
+            {"type":"text","text":"t3"},
+            {"type":"text","text":"t4"},
+            {"type":"text","text":"t5"},
+            {"type":"text","text":"t6"},
+            {"type":"text","text":"t7"},
+            {"type":"text","text":"t8"},
+            {"type":"text","text":"t9"},
+            {"type":"text","text":"t10"},
+            {"type":"text","text":"t11"},
+            {"type":"text","text":"t12"},
+            {"type":"text","text":"t13"},
+            {"type":"text","text":"t14"},
+            {"type":"text","text":"t15"},
+            {"type":"text","text":"t16"},
+            {"type":"text","text":"t17"},
+            {"type":"text","text":"t18"},
+            {"type":"text","text":"t19"},
+            {"type":"text","text":"t20"},
+            {"type":"text","text":"t21"},
+            {"type":"text","text":"t22"},
+            {"type":"text","text":"t23"},
+            {"type":"text","text":"t24"},
+            {"type":"text","text":"t25"},
+            {"type":"text","text":"t26"},
+            {"type":"text","text":"t27"},
+            {"type":"text","text":"t28"},
+            {"type":"text","text":"t29"},
+            {"type":"text","text":"t30"},
+            {"type":"text","text":"t31"},
+            {"type":"text","text":"t32"},
+            {"type":"text","text":"t33"},
+            {"type":"text","text":"t34"},
+            {"type":"text","text":"t35"},
+            {"type":"text","text":"t36"},
+            {"type":"text","text":"t37"},
+            {"type":"text","text":"t38"},
+            {"type":"text","text":"t39"},
+            {"type":"text","text":"t40"},
+            {"type":"text","text":"t41"},
+            {"type":"text","text":"t42"},
+            {"type":"text","text":"t43"},
+            {"type":"text","text":"t44"},
+            {"type":"text","text":"t45"},
+            {"type":"text","text":"t46"},
+            {"type":"text","text":"t47"},
+            {"type":"text","text":"t48"},
+            {"type":"text","text":"t49"},
+            {"type":"text","text":"t50"},
+            {"type":"text","text":"t51"},
+            {"type":"text","text":"t52"},
+            {"type":"text","text":"t53"},
+            {"type":"text","text":"t54"},
+            {"type":"text","text":"t55"},
+            {"type":"text","text":"t56"},
+            {"type":"text","text":"t57"},
+            {"type":"text","text":"t58"},
+            {"type":"text","text":"t59"},
+            {"type":"text","text":"t60"},
+            {"type":"text","text":"t61"},
+            {"type":"text","text":"t62"},
+            {"type":"text","text":"t63"},
+            {"type":"text","text":"t64"},
+            {"type":"text","text":"t65"},
+            {"type":"text","text":"t66"},
+            {"type":"text","text":"t67"},
+            {"type":"text","text":"t68"},
+            {"type":"text","text":"t69"},
+            {"type":"text","text":"t70"},
+            {"type":"text","text":"t71"},
+            {"type":"text","text":"t72"},
+            {"type":"text","text":"t73"},
+            {"type":"text","text":"t74"},
+            {"type":"text","text":"t75"},
+            {"type":"text","text":"t76"},
+            {"type":"text","text":"t77"},
+            {"type":"text","text":"t78"},
+            {"type":"text","text":"t79"},
+            {"type":"text","text":"t80"},
+            {"type":"text","text":"t81"},
+            {"type":"text","text":"t82"},
+            {"type":"text","text":"t83"},
+            {"type":"text","text":"t84"},
+            {"type":"text","text":"t85"},
+            {"type":"text","text":"t86"},
+            {"type":"text","text":"t87"},
+            {"type":"text","text":"t88"},
+            {"type":"text","text":"t89"},
+            {"type":"text","text":"t90"},
+            {"type":"text","text":"t91"},
+            {"type":"text","text":"t92"},
+            {"type":"text","text":"t93"},
+            {"type":"text","text":"t94"},
+            {"type":"text","text":"t95"},
+            {"type":"text","text":"t96"},
+            {"type":"text","text":"t97"},
+            {"type":"text","text":"t98"},
+            {"type":"text","text":"t99"},
+            {"type":"text","text":"t100"},
+            {"type":"text","text":"t101"},
+            {"type":"text","text":"t102"},
+            {"type":"text","text":"t103"},
+            {"type":"text","text":"t104"},
+            {"type":"text","text":"t105"},
+            {"type":"text","text":"t106"},
+            {"type":"text","text":"t107"},
+            {"type":"text","text":"t108"},
+            {"type":"text","text":"t109"},
+            {"type":"text","text":"t110"},
+            {"type":"text","text":"t111"},
+            {"type":"text","text":"t112"},
+            {"type":"text","text":"t113"},
+            {"type":"text","text":"t114"},
+            {"type":"text","text":"t115"},
+            {"type":"text","text":"t116"},
+            {"type":"text","text":"t117"},
+            {"type":"text","text":"t118"},
+            {"type":"text","text":"t119"},
+            {"type":"text","text":"t120"},
+            {"type":"text","text":"t121"},
+            {"type":"text","text":"t122"},
+            {"type":"text","text":"t123"},
+            {"type":"text","text":"t124"},
+            {"type":"text","text":"t125"},
+            {"type":"text","text":"t126"},
+            {"type":"text","text":"t127"},
+            {"type":"text","text":"t128"},
+            {"type":"text","text":"t129"},
+            {"type":"text","text":"t130"},
+            {"type":"text","text":"t131"},
+            {"type":"text","text":"t132"},
+            {"type":"text","text":"t133"},
+            {"type":"text","text":"t134"},
+            {"type":"text","text":"t135"},
+            {"type":"text","text":"t136"},
+            {"type":"text","text":"t137"},
+            {"type":"text","text":"t138"},
+            {"type":"text","text":"t139"},
+            {"type":"text","text":"t140"},
+            {"type":"text","text":"t141"},
+            {"type":"text","text":"t142"},
+            {"type":"text","text":"t143"},
+            {"type":"text","text":"t144"},
+            {"type":"text","text":"t145"},
+            {"type":"text","text":"t146"},
+            {"type":"text","text":"t147"},
+            {"type":"text","text":"t148"},
+            {"type":"text","text":"t149"},
+            {"type":"text","text":"t150"},
+            {"type":"text","text":"t151"},
+            {"type":"text","text":"t152"},
+            {"type":"text","text":"t153"},
+            {"type":"text","text":"t154"},
+            {"type":"text","text":"t155"},
+            {"type":"text","text":"t156"},
+            {"type":"text","text":"t157"},
+            {"type":"text","text":"t158"},
+            {"type":"text","text":"t159"},
+            {"type":"text","text":"t160"},
+            {"type":"text","text":"t161"},
+            {"type":"text","text":"t162"},
+            {"type":"text","text":"t163"},
+            {"type":"text","text":"t164"},
+            {"type":"text","text":"t165"},
+            {"type":"text","text":"t166"},
+            {"type":"text","text":"t167"},
+            {"type":"text","text":"t168"},
+            {"type":"text","text":"t169"},
+            {"type":"text","text":"t170"},
+            {"type":"text","text":"t171"},
+            {"type":"text","text":"t172"},
+            {"type":"text","text":"t173"},
+            {"type":"text","text":"t174"},
+            {"type":"text","text":"t175"},
+            {"type":"text","text":"t176"},
+            {"type":"text","text":"t177"},
+            {"type":"text","text":"t178"},
+            {"type":"text","text":"t179"},
+            {"type":"text","text":"t180"},
+            {"type":"text","text":"t181"},
+            {"type":"text","text":"t182"},
+            {"type":"text","text":"t183"},
+            {"type":"text","text":"t184"},
+            {"type":"text","text":"t185"},
+            {"type":"text","text":"t186"},
+            {"type":"text","text":"t187"},
+            {"type":"text","text":"t188"},
+            {"type":"text","text":"t189"},
+            {"type":"text","text":"t190"},
+            {"type":"text","text":"t191"},
+            {"type":"text","text":"t192"},
+            {"type":"text","text":"t193"},
+            {"type":"text","text":"t194"},
+            {"type":"text","text":"t195"},
+            {"type":"text","text":"t196"},
+            {"type":"text","text":"t197"},
+            {"type":"text","text":"t198"},
+            {"type":"text","text":"t199"},
+            {"type":"text","text":"t200"},
+            {"type":"text","text":"t201"},
+            {"type":"text","text":"t202"},
+            {"type":"text","text":"t203"},
+            {"type":"text","text":"t204"},
+            {"type":"text","text":"t205"},
+            {"type":"text","text":"t206"},
+            {"type":"text","text":"t207"},
+            {"type":"text","text":"t208"},
+            {"type":"text","text":"t209"},
+            {"type":"text","text":"t210"},
+            {"type":"text","text":"t211"},
+            {"type":"text","text":"t212"},
+            {"type":"text","text":"t213"},
+            {"type":"text","text":"t214"},
+            {"type":"text","text":"t215"},
+            {"type":"text","text":"t216"},
+            {"type":"text","text":"t217"},
+            {"type":"text","text":"t218"},
+            {"type":"text","text":"t219"},
+            {"type":"text","text":"t220"},
+            {"type":"text","text":"t221"},
+            {"type":"text","text":"t222"},
+            {"type":"text","text":"t223"},
+            {"type":"text","text":"t224"},
+            {"type":"text","text":"t225"},
+            {"type":"text","text":"t226"},
+            {"type":"text","text":"t227"},
+            {"type":"text","text":"t228"},
+            {"type":"text","text":"t229"},
+            {"type":"text","text":"t230"},
+            {"type":"text","text":"t231"},
+            {"type":"text","text":"t232"},
+            {"type":"text","text":"t233"},
+            {"type":"text","text":"t234"},
+            {"type":"text","text":"t235"},
+            {"type":"text","text":"t236"},
+            {"type":"text","text":"t237"},
+            {"type":"text","text":"t238"},
+            {"type":"text","text":"t239"},
+            {"type":"text","text":"t240"},
+            {"type":"text","text":"t241"},
+            {"type":"text","text":"t242"},
+            {"type":"text","text":"t243"},
+            {"type":"text","text":"t244"},
+            {"type":"text","text":"t245"},
+            {"type":"text","text":"t246"},
+            {"type":"text","text":"t247"},
+            {"type":"text","text":"t248"},
+            {"type":"text","text":"t249"},
+            {"type":"text","text":"t250"},
+            {"type":"text","text":"t251"},
+            {"type":"text","text":"t252"},
+            {"type":"text","text":"t253"},
+            {"type":"text","text":"t254"},
+            {"type":"text","text":"t255"},
+            {"type":"text","text":"t256"},
+            {"type":"text","text":"t257"},
+            {"type":"text","text":"t258"},
+            {"type":"text","text":"t259"},
+            {"type":"text","text":"t260"},
+            {"type":"text","text":"t261"},
+            {"type":"text","text":"t262"},
+            {"type":"text","text":"t263"},
+            {"type":"text","text":"t264"},
+            {"type":"text","text":"t265"},
+            {"type":"text","text":"t266"},
+            {"type":"text","text":"t267"},
+            {"type":"text","text":"t268"},
+            {"type":"text","text":"t269"},
+            {"type":"text","text":"t270"},
+            {"type":"text","text":"t271"},
+            {"type":"text","text":"t272"},
+            {"type":"text","text":"t273"},
+            {"type":"text","text":"t274"},
+            {"type":"text","text":"t275"},
+            {"type":"text","text":"t276"},
+            {"type":"text","text":"t277"},
+            {"type":"text","text":"t278"},
+            {"type":"text","text":"t279"},
+            {"type":"text","text":"t280"},
+            {"type":"text","text":"t281"},
+            {"type":"text","text":"t282"},
+            {"type":"text","text":"t283"},
+            {"type":"text","text":"t284"},
+            {"type":"text","text":"t285"},
+            {"type":"text","text":"t286"},
+            {"type":"text","text":"t287"},
+            {"type":"text","text":"t288"},
+            {"type":"text","text":"t289"},
+            {"type":"text","text":"t290"},
+            {"type":"text","text":"t291"},
+            {"type":"text","text":"t292"},
+            {"type":"text","text":"t293"},
+            {"type":"text","text":"t294"},
+            {"type":"text","text":"t295"},
+            {"type":"text","text":"t296"},
+            {"type":"text","text":"t297"},
+            {"type":"text","text":"t298"},
+            {"type":"text","text":"t299"},
+            {"type":"text","text":"t300"},
+            {"type":"text","text":"t301"},
+            {"type":"text","text":"t302"},
+            {"type":"text","text":"t303"},
+            {"type":"text","text":"t304"},
+            {"type":"text","text":"t305"},
+            {"type":"text","text":"t306"},
+            {"type":"text","text":"t307"},
+            {"type":"text","text":"t308"},
+            {"type":"text","text":"t309"},
+            {"type":"text","text":"t310"},
+            {"type":"text","text":"t311"},
+            {"type":"text","text":"t312"},
+            {"type":"text","text":"t313"},
+            {"type":"text","text":"t314"},
+            {"type":"text","text":"t315"},
+            {"type":"text","text":"t316"},
+            {"type":"text","text":"t317"},
+            {"type":"text","text":"t318"},
+            {"type":"text","text":"t319"},
+            {"type":"text","text":"t320"},
+            {"type":"text","text":"t321"},
+            {"type":"text","text":"t322"},
+            {"type":"text","text":"t323"},
+            {"type":"text","text":"t324"},
+            {"type":"text","text":"t325"},
+            {"type":"text","text":"t326"},
+            {"type":"text","text":"t327"},
+            {"type":"text","text":"t328"},
+            {"type":"text","text":"t329"},
+            {"type":"text","text":"t330"},
+            {"type":"text","text":"t331"},
+            {"type":"text","text":"t332"},
+            {"type":"text","text":"t333"},
+            {"type":"text","text":"t334"},
+            {"type":"text","text":"t335"},
+            {"type":"text","text":"t336"},
+            {"type":"text","text":"t337"},
+            {"type":"text","text":"t338"},
+            {"type":"text","text":"t339"},
+            {"type":"text","text":"t340"},
+            {"type":"text","text":"t341"},
+            {"type":"text","text":"t342"},
+            {"type":"text","text":"t343"},
+            {"type":"text","text":"t344"},
+            {"type":"text","text":"t345"},
+            {"type":"text","text":"t346"},
+            {"type":"text","text":"t347"},
+            {"type":"text","text":"t348"},
+            {"type":"text","text":"t349"},
+            {"type":"text","text":"t350"},
+            {"type":"text","text":"t351"},
+            {"type":"text","text":"t352"},
+            {"type":"text","text":"t353"},
+            {"type":"text","text":"t354"},
+            {"type":"text","text":"t355"},
+            {"type":"text","text":"t356"},
+            {"type":"text","text":"t357"},
+            {"type":"text","text":"t358"},
+            {"type":"text","text":"t359"},
+            {"type":"text","text":"t360"},
+            {"type":"text","text":"t361"},
+            {"type":"text","text":"t362"},
+            {"type":"text","text":"t363"},
+            {"type":"text","text":"t364"},
+            {"type":"text","text":"t365"},
+            {"type":"text","text":"t366"},
+            {"type":"text","text":"t367"},
+            {"type":"text","text":"t368"},
+            {"type":"text","text":"t369"},
+            {"type":"text","text":"t370"},
+            {"type":"text","text":"t371"},
+            {"type":"text","text":"t372"},
+            {"type":"text","text":"t373"},
+            {"type":"text","text":"t374"},
+            {"type":"text","text":"t375"},
+            {"type":"text","text":"t376"},
+            {"type":"text","text":"t377"},
+            {"type":"text","text":"t378"},
+            {"type":"text","text":"t379"},
+            {"type":"text","text":"t380"},
+            {"type":"text","text":"t381"},
+            {"type":"text","text":"t382"},
+            {"type":"text","text":"t383"},
+            {"type":"text","text":"t384"},
+            {"type":"text","text":"t385"},
+            {"type":"text","text":"t386"},
+            {"type":"text","text":"t387"},
+            {"type":"text","text":"t388"},
+            {"type":"text","text":"t389"},
+            {"type":"text","text":"t390"},
+            {"type":"text","text":"t391"},
+            {"type":"text","text":"t392"},
+            {"type":"text","text":"t393"},
+            {"type":"text","text":"t394"},
+            {"type":"text","text":"t395"},
+            {"type":"text","text":"t396"},
+            {"type":"text","text":"t397"},
+            {"type":"text","text":"t398"},
+            {"type":"text","text":"t399"},
+            {"type":"text","text":"t400"},
+            {"type":"text","text":"t401"},
+            {"type":"text","text":"t402"},
+            {"type":"text","text":"t403"},
+            {"type":"text","text":"t404"},
+            {"type":"text","text":"t405"},
+            {"type":"text","text":"t406"},
+            {"type":"text","text":"t407"},
+            {"type":"text","text":"t408"},
+            {"type":"text","text":"t409"},
+            {"type":"text","text":"t410"},
+            {"type":"text","text":"t411"},
+            {"type":"text","text":"t412"},
+            {"type":"text","text":"t413"},
+            {"type":"text","text":"t414"},
+            {"type":"text","text":"t415"},
+            {"type":"text","text":"t416"},
+            {"type":"text","text":"t417"},
+            {"type":"text","text":"t418"},
+            {"type":"text","text":"t419"},
+            {"type":"text","text":"t420"},
+            {"type":"text","text":"t421"},
+            {"type":"text","text":"t422"},
+            {"type":"text","text":"t423"},
+            {"type":"text","text":"t424"},
+            {"type":"text","text":"t425"},
+            {"type":"text","text":"t426"},
+            {"type":"text","text":"t427"},
+            {"type":"text","text":"t428"},
+            {"type":"text","text":"t429"},
+            {"type":"text","text":"t430"},
+            {"type":"text","text":"t431"},
+            {"type":"text","text":"t432"},
+            {"type":"text","text":"t433"},
+            {"type":"text","text":"t434"},
+            {"type":"text","text":"t435"},
+            {"type":"text","text":"t436"},
+            {"type":"text","text":"t437"},
+            {"type":"text","text":"t438"},
+            {"type":"text","text":"t439"},
+            {"type":"text","text":"t440"},
+            {"type":"text","text":"t441"},
+            {"type":"text","text":"t442"},
+            {"type":"text","text":"t443"},
+            {"type":"text","text":"t444"},
+            {"type":"text","text":"t445"},
+            {"type":"text","text":"t446"},
+            {"type":"text","text":"t447"},
+            {"type":"text","text":"t448"},
+            {"type":"text","text":"t449"},
+            {"type":"text","text":"t450"},
+            {"type":"text","text":"t451"},
+            {"type":"text","text":"t452"},
+            {"type":"text","text":"t453"},
+            {"type":"text","text":"t454"},
+            {"type":"text","text":"t455"},
+            {"type":"text","text":"t456"},
+            {"type":"text","text":"t457"},
+            {"type":"text","text":"t458"},
+            {"type":"text","text":"t459"},
+            {"type":"text","text":"t460"},
+            {"type":"text","text":"t461"},
+            {"type":"text","text":"t462"},
+            {"type":"text","text":"t463"},
+            {"type":"text","text":"t464"},
+            {"type":"text","text":"t465"},
+            {"type":"text","text":"t466"},
+            {"type":"text","text":"t467"},
+            {"type":"text","text":"t468"},
+            {"type":"text","text":"t469"},
+            {"type":"text","text":"t470"},
+            {"type":"text","text":"t471"},
+            {"type":"text","text":"t472"},
+            {"type":"text","text":"t473"},
+            {"type":"text","text":"t474"},
+            {"type":"text","text":"t475"},
+            {"type":"text","text":"t476"},
+            {"type":"text","text":"t477"},
+            {"type":"text","text":"t478"},
+            {"type":"text","text":"t479"},
+            {"type":"text","text":"t480"},
+            {"type":"text","text":"t481"},
+            {"type":"text","text":"t482"},
+            {"type":"text","text":"t483"},
+            {"type":"text","text":"t484"},
+            {"type":"text","text":"t485"},
+            {"type":"text","text":"t486"},
+            {"type":"text","text":"t487"},
+            {"type":"text","text":"t488"},
+            {"type":"text","text":"t489"},
+            {"type":"text","text":"t490"},
+            {"type":"text","text":"t491"},
+            {"type":"text","text":"t492"},
+            {"type":"text","text":"t493"},
+            {"type":"text","text":"t494"},
+            {"type":"text","text":"t495"},
+            {"type":"text","text":"t496"},
+            {"type":"text","text":"t497"},
+            {"type":"text","text":"t498"},
+            {"type":"text","text":"t499"},
+            {"type":"text","text":"t500"},
+            {"type":"text","text":"t501"},
+            {"type":"text","text":"t502"},
+            {"type":"text","text":"t503"},
+            {"type":"text","text":"t504"},
+            {"type":"text","text":"t505"},
+            {"type":"text","text":"t506"},
+            {"type":"text","text":"t507"},
+            {"type":"text","text":"t508"},
+            {"type":"text","text":"t509"},
+            {"type":"text","text":"t510"},
+            {"type":"text","text":"t511"},
+            {"type":"text","text":"t512"},
+            {"type":"text","text":"t513"},
+            {"type":"text","text":"t514"},
+            {"type":"text","text":"t515"},
+            {"type":"text","text":"t516"},
+            {"type":"text","text":"t517"},
+            {"type":"text","text":"t518"},
+            {"type":"text","text":"t519"},
+            {"type":"text","text":"t520"},
+            {"type":"text","text":"t521"},
+            {"type":"text","text":"t522"},
+            {"type":"text","text":"t523"},
+            {"type":"text","text":"t524"},
+            {"type":"text","text":"t525"},
+            {"type":"text","text":"t526"},
+            {"type":"text","text":"t527"},
+            {"type":"text","text":"t528"},
+            {"type":"text","text":"t529"},
+            {"type":"text","text":"t530"},
+            {"type":"text","text":"t531"},
+            {"type":"text","text":"t532"},
+            {"type":"text","text":"t533"},
+            {"type":"text","text":"t534"},
+            {"type":"text","text":"t535"},
+            {"type":"text","text":"t536"},
+            {"type":"text","text":"t537"},
+            {"type":"text","text":"t538"},
+            {"type":"text","text":"t539"},
+            {"type":"text","text":"t540"},
+            {"type":"text","text":"t541"},
+            {"type":"text","text":"t542"},
+            {"type":"text","text":"t543"},
+            {"type":"text","text":"t544"},
+            {"type":"text","text":"t545"},
+            {"type":"text","text":"t546"},
+            {"type":"text","text":"t547"},
+            {"type":"text","text":"t548"},
+            {"type":"text","text":"t549"},
+            {"type":"text","text":"t550"},
+            {"type":"text","text":"t551"},
+            {"type":"text","text":"t552"},
+            {"type":"text","text":"t553"},
+            {"type":"text","text":"t554"},
+            {"type":"text","text":"t555"},
+            {"type":"text","text":"t556"},
+            {"type":"text","text":"t557"},
+            {"type":"text","text":"t558"},
+            {"type":"text","text":"t559"},
+            {"type":"text","text":"t560"},
+            {"type":"text","text":"t561"},
+            {"type":"text","text":"t562"},
+            {"type":"text","text":"t563"},
+            {"type":"text","text":"t564"},
+            {"type":"text","text":"t565"},
+            {"type":"text","text":"t566"},
+            {"type":"text","text":"t567"},
+            {"type":"text","text":"t568"},
+            {"type":"text","text":"t569"},
+            {"type":"text","text":"t570"},
+            {"type":"text","text":"t571"},
+            {"type":"text","text":"t572"},
+            {"type":"text","text":"t573"},
+            {"type":"text","text":"t574"},
+            {"type":"text","text":"t575"},
+            {"type":"text","text":"t576"},
+            {"type":"text","text":"t577"},
+            {"type":"text","text":"t578"},
+            {"type":"text","text":"t579"},
+            {"type":"text","text":"t580"},
+            {"type":"text","text":"t581"},
+            {"type":"text","text":"t582"},
+            {"type":"text","text":"t583"},
+            {"type":"text","text":"t584"},
+            {"type":"text","text":"t585"},
+            {"type":"text","text":"t586"},
+            {"type":"text","text":"t587"},
+            {"type":"text","text":"t588"},
+            {"type":"text","text":"t589"},
+            {"type":"text","text":"t590"},
+            {"type":"text","text":"t591"},
+            {"type":"text","text":"t592"},
+            {"type":"text","text":"t593"},
+            {"type":"text","text":"t594"},
+            {"type":"text","text":"t595"},
+            {"type":"text","text":"t596"},
+            {"type":"text","text":"t597"},
+            {"type":"text","text":"t598"},
+            {"type":"text","text":"t599"},
+            {"type":"text","text":"t600"}
+          ]
+        }
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["view.children: has 601 components"],
+      "warnings": []
+    },
+    {
+      "rule": "primary",
+      "name": "two primary buttons: warned",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "view": {
+          "type": "row",
+          "children": [
+            {"type":"button","label":"Go","action":{"kind":"emit","name":"go"},"variant":"primary"},
+            {"type":"button","label":"Also","action":{"kind":"emit","name":"go"},"variant":"primary"}
+          ]
+        }
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": ["view.children[1]: one primary button per widget (also at view.children[0])"]
+    },
+    {
+      "rule": "write",
+      "name": "a sqlite insert",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"note":{"kind":"sqlite","path":"./notes.db","sql":"insert into notes (text, at) values (:text, :at)"}},
+        "view": {"type":"button","label":"Go","action":{"kind":"run","name":"note","params":{"text":"{{store.note}}"}}}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "a sqlite select refused",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"q":{"kind":"sqlite","path":"./d.db","sql":"select * from notes"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["actions.q: the SQL must be an insert, update, delete or replace, not \"select\""],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "two statements refused",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"q":{"kind":"sqlite","path":"./d.db","sql":"insert into a values (:x); drop table a"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["actions.q: the SQL must be one statement"],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "a semicolon inside quotes is data",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"q":{"kind":"sqlite","path":"./d.db","sql":"insert into a (t) values ('a;b')"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "positional parameters refused",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"q":{"kind":"sqlite","path":"./d.db","sql":"insert into a values (?)"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["actions.q: name parameters as :name (no ?, @ or $ parameters)"],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "load_extension refused",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"q":{"kind":"sqlite","path":"./d.db","sql":"insert into a select load_extension('x')"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["actions.q: the SQL may not attach, detach, vacuum, load extensions or set pragmas"],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "a file append",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"log":{"kind":"file","path":"./log.jsonl","write":"append-json"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": true,
+      "native": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "a file write kind not known",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"log":{"kind":"file","path":"./log.txt","write":"overwrite"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["actions.log: \"write\" must be one of append-line, append-json, set-json"],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "set-json needs a key",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"cfg":{"kind":"file","path":"./cfg.json","write":"set-json"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["actions.cfg: a set-json write needs \"key\" (the key it sets; {{param}} allowed)"],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "a write outside the project",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"cfg":{"kind":"file","path":"/etc/hosts","write":"append-line"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["actions.cfg: the path must be inside the widget's folder (./) or its project, not absolute"],
+      "warnings": []
+    },
+    {
+      "rule": "write",
+      "name": "an action kind not known",
+      "manifest": {
+        "title": "Lint",
+        "sources": {"demo":{"kind":"push"}},
+        "actions": {"x":{"kind":"webhook","url":"https://a"}},
+        "view": {"type":"text","text":"x"}
+      },
+      "ok": false,
+      "native": true,
+      "errors": ["actions.x.kind: \"webhook\" is not an action kind (command, tool, prompt, event, sqlite, file)"],
+      "warnings": []
+    }
+  ]
+}

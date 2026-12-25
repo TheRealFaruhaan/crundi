@@ -24,7 +24,12 @@ import { normalizeTemplate } from './factory-cr.js';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { config } from './config.js';
-import { normalizeFactory, validateFactory, skeletonFactory, genId, needsLayout, layoutFactory, normalizeSecretIds } from './factory-model.js';
+import { normalizeFactory, validateFactory as validateModel, skeletonFactory, genId, needsLayout, layoutFactory, normalizeSecretIds, autocompactProblems } from './factory-model.js';
+import { windowOf, nameOf as modelNameOf } from './chat-models.js';
+
+/** The validator with this server's model windows (phase 7a: an auto-compact size past a model's window is warned of). */
+const MODELS = { windowOf, nameOf: (m) => modelNameOf(m) };
+const validateFactory = (f, o = {}) => validateModel(f, { models: MODELS, ...o });
 
 export const EXPORT_FORMAT = 'crundi-factory';
 export const EXPORT_FORMAT_VERSION = 1;
@@ -60,6 +65,8 @@ function summary(f) {
     createdAt: f.createdAt,
     updatedAt: f.updatedAt,
     nodeCount: f.nodes.length,
+    // What a person counts as steps (optional; without it clients show nodeCount): Start and End are not steps (UAT F195).
+    stepCount: f.nodes.filter(n => n.type !== 'start' && n.type !== 'end').length,
     employeeCount: f.roster.length,
     runnable: v.ok,
     errorCount: v.errors.length,
@@ -67,6 +74,11 @@ function summary(f) {
     crTemplate: normalizeTemplate(f.settings && f.settings.crTemplate),
     // The secrets a run may use (ids): the start form asks their PINs.
     secrets: normalizeSecretIds(f.settings && f.settings.secrets),
+    // Phase 7a (optional; clients without them show the counts above): the departments by name (each manager's,
+    // named after them unless renamed), the people's names (the list's filter), and whether a run recovers by itself.
+    departments: f.roster.filter(r => r.role === 'manager').map(r => r.department || r.name),
+    people: f.roster.map(r => r.name),
+    autoRecover: !!(f.settings && f.settings.autoRecover),
   };
 }
 
@@ -100,8 +112,18 @@ function stamp(f, { fresh = false } = {}) {
   return f;
 }
 
+/** The definition with each stored autocompact put back on the entries that left the key out. */
+function keepAutocompact(cur, definition) {
+  if (!definition || typeof definition !== 'object' || !Array.isArray(definition.roster)) return definition;
+  const stored = new Map((cur.roster || []).filter(r => r && typeof r.autocompact === 'number').map(r => [r.id, r.autocompact]));
+  if (!stored.size) return definition;
+  return { ...definition, roster: definition.roster.map(r => (r && typeof r === 'object' && !('autocompact' in r) && stored.has(r.id) ? { ...r, autocompact: stored.get(r.id) } : r)) };
+}
+
 /** A new factory: the minimal valid skeleton, or a given definition. */
 export function createFactory({ name, definition } = {}) {
+  const bad = definition ? autocompactProblems(definition) : [];
+  if (bad.length) return { ok: false, error: bad.join('; ') };
   // Written as text (a chat, an import without positions): laid out here.
   const base = definition ? normalizeFactory(needsLayout(definition) ? layoutFactory(definition) : definition) : skeletonFactory(name || 'New factory');
   if (name) base.name = String(name).slice(0, 80).trim() || base.name;
@@ -123,6 +145,14 @@ export function saveFactory(id, definition, { baseVersion } = {}) {
   if (baseVersion != null && Number(baseVersion) !== cur.version) {
     return { ok: false, conflict: true, error: 'This factory was changed somewhere else. Reload it to see the latest version.', version: cur.version };
   }
+  const bad = autocompactProblems(definition);
+  if (bad.length) return { ok: false, error: bad.join('; '), version: cur.version };
+  // Auto-compact (phase 7a): a roster entry that comes back with no
+  // autocompact key at all keeps the size stored for that person. An app
+  // that does not know the field yet (the PC client, an older Android app or
+  // web page) sends the factory back without it, and saving that must not
+  // drop it. A client that knows it sends "auto" to clear it, or a size.
+  definition = keepAutocompact(cur, definition);
   const laid = needsLayout(definition) ? layoutFactory(definition) : definition;
   const next = normalizeFactory({ ...laid, id: cur.id, createdAt: cur.createdAt, version: cur.version });
   // An app from before managers and branches does not know those fields and

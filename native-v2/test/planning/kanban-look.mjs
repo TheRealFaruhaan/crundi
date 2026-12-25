@@ -5,6 +5,9 @@ import { execFileSync } from 'node:child_process';
 // snapshots: Xvfb with xwd and ImageMagick).
 let T;
 const K = (p) => p.planningArea?.kanban;
+const menuOf = (p) => (K(p).menu?.name === 'menu' ? K(p).menu.task : null);
+// (Waits up to `ms` for test(state), without a check of its own.)
+const poll = async (test, ms = 2000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) { if (test(await T.state())) return true; } return false; };
 const kpost = (body) => T.api.http('POST', '/api/kanban', { project: 'demo', ...body });
 
 export async function run(T_, t) {
@@ -61,10 +64,30 @@ export async function run(T_, t) {
   if (menuBtn) {
     const [mx, my] = [menuBtn.x + menuBtn.w / 2, menuBtn.y + menuBtn.h / 2];
     await T.mouse('down', mx, my); await T.mouse('up', mx, my);
-    const opened = await T.until('a click on a card at rest opens its menu', (p) => K(p).columns.flatMap((c) => c.cards).find((c) => c.id === id)?.menuOpen);
-    if (!opened) { const q = K(await T.state()); console.log('  (menu click:', JSON.stringify({ menuBtn, held: q.held, drag: q.drag, live: q.live, hot: q.hot, cards: q.columns.flatMap((c) => c.cards).map((c) => [c.title, c.menuOpen]), controls: q.boxes.controls.filter((c) => c.id === id) }), ')'); }
-    await T.ui('kanban-act', 'card-menu', id);
+    const opened = await T.until('a click on a card at rest opens its menu', (p) => menuOf(p) === id);
+    if (!opened) { const q = K(await T.state()); console.log('  (menu click:', JSON.stringify({ menuBtn, held: q.held, drag: q.drag, live: q.live, hot: q.hot, menu: q.menu, controls: q.boxes.controls.filter((c) => c.id === id) }), ')'); }
+    await T.key('Escape');
+    await T.until('…and Esc closes it', (p) => menuOf(p) !== id);
   } else t.check('the card at rest reports its controls', false);
+  // …every time, on every card: the press does not take the focus (as a
+  // live control's does not), else the focus draws the card live before
+  // the release and the click is lost (round 14).
+  {
+    const looks = K(await T.state()).columns.flatMap((c) => c.cards).filter((c) => c.title.startsWith('Look:')).map((c) => c.id);
+    const lost = [];
+    for (let n = 0; n < looks.length * 2; n++) {
+      const cid2 = looks[n % looks.length];
+      await T.mouse('move', 60, 600);
+      await t.sleep(400);
+      const m = (K(await T.state())?.boxes?.controls || []).find((c) => c.id === cid2 && c.control === 'menu');
+      if (!m) { lost.push({ n, cid2, why: 'no control' }); continue; }
+      await T.mouse('down', m.x + m.w / 2, m.y + m.h / 2); await T.mouse('up', m.x + m.w / 2, m.y + m.h / 2);
+      if (!(await poll((p) => menuOf(p) === cid2))) lost.push({ n, cid2 });
+      await T.key('Escape');
+      await poll((p) => menuOf(p) === null);
+    }
+    t.check(`a click at rest opens the menu on every card, twice each (${looks.length * 2} clicks)`, looks.length >= 3 && lost.length === 0, { lost });
+  }
   await T.mouse('move', 60, 600);
   await t.sleep(400);
   const tick = (K(await T.state())?.boxes?.controls || []).find((c) => c.id === id && c.control.startsWith('tick:') && c.control.endsWith(':false'));
@@ -72,48 +95,28 @@ export async function run(T_, t) {
     await T.mouse('down', tick.x + tick.w / 2, tick.y + tick.h / 2); await T.mouse('up', tick.x + tick.w / 2, tick.y + tick.h / 2);
     await T.until('a click on its tick ticks the subtask', (p) => K(p).columns.flatMap((c) => c.cards).find((c) => c.id === id)?.done === 2);
   }
-  // F215: a card's footer menu hovered keeps its 1 px edge (the web's #3c3c58), and open,
-  // its accent edge while hovered (the open rule outranks the hover one).
+  // The card's "…": lit under the pointer, and lit while its menu is open
+  // with the pointer gone (the web's aria-expanded look).
   {
     await T.mouse('move', 60, 600);
     await t.sleep(400);
     const m = await ctl('menu');
-    const edgeAt = async (file) => {
-      if (!m) return null;
-      const s = await T.snap('planning', file);
-      // The left edge's middle (the tip covers the top one) and a pixel inside, as [r, g, b];
-      // with no snapshot (no ImageMagick), the virtual screen read by PIL, the window's
-      // place on it found where the black around it ends.
-      const x = Math.round(m.x), y = Math.round(m.y + m.h / 2);
-      const py = [
-        'import sys,os',
-        'from PIL import Image,ImageGrab',
-        'f,x,y=sys.argv[1],int(sys.argv[2]),int(sys.argv[3])',
-        'i=(Image.open(f) if f else ImageGrab.grab(xdisplay=os.environ.get("DISPLAY"))).convert("RGB")',
-        'ox=oy=0',
-        'if not f:',
-        ' i.save(sys.argv[4]);W,H=i.size',
-        ' ox=next((k for k in range(W//2) if i.getpixel((k,H//2))!=(0,0,0)),0)',
-        ' oy=next((k for k in range(H//2) if i.getpixel((W//2,k))!=(0,0,0)),0)',
-        'print(*i.getpixel((x+ox,y+oy)),*i.getpixel((x+ox+3,y+oy)))',
-      ].join('\n');
-      try { const v = execFileSync('python3', ['-I', '-c', py, s?.ok ? s.path : '', String(x), String(y), join(T.OUT, `${file}.grab.png`)], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().split(/\s+/).map(Number); return { edge: v.slice(0, 3), inside: v.slice(3), at: [x, y] }; } catch { return null; }
-    };
-    const near = (a, b, tol = 14) => a && a.every((v, i) => Math.abs(v - b[i]) <= tol);
     if (m) {
+      const box = `${Math.round(m.w) - 2}x${Math.round(m.h) - 2}+${Math.round(m.x) + 1}+${Math.round(m.y) + 1}`;
+      const away = await T.snap('planning', 'kanban-look-menu-rest');
       await T.mouse('move', m.x + m.w / 2, m.y + m.h / 2);
       await t.sleep(500);
-      const h = await edgeAt('kanban-look-menu-hover');
-      if (h) t.check('a hovered footer menu keeps its 1 px edge (F215)', near(h.edge, [0x3c, 0x3c, 0x58]) && near(h.inside, [0x1a, 0x1a, 0x28]), h);
-      else console.log('(no snapshot reading: skipped the hover edge check)');
+      const hover = await T.snap('planning', 'kanban-look-menu-hover');
       await T.ui('kanban-act', 'card-menu', id);
-      await T.until('…its menu opens', (p) => K(p).columns.flatMap((c) => c.cards).find((c) => c.id === id)?.menuOpen);
-      await T.mouse('move', m.x + m.w / 2 + 1, m.y + m.h / 2);
+      await T.until('its menu opens', (p) => menuOf(p) === id);
+      await T.mouse('move', 60, 600);
       await t.sleep(500);
-      const o = await edgeAt('kanban-look-menu-open-hover');
-      if (o) t.check('…open and hovered, it keeps its accent edge and tint (F215)', near(o.edge, [0x63, 0x66, 0xf1]) && !near(o.inside, [0x1a, 0x1a, 0x28], 4), o);
-      await T.ui('kanban-act', 'card-menu', id);
-      await T.until('…and shuts', (p) => !K(p).columns.flatMap((c) => c.cards).find((c) => c.id === id)?.menuOpen);
+      const open = await T.snap('planning', 'kanban-look-menu-open');
+      const n = (x) => (away?.ok && x?.ok ? T.diff(away.path, x.path, box) : -1);
+      const seen = { hover: n(hover), open: n(open), box };
+      if (seen.hover >= 0) { t.check('the "…" is lit under the pointer', seen.hover > 40, seen); t.check('…and while its menu is open', seen.open > 40, seen); } else console.log('(no snapshots: skipped the hover look)');
+      await T.key('Escape');
+      await T.until('…Esc shuts the menu', (p) => menuOf(p) !== id);
     } else t.check('the card at rest reports its menu', false);
     await T.mouse('move', 60, 600);
     await t.sleep(400);

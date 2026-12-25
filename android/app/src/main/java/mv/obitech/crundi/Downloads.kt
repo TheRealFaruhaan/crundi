@@ -39,6 +39,8 @@ object Downloads {
             val saved = saveQuietly(ctx, clean, mime) { out -> fetch(note.counting(out)) }
             note.done(saved.uri, mime ?: java.net.URLConnection.guessContentTypeFromName(clean))
             saved
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            note.gone(); throw c
         } catch (t: Throwable) {
             note.failed(); throw t
         }
@@ -132,6 +134,9 @@ private class DownloadNote(private val ctx: Context, private val name: String, p
     }
 
     fun failed() = post(base().setSmallIcon(android.R.drawable.stat_notify_error).setContentText("Download failed").setAutoCancel(true).build())
+
+    /** Called off by the person: nothing is left to say. */
+    fun gone() { runCatching { nm.cancel(id) } }
 
     private fun sizeText(b: Long): String = when {
         b >= 1L shl 30 -> "%.1f GB".format(b / (1L shl 30).toDouble())

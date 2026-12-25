@@ -520,7 +520,7 @@ if (!args.includes('stream-json')) {
     ok(/currentTitle: \(id\) => \{ const m = claudeUi && claudeUi\.meta\(id\); return m && !m\.collaborator && !m\.titleHeld \? m\.title : null; \}/.test(web), 'the namer is given no title for a chat whose title is held');
     const pageJs = readFileSync(new URL('../app/vendor/crundi-chat-page.js', import.meta.url), 'utf8');
     const htmlJs = readFileSync(new URL('../src/webapp-html.js', import.meta.url), 'utf8');
-    ok(/\(meta\.titleBy === 'person' \|\| meta\.titleBy === 'unknown'\) && !meta\.collaborator \? '' : 'none'/.test(pageJs) && /meta\.collaborator = !!s\.collaborator;/.test(pageJs), 'the compact chat page does not offer it in a collaborator\'s chat');
+    ok(/showRow\('autotitle', \(meta\.titleBy === 'person' \|\| meta\.titleBy === 'unknown'\) && !meta\.collaborator\)/.test(pageJs) && /meta\.collaborator = !!s\.collaborator;/.test(pageJs), 'the compact chat page does not offer it in a collaborator\'s chat');
     ok(/userRole !== 'collaborator' && !t\.collaborator; \}/.test(htmlJs), 'nor does the main page');
     const { CAPABILITIES } = await import('../src/client-version.js');
     ok(CAPABILITIES.includes('title-by'), 'the server lists the capability title-by');

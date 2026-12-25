@@ -1,6 +1,7 @@
 package mv.obitech.crundi.ui.planning
 
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.TextFieldValue
 import mv.obitech.crundi.api.model.KanbanBoard
 import mv.obitech.crundi.api.model.KanbanTask
@@ -141,6 +142,20 @@ class PlanningLogicTest {
         assertEquals("8441d374", s.action.sessionId)
     }
 
+    /** N6: a one-time run in the past would be saved, on, and never run. One that is off keeps the time it had. */
+    @Test fun aOneTimeRunInThePastIsRefusedUnderItsTime() {
+        val now = java.time.LocalDateTime.parse("2026-12-23T14:30")
+        val f = ScheduleForm(Schedule("a", "Report", "crundi", `when` = ScheduleWhen("once", "09:00", "2026-12-23"), action = ScheduleAction("chat", prompt = "Write it")))
+        assertFalse(f.check(now = now))
+        assertEquals(mapOf("time" to "That is past: pick a later time"), f.errors.toMap())
+        f.time = "15:00"
+        assertTrue(f.check(now = now))
+        f.time = "09:00"; f.date = "2026-12-24"
+        assertTrue(f.check(now = now))
+        f.date = "2026-12-22"; f.enabled = false
+        assertTrue(f.check(now = now))
+    }
+
     @Test fun editingTheWebhookKeepsTheRest() {
         val f = ScheduleForm(hook)
         f.hook = f.hook.copy(auth = "key", idempotency = "{{payload.id}}")
@@ -209,5 +224,87 @@ class PlanningLogicTest {
         assertEquals("5m ago", ago(now - 5 * 60_000, now))
         assertEquals("3h ago", ago(now - 3 * 3600_000, now))
         assertEquals("yesterday", ago(now - 30 * 3600_000L, now))
+    }
+
+    // ─── Kanban (7a 3.1) ───
+    private val kb = KanbanBoard(
+        tasks = listOf(
+            KanbanTask("a", "A", status = "backlog"), KanbanTask("b", "B", status = "todo"),
+            KanbanTask("c", "C", status = "parked"), KanbanTask("d", "D", status = "todo", deleted = true),
+        ),
+    )
+
+    @Test fun kanbanMoveToTicksTheCardsOwnColumn() {
+        val t = kb.tasks[1]
+        assertEquals(listOf("backlog" to false, "todo" to true, "in_progress" to false, "done" to false), kanbanMoveTargets(kb, t))
+        // An unknown status ticks nothing.
+        assertTrue(kanbanMoveTargets(kb, kb.tasks[2]).none { it.second })
+    }
+
+    @Test fun kanbanGroupsByColumnWithOtherLast() {
+        val g = kanbanGroups(kb)
+        assertEquals(listOf("Backlog", "To do", "In progress", "Done", "Other"), g.map { it.label })
+        assertEquals(listOf("b"), g[1].tasks.map { it.id })
+        assertTrue(g.last().other)
+        assertEquals(listOf("c"), g.last().tasks.map { it.id })
+        // An orphan dropped back goes to the first column, as the web's.
+        assertEquals("backlog", g.last().drop)
+        assertFalse(kanbanGroups(kb.copy(tasks = kb.tasks.take(2))).any { it.other })
+    }
+
+    @Test fun kanbanToolbarFoldsAt480360And300() {
+        assertEquals(KanbanBarFold(false, false, false), kanbanBarFold(480.dp))
+        assertEquals(KanbanBarFold(true, false, false), kanbanBarFold(479.dp))
+        assertEquals(KanbanBarFold(true, true, false), kanbanBarFold(359.dp))
+        assertEquals(KanbanBarFold(true, true, true), kanbanBarFold(299.dp))
+        assertTrue(kanbanStacked(699.dp)); assertFalse(kanbanStacked(700.dp))
+    }
+
+    @Test fun kanbanListSubSaysSubtasksMediaAndRun() {
+        val t = KanbanTask(
+            "x", "X", description = "First line\nsecond",
+            todos = listOf(mv.obitech.crundi.api.model.KanbanTodo("1", "a", done = true), mv.obitech.crundi.api.model.KanbanTodo("2", "b"), mv.obitech.crundi.api.model.KanbanTodo("3", "c", deleted = true)),
+            run = mv.obitech.crundi.api.model.KanbanRun("run_1", "r7", "waiting", "Review", "warn"),
+        )
+        assertEquals("Subtasks 1/2 · 1 attachment · Factory r7 waiting on you", kanbanListSub(t, 1))
+        assertEquals("2 attachments", kanbanListSub(t.copy(todos = emptyList(), run = null), 2))
+        assertEquals("First line", kanbanListSub(t.copy(todos = emptyList(), run = null), 0))
+        assertEquals("", kanbanListSub(KanbanTask("y", "Y"), 0))
+    }
+
+    @Test fun kanbanRunDotByTone() {
+        val r = mv.obitech.crundi.api.model.KanbanRun("r", "r1")
+        assertEquals(mv.obitech.crundi.ui.ds.DsDotKind.Ok, kanbanRunDot(r))
+        assertEquals(mv.obitech.crundi.ui.ds.DsDotKind.Warn, kanbanRunDot(r.copy(tone = "warn")))
+        assertEquals(mv.obitech.crundi.ui.ds.DsDotKind.Bad, kanbanRunDot(r.copy(tone = "bad")))
+        assertEquals(mv.obitech.crundi.ui.ds.DsDotKind.Idle, kanbanRunDot(r.copy(tone = "over")))
+    }
+
+    @Test fun kanbanPhoneStartsOnTheListThenRemembers() {
+        assertEquals(KanbanLayout.List, kanbanDefaultLayout(phone = true, saved = null))
+        assertEquals(KanbanLayout.Board, kanbanDefaultLayout(phone = false, saved = null))
+        assertEquals(KanbanLayout.Board, kanbanDefaultLayout(phone = true, saved = "board"))
+        assertEquals(KanbanLayout.List, kanbanDefaultLayout(phone = false, saved = "list"))
+    }
+
+    @Test fun kanbanTitlesAreTheWebs() {
+        assertEquals("To do", kanbanTitle("todo")); assertEquals("In progress", kanbanTitle("in_progress")); assertEquals("Parked", kanbanTitle("parked"))
+    }
+
+    @Test fun kanbanMediaByTaskAndSubtask() {
+        val m = KanbanMedia(listOf(
+            mv.obitech.crundi.api.model.MediaItem("m1", link = mv.obitech.crundi.api.model.MediaLink("task", taskId = "a")),
+            mv.obitech.crundi.api.model.MediaItem("m2", link = mv.obitech.crundi.api.model.MediaLink("todo", taskId = "a", todoId = "1")),
+            mv.obitech.crundi.api.model.MediaItem("m3"),
+        ))
+        assertEquals(listOf("m1"), m.byTask["a"]?.map { it.id })
+        assertEquals(listOf("m2"), m.byTodo["1"]?.map { it.id })
+    }
+
+    @Test fun kanbanHistoryTimeIsTimeTodayElseDayAndTime() {
+        val z = java.time.ZoneId.of("UTC")
+        val now = java.time.Instant.parse("2026-12-13T09:00:00Z").toEpochMilli()
+        assertEquals("07:57", kanbanWhen(java.time.Instant.parse("2026-12-13T07:57:00Z").toEpochMilli(), now, z))
+        assertEquals("12 Dec 01:33", kanbanWhen(java.time.Instant.parse("2026-12-12T01:33:00Z").toEpochMilli(), now, z))
     }
 }

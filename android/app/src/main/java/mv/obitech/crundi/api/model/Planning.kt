@@ -3,6 +3,7 @@ package mv.obitech.crundi.api.model
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // ─── Kanban ───
 
@@ -24,10 +25,15 @@ data class KanbanTask(
     val updatedAt: String = "",
     /** Mind-map ideas linked to this task (GET /api/kanban only). */
     val mindmapNodes: List<LinkedIdea> = emptyList(),
+    /** The newest run this card's kanban trigger started ('kanban-card-run'; an older server sends none). */
+    val run: KanbanRun? = null,
 ) {
     val todosDone get() = todos.count { it.done && !it.deleted }
     val todosTotal get() = todos.count { !it.deleted }
 }
+
+/** A card's run (O3): its dot from [tone] ("" running, warn, bad, over), "Factory <short>" and its [line]. */
+@Serializable data class KanbanRun(val id: String = "", val short: String = "", val status: String = "", val line: String = "", val tone: String = "")
 
 @Serializable data class KanbanEvent(val id: String = "", val ts: String = "", val action: String = "", val message: String = "", val taskId: String? = null, val todoId: String? = null)
 
@@ -53,7 +59,10 @@ data class KanbanBoard(
  * One block of a note page. Text kinds (p, h1, h2, h3, bullet, number, quote,
  * todo) carry [text] as sanitised inline HTML (b, i, code, a, s); todo adds
  * [checked]; code has plain [text] and [lang]; table has [rows] and [header];
- * divider has nothing else.
+ * divider has nothing else. A paragraph or list item nests [level] deep (0 to
+ * 5; its children are the blocks right after it that sit deeper), and
+ * [folded] hides those children: both kept through a load and a save, as the
+ * server keeps them (src/notes-store.js).
  */
 @Serializable
 data class NoteBlock(
@@ -65,6 +74,8 @@ data class NoteBlock(
     val wrap: Boolean = false,
     val rows: List<List<String>> = emptyList(),
     val header: Boolean = false,
+    val level: Int = 0,
+    val folded: Boolean = false,
 )
 
 @Serializable data class NoteSummary(val id: String, val title: String = "", val createdAt: String = "", val updatedAt: String = "", val deleted: Boolean = false, val deletedAt: String? = null, val preview: String = "", val version: Int = 0)
@@ -224,13 +235,25 @@ data class ChatScheduleItem(
     val firedAt: Long = 0,
     val error: String = "",
     val nextFireAt: Long? = null,
+    /** The chat that sends it (id, conversation, title); null for the project's own, or from an older server. */
+    val chat: ChatScheduleChat? = null,
 )
+
+/** The chat a scheduled message belongs to: its [id], the Claude conversation it carries on, and its title then. */
+@Serializable data class ChatScheduleChat(val id: String = "", val conversation: String = "", val title: String = "")
 
 @Serializable data class ChatSchedule(val items: List<ChatScheduleItem> = emptyList(), val recent: List<ChatScheduleItem> = emptyList(), val limitWarmup: Boolean = false)
 
 // ─── Factories ───
 
-@Serializable data class FactorySummary(val id: String, val name: String = "", val description: String = "", val version: Int = 0, val createdAt: String = "", val updatedAt: String = "", val nodeCount: Int = 0, val employeeCount: Int = 0, val runnable: Boolean = false, val errorCount: Int = 0, val warningCount: Int = 0, val crTemplate: List<CrField> = emptyList(), val secrets: List<String> = emptyList())
+@Serializable data class FactorySummary(val id: String, val name: String = "", val description: String = "", val version: Int = 0, val createdAt: String = "", val updatedAt: String = "", val nodeCount: Int = 0, val employeeCount: Int = 0, val runnable: Boolean = false, val errorCount: Int = 0, val warningCount: Int = 0, val crTemplate: List<CrField> = emptyList(), val secrets: List<String> = emptyList(),
+    /** Phase 7a (optional; an older server sends none): the departments by name, the people's names (the filter), whether a run recovers by itself. */
+    val departments: List<String>? = null, val people: List<String> = emptyList(), val autoRecover: Boolean? = null,
+    /** [nodeCount] without Start and End, which are not steps (optional; an older server sends only [nodeCount]). */
+    val stepCount: Int? = null) {
+    /** The steps to show. */
+    val steps get() = stepCount ?: nodeCount
+}
 
 /** A skill this machine has (GET /api/skills): offered for pinning in the factory editor. */
 @Serializable data class SkillBrief(val name: String, val description: String = "", val scope: String = "")
@@ -316,6 +339,13 @@ data class FactoryMember(
      */
     val role: String? = null,
     val department: String? = null,
+    /**
+     * Auto-compact for this person's chats in a run ('factory-autocompact'): a whole number of tokens from
+     * 100000 to 1000000, or the string "auto" sent to clear one (the server keeps Auto as the field absent).
+     * Null when the server never sent it: a save then leaves it out (FactoryJson), so a factory without it
+     * saves exactly as before.
+     */
+    val autocompact: kotlinx.serialization.json.JsonPrimitive? = null,
 )
 
 /** Claude Code tool rules for one person: always allowed, never allowed. */
@@ -386,7 +416,21 @@ data class Factory(
  * A factory and whether it can run. [raw] is the definition exactly as the
  * server sent it: saving goes over it, so nothing the app does not know is lost.
  */
-data class FactoryDetail(val factory: Factory, val validation: FactoryValidation, val raw: JsonObject? = null)
+data class FactoryDetail(
+    val factory: Factory,
+    val validation: FactoryValidation,
+    val raw: JsonObject? = null,
+    /** The definition's tree, the same rows as a run's ('factory-run-view'; empty from an older server). */
+    val tree: List<ViewRow> = emptyList(),
+    /** The Auto-compact sizes offered (tokens), and each model's window. */
+    val autocompactSizes: List<Long> = emptyList(),
+    val modelWindows: Map<String, Long> = emptyMap(),
+    /**
+     * The whole answer of GET /api/factories/get, for its optional parts a newer server adds ('factory-run-view':
+     * tree, autocompactSizes, modelWindows; FactoryEdit reads them). Null after a save.
+     */
+    val answer: JsonObject? = null,
+)
 
 // ─── Factory runs ───
 
@@ -442,7 +486,11 @@ data class FactoryDetail(val factory: Factory, val validation: FactoryValidation
 @Serializable data class RunCrSection(val id: String = "", val label: String = "", val text: String = "")
 @Serializable data class RunCr(val title: String = "", val sections: List<RunCrSection> = emptyList(), val file: String = "")
 
-@Serializable data class RunUsage(val costUsd: Double = 0.0, val turns: Int = 0, val chats: Int = 0, val activeMs: Long = 0)
+@Serializable data class RunUsage(val costUsd: Double = 0.0, val turns: Int = 0, val chats: Int = 0, val activeMs: Long = 0,
+    /** Per person (the roster id, MANAGER_ID for the Director): the Detail's cost rows. */
+    val byEmployee: Map<String, EmployeeUsage> = emptyMap())
+
+@Serializable data class EmployeeUsage(val costUsd: Double = 0.0, val turns: Int = 0)
 
 @Serializable data class RunOutcome(val summary: String = "", val how: String = "", val commit: String = "")
 
@@ -451,6 +499,10 @@ data class FactoryDetail(val factory: Factory, val validation: FactoryValidation
     val branch: String = "", val name: String = "", val round: Int = 0, val message: String = "", val escalated: Boolean = false, val reason: String = "",
     /** branch-back: who handed the branch back ([from], a name), or the Join it came back from ([after], its label). */
     val from: String = "", val after: String = "",
+    /** handoff: it was its manager's Finish. */
+    val finish: Boolean = false,
+    /** When it was made ('factory-run-view'); empty from an older server (the journal then dates it). */
+    val at: String = "",
     /** Who a line is about when it is not the one who acted (retire, delegate: a roster id; secret-used: a name), and what (the job, the secret, a PC's name is [name]). */
     val employeeId: String = "", val employee: String = "", val task: String = "", val secret: String = "",
     /** secret-used: false when the use was refused (an older server sends none: it reads as used), who approved it, and whether it was pre-authorised. */
@@ -480,6 +532,8 @@ data class FactoryRun(
     val factoryName: String = "",
     val task: String = "",
     val cr: RunCr? = null,
+    /** What started it, when not a person: a trigger ([RunTrigger.cardId] for a Kanban card's). */
+    val trigger: RunTrigger? = null,
     val status: String = "",
     val waitingOn: String = "",
     val createdAt: JsonElement? = null,
@@ -514,17 +568,40 @@ data class FactoryRun(
     val loops: List<RunLoop> = emptyList(),
     /** The run's time and handoff limits in force, and what is used ('factory-run-limits'). */
     val caps: RunCaps? = null,
+    /** The usage limits in force for this run (changed on the run, else the factory's): pause at a usage window's share. */
+    val limits: FactoryLimits? = null,
     // Only from /get:
     val history: List<RunHistoryItem> = emptyList(),
     /** The factory as it was when the run started: the graph to draw. */
     val snapshot: Factory? = null,
+    /** The screens' words, made by the server ('factory-run-view'; list rows carry only line, lineTone, working and figures). */
+    val view: RunView? = null,
+    /** The run's short name ("r7"), when the server sends it. */
+    val short: String = "",
+    /** The worktree is there to read the diff from (optional; an older server does not say). */
+    val canDiff: Boolean? = null,
+    /** How often the run took each connection, by its id (F245); null when the server does not say. */
+    val edgeCounts: Map<String, Int>? = null,
 ) {
     val createdAtMs get() = timeMs(createdAt)
     val updatedAtMs get() = timeMs(updatedAt)
     val active get() = status in setOf("starting", "running", "waiting", "paused", "finishing", "crashed")
+    /** It can be answered, resumed or have a wait ended: not once it is over, and a crashed one only recovers (UAT F206, F207). */
+    val takesAnswers get() = active && status != "crashed"
+    /** The Wait steps that can still be ended. */
+    val openWaits get() = if (takesAnswers) tokens.filter { it.wait != null } else emptyList()
+    /** The questions that can still be answered. */
+    val openAsks get() = if (takesAnswers) asks else emptyList()
+    /** What waits for the person now (the web's waitingOf): nothing once it is over, only the crash itself on a crashed one. */
+    val openWaiting get() = view?.waiting.orEmpty().filter { takesAnswers || (status == "crashed" && it.kind == "crash") }
+    /** It is stopped at a pause or a limit it can be sent on from (not once its result is being decided). */
+    val canResume get() = takesAnswers && status != "finishing" && (paused != null || capHit != null || status == "paused")
     /** Ended with its work to decide on (merge, keep, discard). */
     val awaitingFinish get() = status == "finished" && outcome?.how.isNullOrEmpty()
 }
+
+/** The trigger that started a run: its [id] and [name], how it fired ([source]), the Kanban card it came from. */
+@Serializable data class RunTrigger(val id: String = "", val name: String = "", val source: String = "", val cardId: String = "", val key: String = "")
 
 /** One loop of a run: the connection [edgeId] from [from] to [to], its limit ([maxRounds], 0 = none) and the rounds [used]. */
 @Serializable data class RunLoop(val edgeId: String, val from: String = "", val to: String = "", val maxRounds: Int = 0, val used: Int = 0, val reopened: Int = 0) {
@@ -545,6 +622,8 @@ data class FactoryRun(
 @Serializable data class TriggerSchedule(val at: String = "09:00", val days: List<Int> = emptyList())
 @Serializable data class TriggerKanban(val status: String = "")
 @Serializable data class TriggerCr(val title: String = "", val sections: Map<String, String> = emptyMap())
+/** POST /api/factory-triggers preview: the change request a sample would make, the fields it lacks, the idempotency key. */
+@Serializable data class TriggerPreview(val title: String = "", val sections: Map<String, String> = emptyMap(), val missing: List<String> = emptyList(), val idem: String = "", val idemMissing: List<String> = emptyList())
 @Serializable data class TriggerHistory(val at: JsonElement? = null, val outcome: String = "", val source: String = "", val runId: String? = null, val title: String? = null, val note: String? = null)
 
 /** What starts a factory by itself. [kind]: schedule, kanban (a card enters [kanban] status), webhook. */
@@ -571,7 +650,123 @@ data class FactoryTrigger(
     val history: List<TriggerHistory> = emptyList(),
     /** Idempotency keys it remembers (30 days). */
     val seenCount: Int = 0,
+    /** Calls waiting their turn ("Wait its turn"); the list's row says how many. */
+    val queue: List<JsonElement> = emptyList(),
 )
 
 @Serializable data class CleanupItem(val id: String, val kind: String = "", val path: String = "", val project: String = "", val runId: String = "", val factoryName: String = "", val status: String = "", val branch: String = "", val repo: String = "", val bytes: Long = 0, val ageMs: Long = 0, val uncommitted: JsonElement? = null, val why: String = "")
 @Serializable data class Cleanup(val items: List<CleanupItem> = emptyList(), val autoDeleteDays: Int = 0)
+
+// ─── The run's view (capability 'factory-run-view', spec 1.5) ───
+
+/** The tiles: a clock runs from [since] (epoch ms) while it is set; no [since] means still. */
+@Serializable data class RunFigures(val elapsedMs: Long = 0, val maxMinutes: Int = 0, val handoffs: Int = 0, val maxHandoffs: Int = 0, val costUsd: Double = 0.0, val since: Long? = null) {
+    /** The elapsed time at [now]: grows only while the clock runs. */
+    fun elapsedAt(now: Long) = if (since != null) maxOf(elapsedMs, now - since) else elapsedMs
+}
+
+/** A tree row's state: [dot] (run, warn, bad, idle, done, ...), a timer from [since], its [text], [tick] (a done mark) and a [tag]. */
+@Serializable data class ViewRowState(val dot: String = "", val since: Long? = null, val text: String = "", val tick: Boolean = false, val tag: String = "")
+
+/** What a row opens: the chat, the step on the canvas, the token. */
+@Serializable data class ViewTarget(val chatId: String = "", val nodeId: String = "", val tokenId: String = "")
+
+/** One row of the run's (or the definition's) tree, in order, with its [level] and [parent]. */
+@Serializable data class ViewRow(
+    val id: String = "",
+    val parent: String = "",
+    val level: Int = 0,
+    /** director, manager, branch, employee, step, ... */
+    val kind: String = "",
+    val icon: String = "",
+    val name: String = "",
+    val k: String = "",
+    val sub: String = "",
+    /** "", warn or bad. */
+    val subTone: String = "",
+    val state: ViewRowState? = null,
+    /** 1.5.3: a row is open unless the server says otherwise. */
+    val open: Boolean = true,
+    val target: ViewTarget? = null,
+)
+
+/** A branch out of its home: [words] like "Round 2 of 3, at Review" with [tone]. */
+@Serializable data class ViewOut(val home: String = "", val branch: String = "", val name: String = "", val dept: String = "", val round: Int = 0, val of: Int = 0, val step: String = "", val words: String = "", val tone: String = "", val since: Long? = null)
+
+/** A branch that came back to its home, and whether its manager is reading it. */
+@Serializable data class ViewReturn(val home: String = "", val branch: String = "", val name: String = "", val what: String = "", val words: String = "", val at: String = "", val reading: Boolean = false)
+
+@Serializable data class ViewAfter(val nodeId: String = "", val label: String = "")
+
+/** A department's history lane (3.5). */
+@Serializable data class ViewDepartment(val nodeId: String = "", val name: String = "", val manager: String = "", val state: String = "", val round: Int = 0, val finishedAt: String = "", val after: ViewAfter? = null)
+
+@Serializable data class WaitReply(val id: String = "", val label: String = "", val hint: String = "")
+
+/**
+ * One thing the run waits on the person for. [kind]: permission, ask, secret,
+ * cap, crash, finish, pc-away. [head] and [why] are the server's ready-made
+ * sentences (DIRECTOR-DECISIONS 2); the card builds them only when absent.
+ */
+@Serializable data class WaitItem(
+    val kind: String = "",
+    val id: String = "",
+    val title: String = "",
+    val head: String = "",
+    val mono: String = "",
+    val sub: String = "",
+    val who: String = "",
+    val dept: String = "",
+    val passedBy: String = "",
+    val why: String = "",
+    val cwd: String = "",
+    val canRule: Boolean? = null,
+    val secret: Boolean = false,
+    val tokenId: String = "",
+    val nodeId: String = "",
+    /** An Ask's branch: where it waits ({ home, id, name }, or only its name as a plain string). */
+    @Serializable(with = WaitBranchSerializer::class) val branch: WaitBranch? = null,
+    val prompt: String = "",
+    val replies: List<WaitReply> = emptyList(),
+    /** Ask me offers "Something else" / Skip only when set (DIRECTOR-DECISIONS 3). */
+    val other: Boolean = false,
+    val skip: Boolean = false,
+    val action: String = "",
+    val label: String = "",
+    val workerId: String = "",
+    /** The Director's own request, waiting in its chat (UAT WC-9): answered once; its docked chat leaves it out of the band. */
+    val own: Boolean = false,
+    /** The rule "For this run" adds. */
+    val rule: String = "",
+) {
+    /** One card per thing: a permission by id, an ask by token, the rest by kind and id or title. */
+    val key get() = when (kind) {
+        "permission" -> "p:$id"
+        "ask" -> "a:${tokenId.ifEmpty { nodeId }}"
+        else -> "$kind:${id.ifEmpty { title }}"
+    }
+}
+
+/** Where an Ask waits: the branch [id] of [home], named [name]. */
+@Serializable data class WaitBranch(val home: String = "", val id: String = "", val name: String = "")
+
+/** [WaitBranch] from either form a server sends: the object, or a plain string (its name), as the web reads both (UAT F190). */
+internal object WaitBranchSerializer : kotlinx.serialization.json.JsonTransformingSerializer<WaitBranch>(WaitBranch.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement = if (element is JsonPrimitive) JsonObject(mapOf("name" to element)) else element
+}
+
+@Serializable data class RunView(
+    /** The run's short id ("r7"), the server's (UAT WC-1): every client shows it as it comes. */
+    val short: String = "",
+    val line: String = "",
+    /** "", warn or bad. */
+    val lineTone: String = "",
+    /** Somebody is at work on a step right now; false while only a Wait, an Ask me or a permission is out. Null: an older server. */
+    val working: Boolean? = null,
+    val figures: RunFigures = RunFigures(),
+    val tree: List<ViewRow> = emptyList(),
+    val out: List<ViewOut> = emptyList(),
+    val returns: List<ViewReturn> = emptyList(),
+    val waiting: List<WaitItem> = emptyList(),
+    val departments: List<ViewDepartment> = emptyList(),
+)

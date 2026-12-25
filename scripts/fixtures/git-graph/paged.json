@@ -1,0 +1,1974 @@
+{
+ "commits": [
+  {
+   "hash": "0dde013484702aafa569b96383b71839994ddfd8",
+   "short": "0dde013",
+   "parents": [
+    "45ab7f7c7ef5e7f2df3e9b09574824e0d62166d6"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:31:00Z",
+   "subject": "Main 5b"
+  },
+  {
+   "hash": "45ab7f7c7ef5e7f2df3e9b09574824e0d62166d6",
+   "short": "45ab7f7",
+   "parents": [
+    "b5f487133efa284c428cc0c6f39a2a5b2108dcb6",
+    "ee5c2e4fd9b5d10957f91e76111bbe9611f3b5ea"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:30:00Z",
+   "subject": "Merge topic/5"
+  },
+  {
+   "hash": "ee5c2e4fd9b5d10957f91e76111bbe9611f3b5ea",
+   "short": "ee5c2e4",
+   "parents": [
+    "a00c7f356e6688876390a51ca002ee5f5e6c815c"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:28:00Z",
+   "subject": "Topic 5: two"
+  },
+  {
+   "hash": "a00c7f356e6688876390a51ca002ee5f5e6c815c",
+   "short": "a00c7f3",
+   "parents": [
+    "4891acc00b06da97002ff7cb24ea1382d597e0ba"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:27:00Z",
+   "subject": "Topic 5: one"
+  },
+  {
+   "hash": "b5f487133efa284c428cc0c6f39a2a5b2108dcb6",
+   "short": "b5f4871",
+   "parents": [
+    "4891acc00b06da97002ff7cb24ea1382d597e0ba"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:29:00Z",
+   "subject": "Main 5"
+  },
+  {
+   "hash": "4891acc00b06da97002ff7cb24ea1382d597e0ba",
+   "short": "4891acc",
+   "parents": [
+    "0c90aed780d537bd1ade314c479c670c396ff721"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:26:00Z",
+   "subject": "Main 4b"
+  },
+  {
+   "hash": "0c90aed780d537bd1ade314c479c670c396ff721",
+   "short": "0c90aed",
+   "parents": [
+    "d46de83f7ca96af0bd09509af0704b5a658ad696"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:25:00Z",
+   "subject": "Main 4"
+  },
+  {
+   "hash": "fc8c1eda74fcd4a4453c8f5a1ffdc2a816797ddc",
+   "short": "fc8c1ed",
+   "parents": [
+    "bfd349bef7519420de4e456c03a7ca4bfb67ca7b"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:24:00Z",
+   "subject": "Topic 4: two"
+  },
+  {
+   "hash": "bfd349bef7519420de4e456c03a7ca4bfb67ca7b",
+   "short": "bfd349b",
+   "parents": [
+    "d46de83f7ca96af0bd09509af0704b5a658ad696"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:23:00Z",
+   "subject": "Topic 4: one"
+  },
+  {
+   "hash": "d46de83f7ca96af0bd09509af0704b5a658ad696",
+   "short": "d46de83",
+   "parents": [
+    "4cad4ce16c819f4d12e9393cd9d82154ae145d68"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:22:00Z",
+   "subject": "Main 3b"
+  },
+  {
+   "hash": "4cad4ce16c819f4d12e9393cd9d82154ae145d68",
+   "short": "4cad4ce",
+   "parents": [
+    "58000f1136c4461cb2514a499af3c6808e4f4696",
+    "5605c884c07c12ba3d5a51d97f0d57364c04a4bb"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:21:00Z",
+   "subject": "Merge topic/3"
+  },
+  {
+   "hash": "5605c884c07c12ba3d5a51d97f0d57364c04a4bb",
+   "short": "5605c88",
+   "parents": [
+    "986e16e8bc00853b617a6476bcac15d2f31b8e82"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:19:00Z",
+   "subject": "Topic 3: two"
+  },
+  {
+   "hash": "986e16e8bc00853b617a6476bcac15d2f31b8e82",
+   "short": "986e16e",
+   "parents": [
+    "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:18:00Z",
+   "subject": "Topic 3: one"
+  },
+  {
+   "hash": "58000f1136c4461cb2514a499af3c6808e4f4696",
+   "short": "58000f1",
+   "parents": [
+    "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:20:00Z",
+   "subject": "Main 3"
+  },
+  {
+   "hash": "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3",
+   "short": "32d0626",
+   "parents": [
+    "c57b1a4245565db631b842851c42091b0bc05e54"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:17:00Z",
+   "subject": "Main 2b"
+  },
+  {
+   "hash": "c57b1a4245565db631b842851c42091b0bc05e54",
+   "short": "c57b1a4",
+   "parents": [
+    "7c90d18db58c460d88919ed5107ebdc4754e8f41"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:16:00Z",
+   "subject": "Main 2"
+  },
+  {
+   "hash": "244c57004b31fd1e45697fa1e9ecad6acf941602",
+   "short": "244c570",
+   "parents": [
+    "c726d378add8dfa62b663f979d305a59ed45a620"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:15:00Z",
+   "subject": "Topic 2: two"
+  },
+  {
+   "hash": "c726d378add8dfa62b663f979d305a59ed45a620",
+   "short": "c726d37",
+   "parents": [
+    "7c90d18db58c460d88919ed5107ebdc4754e8f41"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:14:00Z",
+   "subject": "Topic 2: one"
+  },
+  {
+   "hash": "7c90d18db58c460d88919ed5107ebdc4754e8f41",
+   "short": "7c90d18",
+   "parents": [
+    "3efe8368a24bfb53669b3d97d8bfdd3211053232"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:13:00Z",
+   "subject": "Main 1b"
+  },
+  {
+   "hash": "3efe8368a24bfb53669b3d97d8bfdd3211053232",
+   "short": "3efe836",
+   "parents": [
+    "7ed8430ec2f59b32b712fc564ace41315788df2c",
+    "4194eb9b1db0e5b2b8ac8f4780d8c7705d952b8d"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:12:00Z",
+   "subject": "Merge topic/1"
+  },
+  {
+   "hash": "4194eb9b1db0e5b2b8ac8f4780d8c7705d952b8d",
+   "short": "4194eb9",
+   "parents": [
+    "1a209238211b5755db2d07a8c23f49c231acee5f"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:10:00Z",
+   "subject": "Topic 1: two"
+  },
+  {
+   "hash": "1a209238211b5755db2d07a8c23f49c231acee5f",
+   "short": "1a20923",
+   "parents": [
+    "ce87296a42343c86db4bb49c336c0d8c86b8557d"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:09:00Z",
+   "subject": "Topic 1: one"
+  },
+  {
+   "hash": "7ed8430ec2f59b32b712fc564ace41315788df2c",
+   "short": "7ed8430",
+   "parents": [
+    "ce87296a42343c86db4bb49c336c0d8c86b8557d"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:11:00Z",
+   "subject": "Main 1"
+  },
+  {
+   "hash": "ce87296a42343c86db4bb49c336c0d8c86b8557d",
+   "short": "ce87296",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:08:00Z",
+   "subject": "Start"
+  }
+ ],
+ "rows": [
+  {
+   "hash": "0dde013484702aafa569b96383b71839994ddfd8",
+   "short": "0dde013",
+   "parents": [
+    "45ab7f7c7ef5e7f2df3e9b09574824e0d62166d6"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:31:00Z",
+   "subject": "Main 5b",
+   "refs": [
+    {
+     "name": "main",
+     "kind": "branch",
+     "current": true,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "45ab7f7c7ef5e7f2df3e9b09574824e0d62166d6",
+   "short": "45ab7f7",
+   "parents": [
+    "b5f487133efa284c428cc0c6f39a2a5b2108dcb6",
+    "ee5c2e4fd9b5d10957f91e76111bbe9611f3b5ea"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:30:00Z",
+   "subject": "Merge topic/5",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "ee5c2e4fd9b5d10957f91e76111bbe9611f3b5ea",
+   "short": "ee5c2e4",
+   "parents": [
+    "a00c7f356e6688876390a51ca002ee5f5e6c815c"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:28:00Z",
+   "subject": "Topic 5: two",
+   "refs": [
+    {
+     "name": "topic/5",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "a00c7f356e6688876390a51ca002ee5f5e6c815c",
+   "short": "a00c7f3",
+   "parents": [
+    "4891acc00b06da97002ff7cb24ea1382d597e0ba"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:27:00Z",
+   "subject": "Topic 5: one",
+   "refs": [],
+   "lane": 1,
+   "color": 1,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "b5f487133efa284c428cc0c6f39a2a5b2108dcb6",
+   "short": "b5f4871",
+   "parents": [
+    "4891acc00b06da97002ff7cb24ea1382d597e0ba"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:29:00Z",
+   "subject": "Main 5",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 1,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "4891acc00b06da97002ff7cb24ea1382d597e0ba",
+   "short": "4891acc",
+   "parents": [
+    "0c90aed780d537bd1ade314c479c670c396ff721"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:26:00Z",
+   "subject": "Main 4b",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 1,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "0c90aed780d537bd1ade314c479c670c396ff721",
+   "short": "0c90aed",
+   "parents": [
+    "d46de83f7ca96af0bd09509af0704b5a658ad696"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:25:00Z",
+   "subject": "Main 4",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "fc8c1eda74fcd4a4453c8f5a1ffdc2a816797ddc",
+   "short": "fc8c1ed",
+   "parents": [
+    "bfd349bef7519420de4e456c03a7ca4bfb67ca7b"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:24:00Z",
+   "subject": "Topic 4: two",
+   "refs": [
+    {
+     "name": "topic/4",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 2,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "bfd349bef7519420de4e456c03a7ca4bfb67ca7b",
+   "short": "bfd349b",
+   "parents": [
+    "d46de83f7ca96af0bd09509af0704b5a658ad696"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:23:00Z",
+   "subject": "Topic 4: one",
+   "refs": [],
+   "lane": 1,
+   "color": 2,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 2,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "d46de83f7ca96af0bd09509af0704b5a658ad696",
+   "short": "d46de83",
+   "parents": [
+    "4cad4ce16c819f4d12e9393cd9d82154ae145d68"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:22:00Z",
+   "subject": "Main 3b",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 2,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "4cad4ce16c819f4d12e9393cd9d82154ae145d68",
+   "short": "4cad4ce",
+   "parents": [
+    "58000f1136c4461cb2514a499af3c6808e4f4696",
+    "5605c884c07c12ba3d5a51d97f0d57364c04a4bb"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:21:00Z",
+   "subject": "Merge topic/3",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 3,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "5605c884c07c12ba3d5a51d97f0d57364c04a4bb",
+   "short": "5605c88",
+   "parents": [
+    "986e16e8bc00853b617a6476bcac15d2f31b8e82"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:19:00Z",
+   "subject": "Topic 3: two",
+   "refs": [
+    {
+     "name": "topic/3",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 3,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 3,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 3,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "986e16e8bc00853b617a6476bcac15d2f31b8e82",
+   "short": "986e16e",
+   "parents": [
+    "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:18:00Z",
+   "subject": "Topic 3: one",
+   "refs": [],
+   "lane": 1,
+   "color": 3,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 3,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 3,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "58000f1136c4461cb2514a499af3c6808e4f4696",
+   "short": "58000f1",
+   "parents": [
+    "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:20:00Z",
+   "subject": "Main 3",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 3,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3",
+   "short": "32d0626",
+   "parents": [
+    "c57b1a4245565db631b842851c42091b0bc05e54"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:17:00Z",
+   "subject": "Main 2b",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 3,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "c57b1a4245565db631b842851c42091b0bc05e54",
+   "short": "c57b1a4",
+   "parents": [
+    "7c90d18db58c460d88919ed5107ebdc4754e8f41"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:16:00Z",
+   "subject": "Main 2",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 1,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "244c57004b31fd1e45697fa1e9ecad6acf941602",
+   "short": "244c570",
+   "parents": [
+    "c726d378add8dfa62b663f979d305a59ed45a620"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:15:00Z",
+   "subject": "Topic 2: two",
+   "refs": [
+    {
+     "name": "topic/2",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 4,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 4,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "c726d378add8dfa62b663f979d305a59ed45a620",
+   "short": "c726d37",
+   "parents": [
+    "7c90d18db58c460d88919ed5107ebdc4754e8f41"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:14:00Z",
+   "subject": "Topic 2: one",
+   "refs": [],
+   "lane": 1,
+   "color": 4,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 4,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 4,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "7c90d18db58c460d88919ed5107ebdc4754e8f41",
+   "short": "7c90d18",
+   "parents": [
+    "3efe8368a24bfb53669b3d97d8bfdd3211053232"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:13:00Z",
+   "subject": "Main 1b",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 4,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "3efe8368a24bfb53669b3d97d8bfdd3211053232",
+   "short": "3efe836",
+   "parents": [
+    "7ed8430ec2f59b32b712fc564ace41315788df2c",
+    "4194eb9b1db0e5b2b8ac8f4780d8c7705d952b8d"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:12:00Z",
+   "subject": "Merge topic/1",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    },
+    {
+     "from": 0,
+     "to": 1,
+     "color": 5,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "4194eb9b1db0e5b2b8ac8f4780d8c7705d952b8d",
+   "short": "4194eb9",
+   "parents": [
+    "1a209238211b5755db2d07a8c23f49c231acee5f"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:10:00Z",
+   "subject": "Topic 1: two",
+   "refs": [
+    {
+     "name": "topic/1",
+     "kind": "branch",
+     "current": false,
+     "remote": null,
+     "worktree": null
+    }
+   ],
+   "lane": 1,
+   "color": 5,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 5,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 5,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "1a209238211b5755db2d07a8c23f49c231acee5f",
+   "short": "1a20923",
+   "parents": [
+    "ce87296a42343c86db4bb49c336c0d8c86b8557d"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:09:00Z",
+   "subject": "Topic 1: one",
+   "refs": [],
+   "lane": 1,
+   "color": 5,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "through"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 5,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 1,
+     "color": 5,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "7ed8430ec2f59b32b712fc564ace41315788df2c",
+   "short": "7ed8430",
+   "parents": [
+    "ce87296a42343c86db4bb49c336c0d8c86b8557d"
+   ],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:11:00Z",
+   "subject": "Main 1",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 1,
+     "to": 1,
+     "color": 5,
+     "part": "through"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "out"
+    }
+   ]
+  },
+  {
+   "hash": "ce87296a42343c86db4bb49c336c0d8c86b8557d",
+   "short": "ce87296",
+   "parents": [],
+   "author": "Ada Lovelace",
+   "email": "ada@example.com",
+   "date": "2026-01-01T10:08:00Z",
+   "subject": "Start",
+   "refs": [],
+   "lane": 0,
+   "color": 0,
+   "width": 2,
+   "segs": [
+    {
+     "from": 0,
+     "to": 0,
+     "color": 0,
+     "part": "in"
+    },
+    {
+     "from": 1,
+     "to": 0,
+     "color": 5,
+     "part": "in"
+    }
+   ]
+  }
+ ],
+ "pages": [
+  [
+   {
+    "hash": "0dde013484702aafa569b96383b71839994ddfd8",
+    "short": "0dde013",
+    "parents": [
+     "45ab7f7c7ef5e7f2df3e9b09574824e0d62166d6"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:31:00Z",
+    "subject": "Main 5b",
+    "refs": [
+     {
+      "name": "main",
+      "kind": "branch",
+      "current": true,
+      "remote": null,
+      "worktree": null
+     }
+    ],
+    "lane": 0,
+    "color": 0,
+    "width": 1,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "45ab7f7c7ef5e7f2df3e9b09574824e0d62166d6",
+    "short": "45ab7f7",
+    "parents": [
+     "b5f487133efa284c428cc0c6f39a2a5b2108dcb6",
+     "ee5c2e4fd9b5d10957f91e76111bbe9611f3b5ea"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:30:00Z",
+    "subject": "Merge topic/5",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     },
+     {
+      "from": 0,
+      "to": 1,
+      "color": 1,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "ee5c2e4fd9b5d10957f91e76111bbe9611f3b5ea",
+    "short": "ee5c2e4",
+    "parents": [
+     "a00c7f356e6688876390a51ca002ee5f5e6c815c"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:28:00Z",
+    "subject": "Topic 5: two",
+    "refs": [
+     {
+      "name": "topic/5",
+      "kind": "branch",
+      "current": false,
+      "remote": null,
+      "worktree": null
+     }
+    ],
+    "lane": 1,
+    "color": 1,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 1,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 1,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "a00c7f356e6688876390a51ca002ee5f5e6c815c",
+    "short": "a00c7f3",
+    "parents": [
+     "4891acc00b06da97002ff7cb24ea1382d597e0ba"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:27:00Z",
+    "subject": "Topic 5: one",
+    "refs": [],
+    "lane": 1,
+    "color": 1,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 1,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 1,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "b5f487133efa284c428cc0c6f39a2a5b2108dcb6",
+    "short": "b5f4871",
+    "parents": [
+     "4891acc00b06da97002ff7cb24ea1382d597e0ba"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:29:00Z",
+    "subject": "Main 5",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 1,
+      "to": 1,
+      "color": 1,
+      "part": "through"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "4891acc00b06da97002ff7cb24ea1382d597e0ba",
+    "short": "4891acc",
+    "parents": [
+     "0c90aed780d537bd1ade314c479c670c396ff721"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:26:00Z",
+    "subject": "Main 4b",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 0,
+      "color": 1,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "0c90aed780d537bd1ade314c479c670c396ff721",
+    "short": "0c90aed",
+    "parents": [
+     "d46de83f7ca96af0bd09509af0704b5a658ad696"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:25:00Z",
+    "subject": "Main 4",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 1,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "fc8c1eda74fcd4a4453c8f5a1ffdc2a816797ddc",
+    "short": "fc8c1ed",
+    "parents": [
+     "bfd349bef7519420de4e456c03a7ca4bfb67ca7b"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:24:00Z",
+    "subject": "Topic 4: two",
+    "refs": [
+     {
+      "name": "topic/4",
+      "kind": "branch",
+      "current": false,
+      "remote": null,
+      "worktree": null
+     }
+    ],
+    "lane": 1,
+    "color": 2,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 2,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "bfd349bef7519420de4e456c03a7ca4bfb67ca7b",
+    "short": "bfd349b",
+    "parents": [
+     "d46de83f7ca96af0bd09509af0704b5a658ad696"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:23:00Z",
+    "subject": "Topic 4: one",
+    "refs": [],
+    "lane": 1,
+    "color": 2,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 2,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 2,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "d46de83f7ca96af0bd09509af0704b5a658ad696",
+    "short": "d46de83",
+    "parents": [
+     "4cad4ce16c819f4d12e9393cd9d82154ae145d68"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:22:00Z",
+    "subject": "Main 3b",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 0,
+      "color": 2,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "hash": "4cad4ce16c819f4d12e9393cd9d82154ae145d68",
+    "short": "4cad4ce",
+    "parents": [
+     "58000f1136c4461cb2514a499af3c6808e4f4696",
+     "5605c884c07c12ba3d5a51d97f0d57364c04a4bb"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:21:00Z",
+    "subject": "Merge topic/3",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     },
+     {
+      "from": 0,
+      "to": 1,
+      "color": 3,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "5605c884c07c12ba3d5a51d97f0d57364c04a4bb",
+    "short": "5605c88",
+    "parents": [
+     "986e16e8bc00853b617a6476bcac15d2f31b8e82"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:19:00Z",
+    "subject": "Topic 3: two",
+    "refs": [
+     {
+      "name": "topic/3",
+      "kind": "branch",
+      "current": false,
+      "remote": null,
+      "worktree": null
+     }
+    ],
+    "lane": 1,
+    "color": 3,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 3,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 3,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "986e16e8bc00853b617a6476bcac15d2f31b8e82",
+    "short": "986e16e",
+    "parents": [
+     "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:18:00Z",
+    "subject": "Topic 3: one",
+    "refs": [],
+    "lane": 1,
+    "color": 3,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 3,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 3,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "58000f1136c4461cb2514a499af3c6808e4f4696",
+    "short": "58000f1",
+    "parents": [
+     "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:20:00Z",
+    "subject": "Main 3",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 1,
+      "to": 1,
+      "color": 3,
+      "part": "through"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "32d0626ef82bb156e5f0c2c98857ed70bcc90cb3",
+    "short": "32d0626",
+    "parents": [
+     "c57b1a4245565db631b842851c42091b0bc05e54"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:17:00Z",
+    "subject": "Main 2b",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 0,
+      "color": 3,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "c57b1a4245565db631b842851c42091b0bc05e54",
+    "short": "c57b1a4",
+    "parents": [
+     "7c90d18db58c460d88919ed5107ebdc4754e8f41"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:16:00Z",
+    "subject": "Main 2",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 1,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "244c57004b31fd1e45697fa1e9ecad6acf941602",
+    "short": "244c570",
+    "parents": [
+     "c726d378add8dfa62b663f979d305a59ed45a620"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:15:00Z",
+    "subject": "Topic 2: two",
+    "refs": [
+     {
+      "name": "topic/2",
+      "kind": "branch",
+      "current": false,
+      "remote": null,
+      "worktree": null
+     }
+    ],
+    "lane": 1,
+    "color": 4,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 4,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "c726d378add8dfa62b663f979d305a59ed45a620",
+    "short": "c726d37",
+    "parents": [
+     "7c90d18db58c460d88919ed5107ebdc4754e8f41"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:14:00Z",
+    "subject": "Topic 2: one",
+    "refs": [],
+    "lane": 1,
+    "color": 4,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 4,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 4,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "7c90d18db58c460d88919ed5107ebdc4754e8f41",
+    "short": "7c90d18",
+    "parents": [
+     "3efe8368a24bfb53669b3d97d8bfdd3211053232"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:13:00Z",
+    "subject": "Main 1b",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 0,
+      "color": 4,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "3efe8368a24bfb53669b3d97d8bfdd3211053232",
+    "short": "3efe836",
+    "parents": [
+     "7ed8430ec2f59b32b712fc564ace41315788df2c",
+     "4194eb9b1db0e5b2b8ac8f4780d8c7705d952b8d"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:12:00Z",
+    "subject": "Merge topic/1",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     },
+     {
+      "from": 0,
+      "to": 1,
+      "color": 5,
+      "part": "out"
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "hash": "7ed8430ec2f59b32b712fc564ace41315788df2c",
+    "short": "7ed8430",
+    "parents": [
+     "ce87296a42343c86db4bb49c336c0d8c86b8557d"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:11:00Z",
+    "subject": "Main 1",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 1,
+      "to": 1,
+      "color": 5,
+      "part": "through"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "4194eb9b1db0e5b2b8ac8f4780d8c7705d952b8d",
+    "short": "4194eb9",
+    "parents": [
+     "1a209238211b5755db2d07a8c23f49c231acee5f"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:10:00Z",
+    "subject": "Topic 1: two",
+    "refs": [
+     {
+      "name": "topic/1",
+      "kind": "branch",
+      "current": false,
+      "remote": null,
+      "worktree": null
+     }
+    ],
+    "lane": 1,
+    "color": 5,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 5,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 5,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "1a209238211b5755db2d07a8c23f49c231acee5f",
+    "short": "1a20923",
+    "parents": [
+     "ce87296a42343c86db4bb49c336c0d8c86b8557d"
+    ],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:09:00Z",
+    "subject": "Topic 1: one",
+    "refs": [],
+    "lane": 1,
+    "color": 5,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "through"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 5,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 1,
+      "color": 5,
+      "part": "out"
+     }
+    ]
+   },
+   {
+    "hash": "ce87296a42343c86db4bb49c336c0d8c86b8557d",
+    "short": "ce87296",
+    "parents": [],
+    "author": "Ada Lovelace",
+    "email": "ada@example.com",
+    "date": "2026-01-01T10:08:00Z",
+    "subject": "Start",
+    "refs": [],
+    "lane": 0,
+    "color": 0,
+    "width": 2,
+    "segs": [
+     {
+      "from": 0,
+      "to": 0,
+      "color": 0,
+      "part": "in"
+     },
+     {
+      "from": 1,
+      "to": 0,
+      "color": 5,
+      "part": "in"
+     }
+    ]
+   }
+  ]
+ ],
+ "about": "Pages of 10: together every commit once, none missing, each in an order the parents allow, and the lanes joined from page to page. They need not be the one long page's order."
+}

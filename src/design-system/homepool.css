@@ -1,0 +1,101 @@
+/* Homepool tab: hp-... classes only (docs/build/redesign-7c.md 3.8; docs/design-system.md, Patterns, Homepool). Reads
+   only the new tokens, has no colour and no keyframes of its own; a component two tabs need goes into ds.css instead.
+   Held by scripts/test-tabs-css.mjs. app/vendor/crundi-homepool.js draws it. */
+
+.hp-tab { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; height: 100%; min-width: 0; min-height: 0; color: var(--t1); font: 400 13px/1.5 var(--sans); }
+.hp-tab [hidden] { display: none; }
+
+/* ─── The bar: the name on the phone, the segment, Add ─── */
+.hp-bar { gap: var(--s-3); }
+.hp-bar > .ds-seg { min-width: 0; }
+.hp-crumbs { flex: 0 1 auto; min-width: 0; }
+/* Narrow, the segment is a strip of words under the bar (its icons go, never its words). */
+@container ds-view (max-width: 639px) {
+  .hp-bar:has(> .hp-seg) { flex-wrap: wrap; height: auto; padding-bottom: var(--s-2); row-gap: 0; }
+  .hp-bar:has(> .hp-seg) > .ds-btn, .hp-bar:has(> .hp-seg) > .ds-bar__t { margin: calc((var(--h-row) - 32px) / 2) 0; }
+  .hp-bar > .hp-seg { order: 9; flex: 1 1 100%; }
+  .hp-seg > .ds-seg__item { flex: 1 1 auto; justify-content: center; padding: 0 var(--s-2); }
+  .hp-seg .ds-seg__ic { display: none; }
+  .hp-bar__edit > span:last-child { display: none; }
+}
+
+/* ─── The page ─── */
+.hp-view { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.hp-view > .hp-blk:empty { display: none; }
+.hp-blk { min-width: 0; }
+.hp-col > div:empty { display: none; }
+.hp-sum { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.hp-p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--t2); overflow-wrap: anywhere; }
+.hp-bad { color: var(--bad); }
+
+/* ─── A network: its card, its nodes as rows ─── */
+.hp-head { gap: var(--s-2); min-width: 0; }
+.hp-head__t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-head > .ds-card__n, .hp-head__s { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-head__s { font-size: 12px; font-weight: 400; color: var(--t3); }
+.hp-head > .ic { flex: none; width: 14px; height: 14px; }
+.hp-state { display: inline-flex; align-items: center; flex: none; gap: 6px; font-size: 12px; font-weight: 400; color: var(--t2); white-space: nowrap; }
+.hp-cbody { box-sizing: border-box; margin: 0; padding: var(--s-2) var(--s-3) var(--s-3); border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.55; color: var(--t2); overflow-wrap: anywhere; }
+.hp-cbody > .hp-p + .hp-acts { margin-top: var(--s-2); }
+.hp-row { align-items: start; }
+.hp-row > .ds-card__ric { height: 20px; }
+.hp-row > .ds-card__ra { align-self: center; }
+.hp-rt { display: flex; align-items: baseline; gap: var(--s-2); }
+.hp-rt__n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-addr { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--t3); }
+.hp-rs { white-space: normal; overflow-wrap: anywhere; }
+/* Mobile data: a grey line of its cap; past the cap it is --bad (the one coloured value). */
+.hp-mob { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); margin-top: var(--s-1); }
+.hp-mob > .ds-mline { flex: 0 0 96px; overflow: hidden; }
+.hp-mob__t { font-size: 12px; color: var(--t3); }
+.hp-mob__t > .ds-mono { color: var(--t2); }
+.hp-mob__t.hp-bad, .hp-mob__t.hp-bad > .ds-mono { color: var(--bad); }
+
+/* ─── Access: a row a key, "…" at its end ─── */
+.hp-item { position: relative; }
+.hp-item > .ds-lrow { padding-right: 36px; }
+.hp-item > .hp-more { position: absolute; top: 50%; right: 6px; margin-top: -12px; }
+.hp-key .ds-lrow__note { font-size: 12px; color: var(--t3); }
+.hp-list { display: flex; flex-direction: column; }
+
+/* ─── One key ─── */
+.hp-khead { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.hp-khead > .ds-dot { width: 8px; height: 8px; }
+.hp-khead__b { flex: 1 1 auto; min-width: 0; }
+.hp-khead__t { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 500; line-height: 1.4; }
+.hp-khead + .ds-card, .hp-blk + .hp-blk > .hp-view > .ds-sect { margin-top: 0; }
+.hp-view > .ds-sect { margin: 0; }
+
+/* ─── A request ─── */
+.hp-req > .ds-card__head > .ic { flex: none; width: 14px; height: 14px; }
+.hp-reason { margin: var(--s-2) 0 0; font-size: 13px; line-height: 1.5; color: var(--t1); overflow-wrap: anywhere; }
+.hp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }
+
+/* ─── Shown once: a node's code, a key's secret ─── */
+.hp-once { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.hp-once > .hp-acts { margin-top: 0; }
+.hp-qr { align-self: center; width: 180px; height: 180px; overflow: hidden; border-radius: var(--r-ctl); }
+.hp-qr > svg { display: block; width: 100%; height: 100%; }
+
+/* ─── Access, as a page ─── */
+.hp-checks { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+.hp-exp { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); width: 100%; }
+.hp-exp > .ds-field { flex: 1 1 220px; min-width: 0; }
+.hp-quick { flex: none; }
+.hp-said:empty { display: none; }
+
+/* ─── The phone ─── */
+@media (max-width: 640px) {
+  .hp-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hp-item > .ds-lrow { min-height: 56px; }
+  .hp-khead__t { font-size: 17px; }
+  .hp-exp > .ds-field { flex-basis: 100%; }
+  .hp-quick { display: flex; width: 100%; }
+  .hp-quick > .ds-seg__item { flex: 1 1 0; height: var(--h-ctl); }
+}
+@media (pointer: coarse) { .hp-more { --ds-reach: 10px; } }
+/* A node's data today, at the right before its switch (as Android). */
+.hp-today { flex: none; font-size: 12px; color: var(--t2); white-space: nowrap; }
+/* On a phone it goes under the node's words, which it squeezed to half the width at the right. */
+.hp-today--under { display: none; }
+@container ds-view (max-width: 639px) { .hp-today--side { display: none; } .hp-today--under { display: block; margin-top: 2px; } }

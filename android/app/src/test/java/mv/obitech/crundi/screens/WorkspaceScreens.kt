@@ -1,45 +1,9 @@
 package mv.obitech.crundi.screens
 
-import mv.obitech.crundi.api.model.FileSearch
-import mv.obitech.crundi.api.model.Folder
-import mv.obitech.crundi.api.model.GitCommit
-import mv.obitech.crundi.api.model.GitCommitDetail
-import mv.obitech.crundi.api.model.GitCommitFile
-import mv.obitech.crundi.api.model.GitStatus
-import mv.obitech.crundi.api.model.MediaItem
-import mv.obitech.crundi.api.model.Pane
-import mv.obitech.crundi.ui.components.DotState
-import mv.obitech.crundi.ui.shell.Area
-import mv.obitech.crundi.ui.shell.CrundiApp
-import mv.obitech.crundi.ui.shell.Host
-import mv.obitech.crundi.ui.workspace.files.FileBody
-import mv.obitech.crundi.ui.workspace.files.FileClip
-import mv.obitech.crundi.ui.workspace.files.FileItem
-import mv.obitech.crundi.ui.workspace.files.FileViewScreen
-import mv.obitech.crundi.ui.workspace.files.FileViewState
-import mv.obitech.crundi.ui.workspace.files.FilesScreen
-import mv.obitech.crundi.ui.workspace.files.FilesState
-import mv.obitech.crundi.ui.workspace.files.Transfer
-import mv.obitech.crundi.ui.workspace.git.CommitScreen
-import mv.obitech.crundi.ui.workspace.git.CommitState
-import mv.obitech.crundi.ui.workspace.git.DiffParser
-import mv.obitech.crundi.ui.workspace.git.DiffScreen
-import mv.obitech.crundi.ui.workspace.git.DiffState
-import mv.obitech.crundi.ui.workspace.git.GitBusy
-import mv.obitech.crundi.ui.workspace.git.GitScreen
-import mv.obitech.crundi.ui.workspace.git.GitState
-import mv.obitech.crundi.ui.workspace.git.HistoryScreen
-import mv.obitech.crundi.ui.workspace.git.HistoryState
-import mv.obitech.crundi.ui.workspace.media.MediaScreen
-import mv.obitech.crundi.ui.workspace.media.MediaState
-import mv.obitech.crundi.ui.workspace.media.MediaViewScreen
-import mv.obitech.crundi.ui.workspace.media.MediaViewState
-import mv.obitech.crundi.ui.workspace.terminal.TermEmulator
-import mv.obitech.crundi.ui.workspace.terminal.TerminalScreen
-import mv.obitech.crundi.ui.workspace.terminal.TerminalUi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,29 +17,42 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Instant
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.BrowserPlaces
+import mv.obitech.crundi.api.model.MediaItem
+import mv.obitech.crundi.api.model.MediaLink
 import mv.obitech.crundi.api.model.ServerBrowser
-import mv.obitech.crundi.api.model.ServerBrowsers
 import mv.obitech.crundi.ui.browser.BrowserScreen
 import mv.obitech.crundi.ui.browser.BrowserUi
 import mv.obitech.crundi.ui.browser.BrzDevice
+import mv.obitech.crundi.ui.browser.NewBrowser
 import mv.obitech.crundi.ui.browser.ServerBrowsersScreen
 import mv.obitech.crundi.ui.browser.ServerBrowsersState
 import mv.obitech.crundi.ui.browser.Shot
 import mv.obitech.crundi.ui.browser.brzFit
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.ds.DsDotKind
+import mv.obitech.crundi.ui.shell.Area
+import mv.obitech.crundi.ui.shell.CrundiApp
+import mv.obitech.crundi.ui.shell.Host
+import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workbench.PaneActions
 import mv.obitech.crundi.ui.workbench.PaneFrame
 import mv.obitech.crundi.ui.workbench.PaneKind
 import mv.obitech.crundi.ui.workbench.PaneView
 import mv.obitech.crundi.ui.workbench.WbCell
+import mv.obitech.crundi.ui.workspace.media.MediaScreen
+import mv.obitech.crundi.ui.workspace.media.MediaState
+import mv.obitech.crundi.ui.workspace.media.MediaViewerScreen
+import mv.obitech.crundi.ui.workspace.terminal.TermEmulator
 import mv.obitech.crundi.ui.workspace.terminal.TermUpload
+import mv.obitech.crundi.ui.workspace.terminal.TerminalScreen
+import mv.obitech.crundi.ui.workspace.terminal.TerminalUi
 import org.junit.Test
-import java.time.Instant
 
 /** Terminals, Files, Git and Media at phone size, in the states that matter. */
 class WorkspaceScreens : ScreenshotTest() {
@@ -115,7 +92,7 @@ class WorkspaceScreens : ScreenshotTest() {
     @Test fun terminalShell() {
         val e = shellSession()
         shoot("terminals-terminal") {
-            TerminalScreen(TerminalUi("Shell", "crundi · idle", DotState.Running, input = "git log --oneline -5"), e, e.version)
+            TerminalScreen(TerminalUi("Shell", "crundi · idle", DsDotKind.Ok, input = "git log --oneline -5"), e, e.version)
         }
     }
 
@@ -123,31 +100,31 @@ class WorkspaceScreens : ScreenshotTest() {
         val e = shellSession()
         e.write("exit\r\n[Process exited with code 0]\r\n")
         shoot("terminals-terminal-exited") {
-            TerminalScreen(TerminalUi("Shell", "crundi · exited", DotState.Idle, exited = 0, fontSize = 11), e, e.version)
+            TerminalScreen(TerminalUi("Shell", "crundi · exited", DsDotKind.Idle, exited = 0, fontSize = 11), e, e.version)
         }
     }
 
     /** Inside a workbench pane: no top bar (the pane frame has it); the Select and scroll-to-bottom buttons; the input bar. */
     @Composable
     private fun InPane(content: @Composable () -> Unit) {
-        Column(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).padding(8.dp)) {
+        Column(Modifier.fillMaxSize().background(DsColors.Bg0).padding(8.dp)) {
             PaneFrame(PaneView("t:t1", PaneKind.Terminal, "Shell", AgentState.Idle), PaneActions.None, Modifier.fillMaxSize(), focused = true) { content() }
         }
     }
 
     @Test fun terminalPane() {
         val e = shellSession()
-        shoot("terminals-pane") { InPane { TerminalScreen(TerminalUi("Shell", input = "git log --oneline -5", columns = true), e, e.version, inPane = true, onSelect = {}, onAttach = {}) } }
+        shoot("terminals-pane") { InPane { TerminalScreen(TerminalUi("Shell", input = "git log --oneline -5"), e, e.version, inPane = true, onSelect = {}, onAttach = {}) } }
     }
 
     @Test fun terminalPaneTools() {
         val e = shellSession()
-        shoot("terminals-pane-keys") { InPane { TerminalScreen(TerminalUi("Shell", tools = true, columns = true), e, e.version, inPane = true, onAttach = {}, onLayout = {}) } }
+        shoot("terminals-pane-keys") { InPane { TerminalScreen(TerminalUi("Shell", tools = true), e, e.version, inPane = true, onAttach = {}) } }
     }
 
     @Test fun terminalPaneRadial() {
         val e = shellSession()
-        shoot("terminals-pane-radial") { InPane { TerminalScreen(TerminalUi("Shell"), e, e.version, inPane = true, onAttach = {}, radialAt = Offset(560f, 900f)) } }
+        shoot("terminals-pane-radial") { InPane { TerminalScreen(TerminalUi("Shell"), e, e.version, inPane = true, onAttach = {}, ringAt = Offset(560f, 900f), ringOn = 5) } }
     }
 
     @Test fun terminalPaneSelect() {
@@ -171,15 +148,15 @@ class WorkspaceScreens : ScreenshotTest() {
     /** A stand-in for the WebView: a page at the device's size, scaled and centred as the real one is. */
     @Composable
     private fun FakePage(dev: BrzDevice) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val (scale, left, top) = brzFit(dev, maxWidth.value, maxHeight.value)
             val w = if (dev.responsive) maxWidth else (dev.w * scale).dp
             val h = if (dev.responsive) maxHeight else (dev.h * scale).dp
             Column(Modifier.offset(left.dp, top.dp).size(w, h).background(Color.White)) {
                 Box(Modifier.fillMaxWidth().height(56.dp * (if (dev.responsive) 1f else scale * 1.6f)).background(Color(0xFF111827)))
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Dhivo", style = CrundiType.Heading.copy(color = Color(0xFF111827), fontSize = 22.sp))
-                    Text("Groceries and household goods, delivered across Male' the same day.", style = CrundiType.Body.copy(color = Color(0xFF374151)))
+                    Text("Dhivo", style = DsType.PhTitlePhone.copy(color = Color(0xFF111827), fontSize = 22.sp))
+                    Text("Groceries and household goods, delivered across Male' the same day.", style = DsType.Body.copy(color = Color(0xFF374151)))
                     repeat(4) { Box(Modifier.fillMaxWidth().height(70.dp).background(Color(0xFFF3F4F6), RoundedCornerShape(8.dp))) }
                 }
             }
@@ -189,191 +166,74 @@ class WorkspaceScreens : ScreenshotTest() {
     private val page = BrowserUi(url = "https://dhivo.mv/", hint = null, canBack = true)
 
     // The phone's own browser now lives only in the workbench Browser pane (the Browsers tab lists Claude's).
-    @Test fun browserFill() = shoot("browser-live") {
+    @Test fun browserFill() { onPhone(); shoot("browser-live") {
         BrowserScreen(page, {}, {}, {}, {}, {}, {}) { FakePage(it) }
-    }
+    } }
 
-    @Test fun browserDevice() = shoot("browser-live-device") {
+    @Test fun browserDevice() { onPhone(); shoot("browser-live-device") {
         BrowserScreen(page.copy(device = 18, loading = true), {}, {}, {}, {}, {}, {}) { FakePage(it) }
-    }
+    } }
 
-    @Test fun browserPicker() = shoot("browsers-device-picker") {
-        BrowserScreen(page.copy(device = 4), {}, {}, {}, {}, {}, {}, pickingDevice = true) { FakePage(it) }
-    }
-
-    @Test fun browserPane() = shoot("browsers-pane") {
-        Column(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).padding(8.dp)) {
+    @Test fun browserPane() { onWide(); shoot("browsers-pane") {
+        Column(Modifier.fillMaxSize().background(DsColors.Bg0).padding(8.dp)) {
             PaneFrame(PaneView("w:b", PaneKind.Browser, "Browser", cell = WbCell("b", PaneKind.Browser)), PaneActions.None, Modifier.fillMaxSize(), focused = true) {
                 BrowserScreen(page.copy(device = 4, field = "dhivo.mv"), {}, {}, {}, {}, {}, {}) { FakePage(it) }
             }
         }
+    } }
+
+    /** A page as a browser's picture of it. */
+    private fun picture(w: Int, h: Int, ground: Int, bar: Int): androidx.compose.ui.graphics.ImageBitmap {
+        val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val p = android.graphics.Paint()
+        c.drawColor(ground)
+        p.color = bar
+        c.drawRect(0f, 0f, w.toFloat(), h * 0.12f, p)
+        for (i in 0 until 5) c.drawRect(w * 0.08f, h * (0.2f + i * 0.14f), w * (0.92f - (i % 3) * 0.18f), h * (0.28f + i * 0.14f), p)
+        return b.asImageBitmap()
     }
 
-    private val serverBrowsers: ServerBrowsers get() = FakeApi.model("browsers")
+    private data class Open(val s: ServerBrowsersState, val new: NewBrowser)
 
-    @Test fun browsersServer() = shoot("browsers-server") {
-        val list = serverBrowsers.browsers + ServerBrowser("crundi:login-check", "crundi", "login-check", "https://dev.faruhaan.com/login", 393, 852, "ready", on = "desktop")
-        ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, browsers = list, places = BrowserPlaces(server = true, desktop = true), shots = mapOf("crundi:default" to Shot(loading = true))))
-    }
-
-    @Test fun browsersServerEmpty() = shoot("browsers-server-empty") {
-        ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, places = BrowserPlaces(server = true)))
-    }
-
-    @Test fun browsersServerError() = shoot("browsers-server-error") {
-        ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, error = "The server cannot be reached. Check the connection and try again."))
-    }
-
-    @Test fun browsersServerDevices() = shoot("browsers-server-devices") {
-        ServerBrowsersScreen(ServerBrowsersState("crundi", loading = false, browsers = serverBrowsers.browsers), pickingDevice = true)
-    }
-
-    // ─── Files ───
-
-    private val folder: Folder get() = FakeApi.model("files-list")
-    private val androidFolder = Folder(
-        entries = listOf(
-            mv.obitech.crundi.api.model.FileEntry("app", "dir", 0, "/home/crundi/projects/crundi/android/app"),
-            mv.obitech.crundi.api.model.FileEntry("gradle", "dir", 0, "/home/crundi/projects/crundi/android/gradle"),
-            mv.obitech.crundi.api.model.FileEntry("tools", "dir", 0, "/home/crundi/projects/crundi/android/tools"),
-            mv.obitech.crundi.api.model.FileEntry(".gitignore", "file", 118, "/home/crundi/projects/crundi/android/.gitignore"),
-            mv.obitech.crundi.api.model.FileEntry("build.gradle.kts", "file", 812, "/home/crundi/projects/crundi/android/build.gradle.kts"),
-            mv.obitech.crundi.api.model.FileEntry("gradle.properties", "file", 1290, "/home/crundi/projects/crundi/android/gradle.properties"),
-            mv.obitech.crundi.api.model.FileEntry("gradlew", "file", 8762, "/home/crundi/projects/crundi/android/gradlew"),
-            mv.obitech.crundi.api.model.FileEntry("README.md", "file", 3420, "/home/crundi/projects/crundi/android/README.md"),
-            mv.obitech.crundi.api.model.FileEntry("release-key.png", "file", 233901, "/home/crundi/projects/crundi/android/release-key.png"),
-            mv.obitech.crundi.api.model.FileEntry("settings.gradle.kts", "file", 402, "/home/crundi/projects/crundi/android/settings.gradle.kts"),
-            mv.obitech.crundi.api.model.FileEntry("crundi-1.0.2.apk", "file", 14_820_113, "/home/crundi/projects/crundi/android/crundi-1.0.2.apk"),
-        ),
-        crumbs = listOf(mv.obitech.crundi.api.model.Crumb("crundi", "/home/crundi/projects/crundi"), mv.obitech.crundi.api.model.Crumb("android", "/home/crundi/projects/crundi/android")),
-        path = "/home/crundi/projects/crundi/android", root = "/home/crundi/projects/crundi", parent = "/home/crundi/projects/crundi",
-    )
-
-    @Test fun filesRoot() = shoot("files-list") { FilesScreen(FilesState("crundi", folder)) }
-    @Test fun filesFolder() = shoot("files-folder") {
-        FilesScreen(FilesState("crundi", androidFolder, clip = FileClip(listOf("/home/crundi/projects/crundi/android/gradlew"), copy = false), transfer = Transfer("Uploading screenshot-1021.png", 412_000, 1_204_000)))
-    }
-    @Test fun filesSearch() = shoot("files-search") { FilesScreen(FilesState("crundi", folder, query = "webapp", search = FakeApi.model<FileSearch>("files-search"))) }
-    @Test fun filesMenu() = shoot("files-menu") {
-        FilesScreen(FilesState("crundi", androidFolder, clip = FileClip(listOf("/home/crundi/projects/crundi/README.md"), copy = true)), menuFor = FileItem("app", "/home/crundi/projects/crundi/android/app", true))
-    }
-    @Test fun filesEmpty() = shoot("files-empty") { FilesScreen(FilesState("crundi", Folder(path = "/home/crundi/projects/crundi/tmp", root = "/home/crundi/projects/crundi", parent = "/home/crundi/projects/crundi", crumbs = listOf(mv.obitech.crundi.api.model.Crumb("crundi", "/home/crundi/projects/crundi"), mv.obitech.crundi.api.model.Crumb("tmp", "/home/crundi/projects/crundi/tmp"))))) }
-    @Test fun filesError() = shoot("files-error") { FilesScreen(FilesState("crundi", error = "The server cannot be reached. Check the connection and try again.")) }
-    @Test fun filesNoProject() = shoot("files-no-project") { FilesScreen(FilesState(null)) }
-
-    private val kotlinSource = """
-        package mv.obitech.crundi.ui.workspace
-
-        import java.util.Locale
-
-        /**
-         * "0 B", "8.0 KB", "2.3 MB", as the desktop's Files tab.
-         * Sizes of 0 show nothing at all.
-         */
-        fun formatSize(bytes: Long): String = when {
-            bytes <= 0 -> ""
-            bytes < 1024 -> "${'$'}bytes B"
-            bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-            else -> String.format(Locale.US, "%.1f MB", bytes / 1048576.0) // big
-        }
-
-        data class Transfer(val label: String, val done: Long, val total: Long)
-
-        object Limits {
-            const val MAX_READ = 1_048_576
-            val names = listOf("files", "git", "media", "terminals")
-        }
-    """.trimIndent()
-
-    @Test fun fileView() = shoot("files-view") {
-        FileViewScreen(FileViewState("/home/crundi/projects/crundi/android/app/src/main/java/mv/obitech/crundi/ui/workspace/Common.kt", "crundi", FileBody.Text(kotlinSource)))
-    }
-    @Test fun fileEdit() = shoot("files-edit") {
-        FileViewScreen(FileViewState("/home/crundi/projects/crundi/package.json", "crundi", FileBody.Text("{}"), editing = true, draft = "{\n  \"name\": \"crundi\",\n  \"version\": \"1.21.0-dev.5\",\n  \"type\": \"module\"\n}\n"))
-    }
-    @Test fun fileTooBig() = shoot("files-too-big") {
-        FileViewScreen(FileViewState("/home/crundi/projects/crundi/android/crundi-1.0.2.apk", "crundi", FileBody.TooBig("Files over 1 MB open as a download. Save it to the phone to read it.")))
-    }
-
-    // ─── Git ───
-
-    private val status: GitStatus get() = FakeApi.model("git-info")
-
-    @Test fun gitStatus() = shoot("git-status") { GitScreen(GitState("crundi", status, message = "Native workspace screens")) }
-    @Test fun gitBusy() = shoot("git-pushing") { GitScreen(GitState("crundi", status.copy(files = status.files.filter { !it.staged }), busy = GitBusy.Pushing)) }
-    @Test fun gitClean() = shoot("git-clean") { GitScreen(GitState("crundi", GitStatus("main", ahead = 0, behind = 3))) }
-    @Test fun gitNotRepo() = shoot("git-not-repo") { GitScreen(GitState("ledger", error = "fatal: not a git repository (or any of the parent directories): .git")) }
-
-    private val sampleDiff = """
-        diff --git a/android/app/src/main/java/mv/obitech/crundi/AppGraph.kt b/android/app/src/main/java/mv/obitech/crundi/AppGraph.kt
-        index 3a1f2c0..9b8e7d1 100644
-        --- a/android/app/src/main/java/mv/obitech/crundi/AppGraph.kt
-        +++ b/android/app/src/main/java/mv/obitech/crundi/AppGraph.kt
-        @@ -1,9 +1,10 @@
-         package mv.obitech.crundi
-
-        +import mv.obitech.crundi.api.CrundiClient
-         import android.content.Context
-         import mv.obitech.crundi.ui.shell.AppServices
-        -import mv.obitech.crundi.ui.shell.StaticShellSource
-        +import mv.obitech.crundi.api.LiveShellSource
-
-         /** Builds the services for one paired server. */
-         object AppGraph {
-        @@ -14,7 +15,8 @@ object AppGraph {
-             fun create(ctx: Context, server: Server): AppServices {
-        -        val shell = StaticShellSource(ShellData(serverHost = server.host))
-        -        return object : AppServices { override val shell = shell }
-        +        val api = CrundiClient.forServer(ctx, server)
-        +        val shell = LiveShellSource(api, ctx, server.id)
-        +        return object : AppServices { override val shell = shell; override val api = api }
-             }
-         }
-    """.trimIndent()
-
-    @Test fun gitDiff() = shoot("git-diff") {
-        DiffScreen(DiffState("android/app/src/main/java/mv/obitech/crundi/AppGraph.kt", false, loading = false, parsed = DiffParser.parse(sampleDiff).first(), stagedChunks = setOf(0)), onStageChunk = {})
-    }
-
-    private val commits = listOf(
-        GitCommit("06bcec0aa1", "06bcec0", listOf("3ee0922"), "Faruhaan", "faruhan@outlook.com", "2026-10-21T14:52:00Z", listOf("HEAD -> dev", "origin/dev"), "factory: API client done and wired"),
-        GitCommit("3ee0922bb2", "3ee0922", listOf("7c74f58"), "Faruhaan", "faruhan@outlook.com", "2026-10-21T13:40:00Z", emptyList(), "factory: Foundation is in place and builds"),
-        GitCommit("7c74f587e9", "7c74f58", listOf("4aa7770"), "Faruhaan", "faruhan@outlook.com", "2026-10-20T18:05:00Z", listOf("tag: android-1.0.2-dev.3"), "Android 1.0.2-dev.3 (version code 15) for Google Play"),
-        GitCommit("4aa7770cc3", "4aa7770", listOf("7308e8c", "11aa22b"), "Faruhaan", "faruhan@outlook.com", "2026-10-19T09:30:00Z", listOf("main", "origin/main"), "1.21.1-dev.7: Linux desktop updates install without freezing"),
-        GitCommit("7308e8cdd4", "7308e8c", listOf("1a2b3c4"), "Faruhaan", "faruhan@outlook.com", "2026-10-12T16:00:00Z", emptyList(), "Linux desktop: install updates without freezing the app"),
-    )
-
-    @Test fun gitHistory() = shoot("git-history") { HistoryScreen(HistoryState(commits, loading = false, more = true, branch = "dev", now = now)) }
-    @Test fun gitCommit() = shoot("git-commit") {
-        CommitScreen(
-            CommitState(
-                "06bcec0aa1",
-                GitCommitDetail(
-                    "06bcec0aa1", "06bcec0", author = "Faruhaan", email = "faruhan@outlook.com", date = "2026-10-21T14:52:00Z",
-                    subject = "factory: API client done and wired",
-                    body = "CrundiClient with typed suspend APIs for every area.\nLive flows reconnect with backoff.",
-                    files = listOf(GitCommitFile("android/app/src/main/java/mv/obitech/crundi/AppGraph.kt", 3, 2), GitCommitFile("android/app/build.gradle.kts", 6, 0), GitCommitFile("android/app/src/main/res/drawable/mark.png", binary = true)),
-                    diff = sampleDiff,
-                ),
-                DiffParser.parse(sampleDiff),
-                now = now,
+    private val open = Open(
+        ServerBrowsersState(
+            browsers = listOf(
+                ServerBrowser("dhivo-web:checkout", "dhivo-web", "checkout", "https://dhivo.mv/checkout?step=2", 390, 844, "ready", on = "server", consoleLogCount = 3),
+                ServerBrowser("crundi:default", "crundi", "default", "http://127.0.0.1:4711/app", 1280, 800, "ready", on = "server", consoleLogCount = 1),
+                ServerBrowser("crundi:login-check", "crundi", "login-check", "https://dev.faruhaan.com/login", 1280, 800, "ready", on = "desktop"),
+                ServerBrowser("crundi:docs", "crundi", "docs", "https://docs.example.com/", 820, 1180, "ready", on = "server"),
             ),
-        )
-    }
+            places = BrowserPlaces(server = true, desktop = true), projects = mapOf("crundi" to "Crundi", "dhivo-web" to "Dhivo web"),
+            shots = mapOf(
+                "dhivo-web:checkout" to Shot(picture(390, 844, 0xFFF9FAFB.toInt(), 0xFF111827.toInt()), at = "14:32"),
+                "crundi:default" to Shot(picture(1280, 800, 0xFF0E0F11.toInt(), 0xFF212226.toInt()), at = "14:31", busy = true),
+                "crundi:docs" to Shot(error = "The page did not answer in time"),
+            ),
+        ),
+        NewBrowser(url = "localhost:5173"),
+    )
+
+    @Test fun browsersPhone() { onPhone(1700); shoot("browsers-390") { ServerBrowsersScreen(open.s, open.new) } }
+    @Test fun browsersWide() { onWide(); shoot("browsers-1280") { ServerBrowsersScreen(open.s, open.new) } }
+    @Test fun browsersEmptyPhone() { onPhone(); shoot("browsers-empty-390") { ServerBrowsersScreen(ServerBrowsersState(emptyList(), BrowserPlaces(server = true))) } }
+    @Test fun browsersEmptyWide() { onWide(); shoot("browsers-empty-1280") { ServerBrowsersScreen(ServerBrowsersState(emptyList(), BrowserPlaces(server = true))) } }
+    @Test fun browsersLoading() { onPhone(); shoot("browsers-loading-390") { ServerBrowsersScreen(ServerBrowsersState()) } }
+    @Test fun browsersFailed() { onPhone(); shoot("browsers-failed-390") { ServerBrowsersScreen(ServerBrowsersState(error = "The server cannot be reached. Check the connection and try again.")) } }
 
     // ─── Media ───
 
     private val media: List<MediaItem>
         get() = FakeApi.model<List<MediaItem>>("media-list", "items") + listOf(
             MediaItem("6b5c4d3e2f1a0b9c", "standup-2026-10-20.m4a", "audio/mp4", ".m4a", 1_920_331, "audio", "crundi", "crundi", null, "none", null, "2026-10-20T08:00:00.000Z", "/m/6b.m4a"),
-            MediaItem("7c6d5e4f3a2b1c0d", "pairing-flow.mp4", "video/mp4", ".mp4", 8_302_114, "video", "crundi", "crundi", mv.obitech.crundi.api.model.MediaLink("node", nodeId = "n1"), "alive", "Pairing by QR", "2026-10-19T11:00:00.000Z", "/m/7c.mp4"),
-            MediaItem("8d7e6f5a4b3c2d1e", "backup-2026-09.tar.gz", "application/gzip", ".gz", 48_022_114, "other", null, null, mv.obitech.crundi.api.model.MediaLink("task", taskId = "t9"), "deleted", "Old backup task", "2026-09-30T23:00:00.000Z", "/m/8d.gz"),
+            MediaItem("7c6d5e4f3a2b1c0d", "pairing-flow.mp4", "video/mp4", ".mp4", 8_302_114, "video", "crundi", "crundi", MediaLink("node", nodeId = "n1"), "alive", "Pairing by QR", "2026-10-19T11:00:00.000Z", "/m/7c.mp4"),
+            MediaItem("8d7e6f5a4b3c2d1e", "backup-2026-09.tar.gz", "application/gzip", ".gz", 48_022_114, "other", null, null, MediaLink("task", taskId = "t9"), "deleted", "Old backup task", "2026-09-30T23:00:00.000Z", "/m/8d.gz"),
         )
 
-    @Test fun mediaGrid() = shoot("media-grid") { MediaScreen(MediaState("crundi", media)) }
-    @Test fun mediaSearchEmpty() = shoot("media-no-match") { MediaScreen(MediaState("crundi", media, query = "invoice-2025")) }
-    @Test fun mediaEmpty() = shoot("media-empty") { MediaScreen(MediaState("crundi", emptyList())) }
-    @Test fun mediaOther() = shoot("media-view-other") { MediaViewScreen(MediaViewState(media.last())) }
+    // The Media tab's own pictures are MediaScreens' (spec 7c, 3.3); these are the fake server's list.
+    @Test fun mediaGrid() = shoot("media-grid-fake") { MediaScreen(MediaState("crundi", media)) }
+    @Test fun mediaSearchEmpty() = shoot("media-no-match-fake") { MediaScreen(MediaState("crundi", media), search = androidx.compose.runtime.remember { mv.obitech.crundi.ui.ds.DsSearch("invoice-2025", open = true) }) }
+    @Test fun mediaOther() = shoot("media-view-other-fake") { MediaViewerScreen(media, media.size - 1, {}, {}) }
 
     // The real routes through the NavHost, over the fake server.
     @Test fun throughTheApp() {

@@ -1,0 +1,1695 @@
+{
+  "_note": "Cru's usage rings (docs/build/redesign-5.md 1.2). Read by scripts/test-cru-shared.mjs against CrundiDS.cruRings, and by Android's CruRingsTest against CruRings.kt; android/app/src/test/resources/cru-rings.json is a copy, byte for byte. Inputs are usage-pace.json's (now, used, resetsAt); week is 7 segments over 7 days, five hours 5 over 5 hours, both on that fixture's pace model. Segment i of n spans [i*360/n + 3, (i+1)*360/n - 3] degrees clockwise from 12 o'clock; per segment a track arc (--bg3), then the fill from its start (--t2) when fill > 0, then the over-pace stretch in pace's overColor when over > 0; a side with no sample has tracks only. The tick is at seg*360/n + 3 + at*(360/n - 6), null when the reset is not known. Degrees rounded half up to 2 decimals. label: the week's pace sentence, then the five hours' (name \"5 hours\"), joined by \". \"; a side with no sample is \"<name>: not known yet\". Then, once, after the last sentence: \"Updated …\" when updatedAt (ms) is given, and \"Last known: the live refresh failed[, reason]\" when stale (the error as plainReason words it), never after each window.",
+  "now": 1797249600000,
+  "cases": [
+    {
+      "name": "under pace: week 30 under 51 gone, five 3 under 16",
+      "input": {
+        "week": {
+          "used": 30,
+          "resetsAt": 1797545952000
+        },
+        "five": {
+          "used": 3,
+          "resetsAt": 1797264720000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 110.4,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 183.18
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 12.9,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 55.8
+          }
+        },
+        "label": "Week: 30% used, 51% of the week gone, 21 points under pace. Resets in 3d 10h. 5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m"
+      }
+    },
+    {
+      "name": "the mockup: week 19 ahead, five 13 under",
+      "input": {
+        "week": {
+          "used": 70,
+          "resetsAt": 1797545952000
+        },
+        "five": {
+          "used": 3,
+          "resetsAt": 1797264720000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 183.18,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 183.18,
+              "a1": 202.71,
+              "kind": "over",
+              "color": "#d97d55"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 249.6,
+              "kind": "over",
+              "color": "#d97d55"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 183.18
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 12.9,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 55.8
+          }
+        },
+        "label": "Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. 5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m"
+      }
+    },
+    {
+      "name": "on pace: week 50 at 50, five tick on a boundary",
+      "input": {
+        "week": {
+          "used": 50,
+          "resetsAt": 1797552000000
+        },
+        "five": {
+          "used": 40,
+          "resetsAt": 1797260400000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 180,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 180
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 147
+          }
+        },
+        "label": "Week: 50% used, 50% of the week gone, on pace. Resets in 3d 12h. 5 hours: 40% used, 40% of the window gone, on pace. Resets in 3h 0m"
+      }
+    },
+    {
+      "name": "ahead 1: week 51 at 50, five 1 point under",
+      "input": {
+        "week": {
+          "used": 51,
+          "resetsAt": 1797552000000
+        },
+        "five": {
+          "used": 49,
+          "resetsAt": 1797258600000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 180,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 180,
+              "a1": 183.18,
+              "kind": "over",
+              "color": "#f49c0f"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 180
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 176.7,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 180
+          }
+        },
+        "label": "Week: 51% used, 50% of the week gone, 1 point ahead of pace. Resets in 3d 12h. 5 hours: 49% used, 50% of the window gone, 1 point under pace. Resets in 2h 30m"
+      }
+    },
+    {
+      "name": "ahead 25 and more: week 25 ahead, five 40 ahead",
+      "input": {
+        "week": {
+          "used": 75,
+          "resetsAt": 1797552000000
+        },
+        "five": {
+          "used": 90,
+          "resetsAt": 1797260400000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 180,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 180,
+              "a1": 202.71,
+              "kind": "over",
+              "color": "#d0736c"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "over",
+              "color": "#d0736c"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 260.14,
+              "a1": 271.5,
+              "kind": "over",
+              "color": "#d0736c"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 180
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "over",
+              "color": "#d0736c"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "over",
+              "color": "#d0736c"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 324,
+              "kind": "over",
+              "color": "#d0736c"
+            }
+          ],
+          "tick": {
+            "a": 147
+          }
+        },
+        "label": "Week: 75% used, 50% of the week gone, 25 points ahead of pace. Resets in 3d 12h. 5 hours: 90% used, 40% of the window gone, 50 points ahead of pace. Resets in 3h 0m"
+      }
+    },
+    {
+      "name": "passed reset: week no reset known, five reset in the past",
+      "input": {
+        "week": {
+          "used": 70,
+          "resetsAt": null
+        },
+        "five": {
+          "used": 64,
+          "resetsAt": 1797249540000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 249.6,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": null
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 232.2,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": null
+        },
+        "label": "Week: 70% used. When it resets is not known. 5 hours: 64% used. It has reset since this sample"
+      }
+    },
+    {
+      "name": "no sample: tracks only",
+      "input": {
+        "week": null,
+        "five": null
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": null
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": null
+        },
+        "label": "Week: not known yet. 5 hours: not known yet"
+      }
+    },
+    {
+      "name": "0% and 100%: week 0 used, five 100 used",
+      "input": {
+        "week": {
+          "used": 0,
+          "resetsAt": 1797552000000
+        },
+        "five": {
+          "used": 100,
+          "resetsAt": 1797249630000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 180
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 356.45,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 356.45,
+              "a1": 357,
+              "kind": "over",
+              "color": "#f59e0c"
+            }
+          ],
+          "tick": {
+            "a": 356.45
+          }
+        },
+        "label": "Week: 0% used, 50% of the week gone, 50 points under pace. Resets in 3d 12h. 5 hours: 100% used, 100% of the window gone, on pace. Resets in under a minute"
+      }
+    },
+    {
+      "name": "ticks at the ends: week first segment, five over 100 held",
+      "input": {
+        "week": {
+          "used": 2,
+          "resetsAt": 1797824160000
+        },
+        "five": {
+          "used": 104,
+          "resetsAt": 1797251400000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 9.36,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 18.9
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 324,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 324,
+              "a1": 357,
+              "kind": "over",
+              "color": "#e68d32"
+            }
+          ],
+          "tick": {
+            "a": 324
+          }
+        },
+        "label": "Week: 2% used, 5% of the week gone, 3 points under pace. Resets in 6d 15h. 5 hours: 100% used, 90% of the window gone, 10 points ahead of pace. Resets in 30m"
+      }
+    },
+    {
+      "name": "week last segment, five 0 used",
+      "input": {
+        "week": {
+          "used": 96,
+          "resetsAt": 1797279840000
+        },
+        "five": {
+          "used": 0,
+          "resetsAt": 1797262200000
+        }
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 341.1,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 341.1,
+              "a1": 344.28,
+              "kind": "over",
+              "color": "#f49c0f"
+            }
+          ],
+          "tick": {
+            "a": 341.1
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 108
+          }
+        },
+        "label": "Week: 96% used, 95% of the week gone, 1 point ahead of pace. Resets in 8h 24m. 5 hours: 0% used, 30% of the window gone, 30 points under pace. Resets in 3h 30m"
+      }
+    },
+    {
+      "name": "updated two minutes ago: said once, after the five hours",
+      "input": {
+        "week": {
+          "used": 70,
+          "resetsAt": 1797545952000
+        },
+        "five": {
+          "used": 3,
+          "resetsAt": 1797264720000
+        },
+        "updatedAt": 1797249480000
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 183.18,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 183.18,
+              "a1": 202.71,
+              "kind": "over",
+              "color": "#d97d55"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 249.6,
+              "kind": "over",
+              "color": "#d97d55"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 183.18
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 12.9,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 55.8
+          }
+        },
+        "label": "Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. 5 hours: 3% used, 16% of the window gone, 13 points under pace. Resets in 4h 12m. Updated 2 minutes ago"
+      }
+    },
+    {
+      "name": "last known, the refresh failed (429), no five hours sample: when and why once, at the end",
+      "input": {
+        "week": {
+          "used": 70,
+          "resetsAt": 1797545952000
+        },
+        "five": null,
+        "updatedAt": 1797238800000,
+        "stale": true,
+        "error": "429"
+      },
+      "expect": {
+        "week": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 3,
+              "a1": 48.43,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 54.43,
+              "a1": 99.86,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 105.86,
+              "a1": 151.29,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 157.29,
+              "a1": 202.71,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 157.29,
+              "a1": 183.18,
+              "kind": "fill",
+              "color": "--t2"
+            },
+            {
+              "a0": 183.18,
+              "a1": 202.71,
+              "kind": "over",
+              "color": "#d97d55"
+            },
+            {
+              "a0": 208.71,
+              "a1": 254.14,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 208.71,
+              "a1": 249.6,
+              "kind": "over",
+              "color": "#d97d55"
+            },
+            {
+              "a0": 260.14,
+              "a1": 305.57,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 311.57,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": {
+            "a": 183.18
+          }
+        },
+        "five": {
+          "arcs": [
+            {
+              "a0": 3,
+              "a1": 69,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 75,
+              "a1": 141,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 147,
+              "a1": 213,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 219,
+              "a1": 285,
+              "kind": "track",
+              "color": "--bg3"
+            },
+            {
+              "a0": 291,
+              "a1": 357,
+              "kind": "track",
+              "color": "--bg3"
+            }
+          ],
+          "tick": null
+        },
+        "label": "Week: 70% used, 51% of the week gone, 19 points ahead of pace. Resets in 3d 10h. 5 hours: not known yet. Updated 3 hours ago. Last known: the live refresh failed, status 429"
+      }
+    }
+  ]
+}

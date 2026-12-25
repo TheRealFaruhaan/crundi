@@ -74,20 +74,46 @@ function generateVapidKeys() {
 /** The key a browser needs to subscribe. Safe to hand out; it is public. */
 export function publicKey() { return load().vapid.publicKey; }
 
-export function subscriptions() { return load().subscriptions; }
+/**
+ * Whose a subscription is: '' the owner's, else the collaborator's identity (collaborators.identityOf). One stored
+ * before this was kept has no `who` and is the owner's: nothing in it says otherwise.
+ */
+const of = (who) => (x) => (x.who || '') === (who || '');
+const MAX_PER_COLLABORATOR = 20;
+/** The server posts to a subscription's address. A push service has a name on the internet and speaks https. */
+function isPushService(endpoint) {
+  let u; try { u = new URL(String(endpoint)); } catch { return false; }
+  return u.protocol === 'https:' && !u.port && /\.[a-z]{2,}$/i.test(u.hostname) && !/\.(local|localhost|internal|lan|home)$/i.test(u.hostname);
+}
 
-export function addSubscription(sub) {
+export function subscriptions(who = '') { return load().subscriptions.filter(of(who)); }
+
+export function addSubscription(sub, who = '') {
   if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) {
     return { ok: false, error: 'That is not a usable push subscription' };
   }
+  if (who && !isPushService(sub.endpoint)) return { ok: false, error: 'That is not a usable push subscription' };
   const s = load();
-  // Endpoints are unique per browser+install, so this doubles as the identity.
-  const existing = s.subscriptions.findIndex(x => x.endpoint === sub.endpoint);
-  const record = { endpoint: sub.endpoint, keys: sub.keys, addedAt: Date.now(), label: sub.label || '' };
+  // Endpoints are unique per browser+install, so with whose it is this doubles as the identity: the owner and a
+  // collaborator may use one browser, and neither takes the other's place.
+  const existing = s.subscriptions.findIndex(x => x.endpoint === sub.endpoint && of(who)(x));
+  const record = { endpoint: sub.endpoint, keys: sub.keys, addedAt: Date.now(), label: sub.label || '', ...(who ? { who } : {}) };
   if (existing >= 0) s.subscriptions[existing] = record;
-  else s.subscriptions.push(record);
+  else {
+    if (who && subscriptions(who).length >= MAX_PER_COLLABORATOR) return { ok: false, error: 'Too many browsers are subscribed already' };
+    s.subscriptions.push(record);
+  }
   save();
-  return { ok: true, count: s.subscriptions.length };
+  return { ok: true, count: subscriptions(who).length };
+}
+
+/** Forget the collaborators' subscriptions whose access has ended. */
+export function dropLapsed(stillIn) {
+  const s = load();
+  const left = s.subscriptions.filter(x => !x.who || stillIn(x.who));
+  const dropped = s.subscriptions.length - left.length;
+  if (dropped) { s.subscriptions = left; save(); }
+  return dropped;
 }
 
 export function removeSubscription(endpoint) {
@@ -177,15 +203,16 @@ function derToJose(der) {
 // ─── Sending ───
 
 /**
- * Push to every stored subscription.
+ * Push to every subscription of the owner's, or of `who` when a collaborator is named: nobody gets anyone else's.
  *
  * A 404 or 410 means the browser threw the subscription away (cleared data,
  * uninstalled, permission revoked). Those are pruned rather than retried
  * forever — otherwise a stale endpoint is a failure on every notification.
  */
-export async function send(text, meta = {}) {
+export async function send(text, meta = {}, who = '') {
   const s = load();
-  if (!s.subscriptions.length) return false;
+  const to = subscriptions(who);
+  if (!to.length) return false;
 
   const payload = JSON.stringify({
     title: meta.title || 'Crundi',
@@ -196,7 +223,7 @@ export async function send(text, meta = {}) {
 
   const dead = [];
   let delivered = 0;
-  await Promise.all(s.subscriptions.map(async (sub) => {
+  await Promise.all(to.map(async (sub) => {
     try {
       const body = encryptPayload(payload, sub.keys.p256dh, sub.keys.auth);
       const res = await fetch(sub.endpoint, {

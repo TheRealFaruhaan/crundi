@@ -12,32 +12,20 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import mv.obitech.crundi.ui.components.ButtonKind
-import mv.obitech.crundi.ui.components.CrundiButton
-import mv.obitech.crundi.ui.components.LoadingState
 import mv.obitech.crundi.ui.nav.DeepLinks
 import mv.obitech.crundi.ui.shell.CrundiApp
-import mv.obitech.crundi.ui.shell.CrundiMark
+import mv.obitech.crundi.ui.pair.FrontStart
+import mv.obitech.crundi.ui.pair.NoticeScreen
+import mv.obitech.crundi.ui.pair.TRY_AGAIN
 import mv.obitech.crundi.ui.shell.Host
-import mv.obitech.crundi.ui.theme.CrundiColors
-import mv.obitech.crundi.ui.theme.CrundiType
+import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.CrundiTheme
 
 /**
@@ -67,14 +55,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        MiniRetired.clearOnce(this)
         // Cru's bubble moves this window out of the way while it is still hidden (CruBubble.request).
         mv.obitech.crundi.voice.CruBubble.mainWindow = java.lang.ref.WeakReference(this)
         take(intent)
         setContent {
             CrundiTheme {
-                Box(Modifier.fillMaxSize().background(CrundiColors.BgPrimary).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().background(DsColors.Bg0).safeDrawingPadding()) {
                     when (val s = screen) {
-                        is Screen.Connecting -> LoadingState(text = if (s.host.isEmpty()) null else "Connecting to ${s.host}")
+                        is Screen.Connecting -> FrontStart(if (s.host.isEmpty()) null else "Connecting to ${s.host}")
                         is Screen.Notice -> NoticeScreen(s.text, s.action, s.onAction) { startActivity(Intent(this@MainActivity, PairActivity::class.java)) }
                         is Screen.Ready -> androidx.compose.runtime.CompositionLocalProvider(
                             LocalPinKeeper provides pinKeeper,
@@ -112,6 +101,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // In front: Hey Cru, Share and the side key open Cru in this window on a tablet (O2).
+        mv.obitech.crundi.voice.CruAsks.front(this, resumed = true)
         // The voice screen opened from the top bar just stepped back for Cru's bubble and this window
         // surfaced anyway (it could not be moved first): step aside, or the bubble is folded away (CruBubble.request).
         if (mv.obitech.crundi.voice.CruBubble.mainShouldStepAside()) { moveTaskToBack(true); return }
@@ -123,6 +114,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         caughtUpAt = now
         val app = applicationContext
         Bg.run({ LiveCards.catchUp(app, s.id) }) { }
+    }
+
+    override fun onPause() {
+        mv.obitech.crundi.voice.CruAsks.front(this, resumed = false)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        mv.obitech.crundi.voice.CruAsks.stopped(this)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -147,13 +148,19 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (mv.obitech.crundi.voice.CruUnread.isChatPath(path)) {
             intent?.removeExtra(Notifier.EXTRA_PATH)
             mv.obitech.crundi.voice.VoicePrefs.setChatView(this, true)
+            // A tablet: this window is in front, so Cru opens in its own form here (O2), in the chat view.
+            if (resources.configuration.screenWidthDp >= mv.obitech.crundi.voice.CruForms.PHONE_BELOW) {
+                // In the chat view even when Cru is already open here (its controller switches on the ask).
+                mv.obitech.crundi.voice.CruAsks.openChat()
+                return
+            }
             runCatching {
                 startActivity(Intent(this, mv.obitech.crundi.voice.VoiceActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(mv.obitech.crundi.voice.VoiceActivity.EXTRA_CHAT, true))
             }
             return
         }
-        DeepLinks.route(path)?.let { pendingRoute = it }
+        DeepLinks.open(path)?.let { pendingRoute = it }
     }
 
     /** Show the current server, or the pairing screen if there is none. */
@@ -171,8 +178,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val reply = result.getOrNull()
             val verdict = reply?.json?.let { Gate.judge(it, BuildConfig.VERSION_NAME, BuildConfig.MIN_SERVER) }
             when {
-                reply == null -> notice("Could not reach ${s.host}.\n\nCheck that this phone is online and the server is running.", "Try again") { open() }
-                verdict == null -> notice("${s.host} did not answer as a Crundi server.", "Try again") { open() }
+                reply == null -> notice("Could not reach the server\n\nCheck the connection to ${s.host} and try again.", TRY_AGAIN) { open() }
+                verdict == null -> notice("The server did not answer\n\n${s.host} did not answer as a Crundi server.", TRY_AGAIN) { open() }
                 verdict.appTooOld && verdict.serverTooOld -> notice(
                     "This app and this server are each too old for the other.\n\nThe server is ${verdict.serverVersion.ifEmpty { "an unknown version" }} and this app needs ${BuildConfig.MIN_SERVER} or newer. The server in turn needs a newer app${if (verdict.minApp.isNotEmpty()) " (${verdict.minApp} or newer)" else ""}.\n\nUpdate both.",
                     Updater.LABEL,
@@ -183,7 +190,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 ) { Updater.open(this) }
                 verdict.serverTooOld -> notice(
                     "This server needs updating\n\n${s.host} is version ${verdict.serverVersion.ifEmpty { "unknown" }}. This app needs ${BuildConfig.MIN_SERVER} or newer.\n\nUpdate the server from its own Settings, on a computer. If it is not your server, ask its owner.",
-                    "Try again",
+                    TRY_AGAIN,
                 ) { open() }
                 else -> {
                     // What this server can do, for the API client to read.
@@ -277,7 +284,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
         }
 
-        override fun openInMain(path: String) { DeepLinks.route(path)?.let { pendingRoute = it } }
+        override fun openInMain(path: String) { DeepLinks.open(path)?.let { pendingRoute = it } }
         override fun close() { moveTaskToBack(true) }
         override fun pairAgain(reason: String) { this@MainActivity.pairAgain(reason) }
         override fun pairAnother() { startActivity(Intent(this@MainActivity, PairActivity::class.java)) }
@@ -314,7 +321,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val reply = result.getOrNull()
             when {
                 reply != null && (reply.status == 401 || reply.status == 403) -> pairAgain("This phone is no longer paired with ${s.host}. Pair it again to use bubbles and notifications.")
-                sessions == null -> Toast.makeText(this, "Could not reach ${s.host}. Check the connection and try again.", Toast.LENGTH_LONG).show()
+                sessions == null -> Toast.makeText(this, mv.obitech.crundi.api.ErrorWords.OFFLINE, Toast.LENGTH_LONG).show()
                 else -> Toast.makeText(this, "That chat is no longer open on the server.", Toast.LENGTH_LONG).show()
             }
         }
@@ -353,19 +360,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 }
 
-/** A plain statement over the whole screen, with at most one thing to do, and a way to another server. */
-@Composable
-private fun NoticeScreen(text: String, action: String?, onAction: (() -> Unit)?, onOtherServer: () -> Unit) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 380.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CrundiMark(size = 72.dp)
-            Text(text, style = CrundiType.Body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
-            if (action != null && onAction != null) CrundiButton(action, onAction, kind = ButtonKind.Primary, modifier = Modifier.fillMaxWidth())
-            if (action != null) CrundiButton("Connect to another server", onOtherServer, modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
 /**
  * Whether a system picker (files, camera) is open on top of the app. Set by
  * whoever launches one, so leaving for it does not put bubbles up.
@@ -390,4 +384,20 @@ object ServerCaps {
 
     fun version(ctx: Context, serverId: String): String =
         ctx.getSharedPreferences("crundi", Context.MODE_PRIVATE).getString("version.$serverId", "") ?: ""
+}
+
+/**
+ * Mini is retired (phase 5, D7): its own prefs file ("crundi_mini": where it stood, what it had seen) is
+ * deleted once, and a flag in the app's prefs says so. Android never had a "Show Mini" setting.
+ */
+internal object MiniRetired {
+    const val FILE = "crundi_mini"
+    const val DONE = "mini.cleared"
+
+    fun clearOnce(ctx: android.content.Context) {
+        val app = ctx.getSharedPreferences("crundi", android.content.Context.MODE_PRIVATE)
+        if (app.getBoolean(DONE, false)) return
+        runCatching { ctx.deleteSharedPreferences(FILE) }
+        app.edit().putBoolean(DONE, true).apply()
+    }
 }

@@ -1,0 +1,36 @@
+<div class="wna a-c5m">
+  <div class="top"><span class="mk"></span><span class="nm">crundi / Atlas</span></div>
+  <div class="rail"><span class="sq on"></span><span class="sq"></span></div>
+  <div class="wb"><div class="ph">Chat</div></div>
+  <div class="br"><div class="bt">example.com</div></div>
+  <div class="fl"><div class="hd"><span class="cm"></span>Cru<span class="st">Listening</span><span class="dk"></span></div><div class="dc"><i></i></div></div>
+  <div class="dock"><div class="hd"><span class="cm"></span>Cru<span class="st">Listening</span></div><div class="dc"><i></i></div></div>
+  <style>
+    .a-c5m{position:absolute;inset:0;overflow:hidden;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:12px;background:var(--bg-primary)}
+    .a-c5m .top{position:absolute;left:0;right:0;top:0;height:40px;display:flex;align-items:center;gap:10px;padding:0 10px;border-bottom:1px solid var(--border)}
+    .a-c5m .mk{width:26px;height:26px;border-radius:8px;background:var(--accent);box-shadow:0 0 0 0 var(--accent);animation:ac5mK 8s both}
+    .a-c5m .nm{font-weight:500}
+    .a-c5m .rail{position:absolute;left:0;top:41px;bottom:0;width:44px;border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:8px}
+    .a-c5m .sq{width:28px;height:28px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card)}
+    .a-c5m .sq.on{border-color:var(--text-muted)}
+    .a-c5m .wb{position:absolute;left:56px;top:52px;bottom:12px;right:252px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);animation:ac5mW 8s both}
+    .a-c5m .ph{height:30px;display:flex;align-items:center;padding:0 10px;border-bottom:1px solid var(--border);font-weight:500}
+    .a-c5m .br{position:absolute;top:41px;bottom:0;right:0;width:240px;border-left:1px solid var(--border);background:var(--bg-secondary);animation:ac5mB 8s both}
+    .a-c5m .bt{height:30px;display:flex;align-items:center;padding:0 10px;border-bottom:1px solid var(--border);color:var(--text-secondary);font-family:var(--mono)}
+    .a-c5m .hd{display:flex;align-items:center;gap:6px;height:34px;padding:0 10px;font-weight:500}
+    .a-c5m .cm{width:14px;height:14px;border-radius:5px;background:var(--accent)}
+    .a-c5m .st{color:var(--text-muted);font-weight:400}
+    .a-c5m .dk{margin-left:auto;width:14px;height:12px;border:1.5px solid var(--text-secondary);border-radius:3px;box-shadow:inset -5px 0 0 -3.5px var(--text-secondary)}
+    .a-c5m .dc{display:flex;justify-content:center;padding-top:22px}
+    .a-c5m .dc i{width:96px;height:96px;border-radius:50%;border:6px solid var(--bg-secondary);box-shadow:inset 0 0 0 10px var(--bg-primary),inset 0 0 0 12px var(--border)}
+    .a-c5m .fl{position:absolute;left:10px;top:48px;width:200px;height:250px;border:1px solid var(--border);border-radius:14px;background:var(--bg-primary);box-shadow:0 12px 32px rgba(0,0,0,.45);opacity:0;animation:ac5mF 8s both}
+    .a-c5m .dock{position:absolute;top:41px;bottom:0;right:0;width:200px;border-left:1px solid var(--border);background:var(--bg-card);opacity:0;animation:ac5mD 8s both}
+    @keyframes ac5mK{0%,12%{box-shadow:0 0 0 0 var(--accent)}18%,100%{box-shadow:0 0 0 2px var(--bg-primary),0 0 0 4px var(--accent)}}
+    @keyframes ac5mF{0%,16%{opacity:0;transform:translateY(-4px)}24%,52%{opacity:1;transform:none}60%,100%{opacity:0;transform:none}}
+    @keyframes ac5mD{0%,56%{opacity:0;transform:translateX(24px)}68%,100%{opacity:1;transform:none}}
+    @keyframes ac5mB{0%,56%{right:0}68%,100%{right:206px}}
+    @keyframes ac5mW{0%,56%{right:252px}68%,100%{right:458px}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-c5m .mk,.a-c5m .fl,.a-c5m .dock,.a-c5m .br,.a-c5m .wb{animation:none}.a-c5m .dock{opacity:1}.a-c5m .br{right:206px}.a-c5m .wb{right:458px}.a-c5m .mk{box-shadow:0 0 0 2px var(--bg-primary),0 0 0 4px var(--accent)}}
+  </style>
+</div>

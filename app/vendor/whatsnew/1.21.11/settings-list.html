@@ -1,0 +1,36 @@
+<div class="wna a-stl">
+  <div class="bg"></div>
+  <div class="ls">
+    <div class="gr">Cru</div>
+    <div class="it"><span class="ic"></span>Voice assistant</div>
+    <div class="it"><span class="ic"></span>Kid mode</div>
+    <div class="gr">Access</div>
+    <div class="it"><span class="ic"></span>Sign-in</div>
+    <div class="it pk"><span class="ic"></span>PIN and PC lock</div>
+    <div class="it"><span class="ic"></span>Signed-in devices</div>
+  </div>
+  <div class="pg">
+    <div class="rw"><span>PIN<i>Opens the PC lock and ends kid mode</i></span><b>Change</b></div>
+    <div class="rw"><span>PC lock<i>Unlocked</i></span><b>Lock now</b></div>
+    <div class="rw"><span>Auto lock<i>With no key or mouse used on the PC</i></span><u></u></div>
+  </div>
+  <style>
+    .a-stl{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px}
+    .a-stl .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-stl .ls{position:absolute;left:60px;top:50px;width:180px;padding-right:12px;border-right:1px solid var(--border)}
+    .a-stl .gr{padding:12px 8px 4px;color:var(--text-muted);font-size:12px}
+    .a-stl .it{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:6px}
+    .a-stl .ic{width:10px;height:10px;border-radius:3px;border:1.5px solid var(--text-muted)}
+    .a-stl .pk{background:var(--accent-dim);animation:astP 5s both}
+    .a-stl .pg{position:absolute;left:265px;top:78px;width:320px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);animation:astG 5s ease both}
+    .a-stl .rw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px}
+    .a-stl .rw + .rw{border-top:1px solid var(--border)}
+    .a-stl i{display:block;font-style:normal;color:var(--text-muted);font-size:12px}
+    .a-stl b{flex:none;padding:4px 10px;border:1px solid var(--border);border-radius:8px;font-weight:500;font-size:12px}
+    .a-stl u{flex:none;width:30px;height:18px;border-radius:9px;background:var(--text-primary)}
+    @keyframes astP{0%,24%{background:transparent}34%,100%{background:var(--accent-dim)}}
+    @keyframes astG{0%,34%{opacity:0;transform:translateX(8px)}48%,100%{opacity:1;transform:none}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-stl .pk,.a-stl .pg{animation:none}}
+  </style>
+</div>

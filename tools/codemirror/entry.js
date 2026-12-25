@@ -1,10 +1,12 @@
 // Source for app/vendor/codemirror.js (built with esbuild into an IIFE that
 // sets window.CM). The file viewer uses EditorView, EditorState, Compartment,
-// getLangExtension, basicSetup and oneDark; notes code blocks use the rest.
-import { EditorView, keymap, drawSelection, highlightSpecialChars, placeholder } from '@codemirror/view';
+// getLangExtension, basicSetup and the parts of a highlight style; notes code blocks use the rest.
+import { EditorView, keymap, runScopeHandlers, drawSelection, highlightSpecialChars, placeholder } from '@codemirror/view';
 import { EditorState, Compartment, Prec } from '@codemirror/state';
 import { basicSetup } from 'codemirror';
-import { indentOnInput, bracketMatching, syntaxHighlighting, defaultHighlightStyle, StreamLanguage, indentUnit } from '@codemirror/language';
+import { indentOnInput, bracketMatching, syntaxHighlighting, defaultHighlightStyle, StreamLanguage, indentUnit, HighlightStyle } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
+import { search, SearchQuery, setSearchQuery, getSearchQuery, openSearchPanel, closeSearchPanel, replaceNext, replaceAll } from '@codemirror/search';
 import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { oneDark, oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
@@ -105,4 +107,7 @@ window.CM = {
   langs: LANGS.map(({ id, name }) => ({ id, name })),
   findLang: (n) => { const l = findLang(n); return l ? { id: l.id, name: l.name } : null; },
   langExtension, notesSetup, lineWrapping: EditorView.lineWrapping,
+  // The Files tab's own colours, from the design system's palette, and its Find (app/vendor/crundi-files.js).
+  HighlightStyle, syntaxHighlighting, tags,
+  search, SearchQuery, setSearchQuery, getSearchQuery, openSearchPanel, closeSearchPanel, replaceNext, replaceAll, runScopeHandlers,
 };

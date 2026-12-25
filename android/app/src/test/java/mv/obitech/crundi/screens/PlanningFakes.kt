@@ -18,7 +18,14 @@ import java.time.Instant
 
 /** Planning test data: fuller than the API fixtures, so the images look like a board in use. */
 object PlanningFakes {
-    val now: Instant = Instant.now()
+    /**
+     * 75 seconds before the fixed instant, so that nothing here sits on the edge of a minute. The app
+     * words times three ways: rounded to the nearest minute ("36m ago"), rounded down ("5h 1m") and
+     * rounded up ("in 48 min"). At 75 seconds each of them has 15 seconds or more to spare, while the
+     * clock the app reads moves a few seconds at most during a test. These are also the readings the
+     * pictures of record show.
+     */
+    val now: Instant = FixedClock.instant.minusSeconds(75)
     fun ago(minutes: Long): String = now.minusSeconds(minutes * 60).toString()
 
     private fun todo(id: String, text: String, done: Boolean = false, deleted: Boolean = false) = KanbanTodo(id, text, done, deleted)
@@ -87,6 +94,23 @@ object PlanningFakes {
             NoteBlock("b12", "number", "Watch the <a href=\"https://github.com\">Actions run</a>"),
         ),
         version = 14, updatedAt = ago(35),
+    )
+
+    val nestedPage = NotePage(
+        "n2", "Phase plan",
+        listOf(
+            NoteBlock("n1", "bullet", "Step A"),
+            NoteBlock("n2", "bullet", "Workers with storage", level = 1),
+            NoteBlock("n3", "todo", "Name typed for unknown folders", level = 2, checked = true),
+            NoteBlock("n4", "todo", "Each refusal's words", level = 2),
+            NoteBlock("n5", "bullet", "Notes", level = 1, folded = true),
+            NoteBlock("n6", "p", "Hidden under the fold", level = 2),
+            NoteBlock("n7", "bullet", "Step B"),
+            NoteBlock("n8", "number", "Services"),
+            NoteBlock("n9", "number", "Its logs", level = 1),
+            NoteBlock("n10", "number", "Docker"),
+        ),
+        version = 3, updatedAt = ago(120),
     )
 
     // ─── Schedules ───
