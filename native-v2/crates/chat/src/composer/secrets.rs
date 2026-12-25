@@ -143,7 +143,8 @@ pub fn init(cx: &mut App) {
                 let fresh: HashMap<String, usize> = s.grants.iter().map(|(k, g)| (k.clone(), head::grant_count(Some(g), now))).collect();
                 if fresh != s.counts { s.counts = fresh; cx.notify(); }
             });
-            if let Some(d) = dialog(cx) { d.update(cx, |_, cx| cx.notify()); }
+            // (The open dialog's "until" words: redrawn only when they changed.)
+            if let Some(d) = dialog(cx) && grants_of(&d.read(cx).chat, cx) != d.read(cx).drawn { d.update(cx, |_, cx| cx.notify()); }
         });
     }).detach();
 }
@@ -167,6 +168,8 @@ pub struct SecretsDialog {
     /// "Pre-authorise a secret" pressed: the form in the popover's body.
     form: bool,
     focus: FocusHandle,
+    /// The grants as last drawn: the half-minute look redraws only for a change.
+    drawn: Vec<(String, String, String)>,
     _sub: Subscription,
 }
 
@@ -209,7 +212,7 @@ pub fn open_secrets(chat: &str, window: &mut Window, cx: &mut App) {
     let chat = chat.to_string();
     let d = cx.new(|cx| SecretsDialog {
         chat: chat.clone(), secrets: None, chosen: vec![], fields: HashMap::new(), bad: String::new(), duration: "1h".into(), busy: false,
-        err: String::new(), revoking: HashSet::new(), unsupported: !cap, form: false, focus: cx.focus_handle(),
+        err: String::new(), revoking: HashSet::new(), unsupported: !cap, form: false, focus: cx.focus_handle(), drawn: vec![],
         _sub: cx.observe(&store, |_, _, cx| cx.notify()),
     });
     let focus = d.read(cx).focus.clone();
@@ -418,6 +421,7 @@ fn group(text: &'static str) -> Div {
 impl Render for SecretsDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let grants = grants_of(&self.chat, cx);
+        self.drawn = grants.clone();
         // A row per grant: the key, the name and until when (mono), Revoke.
         let mut list = div().flex().flex_col();
         if grants.is_empty() { list = list.child(empty("Nothing is pre-authorised for this chat.")); }

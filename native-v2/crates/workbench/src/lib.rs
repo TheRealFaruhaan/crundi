@@ -43,7 +43,7 @@ pub mod pull;
 pub mod window;
 
 pub use add_menu::{set_open as set_add_menu, toggle as toggle_add_menu};
-pub use extra::{head_anchor, head_end, name_it, name_offered, on_icon_picker, open_icon_picker, register_head, take_head_anchor, ExtraFn, HeadAction, PanelAction, HeadButton, HeadCount, HeadExtra, HeadPc, HeadTag, KindHead, MoreFn, SizeFn, TextSize, WatchFn};
+pub use extra::{head_end, name_it, name_offered, on_icon_picker, open_icon_picker, register_head, take_head_anchor, ExtraFn, HeadAction, PanelAction, HeadButton, HeadCount, HeadExtra, HeadPc, HeadTag, KindHead, MoreFn, SizeFn, TextSize, WatchFn};
 pub use head::{folds, secrets_open, secrets_spot, state_word, Folds, Frame, HeadAct, HeadInfo, Host, PaneHead};
 
 use crundi_core::{mosaic::{Dir, Dropped, LeafRect, Moved, Mosaic}, store};
@@ -224,17 +224,26 @@ struct Drag { src: u32, target: u32, x: f32, y: f32, dx: f32, dy: f32 }
 /// on a header's strip as wide as the pane (a view of its own, cached). It
 /// places itself (a deferred draw at the pointer), so a move that lights no
 /// other leaf redraws the card alone (F105).
-/// With the pointer outside the window (`out`) it stays at the edge and
-/// reads "Let go to open in its own window" (3.4).
+/// With the pointer outside the window (`out`) it is the label alone, "Let
+/// go to open in its own window", as wide as its words on a solid ground,
+/// held inside the edge (3.4).
 struct Ghost { title: SharedString, at: (f32, f32), w: f32, out: bool }
+const LET_GO: &str = "Let go to open in its own window";
 impl Render for Ghost {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("drag-card");
         let vp = window.viewport_size();
-        let text = if self.out { SharedString::from("Let go to open in its own window") } else { self.title.clone() };
-        let cw = if self.out { self.w.min(f32::from(vp.width)) } else { self.w };
-        let card = div().w(px(cw)).h(T::PH_H).flex().items_center().px(T::SP_10).rounded(T::R_CARD).border_1().border_color(T::accent()).bg(T::bg_tertiary()).opacity(0.92)
-            .shadow_lg().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text())
+        let font = gpui::Font { weight: T::W_600, ..crundi_theme::ui_font() };
+        let cw = if self.out {
+            // (As wide as its words: measured, so it can be held inside the edge.)
+            let run = TextRun { len: LET_GO.len(), font: font.clone(), color: T::t1(), background_color: None, underline: None, strikethrough: None };
+            let words = f32::from(window.text_system().shape_line(LET_GO.into(), T::TX_META, &[run], None).width);
+            (words.ceil() + 2. * f32::from(T::S_3) + 2.).min(f32::from(vp.width))
+        } else { self.w };
+        let text = if self.out { SharedString::from(LET_GO) } else { self.title.clone() };
+        let card = div().w(px(cw)).h(T::PH_H).flex().items_center().px(T::S_3).rounded(T::R_CARD).border_1().border_color(T::accent()).bg(T::bg2())
+            .when(!self.out, |d| d.opacity(0.92))
+            .shadow_lg().text_size(T::TX_META).font_weight(T::W_600).text_color(T::t1())
             .child(div().truncate().child(text));
         // A window-sized frame at the window's corner, the card placed in it:
         // near an edge the card keeps the pane's offset and runs off the
@@ -1004,7 +1013,7 @@ impl Workbench {
     /// show while the pointer is on it (the web's .leaf-ctrls).
     fn empty_leaf(&self, id: u32, w: f32, open: &[String], cx: &mut Context<Self>) -> Div {
         // The chips wrap in a row at most 300 wide, centred (.me-chips).
-        let mut chips = div().flex().flex_wrap().justify_center().gap(T::SP_6).max_w(T::LEAF_CHIPS_W).mb(T::SP_2);
+        let mut chips = div().flex().flex_wrap().justify_center().gap(T::SP_6).max_w(T::LEAF_CHIPS_W).mb(T::S_05);
         for (k, label) in empty_chips(open, crundi_shell::collaborator(cx)) {
             let icon = if k == "widget" { IconName::LayoutGrid } else { add_menu::icon_of(k) };
             let me = cx.entity();
@@ -1053,7 +1062,7 @@ impl Workbench {
     fn drag_outline(&self, leaf: u32) -> Option<Div> {
         let d = self.drag?;
         let on = d.target == leaf && d.src != leaf;
-        Some(div().absolute().inset(T::SP_2).rounded(T::R_CARD).border_color(if on { T::accent() } else { T::border() })
+        Some(div().absolute().inset(T::S_05).rounded(T::R_CARD).border_color(if on { T::accent() } else { T::line_2() })
             .when(on, |d| d.border_2()).when(!on, |d| d.border_1().border_dashed()))
     }
 }

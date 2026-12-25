@@ -90,7 +90,7 @@ impl Pops {
 
 fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
 
-/// Agents or Commands for `chat` under what was pressed (`wb::head_anchor`);
+/// Agents or Commands for `chat` under what was pressed (`wb::take_head_anchor`);
 /// pressed again on the same: closed.
 pub fn open_agents(chat: &str, task: bool, at: Option<Bounds<Pixels>>, window: Option<&mut Window>, cx: &mut App) {
     let at = at.or_else(|| wb::take_head_anchor(cx)).unwrap_or_else(|| wb::head_end(cx, &format!("live:{chat}")));

@@ -108,7 +108,7 @@ pub fn slots<T: 'static>(cx: &App) -> Vec<Slot> {
 }
 
 /// What a window draws over everything: its dialogs, then its toast, menu
-/// and questions. `Shell` calls it, and so will a panel window.
+/// and questions. The `Shell` and each panel window call it.
 pub fn layers(window: &Window, cx: &mut App) -> Div {
     know(window.window_handle(), cx);
     let s = slot(window, cx);

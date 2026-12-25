@@ -467,7 +467,6 @@ await T.until('let go, the move ends', (s) => !s.drag, 3000);
   const term = mt.addMenu.items.find((i) => i.label === 'Terminal');
   await T.mouse('click', term.x + 20, term.y + term.h / 2);
   s = await T.until('T7: a new pane comes wholly into view in the strip', (s) => { const l = s.leaves.find((x) => x.key && !before.has(x.key)); return l && l.x >= s.grid.x - 1 && l.x + l.w <= s.grid.x + s.grid.w + 1; }, 5000);
-  { const st = await T.state(); console.log('  T7 new pane:', JSON.stringify({ grid: st.grid, leaves: st.leaves.map((l) => [l.id, l.key, Math.round(l.x), Math.round(l.w)]) })); }
   await snap('t7-strip-scrollbar');
   // The drawer opened narrows the strip: its scroll stays where it stands (the
   // web's #term-grid), the focused pane at the right is not pulled into view,

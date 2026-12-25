@@ -212,7 +212,7 @@ impl RenderOnce for PanelHead {
             .when_some(self.state, |d, (tone, word)| { let shown = !word.is_empty(); let tip = self.state_tip.clone();
                 d.child(div().id(sub(&id, "state")).flex().flex_none().items_center().gap(T::SP_6).text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap()
                 .child(crate::status_dot(&tone, self.live)).when(shown, |d| d.child(word))
-                .when_some(self.since, |d, ms| d.child(div().font_family(T::MONO).child(crate::elapsed(sub(&id, "since"), ms))))
+                .when_some(self.since, |d, ms| d.child(div().font_family(T::MONO_DS).child(crate::elapsed(sub(&id, "since"), ms))))
                 .when_some(tip.filter(|t| !t.is_empty()), |d, t| d.tooltip(crate::tooltip(t)))) })
             .child(div().flex_1().min_w_0())
             .child(div().flex().flex_none().items_center().gap(T::S_05)

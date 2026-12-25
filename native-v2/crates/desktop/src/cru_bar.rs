@@ -144,7 +144,7 @@ impl Render for MicView {
             .child(ring(T::CRV_MIC_R1, 0.18, if held { 0.22 } else { 0.12 }))
             .child(div().absolute().inset_0().rounded_full().bg(face(cols)).flex().items_center().justify_center()
                 .when(pressed, |d| d.p(px(1.)))
-                .text_color(gpui::white()).child(w::icon(IconName::Mic, T::CRV_MIC_ICON)))
+                .text_color(T::white()).child(w::icon(IconName::Mic, T::CRV_MIC_ICON)))
             .children(watch)
             .child(w::find::label_mark(tip))
             .tooltip(w::tooltip(tip))

@@ -740,14 +740,16 @@ impl Render for PaneHead {
         }
         // Agents, then Background commands: hidden at 0, the live dot while
         // one runs; never folded on a desktop (the web's). Its popover opens
-        // under it (`head_anchor`).
+        // under it (`take_head_anchor`).
         for c in e.counts.iter().filter(|c| c.n > 0) {
             let a = c.action;
             let bid = SharedString::from(format!("{id}-count-{a}"));
             let anchor = w::Anchor::of(SharedString::from(format!("{bid}-at")), window, cx);
             let at = anchor.clone();
             let b = w::icon_count_open(bid, c.icon, c.n, c.tip.clone(), false, c.open)
-                .when(c.running > 0, |b| b.child(w::status_dot("ok", true)))
+                // (Agents at work breathe; a background task, a dev server
+                // running for hours, stands still: nothing drawn while idle.)
+                .when(c.running > 0, |b| b.child(w::status_dot("ok", a != "chat-tasks")))
                 .on_click(cx.listener(move |this, _, window, cx| { extra::set_anchor(cx, at.bounds()); this.run(a, window, cx); }));
             head = head.tool(div().relative().flex().flex_none().items_center().child(b).child(anchor.measure()));
         }

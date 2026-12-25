@@ -171,8 +171,6 @@ const pair = (ts) => {
   return { last, prev, gap: Math.round((top - pb) * 100) / 100, x, w, text: L.map((x) => x.text).join('') };
 };
 const during = pair(await texts());
-console.log('tail state:', JSON.stringify((await T.state()).log?.tail));
-console.log('while streaming:', JSON.stringify(during));
 t.check('the tail reports its text (selection and links reach it)', during && /a bit$/.test(during.text), during);
 
 // A long delta wraps the block: its height changes, the log redraws.
@@ -209,7 +207,6 @@ await ev({ type: 'entry', entry: { id: 'a1', kind: 'assistant-text', text } });
 await ev({ type: 'state', state: 'idle' });
 await t.sleep(600);
 const after = pair(await texts());
-console.log('after the stream:', JSON.stringify(after));
 t.check('the block is the same text once the list draws it', after && during && after.text === wrapped.text + ' More.', { wrapped, after });
 t.check('…at the same gap under the block above', after && wrapped && Math.abs(after.gap - wrapped.gap) < 0.6, { wrapped, after });
 t.check('…at the same left edge and width', after && wrapped && Math.abs(after.x - wrapped.x) < 0.6 && Math.abs(after.w - wrapped.w) < 1, { wrapped, after });

@@ -43,7 +43,7 @@ echo 1000 > /proc/self/oom_score_adj 2>/dev/null || true
 mkdir -p "$CARGO_TARGET_DIR"
 # Keep 20 GB free on / (the machine is shared).
 FREE=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-if [ "${FREE:-0}" -lt 20 ]; then echo "only ${FREE} GB free on /: below the 20 GB floor; clean first (tools/clean-build.sh)" >&2; exit 1; fi
+if [ "${FREE:-0}" -lt 20 ]; then echo "only ${FREE} GB free on /: below the 20 GB floor; clean first (old target folders, cargo clean in the shared one)" >&2; exit 1; fi
 exec 9>"$CARGO_TARGET_DIR/.area-build.lock"
 flock 9
 HERE=$(pwd -P)

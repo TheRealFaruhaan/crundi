@@ -2620,14 +2620,17 @@ impl RenderingParameters {
             .clamp(1.0, 2.2);
         let gamma_ratios = get_gamma_correction_ratios(gamma);
 
-        // crundi patch (l): 0.5 as the subpixel text's (was 1.0). Text in an
-        // opaque window is drawn subpixel (0.5), so what takes this value is
-        // the icons (`paint_svg`'s mono sprites): at 1.0 a light icon on a
-        // dark ground came out a third heavier than the same text's stroke.
+        // crundi patch (l): 0.25 (was 1.0). Text in an opaque window is drawn
+        // subpixel (its own value below), so what takes this one is the icons
+        // (`paint_svg`'s mono sprites): at 1.0 a light icon on a dark ground
+        // came out a third heavier than the web's. Measured at 1440 against
+        // the web (ink above the ground): 0.25 gives the "+" the web's weight
+        // and the others 14 to 25% more; 0 is closer for those but makes the
+        // "+" 15% thinner than the web's, which it must never be (round 10).
         let grayscale_enhanced_contrast = env::var("ZED_FONTS_GRAYSCALE_ENHANCED_CONTRAST")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(0.5_f32)
+            .unwrap_or(0.25_f32)
             .max(0.0);
 
         let subpixel_enhanced_contrast = env::var("ZED_FONTS_SUBPIXEL_ENHANCED_CONTRAST")

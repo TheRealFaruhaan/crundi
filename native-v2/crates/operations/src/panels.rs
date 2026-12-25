@@ -86,7 +86,7 @@ pub(crate) fn toast_error(cx: &mut App, text: impl Into<String>) { toast(cx, tex
 /// Run `f` with the window, after the current update.
 pub(crate) fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
     cx.defer(move |cx| {
-        let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+        let Some(h) = crundi_widgets::win::here(cx) else { return };
         let _ = h.update(cx, move |_, window, cx| f(window, cx));
     });
 }

@@ -38,7 +38,7 @@ pub fn go(it: &Value, cx: &mut App) {
 /// "media-show": this crate is under it and cannot call it). False: not loaded yet.
 fn show(id: &str, idea: bool, cx: &mut App) -> bool {
     let Some(ask) = crundi_shell::registry::list(cx).into_iter().find(|a| a.name == "planning").and_then(|a| a.test_ui.clone()) else { return true };
-    let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return true };
+    let Some(win) = crundi_shell::main_window(cx) else { return true };
     let args = [if idea { "idea" } else { "card" }.to_string(), id.to_string()];
     win.update(cx, |_, window, cx| {
         let st = crundi_shell::stores(cx);

@@ -86,7 +86,7 @@ impl HeadButton {
 
 /// A count among a head's tools (a chat's Agents and Background commands):
 /// hidden at 0; the live dot after the count while one of them runs; its
-/// press runs `action` with the button's bounds in `head_anchor`.
+/// press runs `action` with the button's bounds kept for `take_head_anchor`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct HeadCount {
     pub action: &'static str,
@@ -181,9 +181,6 @@ pub type WatchFn = Rc<dyn Fn(&str, &mut Context<crate::head::PaneHead>) -> Vec<S
 struct Anchor(Bounds<Pixels>);
 impl Global for Anchor {}
 pub(crate) fn set_anchor(cx: &mut App, b: Bounds<Pixels>) { cx.default_global::<Anchor>().0 = b; }
-/// The bounds of what ran the last head action (a count, a tag, "…").
-pub fn head_anchor(cx: &App) -> Bounds<Pixels> { cx.try_global::<Anchor>().map(|a| a.0).unwrap_or_default() }
-
 /// The bounds a press just left (taken: read once), else None: the action
 /// came another way (a key, the wait line, the driver), and its popover goes
 /// under the header's end (`head_end`).

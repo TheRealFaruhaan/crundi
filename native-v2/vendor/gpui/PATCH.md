@@ -593,11 +593,16 @@ was in a panel window of its own (spec 3.4, the layers of a panel window are
 its own). A `window.update` inside the callback still wins (the stack is
 read first). Lines marked `crundi patch (k)` in `src/app.rs` (a field,
 `defer`, `apply_defer_effect`, `Effect::Defer`'s `window`, one `or` in
-`crundi_window_now`). Platform-independent.
+`crundi_window_now`). `App::crundi_as_of(window, f)` runs `f` the same
+way as of a window taken earlier: `crundi_shell::run` takes the window when
+a server call starts and hands its answer back as of it, so a toast or a
+dialog that answers an act goes to the window the act came from.
+Platform-independent.
 
 Test in `crates/shell/tests/gpui_patch.rs`: deferred in window 1 and in
 window 2, each callback (and one deferred again from it) sees its own;
-deferred outside any window, none; its window closed before it runs, none.
+deferred outside any window, none; its window closed before it runs, none;
+`crundi_as_of` window 2, and a defer from inside it, see window 2.
 
 ## (l) A highlight can carry a font family
 

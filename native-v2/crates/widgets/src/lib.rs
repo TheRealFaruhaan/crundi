@@ -43,7 +43,6 @@ pub use gpui_component::input::{Input, InputEvent, InputState};
 pub mod modal; pub use modal::{modal, modal_asks, modal_layer, modal_leave, modal_open, modal_pinned, modal_pinned_edge, modal_top, ModalLayer};
 mod spinner; pub use spinner::spinner;
 pub mod layer; pub use layer::{layer, text_box, watch_focus, Layer};
-mod shimmer; pub use shimmer::shimmer;
 mod markdown; pub use markdown::markdown;
 pub mod tip; pub use tip::{inner, tip, tooltip};
 mod icon; pub use icon::{icon, ico};
@@ -62,10 +61,7 @@ pub mod ref_drag; pub use ref_drag::{drag_ref, drag_ref_row, edge_scroll, edge_s
 pub mod textarea; pub use textarea::{code_editor, code_state, message_box, textarea, Editor, EditorState, Textarea, TextareaState};
 pub mod square; pub use square::{square_button, SquareLook};
 pub mod dropdown; pub use dropdown::{dropdown, dropdown_groups, dropdown_of, dropdown_off, SelectField};
-pub mod tone_button; pub use tone_button::tone_button;
-pub mod stop_button; pub use stop_button::stop_button;
 pub mod choice; pub use choice::{choice_card, choice_mark, option_tile};
-pub mod choice_row; pub use choice_row::choice_row;
 pub mod suggest_row; pub use suggest_row::suggest_row;
 pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_dialog, overlay_modal, Modal};
 mod ask; pub use ask::{ask, ask_buttons, ask_buttons_danger, ask_pick, ask_confirm, ask_answer, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_opener, menu_pick, menu_props, menu_refresh, open_menu, form, leave, Ask, MenuEntry};
@@ -73,14 +69,9 @@ pub mod when; pub use when::{when, When, WhenOpts};
 pub use crundi_core::when::WhenKind;
 pub mod form; pub use form::{alert_line, lose_list, Form, FormField, FormReply, Lose};
 pub mod queue_drawer; pub use queue_drawer::{queue_drawer, Drawer};
-pub mod send_button; pub use send_button::send_button;
 pub mod disclosure; pub use disclosure::disclosure;
 pub mod fold; pub use fold::{disclosure_at, fold_chevron};
-pub mod filter_chip; pub use filter_chip::filter_chip;
-pub mod day_toggle; pub use day_toggle::day_toggle;
 pub mod kbd; pub use kbd::kbd;
-pub mod key_row; pub use key_row::key_row;
-pub mod page_item; pub use page_item::page_item;
 pub mod meter; pub use meter::meter;
 pub mod seg_tabs; pub use seg_tabs::{seg_tabs, seg_tabs_marked, SegTab};
 pub mod slider; pub use slider::{range, slider};
@@ -104,13 +95,10 @@ pub mod pin_pad; pub use pin_pad::{PinEvent, PinLook, PinPad};
 pub mod liquid_mic; pub use liquid_mic::{liquid_mic, radial_glow, Liquid, MicLook};
 pub mod label_icon_button; pub use label_icon_button::{label_icon_button, Look};
 pub mod leaf_chip; pub use leaf_chip::{leaf_act, leaf_chip, leaf_split};
-pub mod launch_button; pub use launch_button::{launch_button, LaunchLook};
 pub mod pill_button; pub use pill_button::{pill_button, quiet_pill, scrim_button, tone_outline, tone_pill};
 pub mod status_pill; pub use status_pill::{status_pill, PillTone};
-pub mod topbar_act; pub use topbar_act::topbar_act;
 pub mod code_input; pub use code_input::{code_input, digits_state};
 pub mod project_marks; pub use project_marks::{drop_line, factory_mark, remove_mark, sched_mark, update_dot};
-pub mod launch_mark; pub use launch_mark::launch_mark;
 pub mod head_tag; pub use head_tag::{head_label_button, head_tag, state_badge, HeadTagLook};
 pub mod title_input; pub use title_input::title_input;
 pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_aside, call_card, call_head, call_mark, dock_badge, id_link, log_copy, log_jump, pick_card, suggest_bubble, suggest_caption};
@@ -850,17 +838,22 @@ pub fn dialog_open(window: &mut Window, cx: &mut App) -> bool { modal::modal_ope
 /// The toast on show, as long as it shows (the Slint client's 3.5 s): the
 /// one record of it, for the test driver's "toast" prop.
 #[derive(Default)]
-struct LastToast(Option<(SharedString, std::time::Instant)>);
+struct LastToast(Option<(SharedString, std::time::Instant, WindowId)>);
 impl Global for LastToast {}
 
-pub fn toast_text(cx: &App) -> SharedString {
+fn toast_shown(cx: &App) -> Option<(SharedString, WindowId)> {
     cx.try_global::<LastToast>().and_then(|t| t.0.clone())
-        .filter(|(_, at)| at.elapsed() < std::time::Duration::from_millis(3500)).map(|(t, _)| t).unwrap_or_default()
+        .filter(|(_, at, _)| at.elapsed() < std::time::Duration::from_millis(3500)).map(|(t, _, w)| (t, w))
 }
+
+pub fn toast_text(cx: &App) -> SharedString { toast_shown(cx).map(|(t, _)| t).unwrap_or_default() }
+
+/// The window the toast on show is in (the driver's "toast" of each window).
+pub fn toast_window(cx: &App) -> Option<WindowId> { toast_shown(cx).map(|(_, w)| w) }
 
 pub fn toast(window: &mut Window, cx: &mut App, text: impl Into<SharedString>, kind: Toast) {
     let text: SharedString = text.into();
-    cx.set_global(LastToast(Some((text.clone(), std::time::Instant::now()))));
+    cx.set_global(LastToast(Some((text.clone(), std::time::Instant::now(), window.window_handle().window_id()))));
     // One toast at a time, as the web's: a new one replaces the one on show (in that window).
     toast::show_in(win::slot(window, cx), cx, text, kind);
 }
