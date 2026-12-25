@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Every picture pair of the redesign's lists (docs/build/redesign-8*.md: the rows of test/tools/shots-states-*.mjs and
-// the native scripts test/*-shots*.mjs) taken again on ONE client build and ONE web tree, from one pictures' server
-// (test/tools/shots-server.mjs), at the sizes of the rows, into one folder outside the repository:
+// the native scripts test/*-shots*.mjs) taken again on ONE client build and ONE web tree, each half from the pictures'
+// server freshly seeded (test/tools/shots-server.mjs), at the sizes of the rows, into one folder outside the repository:
 // <folder>/<name>-native.png and <name>-web.png, with index.html and index.tsv saying for each pair its name, size, the
 // state (the delivery, the scene and how it is reached), when each half was taken and from what, and which pairs have
 // one half only. It drives the scripts that are there and nothing else: each native script, then the web's rows of the
-// names it took (within minutes, so "2 minutes ago" is the same on both), Git's the other way round (its native half
-// changes the repositories); the web's rows no script takes come last, web only.
+// names it took (each a few minutes after its own seed, so "2 minutes ago" is the same on both), Git's the other way
+// round; the web's rows no script takes come last, web only.
 //
 //   NATIVE_BIN=… tools/pc-run.sh node test/pairs.mjs [part …] [--out <folder>] [--port <n>]
 //     part      some of the list (--list shows it): a native script's name (git, kanban, shell …) or "web-only"; none: all
@@ -95,6 +95,9 @@ async function locked(fn) {
 const server = (cmd) => { const fd = openSync(join(LOGS, `server-${cmd}.log`), 'w'); try { execFileSync(process.execPath, [join(HERE, 'tools', 'shots-server.mjs'), cmd, String(PORT)], { cwd: join(ROOT, 'native-v2'), stdio: ['ignore', fd, fd] }); } finally { closeSync(fd); } };
 let up = false;
 const down = () => { if (up) { try { server('down'); } catch { /* gone */ } up = false; } };
+// Each half from the seed as it was made: what a script does on the server (a setting, a chat, a layout, a scene it
+// leaves) must not show in the next one's pictures.
+const fresh = () => { down(); server('up'); up = true; };
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { down(); try { writeIndex(); } catch { /* stopped before the run began */ } process.exit(130); });
 
 const sizeOf = (file) => { const b = readFileSync(file); return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`; };
@@ -144,16 +147,15 @@ async function native(p) {
 const started = Date.now();
 try {
   console.log(`client ${from || BIN}; web ${tree}; into ${OUT}`);
-  down(); server('up'); up = true;
   const taken = new Set();
   for (const p of parts) {
     console.log(`${p.name} …`);
     // The pictures of a part taken again replace its old ones.
     for (const [f, m] of Object.entries(meta)) if (m.part === p.name) { rmSync(join(OUT, f), { force: true }); delete meta[f]; }
     const names = await locked(async () => {
-      if (p.webFirst) { const rows = [...ROWS.keys()].filter((n) => p.webFirst.some((g) => (g.endsWith('*') ? n.startsWith(g.slice(0, -1)) : n === g))); await web(p.name, rows); rows.forEach((n) => taken.add(n)); }
-      const got = await native(p);
-      if (!p.webFirst) await web(p.name, got);
+      if (p.webFirst) { fresh(); const rows = [...ROWS.keys()].filter((n) => p.webFirst.some((g) => (g.endsWith('*') ? n.startsWith(g.slice(0, -1)) : n === g))); await web(p.name, rows); rows.forEach((n) => taken.add(n)); }
+      fresh(); const got = await native(p);
+      if (!p.webFirst) { fresh(); await web(p.name, got); }
       return got;
     });
     for (const n of names) taken.add(sized(n)[0]);
@@ -167,7 +169,7 @@ try {
     const rest = [...ROWS.keys()].filter((n) => !taken.has(n));
     console.log(`web only: ${rest.length} rows …`);
     // (In turns of 60, the lock let go between them.)
-    for (let i = 0; i < rest.length; i += 60) await locked(() => web('web-only', rest.slice(i, i + 60)));
+    for (let i = 0; i < rest.length; i += 60) await locked(() => { fresh(); return web('web-only', rest.slice(i, i + 60)); });
     writeIndex();
   }
 } finally { down(); }
