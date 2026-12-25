@@ -284,16 +284,19 @@ fn wide_clip_replays_entering_views_and_cuts_hits(cx: &mut TestAppContext) {
     assert_eq!(n.get(), r + 1, "a view with a listener settles with one render");
     let r = n.get();
 
-    // Wholly outside the real clip (inside the wider mask): skipped; back
-    // in, it renders (nothing of it was recorded), then is replayed.
+    // Wholly outside the real clip but inside the wider mask: still
+    // recorded (skipped only past the margin, F213), so back in view it is
+    // replayed, and pressed where it shows.
     at(cx, 260.);
     assert_eq!(n.get(), r, "a view wholly outside the real clip isn't rendered");
     press(cx, 270.);
     assert_eq!(hits.get(), h0 + 2, "…nor pressed");
     at(cx, 190.);
-    assert_eq!(n.get(), r + 1, "back from outside, it renders");
+    assert_eq!(n.get(), r, "back from the margin, it is replayed (it was recorded there)");
+    press(cx, 195.);
+    assert_eq!(hits.get(), h0 + 3, "…and pressed where the clip shows it");
     at(cx, 150.);
-    assert_eq!(n.get(), r + 1, "…then is replayed");
+    assert_eq!(n.get(), r, "…and replayed as it moves on");
 }
 
 /// (e) A big content view panned inside a 300x200 wide clip recorded 100 px
@@ -385,12 +388,13 @@ impl Render for NestRoot {
     }
 }
 
-/// (e) A view inside a wide clip whose cached child was skipped (wholly
-/// outside the real clip: nothing of it recorded) is not replayed over
-/// that child's place: moving it so the child comes into view renders it,
-/// and the child with it.
+/// (e) Inside a wide clip a cached child is skipped only wholly outside
+/// what is recorded (the clip and its margin), F213: one outside the real
+/// clip but in the margin is recorded, so it is replayed, not rendered, as
+/// it comes into view (its parent stays whole). A child wholly past the
+/// margin is skipped (nothing of it recorded) and renders once it is back.
 #[gpui::test]
-fn wide_clip_never_replays_over_a_skipped_child(cx: &mut TestAppContext) {
+fn wide_clip_records_a_child_in_its_margin_and_skips_one_past_it(cx: &mut TestAppContext) {
     let (na, nb) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let (a, b) = (na.clone(), nb.clone());
     let (root, cx) = cx.add_window_view(move |_, cx| {
@@ -404,17 +408,76 @@ fn wide_clip_never_replays_over_a_skipped_child(cx: &mut TestAppContext) {
     draw(cx);
     draw(cx);
     let b0 = nb.get();
-    // The second leaf (300..400) is outside the 200 px clip: while the pane
-    // renders there, it is skipped (nothing of it recorded).
+    // The second leaf (280..380) is outside the 200 px clip, in its 300 px
+    // margin: while the pane renders there, it is recorded (drawn cut).
     at(cx, -20.);
     pane.update(cx, |_, cx| cx.notify());
     draw(cx);
-    assert_eq!(nb.get(), b0, "a leaf wholly outside the real clip isn't rendered");
-    // Moved so it comes into view (130..230): it must be drawn, not left out.
+    assert_eq!(nb.get(), b0, "a clean leaf in the margin is reused as its pane renders");
+    // Moved so it comes into view (130..230): replayed, not drawn again.
     at(cx, -170.);
-    assert_eq!(nb.get(), b0 + 1, "a skipped child coming into view renders (its parent isn't replayed over it)");
+    assert_eq!(nb.get(), b0, "a leaf recorded in the margin comes into view replayed (F213)");
     at(cx, -150.);
-    assert_eq!(nb.get(), b0 + 1, "…then, drawn whole, it is replayed as it moves on");
+    assert_eq!(nb.get(), b0, "…and is replayed as it moves on");
+    // Past the margin (the pane at 700..1100, the mask -300..500): skipped.
+    at(cx, 700.);
+    // Back in view: drawn, not left out.
+    at(cx, -170.);
+    assert_eq!(nb.get(), b0 + 1, "a leaf skipped past the margin renders once back in view");
+    at(cx, -150.);
+    assert_eq!(nb.get(), b0 + 1, "…then it is replayed as it moves on");
+}
+
+/// A pane that clips its own body, the leaf in it taller than the body (a
+/// chat's log scrolled inside its pane).
+struct ClipPane { leaf: Entity<Leaf>, renders: Rc<Cell<u32>> }
+impl Render for ClipPane {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.renders.set(self.renders.get() + 1);
+        div().relative().size_full().overflow_hidden()
+            .child(div().absolute().left(px(0.)).top(px(-20.)).w(px(100.)).h(px(80.)).child(self.leaf.clone().cached(StyleRefinement::default().size_full())))
+    }
+}
+struct EnterClip { pane: Entity<ClipPane>, left: Pixels }
+impl Render for EnterClip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().relative().w(px(200.)).h(px(200.)).overflow_hidden().wide_clip(size(px(300.), px(0.))).child(
+            div().absolute().top(px(20.)).left(self.left).w(px(100.)).h(px(40.))
+                .child(self.pane.clone().cached(StyleRefinement::default().size_full())),
+        )
+    }
+}
+struct EnterRoot { clip: Entity<EnterClip> }
+impl Render for EnterRoot {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.clip.clone().cached(StyleRefinement::default().size_full()))
+    }
+}
+
+/// (e) F213: a pane drawn in a wide clip's margin whose own clip cuts the
+/// cached view inside it (its log, scrolled) is whole all the same: coming
+/// into view across the clip's edge it is replayed, not drawn again.
+#[gpui::test]
+fn wide_clip_replays_an_entering_pane_that_clips_its_own_child(cx: &mut TestAppContext) {
+    let (np, nl) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (p, l) = (np.clone(), nl.clone());
+    let (root, cx) = cx.add_window_view(move |_, cx| {
+        let leaf = cx.new(|_| Leaf { renders: l });
+        let pane = cx.new(|_| ClipPane { leaf, renders: p });
+        EnterRoot { clip: cx.new(|_| EnterClip { pane, left: px(-250.) }) }
+    });
+    let (clip, pane) = root.read_with(cx, |r, cx| (r.clip.clone(), r.clip.read(cx).pane.clone()));
+    let at = |cx: &mut VisualTestContext, left: f32| { clip.update(cx, |c, cx| { c.left = px(left); cx.notify(); }); draw(cx); };
+    draw(cx);
+    draw(cx);
+    // In the margin (-250..-150, the real clip 0..200): drawn there.
+    pane.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    let (p0, l0) = (np.get(), nl.get());
+    for left in [-60., -40., -20., 0.] {
+        at(cx, left);
+        assert_eq!((np.get(), nl.get()), (p0, l0), "the pane entering at {left} is replayed, its clipped leaf too (F213)");
+    }
 }
 
 // ─── Downstream checks of patch (a) (the Manager's, F247's step) ───
@@ -945,4 +1008,51 @@ fn j_a_view_never_drawn_or_only_read_hears_its_own_window(cx: &mut TestAppContex
     frame(cx, w1);
     frame(cx, w2);
     assert_eq!(heard(&log), vec![("focus", id1)], "its focus from window 1");
+}
+
+/// Patch (k): a callback deferred in a window's update runs as of that
+/// window (`crundi_window_now`), so a menu a header opens after its update
+/// goes to the header's window; one deferred outside any window runs
+/// outside any; one whose window has closed meanwhile, too.
+#[gpui::test]
+fn k_a_deferred_callback_runs_as_of_its_window(cx: &mut TestAppContext) {
+    let seen: Rc<std::cell::RefCell<Vec<Option<gpui::WindowId>>>> = Rc::default();
+    let w1 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let w2 = cx.add_window(|_, _| Host { probe: None, peek: None });
+    let (id1, id2) = (w1.window_id(), w2.window_id());
+    for w in [w2, w1] {
+        let s = seen.clone();
+        w.update(cx, |_, _, cx| cx.defer(move |cx| {
+            s.borrow_mut().push(cx.crundi_window_now());
+            // (Deferred again from there: still that window.)
+            let s = s.clone();
+            cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now()));
+        })).unwrap();
+    }
+    cx.run_until_parked();
+    let got = std::mem::take(&mut *seen.borrow_mut());
+    assert!(got.iter().filter(|x| **x == Some(id1)).count() == 2 && got.iter().filter(|x| **x == Some(id2)).count() == 2, "{got:?}");
+    // Outside any window: none.
+    let s = seen.clone();
+    cx.update(|cx| cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now())));
+    cx.run_until_parked();
+    assert_eq!(std::mem::take(&mut *seen.borrow_mut()), vec![None]);
+    // Its window closed before it runs: none.
+    let s = seen.clone();
+    w2.update(cx, |_, window, cx| { cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now())); window.remove_window(); }).unwrap();
+    cx.run_until_parked();
+    assert_eq!(std::mem::take(&mut *seen.borrow_mut()), vec![None]);
+}
+
+/// Patch (l): a highlight's font family becomes its runs' family; a later
+/// highlight's wins; none keeps the text's.
+#[test]
+fn l_a_highlight_carries_a_font_family() {
+    let base = gpui::TextStyle { font_family: "Sans".into(), ..Default::default() };
+    let code = gpui::HighlightStyle { font_family: Some("Mono"), ..Default::default() };
+    assert_eq!(base.clone().highlight(code).font_family.as_ref(), "Mono");
+    assert_eq!(base.clone().highlight(gpui::HighlightStyle::color(gpui::black())).font_family.as_ref(), "Sans");
+    let both = gpui::HighlightStyle { font_family: Some("Other"), ..Default::default() }.highlight(code);
+    assert_eq!(both.font_family, Some("Mono"));
+    assert_eq!(gpui::HighlightStyle::from(&base).font_family, None);
 }

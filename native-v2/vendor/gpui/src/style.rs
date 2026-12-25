@@ -536,6 +536,10 @@ impl TextStyle {
             self.strikethrough = Some(strikethrough);
         }
 
+        if let Some(family) = style.font_family {
+            self.font_family = SharedString::new_static(family); // crundi patch (l)
+        }
+
         self
     }
 
@@ -598,6 +602,10 @@ pub struct HighlightStyle {
 
     /// Similar to the CSS `opacity` property, this will cause the text to be less vibrant.
     pub fade_out: Option<f32>,
+
+    /// crundi patch (l): the font family of these runs (inline code in the
+    /// code font); `&'static` so the style stays `Copy`.
+    pub font_family: Option<&'static str>,
 }
 
 impl Eq for HighlightStyle {}
@@ -607,6 +615,7 @@ impl Hash for HighlightStyle {
         self.color.hash(state);
         self.font_weight.hash(state);
         self.font_style.hash(state);
+        self.font_family.hash(state); // crundi patch (l)
         self.background_color.hash(state);
         self.underline.hash(state);
         self.strikethrough.hash(state);
@@ -906,6 +915,7 @@ impl From<&TextStyle> for HighlightStyle {
             underline: other.underline,
             strikethrough: other.strikethrough,
             fade_out: None,
+            font_family: None, // crundi patch (l): the text's own
         }
     }
 }
@@ -935,6 +945,7 @@ impl HighlightStyle {
                 .or(self.color),
             font_weight: other.font_weight.or(self.font_weight),
             font_style: other.font_style.or(self.font_style),
+            font_family: other.font_family.or(self.font_family), // crundi patch (l)
             background_color: other.background_color.or(self.background_color),
             underline: other.underline.or(self.underline),
             strikethrough: other.strikethrough.or(self.strikethrough),
