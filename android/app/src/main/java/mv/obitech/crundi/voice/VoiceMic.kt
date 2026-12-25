@@ -62,7 +62,7 @@ enum class CruTone(val from: Color, val to: Color, val word: String) {
             // No voice here (no Deepgram key, or its limit reached): Unavailable, but a typed turn still shows, and
             // not on the kid screen (F73; the web's noVoice).
             ui.noVoice && ui.kid?.on != true && phase != Phase.Thinking && phase != Phase.Speaking -> Problem
-            ui.state.offline && phase != Phase.Ended -> Offline
+            ui.state.offline && ui.kid?.on != true && phase != Phase.Ended -> Offline
             ui.keyboard && (phase == Phase.Listening || phase == Phase.Starting) -> Ready
             else -> when (phase) {
                 Phase.Starting -> Waking

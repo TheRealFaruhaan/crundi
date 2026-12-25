@@ -47,6 +47,36 @@ class CruChatTest {
         assertEquals(listOf("usage?", "open kanban"), fresh.map { it.said })
     }
 
+    private fun said(l: List<CruMsg>) = l.joinToString("|") { it.said + ">" + it.speak }
+    private fun live(at: Long, said: String, speak: String = "", key: String = "l$at") = CruMsg(at, said, speak, "", live = true, key = key)
+    private fun got(vararg t: VoiceTurn) = CruChat.fromTurns(t.toList())
+
+    /** What came while the socket was away, put into the conversation (as the web's mergeTurns). */
+    @Test fun whatCameMeanwhileIsPutInOnceAndInItsPlace() {
+        var r = CruChat.caught(listOf(live(10, "a", "A", key = "q1")), got(VoiceTurn(1, 1, "x", "X"), VoiceTurn(2, 9, "a", "A")))
+        assertEquals("x>X|a>A", said(r.list)); assertEquals(1, r.added.size)
+        assertEquals("the one on screen stays, key and all", "q1", r.list[1].key); assertEquals(9L, r.list[1].srv)
+        r = CruChat.caught(listOf(live(10, "", "Done.")), got(VoiceTurn(1, 5, "", "Done.", report = true), VoiceTurn(2, 9, "", "Done.", report = true)))
+        assertEquals("the same words said twice are two messages, one of them new", 2, r.list.size); assertEquals(1, r.added.size)
+        r = CruChat.caught(got(VoiceTurn(1, 1, "old", "O"), VoiceTurn(2, 5, "c", "C")), got(VoiceTurn(2, 5, "c", "C"), VoiceTurn(3, 6, "d", "D")))
+        assertEquals("older ones paged in stay above", "old>O|c>C|d>D", said(r.list))
+        r = CruChat.caught(listOf(live(10, "open sent by", "Opened.")), got(VoiceTurn(1, 9, "open sentiq", "Opened.")))
+        assertEquals("a misheard name the server put right is still his message", 1, r.list.size); assertTrue(r.added.isEmpty())
+        // Loaded before, and the server has more of the turn now: the same message, never the same key twice.
+        r = CruChat.caught(got(VoiceTurn(1, 5, "c", "")), got(VoiceTurn(1, 5, "c", "C")))
+        assertEquals("c>C", said(r.list)); assertTrue(r.added.isEmpty())
+    }
+
+    @Test fun aLostAnswerComesInUnderHisWordsAndTheTurnBeingAnsweredIsLeftToIt() {
+        var r = CruChat.caught(listOf(live(10, "b", key = "q1").copy(lost = true)), got(VoiceTurn(1, 9, "b", "B")))
+        assertEquals("b>B", said(r.list)); assertFalse(r.list[0].lost); assertEquals(setOf("q1"), r.filled); assertTrue(r.added.isEmpty())
+        val have = listOf(live(3, "yes", "Fine."), live(20, "yes", key = "q2"))
+        r = CruChat.caught(have, got(VoiceTurn(1, 2, "yes", "Fine."), VoiceTurn(2, 12, "", "News.", report = true)), mine = "q2")
+        assertEquals(2, r.list.count { it.said == "yes" }); assertEquals("q2", r.list.last().key); assertEquals("", r.list.last().speak)
+        r = CruChat.caught(listOf(live(20, "how far", key = "q3")), got(VoiceTurn(1, 19, "how far", "Two hours.", updates = listOf("Looking."))), mine = "q3")
+        assertEquals("the history has the answer first: left to the turn", "how far>", said(r.list))
+    }
+
     @Test fun anEmptyExchangeIsNotAdded() {
         assertTrue(CruChat.add(emptyList(), " ", "", "", 1).isEmpty())
         assertEquals(1, CruChat.add(emptyList(), "", "News, Sir.", "", 1).size)

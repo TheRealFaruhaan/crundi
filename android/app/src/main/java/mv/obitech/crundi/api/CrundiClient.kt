@@ -169,7 +169,11 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
      * minute later. Each chat then gets its history again, which brings the
      * end of a reply and the turn's end it would otherwise have missed.
      */
-    fun networkChanged() { events.reconnect(); socket.reconnect() }
+    fun networkChanged() { _networks.value++; events.reconnect(); socket.reconnect() }
+
+    /** Rises each time the phone's network changes ([networkChanged]): for a socket of its own (Cru's, voice/CruLink). */
+    val networks: kotlinx.coroutines.flow.StateFlow<Int> get() = _networks
+    private val _networks = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     companion object {
         /** The client for a paired server, signed in with the phone's page login. */

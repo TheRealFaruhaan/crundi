@@ -55,13 +55,13 @@ fun CruScreen(
     DisposableEffect(owner, controller) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
-                Lifecycle.Event.ON_START -> controller.open()
-                Lifecycle.Event.ON_STOP -> controller.close()
+                Lifecycle.Event.ON_START -> { controller.shown(true); controller.open() }
+                Lifecycle.Event.ON_STOP -> { controller.shown(false); controller.close() }
                 else -> {}
             }
         }
         owner.lifecycle.addObserver(obs)
-        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) controller.open()
+        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { controller.shown(true); controller.open() }
         onDispose { owner.lifecycle.removeObserver(obs); controller.release() }
     }
     val ui by controller.ui.collectAsStateWithLifecycle()
