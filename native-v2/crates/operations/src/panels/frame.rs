@@ -515,13 +515,15 @@ fn cell_head(key: &str, cx: &mut App) -> crundi_workbench::KindHead {
 
 /// The pane header's parts (the workbench draws the rest): the title, then
 /// "approve" and the meta, as the web's cell head.
-pub(crate) struct CellTitle { key: String, _sub: Subscription }
+pub(crate) struct CellTitle { key: String, _subs: [Subscription; 2] }
 
 impl CellTitle {
     pub(crate) fn new(key: &str, cx: &mut App) -> Entity<CellTitle> {
-        let sig = state(cx);
+        let (sig, m) = (state(cx), super::metas(cx));
         let key = key.to_string();
-        cx.new(|cx| CellTitle { key, _sub: cx.observe(&sig, |_, _, cx| cx.notify()) })
+        cx.new(|cx| CellTitle { key, _subs: [cx.observe(&sig, |_, _, cx| cx.notify()),
+            // Its widget's meta alone: this head, not the panes.
+            cx.subscribe(&m, |t: &mut CellTitle, _, e: &super::MetaMoved, cx| if picked_of(&t.key, cx) == e.0 { cx.notify() })] })
     }
 }
 

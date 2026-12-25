@@ -69,6 +69,28 @@ for window WindowId(1v1): RefCell already borrowed … crates\app\src\main.rs:12
 (input that came while the driver's command held the app), and two
 "window not found" for a closed panel window.
 
+Mended in round 16 (to be seen at the next start):
+- The size and place: a window opened at a point is put on the screen that
+  point is on (else the nearest), at the panel's own size (no larger than
+  that screen), moved until it is wholly on it, and that screen is named to
+  the system (`panel_windows::fit`, `workbench/src/window.rs`). GPUI on
+  Windows gives the default place, the whole screen, to a window whose
+  middle is on no screen or on another than the one named, which is what
+  -8,-4 1296x808 was. `windows.mjs` checks it after the drag let go at -30.
+Not mended (round 16 stopped first), found:
+- The borrowed app: not the driver's alone. GPUI's Windows layer sends a
+  modifiers report from inside a window's activation message
+  (`vendor/gpui-windows/src/events.rs`, `handle_activate_msg`), and a window
+  is activated while the app opens, closes or raises another one with the
+  app held: a person's drag out, × on a panel window and the lock do that
+  too. What is lost is that report (modifiers held across the switch), not
+  a press or a key. The mend: send it from the task that already reports
+  the active state, after the message.
+- "Window not found": that active-state task runs after a closed window was
+  let go. The mend: drop the window's activation and input callbacks in
+  `WindowsWindow::drop`, as its visibility callback already is. The two
+  "Invalid window handle" lines beside them are not explained yet.
+
 **Idle (a blocking finding).** After the lock, the panel window was given
 30 s to settle and still drew about once in 1.5 s, the main window about
 twice a second, while the pump did not run. On Linux, the same steps without

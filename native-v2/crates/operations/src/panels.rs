@@ -226,6 +226,16 @@ impl Global for StH {}
 /// The state's entity (made in init).
 pub(crate) fn state(cx: &App) -> Entity<St> { cx.global::<StH>().0.clone() }
 
+/// A widget's meta read anew while only panes' heads show it: told to those
+/// heads alone (`CellTitle`), by the widget's id, so the other panes, their
+/// bodies and the frames round them are not drawn again.
+pub(crate) struct Metas;
+pub(crate) struct MetaMoved(pub String);
+impl EventEmitter<MetaMoved> for Metas {}
+struct MetasH(Entity<Metas>);
+impl Global for MetasH {}
+pub(crate) fn metas(cx: &App) -> Entity<Metas> { cx.global::<MetasH>().0.clone() }
+
 /// Change the state (bookkeeping: no redraw; `bump` redraws).
 fn with<R>(cx: &mut App, f: impl FnOnce(&mut St) -> R) -> R { state(cx).update(cx, |st, _| f(st)) }
 
@@ -317,17 +327,55 @@ fn refresh(cx: &mut App) {
 /// A native widget whose meta reads its data (`{{day.total}} today`).
 fn has_meta_template(w: &Value) -> bool { is_native(w) && w.get("meta").and_then(|m| m.as_str()).is_some_and(|m| m.contains("{{")) }
 
-/// Read a native widget's data for its meta; drawn again only when it changed.
+/// Read a native widget's data for its meta (its light copies' too, which
+/// the heads read first); drawn again only when the meta's words changed
+/// and a head may show them (`meta_shown`; a pane's head alone when only
+/// panes show it): new values every 2 s for a meta nobody shows, or one
+/// that reads the same, draw nothing.
 fn load_native_meta(wv: &Value, cx: &mut App) {
     let id = s(wv, "id");
     let alias = if flag(wv, "global") { GLOBAL.to_string() } else { with(cx, |st| st.project.clone()) };
     if alias.is_empty() { return; }
     let q = format!("/api/widgets/data?project={}&id={}", enc(&alias), enc(&id));
+    let wv = wv.clone();
     crundi_shell::call(cx, move |api| api.get(&q), move |r, cx| {
         let Some(d) = r.ok().filter(|d| ok_of(d)).and_then(|d| d.get("data").cloned()).filter(|d| d.is_object()) else { return };
-        let changed = with(cx, |st| st.native_data.get(&id) != Some(&d) && { st.native_data.insert(id.clone(), d); true });
-        if changed { bump(cx); }
+        let now = chrono::Utc::now().timestamp_millis();
+        let moved = with(cx, |st| {
+            // As `meta_of` reads it: a copy's data first.
+            let was = st.views.values().find(|v| v.id == id && v.data.is_object()).map(|v| &v.data).or(st.native_data.get(&id)).map(|o| meta_from(&wv, o, now));
+            for v in st.views.values_mut().filter(|v| v.native && v.id == id && pkey(&v.alias) == pkey(&alias)) { v.data = d.clone(); }
+            let words = meta_from(&wv, &d, now);
+            st.native_data.insert(id.clone(), d);
+            was.as_ref() != Some(&words)
+        });
+        if !moved { return; }
+        match meta_shown(&id, cx) {
+            Shown::Elsewhere => bump(cx),
+            Shown::Panes => metas(cx).update(cx, |_, cx| cx.emit(MetaMoved(id))),
+            Shown::Nowhere => {}
+        }
     });
+}
+
+/// Where a head may show a widget's meta now.
+#[derive(Debug, PartialEq)]
+enum Shown { Nowhere, Panes, Elsewhere }
+
+/// The tab's own while the tab shows, its popover, a dock in a live chat or
+/// an inline card: `Elsewhere`; else a pane that picked it (in the
+/// workbench or a window of its own): `Panes`.
+fn meta_shown(id: &str, cx: &mut App) -> Shown {
+    let tab = crate::compat::current_tab(cx);
+    let (p, sel, pop, wv) = rd(cx, |st| (st.project.clone(), st.selected == id, st.pop == id, by_id(st, id)));
+    if (tab == "panels" && sel) || pop { return Shown::Elsewhere; }
+    let live = live_chats(&p, cx);
+    if wv.as_ref().is_some_and(|w| place_of(w, &live) == "dock" || (s(w, "state") == "open" && s(w, "slot") == "inline")) { return Shown::Elsewhere; }
+    let panes = crundi_workbench::workbench(cx).is_some_and(|wb| {
+        let keys = wb.update(cx, |w, _| w.keys());
+        keys.iter().any(|k| k.starts_with("panel:widget:") && picked_of(k, cx) == id)
+    });
+    if panes { Shown::Panes } else { Shown::Nowhere }
 }
 
 /// The list was read again: the selection, the choosers' picks, chips,
@@ -475,6 +523,8 @@ fn on_widget_event(d: &Value, cx: &mut App) {
 pub fn init(cx: &mut App) {
     let st = cx.new(|_| St::default());
     cx.set_global(StH(st.clone()));
+    let m = cx.new(|_| Metas);
+    cx.set_global(MetasH(m));
     prefs::init(cx);
     // Settings › Desktop App: how long and how many widget pages, the warm browser.
     crate::compat::register_settings_part(cx, "device-widgets", prefs::part);
