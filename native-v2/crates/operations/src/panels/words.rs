@@ -21,6 +21,7 @@ const ALLOW: &[(&str, &[&str])] = &[
     ("core/src/flow/replay.rs", &["Panel dev"]),
     ("core/src/flow/team.rs", &["The branch Panels never comes back."]),
     ("core/src/git_graph.rs", &["\"panel\":{", "panel step"]),
+    ("core/src/panel_windows.rs", &["a panel no longer there is dropped"]),
     ("core/src/jump.rs", &["Jump to a panel, card or chat", "atlas chat panel"]),
     ("desktop/src/cru_dock.rs", &["Dock as a side panel"]),
     ("desktop/src/cru_ui.rs", &["Fold the panel", "Close the panel"]),
@@ -31,8 +32,8 @@ const ALLOW: &[(&str, &[&str])] = &[
     ("shell/src/session.rs", &["the browser panel is being served"]),
     ("shell/src/signin.rs", &["the browser panel opens here"]),
     ("shell/src/top.rs", &["Jump to a panel, card or chat"]),
+    ("webview/src/client.rs", &["panel {i}"]),
     ("webview/src/engine.rs", &["] panel {", "its panel {i} now shows", "] key panel {", "no browser in this panel yet"]),
-    ("workbench/src/lib.rs", &["New panel", "Drop a panel here"]),
     ("workspace/src/git/menus.rs", &["'panel'"]),
 ];
 
@@ -155,7 +156,8 @@ fn widget_not_panel() {
     let mut bad = vec![];
     for f in &files {
         let rel = f.strip_prefix(&crates).unwrap_or(f).to_string_lossy().replace('\\', "/");
-        if rel == "operations/src/panels/words.rs" { continue; }
+        // The workbench's own crate: a panel there is always a workbench panel.
+        if rel == "operations/src/panels/words.rs" || rel.starts_with("workbench/src/") { continue; }
         let Ok(src) = std::fs::read_to_string(f) else { continue };
         let allow: &[&str] = ALLOW.iter().find(|(p, _)| *p == rel).map(|(_, a)| *a).unwrap_or(&[]);
         for (line, s) in literals(&src.replace("\r\n", "\n")) {
