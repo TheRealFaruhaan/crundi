@@ -115,6 +115,7 @@ import * as voiceSettings from './voice/settings.js';
 import { makeTools as makeVoiceTools, pendingLine as cruPendingLine, answerable as cruAnswerable } from './voice/tools.js';
 import { createVoiceAgent } from './voice/agent.js';
 import { createWatchStore as createVoiceWatchStore } from './voice/watches.js';
+import { createChatReports, reportWords, turnWords } from './voice/chat-reports.js';
 import { makeActionTools as makeVoiceActionTools, createPending as createVoicePending } from './voice/actions.js';
 import { makeCruBrowserTools } from './voice/browser-tools.js';
 import { gateBrowserCall } from './browser-gate.js';
@@ -3315,21 +3316,41 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       get state() { return { count: st.count, latestAt: st.latestAt, line: st.line }; },
     };
   })();
-  async function cruDeliver({ note, wake = false, line = '', detail = '', chatId = '', project = '', chatTitle = '', needsOwner = false, tag = 'cru', url = '/', holdIfBusy = false }) {
+  // A report kept in Cru's history in the fixed words: a full note with what goes round it.
+  const REPORT_KEEP = 4000;
+  async function cruDeliver({ note, wake = false, line = '', detail = '', chatId = '', project = '', chatTitle = '', needsOwner = false, tag = 'cru', url = '/', holdIfBusy = false, fill = null }) {
+    // A watched chat's report is put together when Cru's turn for it comes: what the chat did meanwhile is in it.
+    let filled = !fill, kidLater = false;
+    const take = () => {
+      // Kid mode came on while it waited for her: not now, it goes the kid mode way when it is tried again.
+      if (kidOn() && kidLater) return null;
+      const f = fill();
+      if (!f) return null;
+      filled = true;
+      ({ note, line, detail, needsOwner, wake } = f);
+      return { note, wake };
+    };
     let open = [...voiceListeners].filter(ws => ws.readyState === 1);
     let pcs = [...desktopSockets].filter(ws => ws.readyState === 1);
     let spoken = false;
     let r = null;
     // Kid mode: Cru's news for the owner is never said on the kid screen; it waits (a wake-up comes back later).
     if (kidOn()) {
-      if (wake) return { ok: false, busy: true, error: 'kid mode' };
-      try { voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, 2000)}`, speak: line, show: detail || '' }); voiceUnread.add(line); } catch { /* best effort */ }
+      if (!filled && !take()) return { ok: true, quiet: true };
+      // A step of one of her jobs is hers to handle: kept until kid mode is over (wait), however long that is.
+      if (wake) return { ok: false, busy: true, wait: !!fill && !needsOwner, error: 'kid mode' };
+      try { voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, REPORT_KEEP)}`, speak: line, show: detail || '' }); voiceUnread.add(line); } catch { /* best effort */ }
       mobilePush.send(line, { title: 'Cru', url: '/?cru=chat', tag, cruChat: true, chatId: chatId || undefined }).catch(() => {});
       return { ok: true, said: 'push' };
     }
     { // Every report and wake-up asks Cru, a screen open or not.
-      r = await voiceAgent.report(note, wake ? { wake: true } : {}).catch(() => null);
+      kidLater = true;
+      r = await voiceAgent.report(fill ? take : note, wake ? { wake: true } : {}).catch(() => null);
+      if (r && r.dropped) return kidOn() ? { ok: false, busy: true, wait: true, error: 'kid mode' } : { ok: true, quiet: true };
+      // The server is stopping, and her with it: the report stays on disk for the next start.
+      if (fill && goingDown && !(r && r.ok)) return { ok: false, busy: true, error: 'stopping' };
       if (!wake && holdIfBusy && r && r.ok === false && r.error === 'busy') return { ok: false, busy: true, error: 'busy' };
+      if (!filled && !take()) return kidOn() ? { ok: false, busy: true, wait: true, error: 'kid mode' } : { ok: true, quiet: true };
       // It may have waited behind the owner's turn (brain.js queue): said where Cru is open now.
       open = [...voiceListeners].filter(ws => ws.readyState === 1);
       pcs = [...desktopSockets].filter(ws => ws.readyState === 1);
@@ -3364,7 +3385,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (!spoken) {
       try {
         // Cru's answer is already in the history (its turn, onTurnDone); a report it couldn't take is put there now, in the fixed words.
-        if (!wake && !answered) voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, 2000)}`, speak: line, show: detail || '', updates: r && Array.isArray(r.updates) && r.updates.length ? r.updates : null });
+        if (!wake && !answered) voiceMemory.remember({ said: `[Report for the owner, not said by them] ${String(note || line).slice(0, REPORT_KEEP)}`, speak: line, show: detail || '', updates: r && Array.isArray(r.updates) && r.updates.length ? r.updates : null });
         voiceUnread.add(line);
       } catch (err) { console.warn('[voice] could not keep the report:', err.message); }
     }
@@ -3390,36 +3411,51 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   }
   // A watched chat, only when it finishes its turn or needs the owner, never
   // at every step, so Cru doesn't chatter.
-  const VOICE_REPORT_TRIES = 6;
-  async function voiceReport(id, w, what, { needsOwner = false, tries = 0, howTo = '' } = {}) {
-    const name = `the "${w.title || 'untitled'}" chat in ${w.project}`;
-    const last = lastSaidBy(id);
+  // When it is told, and how several turns become one report: voice/chat-reports.js.
+  function voiceReportFill(id, take, last) {
+    const h = take();
+    if (!h) return null;
     const term = claudeUi ? claudeUi.list().find((x) => x.id === id) : null;
+    // What it asked, as it stands now: answered meanwhile, or gone with a restart, it waits no more.
+    const cards = ((term && term.pending) || []).filter((p) => h.asks.some((a) => a.ids.includes(String(p.id))));
+    const asks = h.asks.map((a) => ({ what: a.what, open: cards.some((p) => a.ids.includes(String(p.id))) }));
+    const howTo = cards.length ? cruPromptHowTo(id, cards) : '';
+    const words = reportWords({ ...h, asks, gone: !term && !panes.has(id), busy: !!term && term.agentState === 'working' });
     // One of Cru's jobs: what to do with it (jobs.js).
     const job = cruJobs.forChat(id);
     const jobLine = job ? ` This chat is your job ${job.id} on the card "${job.title}" (${job.project}): check what it did (read_chat if you need more than its last message). More to do: send_to_chat the next step. Finished and checked: finish_job done. Blocked on the owner: finish_job stuck and tell him what is needed. Say nothing to him for an ordinary step. All of this is your own work: it needs no yes from him.${cruJobs.queue().length ? ` Your queue from the owner has ${cruJobs.queue().length} card${cruJobs.queue().length === 1 ? '' : 's'} next (list_jobs): when this job is done, start the next with start_job, without asking him.` : ''}` : '';
-    // A job's ordinary turn is Cru's to handle (a wake-up: it may stay quiet);
-    // one waiting on the owner is still told to him.
-    // A prompt in a chat Cru runs is Cru's to answer (howTo says so): handled as a wake-up too.
-    const asWake = !!job && (!needsOwner || !!howTo);
-    const r = await cruDeliver({
-      note: `${name} ${what}.${last ? ` Its last message: "${last}"` : ''}${jobLine}${howTo}`,
+    return {
+      note: `${words.note}${jobLine}${howTo}`, line: words.line, detail: words.detail, needsOwner: cards.length > 0,
+      // A job's ordinary turn is Cru's to handle (a wake-up: it may stay quiet);
+      // one waiting on the owner is still told to him.
+      // A prompt in a chat Cru runs is Cru's to answer (howTo says so): handled as a wake-up too.
       // The last try of a job's step is a plain report: told to the owner, never dropped.
-      ...(asWake && tries < VOICE_REPORT_TRIES ? { wake: true } : {}),
-      line: `${(w.title || 'The chat')} in ${w.project} ${what}.`, detail: last,
-      chatId: id, project: w.project || '', chatTitle: (term && (term.longTitle || term.title)) || w.title || '',
-      needsOwner, tag: `voice-watch-${id}`, url: `/chat/${id}`,
-      // Still busy after the queue's wait (10 min): tried again below; the last try gives the fixed line.
-      holdIfBusy: tries < VOICE_REPORT_TRIES,
-    });
-    // Cru was busy: no report is lost, it is tried again shortly (a job's step and a followed chat's turn alike).
-    if (r && r.busy && tries < VOICE_REPORT_TRIES) setTimeout(() => { voiceReport(id, w, what, { needsOwner, howTo, tries: tries + 1 }).catch(() => {}); }, 20000).unref?.();
-    return r;
+      wake: !!job && !last && (!cards.length || !!howTo),
+    };
   }
-  if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id) => {
-    const w = voiceWatches.turnEnded(id);
-    if (!w) return;
-    voiceReport(id, w, 'has finished its turn').catch(() => {});
+  const chatReports = createChatReports({
+    store: voiceWatches,
+    atOnce: (id) => !!cruJobs.forChat(id),
+    working: (id) => { const c = claudeUi && claudeUi.list().find((x) => x.id === id); return !!c && c.agentState === 'working'; },
+    deliver: (id, take, { last }) => cruDeliver({
+      fill: () => voiceReportFill(id, take, last),
+      chatId: id, tag: `voice-watch-${id}`, url: `/chat/${id}`,
+      // Still busy after the queue's wait (10 min): tried again; the last try gives the fixed line.
+      holdIfBusy: !last,
+    }),
+  });
+  // What was held when the server stopped.
+  chatReports.resume();
+  const unwatchChat = (id) => { const had = voiceWatches.unwatch(id); chatReports.drop(id); return had; };
+  if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id, messages) => { chatReports.turnEnded(id, turnWords(messages)); });
+  // Its Claude Code ended in the middle of a turn: that turn has no end of its own, and is told as broken off.
+  if (claudeUi && claudeUi.onChatEnded) claudeUi.onChatEnded((id, why) => {
+    if (why !== 'exit' || goingDown || !voiceWatches.has(id)) return;
+    const m = claudeUi.meta(id);
+    if (!m || m.running || (m.state !== 'working' && m.state !== 'needs-input')) return;
+    const h = claudeUi.history(id);
+    const said = turnWords(h && h.messages, { ended: false });
+    chatReports.turnEnded(id, `${said ? said.slice(0, 1200) + ' ' : ''}(broken off: its Claude Code ended before the turn was finished)`);
   });
   // Waiting on the owner (a permission or a question): said once per card.
   // Admin mode: a permission prompt in any of the owner's chats (not a
@@ -3454,7 +3490,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (!fresh.length) return;
     for (const p of fresh) w.told.add(p.id);
     const what = fresh.map(p => cruPendingLine(p) || 'something').join('; and ');
-    voiceReport(id, w, `is waiting on the owner: ${what}`, { needsOwner: true, howTo: cruPromptHowTo(id, fresh) }).catch(() => {});
+    const h = claudeUi.history(id);
+    // What it said before asking; the turn before's words only when that turn is not in the report itself.
+    const text = turnWords(h && h.messages, { ended: false }) || (voiceWatches.held(id) ? '' : lastSaidBy(id));
+    chatReports.asked(id, what, { ids: fresh.map(p => p.id), text });
   });
   // Cru's own tickers and triggers (voice/wakeups.js): built-in, read-only
   // reasons to wake Cru, each off until switched on. A wake-up asks Cru, who
@@ -3684,7 +3723,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // A chat Cru set going (auto) is reported on for its turn; one the owner
     // asked to follow keeps being reported on. Auto never turns a follow off.
     watch: (id, title, project, { follow = false } = {}) => voiceWatches.watch(id, title, project, { follow }),
-    unwatch: (id) => voiceWatches.unwatch(id),
+    unwatch: unwatchChat,
     listProjects: allProjects,
     projectsDir: () => getProjectMode().projectsDir || '',
     registerProject: (alias, path, name) => { const r = registerProject(alias, path, name, { create: true }); broadcastState(); return r; },
@@ -3702,7 +3741,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       createChat: (alias, opts) => claudeUi.create(alias, opts),
       sendMessage: (id, text) => claudeUi.sendMessage(id, text, { by: 'owner', synthetic: true }),
       watch: (id, title, project, { follow = false } = {}) => voiceWatches.watch(id, title, project, { follow }),
-      unwatch: (id) => voiceWatches.unwatch(id),
+      unwatch: unwatchChat,
       chats: () => (claudeUi ? claudeUi.list() : []),
       log: (line) => cruLog.add(line),
     }),
@@ -10449,7 +10488,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     },
 
     /** Write down every open pane now, so a restart brings them back parked. */
-    savePanes() { goingDown = true; try { panes.snapshot(); } catch { /* best effort on the way down */ } },
+    savePanes() { goingDown = true; chatReports.stop(); try { panes.snapshot(); } catch { /* best effort on the way down */ } },
     stop() {
       try { widgetApi.stop(); } catch { /* shutting down anyway */ }
       panes.stop();
