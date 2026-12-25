@@ -11,10 +11,10 @@ pub enum LineTone { Note, Soft, Error }
 
 pub fn status_line(id: impl Into<ElementId>, text: impl Into<SharedString>, tone: LineTone) -> Stateful<Div> {
     let soft = tone == LineTone::Soft;
-    div().id(id).relative().flex().items_center().gap(T::SP_6).px(T::SP_2).cursor_pointer()
-        .when(tone != LineTone::Error, |d| d.child(div().flex_none().size(T::SP_8).rounded_full().bg(if soft { T::sky() } else { T::yellow() })))
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(T::TEXT_12)
+    div().id(id).relative().flex().items_center().gap(T::S_15).px(T::S_05).cursor_pointer()
+        .when(tone != LineTone::Error, |d| d.child(div().flex_none().size(T::S_2).rounded_full().bg(if soft { T::cru_listen() } else { T::warn() })))
+        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(T::TX_META)
             .when(soft, |d| d.italic())
-            .text_color(match tone { LineTone::Error => T::red(), LineTone::Soft => T::text_muted(), LineTone::Note => T::text_secondary() })
+            .text_color(match tone { LineTone::Error => T::bad(), LineTone::Soft => T::t3(), LineTone::Note => T::t2() })
             .child(text.into()))
 }

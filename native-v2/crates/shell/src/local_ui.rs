@@ -366,7 +366,7 @@ impl LocalScreen {
                 let (u, la) = (self.auto_update, self.auto_launch);
                 let opt = |id: &'static str, on: bool, title: &'static str, sub: &'static str, which: bool| div().flex().flex_col().gap(T::S_1)
                     .child(w::check(id, title, on, cx.listener(move |this, v: &bool, _, cx| if which { this.set_checks(Some(*v), None, cx) } else { this.set_checks(None, Some(*v), cx) })))
-                    .child(div().pl(T::CHECKBOX + T::CHECK_GAP).child(hint(sub)));
+                    .child(div().pl(T::CHECKBOX + T::S_2).child(hint(sub)));
                 div().child(num("Step 7 of 7")).child(h2("Updates & startup"))
                     .child(hint("A couple of conveniences for the desktop app. You can change both any time in Settings."))
                     .child(opt("setup-auto-update", u, "Automatically check for updates", "Checks GitHub on launch and once a day. Code\u{2011}signed; nothing installs without your confirmation.", true))

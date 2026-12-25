@@ -241,7 +241,7 @@ impl PageView for View {
             }).into_any_element(), window, cx).into_any_element()];
         };
         let mut l = vec![];
-        if !ro && src && link { l.push(w::sized(w::look(gpui_component::button::Button::new("skill-update"), w::Kind::Default), Some("Update".into()), Some(IconName::RefreshCw), false, w::Ctl::Normal).on_click(press(me, "update", "")).into_any_element()); }
+        if !ro && src && link { l.push(w::btn("skill-update", Some("Update".into()), Some(IconName::RefreshCw), w::Kind::Default, w::Ctl::Normal).on_click(press(me, "update", "")).into_any_element()); }
         let me = me.clone();
         l.push(kit::opens("skill-more", move |a| w::icon_button("skill-more", IconName::Ellipsis, format!("More for {}", id.name)).on_click(move |e, _, cx| {
             let item = |id: &str, label: &'static str, icon| w::MenuRow::item(id, label).icon(icon);

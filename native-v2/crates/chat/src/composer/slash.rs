@@ -78,9 +78,9 @@ pub fn render(c: &mut Composer, cx: &mut Context<Composer>) -> Option<AnyElement
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| { cx.stop_propagation(); choose(this, &n, window, cx); }))
             .into_any_element()
     }).collect();
-    Some(deferred(div().absolute().left_0().right_0().bottom(relative(1.)).mb(T::SP_4)
+    Some(deferred(div().absolute().left_0().right_0().bottom(relative(1.)).mb(T::S_1)
         .child(div().id("slash-menu").occlude().flex().flex_col().w_full().max_h(T::SLASH_MAX).overflow_y_scroll().track_scroll(&c.slash.scroll)
-            .bg(T::bg_secondary()).border_1().border_color(T::border()).rounded(T::R_CONTROL).shadow_md().children(rows)))
+            .bg(T::bg1()).border_1().border_color(T::line_2()).rounded(T::R_CTL).shadow_md().children(rows)))
         .with_priority(1).into_any_element())
 }
 

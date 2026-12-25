@@ -39,8 +39,8 @@ pub fn card(v: &mut LogView, r: &Row, fs: f32, cx: &mut Context<LogView>) -> Any
     let err = s(e, "error");
     let mut c = kit::card()
         .child(kit::kicker().child(format!("On {}", pj::pc(e)))
-            .child(div().ml_auto().child(w::pill_box(SharedString::from(format!("wj-st-{id}"))).gap(T::SP_6).child(w::status_dot(tone, live)).child(word))))
-        .child(div().mt(T::S_1).font_family(T::MONO).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t1()).child(s(e, "command")));
+            .child(div().ml_auto().child(w::pill_box(SharedString::from(format!("wj-st-{id}"))).gap(T::S_15).child(w::status_dot(tone, live)).child(word))))
+        .child(div().mt(T::S_1).font_family(T::MONO_DS).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t1()).child(s(e, "command")));
     c = kit::opt(c, !meta.is_empty(), || kit::meta(meta.clone()));
     c = kit::opt(c, !err.is_empty(), || kit::error(err.clone(), fs));
     c = c.child(kit::pre(SharedString::from(format!("wj-log-{id}")), tail, fs, Some(T::WJ_LOG_H)).track_scroll(&sh));

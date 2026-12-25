@@ -254,7 +254,7 @@ impl DiffPane {
         let history = !self.form.tool && !t.fixed() && !self.form.window && !n.older;
         let (fresh, gone) = (t.status == "untracked", t.status == "deleted");
         const NEW: &str = "Git has no history for a new file yet";
-        let tool = |id: &'static str, icon: Ico, tip: &str, off: bool, on: bool| { let b = w::disabled(w::ico_button(id, icon, tip.to_string()), off); if on { w::look(b, w::Kind::IconOn) } else { b } };
+        let tool = |id: &'static str, icon: Ico, tip: &str, off: bool, on: bool| { w::disabled(w::ico_toggle(id, icon, tip.to_string(), on), off) };
         let say = |d: Do, cx: &mut Context<Self>| { let me = cx.weak_entity(); move |_: &ClickEvent, _: &mut Window, cx: &mut App| { let _ = me.update(cx, |p, cx| p.do_file(d.clone(), cx)); } };
         let one = vec![t.file.clone()];
         div().flex().flex_none().items_center().gap(T::S_2).h(S::SUB).pl(T::S_4).pr(T::S_2).border_b_1().border_color(T::line()).text_size(T::TX).overflow_hidden()

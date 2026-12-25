@@ -89,7 +89,6 @@ pub const WIDE: Pixels = px(760.);
 pub const SIDE_FROM: Pixels = px(600.);
 pub const PROJECTS_WORDS: Pixels = px(560.);
 /// The line under the bar.
-pub const PROJECTS_X: Pixels = px(10.);
 pub const NOTE_H: Pixels = px(36.);
 /// The zoom at the map's corner, in a narrow view: three buttons one over
 /// the other, in an edge.

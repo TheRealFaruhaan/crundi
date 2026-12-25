@@ -6,10 +6,12 @@
 #
 #   tools/check.sh                    every check below
 #   tools/check.sh --names <path...>  only this: the old names of the theme
-#     (crates/theme/src/lib.rs, all below "The names of before") used in the
-#     .rs files under the paths, as file:line:T::name. Fails when there are
-#     any: a rebuilt file holds none. A path is taken from where you stand, or
-#     else from native-v2.
+#     (crates/theme/src/lib.rs, a section "The names of before" up to "The
+#     areas' named sizes", where the areas' own tokens begin) used in the .rs
+#     files under the paths, as file:line:T::name. Fails when there are any:
+#     a rebuilt file holds none. With no such section (phase 8 took the last
+#     old name out) there is nothing to find. A path is taken from where you
+#     stand, or else from native-v2.
 set -euo pipefail
 FROM=$PWD
 cd "$(dirname "$0")/.."
@@ -17,9 +19,10 @@ cd "$(dirname "$0")/.."
 if [ "${1:-}" = --names ]; then
   shift
   [ $# -gt 0 ] || { echo "usage: tools/check.sh --names <path...>" >&2; exit 2; }
-  # The names from the boundary comment to the end of its `impl`.
-  OLD=$(awk '/^ *\/\/ ═══ The names of before/ { on = 1 } on && /^}/ { exit } on && /^    pub (const fn|const|fn) / { n = $0; sub(/^    pub (const fn|const|fn) /, "", n); sub(/[^A-Za-z0-9_].*/, "", n); print n }' crates/theme/src/lib.rs | paste -sd'|' -)
-  [ -n "$OLD" ] || { echo "check: \"The names of before\" is not in crates/theme/src/lib.rs" >&2; exit 2; }
+  # The names from the boundary comment to where the areas' tokens begin (the
+  # areas' sections come after it in the same `impl` and are not old names).
+  OLD=$(awk '/^ *\/\/ ═══ The names of before/ { on = 1 } on && (/^}/ || /The areas. named sizes/) { exit } on && /^    pub (const fn|const|fn) / { n = $0; sub(/^    pub (const fn|const|fn) /, "", n); sub(/[^A-Za-z0-9_].*/, "", n); print n }' crates/theme/src/lib.rs | paste -sd'|' -)
+  [ -n "$OLD" ] || { echo "check: the theme keeps no old names"; exit 0; }
   PATHS=()
   for p in "$@"; do
     if [ -e "$FROM/$p" ]; then PATHS+=("$(realpath --relative-to=. "$FROM/$p")")

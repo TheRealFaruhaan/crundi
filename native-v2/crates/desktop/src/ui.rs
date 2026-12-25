@@ -29,7 +29,6 @@ use crundi_theme::{IconName, T};
 use crundi_webview::{engine as browser, PageView};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::button::{Button, ButtonVariants as _};
 
 pub(crate) fn sr() -> StyleRefinement { StyleRefinement::default() }
 
@@ -96,7 +95,7 @@ impl BrowserDrawer {
             ann: cx.new(|_| AnnBar { c: AnnCopy::default(), height: T::DRAWER_BARS_H - T::TABBAR_H }),
             body: cx.new(|cx| DrawerBody::new(window, cx)),
             note: cx.new(|cx| NoteBox::new(window, cx)),
-            suggest: cx.new(|_| SuggestList { rows: vec![], height: T::CONTROL }),
+            suggest: cx.new(|_| SuggestList { rows: vec![], height: T::H_CTL }),
             addr_focus,
             lay: Lay { left: drawer::with(|d| d.side == "left"), ..Lay::default() },
             shell: None,
@@ -196,7 +195,7 @@ impl Render for BrowserDrawer {
         } else {
             div().relative().w_full().flex_1().min_h_0()
                 .child(self.page.clone().cached(sr().size_full()))
-                .when_some(l.note_at.filter(|_| !l.panel), |d, (x, y)| d.child(self.note.clone().cached(sr().absolute().left(px(x)).top(px(y) + T::SP_4).w(T::DRAWER_NOTE_W).h(note_h))))
+                .when_some(l.note_at.filter(|_| !l.panel), |d, (x, y)| d.child(self.note.clone().cached(sr().absolute().left(px(x)).top(px(y) + T::S_1).w(T::DRAWER_NOTE_W).h(note_h))))
                 .when(l.panel, |d| d.child(div().id("drawer-panel-over").absolute().top_0().left_0().size_full().occlude().child(self.body.clone().cached(sr().size_full()))))
                 .into_any_element()
         };
@@ -206,7 +205,7 @@ impl Render for BrowserDrawer {
             Some(b) => {
                 let (slow, err) = match b { crundi_webview::Boot::Starting { slow } => (slow, None), crundi_webview::Boot::Failed(e) => (false, Some(SharedString::from(e))) };
                 div().relative().w_full().flex_1().min_h_0().flex().flex_col().child(body)
-                    .child(w::browser_booting(T::bg_secondary(), slow, err, |_, _, _| browser::defer(|| {
+                    .child(w::browser_booting(T::bg1(), slow, err, |_, _, _| browser::defer(|| {
                         crundi_webview::retry_host();
                         if let Some(i) = drawer::active_tab().and_then(|t| t.panel) { browser::reload(i); }
                         drawer::render();
@@ -215,7 +214,7 @@ impl Render for BrowserDrawer {
             }
         };
         let focused = self.addr_focus.contains_focused(window, cx);
-        div().relative().flex().flex_col().size_full().min_h_0().min_w_0().bg(T::bg_secondary()).overflow_hidden()
+        div().relative().flex().flex_col().size_full().min_h_0().min_w_0().bg(T::bg1()).overflow_hidden()
             .child(canvas(|b, _, _| drawer::set_root(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .child(self.tabs.clone().cached(sr().w_full().h(T::TABBAR_H).flex_none()))
             .child(self.addr.clone().cached(sr().w_full().h(addr_h).flex_none()))
@@ -284,9 +283,7 @@ impl Render for TabsBar {
             let tab = w::tab_with(lead, t.title.clone(), t.active, t.sleeping)
                 .child(w::icon_button(("tab-x", n), IconName::X, "Close tab").on_click(move |_, _, _| { let id = id2.clone(); browser::defer(move || drawer::close_tab(&id)); }));
             // The tip stays away after a press until the pointer leaves (w::tip, F213).
-            row = row.child(w::tip(div().id(("tab", n)).min_w_0().cursor_pointer().rounded_t(T::R_CONTROL)
-                .when(!t.active, |d| d.hover(|s| s.bg(T::bg_tertiary())))
-                .child(tab), t.tip.clone())
+            row = row.child(w::tip(div().id(("tab", n)).min_w_0().child(tab), t.tip.clone())
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)))
                 .on_click(move |_, _, _| { let id = id.clone(); browser::defer(move || drawer::activate(&id)); })
                 // A middle click closes it (the tabs' auxclick).
@@ -372,13 +369,12 @@ impl Render for AddressBar {
         // The Network button keeps its icon and takes the tab's tone; Device
         // is lit while a device is set (renderBar: .brd-netbtn.server/.hp/.bad,
         // .brd-devbtn.on); both are off with no tab.
-        let net_tone = match c.tone { "server" => Some(T::accent()), "hp" => Some(T::green()), "bad" => Some(T::red()), _ => None };
+        let net_tone = match c.tone { "server" => Some(T::accent()), "hp" => Some(T::ok()), "bad" => Some(T::bad()), _ => None };
         let hist = |h: i32| move |_: &ClickEvent, _: &mut Window, _: &mut App| { if let Some(i) = drawer::active_tab().and_then(|t| t.panel) { browser::defer(move || browser::history(i, h)); } };
         let logins = c.logins;
         // Reload: its arrow turns while the page loads (.brd-loading), still Reload.
         let reload = if c.loading {
-            w::sized(Button::new("reload").ghost(), None, None, false, w::Ctl::Normal).tooltip("Reload")
-                .child(w::spinner(T::ICON_BTN_ICON).icon(IconName::RefreshCw).color(T::text_secondary()))
+            w::icon_button_busy("reload", IconName::RefreshCw, "Reload")
         } else { w::icon_button("reload", IconName::RefreshCw, "Reload") };
         let bar = w::toolbar()
             .child(w::disabled(w::icon_button("back", IconName::ChevronLeft, "Back"), !c.back).on_click(hist(-1)))
@@ -444,23 +440,23 @@ impl Render for PwBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         rendered("drawer-pw");
         let host = |o: &str| o.split("://").nth(1).unwrap_or(o).to_string();
-        let row = div().flex().flex_none().items_center().gap(T::SP_6).px(T::SP_8).py(T::SP_6).bg(T::bg_tertiary()).border_b_1().border_color(T::border())
-            .child(div().text_size(T::ICON_SM).text_color(T::accent()).child(IconName::Lock));
+        let row = div().flex().flex_none().items_center().gap(T::S_15).px(T::S_2).py(T::S_15).bg(T::bg2()).border_b_1().border_color(T::line_2())
+            .child(div().text_size(T::IC_CHEV).text_color(T::accent()).child(IconName::Lock));
         let Some((tab, b)) = self.c.clone() else { return div().into_any_element() };
         let (t1, t2, t3) = (tab.clone(), tab.clone(), tab);
         let row = match b {
             passwords::Bar::Save { origin, update: false, .. } => {
                 let user = self.pw_user.clone();
                 // (.brd-pwmsg grows from 160 px; the username field up to 180 px, never cut.)
-                row.child(div().flex_1().min_w(px(160.)).text_size(T::TEXT_12).text_color(T::text()).child(format!("Save the password for {}?", host(&origin))))
+                row.child(div().flex_1().min_w(px(160.)).text_size(T::TX_META).text_color(T::t1()).child(format!("Save the password for {}?", host(&origin))))
                     .child(div().flex_none().w(px(180.)).child(w::input(&self.pw_user)))
                     .child(w::primary("pw-save", "Save").on_click(move |_, _, cx| passwords::save(&t1, &user.read(cx).value())))
                     .child(w::button("pw-never", "Never").tooltip("Never offer to save passwords for this site").on_click(move |_, _, _| passwords::never(&t2)))
                     .child(w::icon_button("pw-x", IconName::X, "Not now").on_click(move |_, _, _| passwords::dismiss(&t3)))
             }
             passwords::Bar::Save { origin, username, update: true, .. } => {
-                row.child(div().flex_1().min_w_0().text_size(T::TEXT_12).text_color(T::text()).flex().gap(T::SP_4)
-                        .child("Update the saved password for").child(div().font_weight(T::W_BOLD).child(if username.is_empty() { "this login".to_string() } else { username }))
+                row.child(div().flex_1().min_w_0().text_size(T::TX_META).text_color(T::t1()).flex().gap(T::S_1)
+                        .child("Update the saved password for").child(div().font_weight(T::W_700).child(if username.is_empty() { "this login".to_string() } else { username }))
                         .child(format!("on {}?", host(&origin))))
                     .child(w::primary("pw-save", "Update").on_click(move |_, _, _| passwords::save(&t1, "")))
                     .child(w::icon_button("pw-x", IconName::X, "Not now").on_click(move |_, _, _| passwords::dismiss(&t3)))
@@ -474,10 +470,10 @@ impl Render for PwBar {
                 let several = logins.len() > 1;
                 let me = cx.entity().downgrade();
                 // Several logins: a select of them (.brd-pwpick); one: its name in bold.
-                row.child(div().flex_1().min_w(px(160.)).text_size(T::TEXT_12).text_color(T::text()).child(format!("Fill your saved login for {}?", host(&origin))))
+                row.child(div().flex_1().min_w(px(160.)).text_size(T::TX_META).text_color(T::t1()).child(format!("Fill your saved login for {}?", host(&origin))))
                     .when(several, |d| d.child(div().flex_none().max_w(px(180.)).child(w::dropdown_of("pw-pick", labels.clone(), on, false, false,
                         move |i, _, cx| { let id = ids.get(i).cloned(); let _ = me.update(cx, |b, cx| { b.fill_sel = id; cx.notify(); }); }))))
-                    .when(!several, |d| d.child(div().flex_none().text_size(T::TEXT_12).font_weight(T::W_BOLD).text_color(T::text()).child(name)))
+                    .when(!several, |d| d.child(div().flex_none().text_size(T::TX_META).font_weight(T::W_700).text_color(T::t1()).child(name)))
                     .child(w::primary("pw-fill", "Fill").on_click(move |_, _, _| passwords::fill(&t1, &sel)))
                     .child(w::icon_button("pw-x", IconName::X, "Not for this site (until the app restarts)").on_click(move |_, _, _| passwords::dismiss(&t3)))
             }
@@ -504,7 +500,7 @@ impl NoteBox {
         })];
         let f = note.read(cx).focus_handle(cx);
         subs.extend(w::watch_focus(&f, window, cx));
-        NoteBox { note, open: false, height: T::CONTROL + T::SP_12, _subs: subs }
+        NoteBox { note, open: false, height: T::H_CTL + T::S_3, _subs: subs }
     }
 
     /// A mark's note opened (empty, with the keys) or closed.
@@ -519,7 +515,7 @@ impl NoteBox {
 impl Render for NoteBox {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         rendered("drawer-note");
-        let el = div().relative().w_full().p(T::SP_6).rounded(T::R_CONTROL).bg(T::bg_secondary()).border_1().border_color(T::border())
+        let el = div().relative().w_full().p(T::S_15).rounded(T::R_CTL).bg(T::bg1()).border_1().border_color(T::line_2())
             .on_key_down(|e: &KeyDownEvent, _, _| if e.keystroke.key == "escape" { drawer::note("", false); })
             .child(w::input(&self.note))
             .child(measure(cx.entity()));
@@ -537,7 +533,7 @@ impl Measured for SuggestList { fn height(&self) -> Pixels { self.height } fn se
 impl Render for SuggestList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         rendered("drawer-suggest");
-        let mut list = w::card().relative().w_full().p(T::SP_4).bg(T::bg_secondary());
+        let mut list = w::card().relative().w_full().p(T::S_1).bg(T::bg1());
         for (n, h) in self.rows.iter().enumerate() {
             let u = h.url.clone();
             list = list.child(w::address_row(("sug", n), if h.title.is_empty() { h.url.clone() } else { h.title.clone() }, h.url.clone(), "")

@@ -332,7 +332,7 @@ pub fn button<P: Held>(p: &P, cx: &Context<P>, name: &'static str, label: impl I
     let label = label.into();
     let ctl = if small { w::Ctl::Small } else { w::Ctl::Normal };
     if p.hold().busy(name) { return w::busy(name, label, kind, ctl); }
-    let b = w::sized(w::look(gpui_component::button::Button::new(name), kind), Some(label), icon, false, ctl);
+    let b = w::btn(name, Some(label), icon, kind, ctl);
     if off { w::disabled(b, true) } else { b.on_click(press(cx, name, "")) }
 }
 

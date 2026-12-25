@@ -223,7 +223,6 @@ impl CommitView {
         let title = stash.map(|s| s.message.clone()).filter(|m| !m.is_empty()).unwrap_or_else(|| c.subject.clone());
         let me = cx.entity();
         let say = |d: Do| cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(Says::Do(d.clone())));
-        let hash_button = |id: ElementId| div().id(id).flex().flex_none().items_center().gap(T::S_1).cursor_pointer().text_color(T::t2()).font_family(T::MONO_DS).rounded(T::R_KEY).tab_index(0).focus_visible(|d| d.bg(T::bg3())).hover(|d| d.text_color(T::t1()));
         let head = div().flex().items_start().gap(T::S_1)
             .child(div().flex_1().min_w_0().mt(S::TITLE_DOWN).text_size(S::TITLE).line_height(relative(1.45)).font_weight(T::W_500).text_color(T::t1()).child(title))
             .when(self.head && stash.is_none(), |d| d.child(w::icon_button("git-commit-more", IconName::Ellipsis, "What to do with it").on_click(move |e, window, cx| { let (me, at, key) = (me.clone(), e.position(), window.last_input_was_keyboard()); cx.defer(move |cx| Self::menu(&me, w::Placement::At(at), key, cx)); })))
@@ -241,14 +240,14 @@ impl CommitView {
                 let parents = c.parents.iter().enumerate().map(|(i, p)| {
                     let to = p.clone();
                     let tip = if c.parents.len() < 2 { "Its parent".to_string() } else if i == 0 { "Its first parent".into() } else { format!("Parent {}", i + 1) };
-                    w::tip(hash_button(("git-commit-parent", i).into()).child(w::icon(IconName::ArrowDown, S::HASH_IC).text_color(T::t3())).child(p.chars().take(7).collect::<String>()).on_click(cx.listener(move |_, _, _, cx| cx.emit(Says::Open(to.clone())))), tip)
+                    w::tip(w::mono_link(("git-commit-parent", i)).child(w::icon(IconName::ArrowDown, S::HASH_IC).text_color(T::t3())).child(p.chars().take(7).collect::<String>()).on_click(cx.listener(move |_, _, _, cx| cx.emit(Says::Open(to.clone())))), tip)
                 }).collect::<Vec<_>>();
                 let author = meta(c.author.clone()).id("git-commit-author").text_color(T::t2()).font_weight(T::W_500);
                 line.children(refs)
                     .child(if c.email.is_empty() { author.into_any_element() } else { w::tip(author, c.email.clone()).into_any_element() })
                     .when(!c.committer.is_empty() && c.committer != c.author, |d| d.child(meta(format!("committed by {}", c.committer))))
                     .child(when(0, &c.date))
-                    .when(self.head, |d| d.child(w::tip(hash_button("git-commit-hash".into()).child(c.short.clone()).child(w::icon(IconName::Copy, S::HASH_IC).text_color(T::t3())).on_click(say(Do::Copy { text: c.hash.clone(), said: "Copied the hash" })), "Copy the whole hash")))
+                    .when(self.head, |d| d.child(w::tip(w::mono_link("git-commit-hash").child(c.short.clone()).child(w::icon(IconName::Copy, S::HASH_IC).text_color(T::t3())).on_click(say(Do::Copy { text: c.hash.clone(), said: "Copied the hash" })), "Copy the whole hash")))
                     .children(parents)
             }
         };

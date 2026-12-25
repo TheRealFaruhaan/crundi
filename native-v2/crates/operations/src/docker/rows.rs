@@ -37,14 +37,12 @@ pub fn chip(i: usize, c: Chip, back: Option<FocusHandle>) -> Stateful<Div> {
     let go = c.to != To::Nowhere;
     let to = c.to.clone();
     // (`.ds-tag`; "+2" never shrinks.)
-    let d = div().id(("chip", i)).flex().items_center().gap(T::S_1).h(sizes::CHIP_H).max_w(sizes::CHIP_MAX_W).px(T::S_1).rounded(T::R_KEY).border_1().border_color(T::line_2()).overflow_hidden()
-        .text_color(T::t2()).text_size(T::TX_SMALL).font_weight(T::W_500).font_family(T::MONO_DS).line_height(relative(1.))
+    let d = w::tag_link(("chip", i), sizes::CHIP_H, sizes::CHIP_MAX_W, go)
         .map(|d| if c.text.starts_with('+') { d.flex_none() } else { d.flex_shrink(1.).min_w_0() });
     w::tip(d, c.tip).aria_label(c.text.clone())
         .when(matches!(c.to, To::Url(_)), |d| d.child(div().flex_none().flex().child(w::ico(Ico::ExternalLink, sizes::CHIP_ICON))))
         .child(div().min_w_0().truncate().child(c.text))
-        .when(go, |d| d.cursor_pointer().tab_index(0).role(if matches!(to, To::Url(_)) { Role::Link } else { Role::Button })
-            .hover(|d| d.bg(T::bg3()).text_color(T::t1())).active(|d| d.bg(T::bg3())).focus_visible(|d| d.border_color(T::accent()))
+        .when(go, |d| d.role(if matches!(to, To::Url(_)) { Role::Link } else { Role::Button })
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 match &to {

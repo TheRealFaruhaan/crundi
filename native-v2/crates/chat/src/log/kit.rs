@@ -38,7 +38,7 @@ pub fn pre(id: impl Into<ElementId>, text: impl Into<SharedString>, fs: f32, max
     let lines = T::TX_META * fs * T::LH * T::CARD_PRE_LINES + T::S_4;
     div().id(id).mt(T::S_2).w_full().min_w_0().px(T::S_3).py(T::S_2).rounded(T::R_CTL).bg(T::bg0())
         .max_h(max.unwrap_or(lines)).overflow_y_scroll()
-        .font_family(T::MONO).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t2())
+        .font_family(T::MONO_DS).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t2())
         .child(text.into())
 }
 

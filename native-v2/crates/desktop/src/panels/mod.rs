@@ -17,14 +17,14 @@ use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 
 /// A panel's foot (.brd-pf): its buttons at the end, over a hairline.
-pub(super) fn foot() -> Div { div().flex().flex_none().justify_end().gap(T::SP_8).px(T::SP_12).py(T::SP_10).border_t_1().border_color(T::border()) }
+pub(super) fn foot() -> Div { div().flex().flex_none().justify_end().gap(T::S_2).px(T::S_3).py(T::S_25).border_t_1().border_color(T::line_2()) }
 
 /// A panel's scrolling body.
 fn scroll(body: AnyElement) -> AnyElement { div().id("drawer-panel").flex_1().min_h_0().overflow_y_scroll().child(body).into_any_element() }
 
 /// A row (.brd-chk): its mark, its label and the line under it; the whole row takes the click.
 pub(super) fn row(id: impl Into<ElementId>, multi: bool, on: bool, label: impl Into<SharedString>, sub: impl Into<SharedString>, f: impl Fn(bool) + 'static) -> Stateful<Div> {
-    chk_row(id, multi, on, false, label, sub, T::text_muted(), f)
+    chk_row(id, multi, on, false, label, sub, T::t3(), f)
 }
 
 /// A row that may be off (a network this PC is a node of), its line in a tone of its own.
@@ -33,12 +33,12 @@ pub(super) fn chk_row(id: impl Into<ElementId>, multi: bool, on: bool, off: bool
     let sub: SharedString = sub.into();
     let label: SharedString = label.into();
     // (Its mark: found by its words, as the shared controls are.)
-    div().id(id).relative().flex().items_start().gap(T::SP_10).py(T::SP_8).px(T::SP_2).child(w::find::mark(label.clone()))
+    div().id(id).relative().flex().items_start().gap(T::S_25).py(T::S_2).px(T::S_05).child(w::find::mark(label.clone()))
         .when(!off, |d| d.cursor_pointer().on_click(move |_, _, _| f(if multi { !on } else { true })))
         .when(off, |d| d.opacity(0.5))
         .child(w::choice_mark(multi, on, false))
-        .child(div().flex().flex_col().min_w_0().text_size(T::TEXT_13).text_color(T::text()).child(label)
-            .when(!sub.is_empty(), |d| d.child(div().pt(T::SP_2).text_size(T::TEXT_12).text_color(sub_tone).child(sub))))
+        .child(div().flex().flex_col().min_w_0().text_size(T::TX).text_color(T::t1()).child(label)
+            .when(!sub.is_empty(), |d| d.child(div().pt(T::S_05).text_size(T::TX_META).text_color(sub_tone).child(sub))))
 }
 
 #[derive(Clone, PartialEq, Default)]
@@ -131,7 +131,7 @@ impl DrawerBody {
     fn panel_el(&self, cx: &mut Context<Self>) -> AnyElement {
         let which = self.c.panel.as_str();
         let head = w::toolbar()
-            .child(div().flex_1().text_size(T::TEXT_13).font_weight(T::W_SEMIBOLD).text_color(T::text())
+            .child(div().flex_1().text_size(T::TX).font_weight(T::W_600).text_color(T::t1())
                 .child(match which { "history" => "History", "clear" => "Clear browsing data", "passwords" => "Saved passwords", _ => "Homepool for this browser" }))
             .child(w::icon_button("panel-close", IconName::X, "Close").on_click(|_, _, _| drawer::panel_close()));
         let body: AnyElement = match which {
@@ -142,7 +142,7 @@ impl DrawerBody {
             "homepool" => homepool::body(self, cx),
             _ => w::empty("Homepool is not available on this server.").into_any_element(),
         };
-        div().flex().flex_col().size_full().min_h_0().bg(T::bg_secondary()).track_focus(&self.focus)
+        div().flex().flex_col().size_full().min_h_0().bg(T::bg1()).track_focus(&self.focus)
             .on_key_down(|e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" { drawer::panel_close(); cx.stop_propagation(); })
             .child(head).child(body).into_any_element()
     }

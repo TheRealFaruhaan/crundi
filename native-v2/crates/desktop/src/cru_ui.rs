@@ -141,8 +141,6 @@ pub struct CruScreen {
     /// last drawn for.
     scr_scroll: ScrollHandle,
     scr_seen: std::cell::Cell<(f32, f32)>,
-    /// The kid screen's mic (cru_kid_ui.rs).
-    pub(crate) liquid: w::Liquid,
     pub(crate) start: Instant,
     /// What had the keys before Cru opened.
     prev: Option<FocusHandle>,
@@ -191,7 +189,7 @@ impl CruScreen {
         cru::link(stores.session.read(cx).online);
         let link = cx.observe(&stores.session, |_: &mut Self, s, cx| cru::link(s.read(cx).online));
         CruScreen { input: None, pin_in: None, frame, fieldv, micv, focus: cx.focus_handle(), shown: false, list: Self::chat_list(), row_sigs: vec![], count: 0, jump_new: false, scr_scroll: ScrollHandle::new(), scr_seen: Default::default(),
-            liquid: Default::default(), start: Instant::now(), prev: None, copy: Copy::default(), rings, level: 0., frame_due: false, win: None, kb: false, full_b: cx.focus_handle(), normal_b: cx.focus_handle(), was_full: false, _subs: vec![sub, link] }
+            start: Instant::now(), prev: None, copy: Copy::default(), rings, level: 0., frame_due: false, win: None, kb: false, full_b: cx.focus_handle(), normal_b: cx.focus_handle(), was_full: false, _subs: vec![sub, link] }
     }
 
     /// The window opened: the typing box (Enter sends; Shift+Enter is a new line).
@@ -544,7 +542,7 @@ impl CruScreen {
         let prev_day = n.checked_sub(1).map(|p| crundi_core::days::label(&tz, self.copy.turns[p].at as i64, now));
         let mut row = div().flex().flex_col().gap(T::S_2).w_full().pb(T::S_2);
         if prev_day.as_ref() != Some(&day) && !day.is_empty() {
-            row = row.child(div().id(("cru-day", n)).flex().justify_center().py(T::S_1).font_family(T::MONO).text_size(T::TX_SMALL).font_weight(T::W_500).text_color(T::t3()).child(day));
+            row = row.child(div().id(("cru-day", n)).flex().justify_center().py(T::S_1).font_family(T::MONO_DS).text_size(T::TX_SMALL).font_weight(T::W_500).text_color(T::t3()).child(day));
         }
         let when = cru::when(at);
         if mine {
@@ -685,11 +683,12 @@ pub(crate) fn detail_count(t: &str) -> String {
 
 /// The folded row of Workings and of a written detail (.crv-wk__h): the chevron (or the spinner while it runs), the
 /// words, how many in mono, then what `rest` adds.
+// (Cru's work list head, .crv-wk__h: a filled row with a count and a spinner, not w::disclosure's text link.)
 fn fold_head(id: impl Into<ElementId>, words: &'static str, count: String, open: bool, running: bool) -> Stateful<Div> {
     div().id(id).flex().items_center().gap(px(6.)).w_full().h(T::H_SM).px(T::S_1).rounded(T::R_CTL).cursor_pointer().hover(|d| d.bg(T::bg3()))
         .text_size(T::TX_META).font_weight(T::W_500).text_color(T::t2())
         .child(if running { w::spinner(px(11.)).into_any_element() } else { div().text_color(T::t3()).child(w::icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, px(13.))).into_any_element() })
-        .child(words).child(div().flex_none().font_family(T::MONO).text_size(T::TX_META).font_weight(T::W_400).text_color(T::t3()).child(count))
+        .child(words).child(div().flex_none().font_family(T::MONO_DS).text_size(T::TX_META).font_weight(T::W_400).text_color(T::t3()).child(count))
 }
 
 /// A written detail as markdown, its links opened in the browser.
@@ -706,7 +705,7 @@ fn workings_row(n: usize, key: &str, steps: &[Value], at: Option<f64>, running: 
     let open = c.open_w.iter().any(|k| k == key);
     let now = running.then(|| list.iter().rev().find(|s| s["running"] == serde_json::json!(true)).map(|s| s["what"].as_str().unwrap_or("").to_string())).flatten();
     let k1 = key.to_string();
-    let mono = |t: String| div().flex_none().font_family(T::MONO).text_size(T::TX_META).text_color(T::t3()).child(t);
+    let mono = |t: String| div().flex_none().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(t);
     let head = fold_head(("cru-wk", n), "Workings", plural(list.len(), "step"), open, running)
         .child(match now { Some(t) => div().flex_1().min_w_0().truncate().font_weight(T::W_400).text_color(T::t2()).child(t), None => div().flex_1() })
         .children(at.map(|a| mono(cru::when(a))))
@@ -722,11 +721,11 @@ fn workings_row(n: usize, key: &str, steps: &[Value], at: Option<f64>, running: 
             d = d.child(div().id(("cru-wk-s", n * 1000 + i)).flex().items_center().gap(T::S_2).w_full().h(T::H_SM).px(T::S_1).rounded(T::R_CTL).cursor_pointer().hover(|d| d.bg(T::bg3()))
                 .child(div().flex_none().text_color(T::t3()).child(w::ico(step_icon(s["tool"].as_str().unwrap_or("")), px(14.))))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(T::t1()).child(what))
-                .child(if s["running"] == serde_json::json!(true) { w::spinner(px(11.)).into_any_element() } else { div().flex_none().font_family(T::MONO).text_size(T::TX_META).text_color(if v == "failed" { T::bad() } else { T::t3() }).child(v).into_any_element() })
+                .child(if s["running"] == serde_json::json!(true) { w::spinner(px(11.)).into_any_element() } else { div().flex_none().font_family(T::MONO_DS).text_size(T::TX_META).text_color(if v == "failed" { T::bad() } else { T::t3() }).child(v).into_any_element() })
                 .on_click(move |_, _, _| cru::toggle_step(&sk2)));
             if so && let Some(r) = s["result"].as_str().filter(|r| !r.is_empty()) {
                 d = d.child(div().id(("cru-wk-r", n * 1000 + i)).ml(px(25.)).mb(T::S_1).px(T::S_2).py(px(6.)).max_h(px(12. * 18. + 12.)).overflow_y_scroll().rounded(T::R_CTL).bg(T::bg2())
-                    .font_family(T::MONO).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.to_string()));
+                    .font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.to_string()));
             }
         }
     }
@@ -829,7 +828,7 @@ impl CruScreen {
             // The voice view: the live screen takes the field's place.
             if let Some(p) = panel.take() {
                 // (.crv-scr: 8 16 0; in Full view 10 12 0.)
-                col = col.child(div().flex().flex_col().flex_1().min_h_0().w_full().map(|d| if full { d.px(T::S_3).pt(T::SP_10) } else { d.px(T::S_4).pt(T::S_2) }).child(p));
+                col = col.child(div().flex().flex_col().flex_1().min_h_0().w_full().map(|d| if full { d.px(T::S_3).pt(T::S_25) } else { d.px(T::S_4).pt(T::S_2) }).child(p));
             } else {
                 col = col.child(div().flex_1().min_h(T::CRV_FIELD_MIN).w_full().child(self.fieldv.clone().cached(StyleRefinement::default().size_full())));
             }
@@ -988,7 +987,7 @@ impl CruScreen {
 }
 
 /// A time under a message (mono 11, t3).
-fn chat_time(t: String) -> Div { div().mt(T::S_05).font_family(T::MONO).text_size(T::TX_SMALL).line_height(relative(1.4)).text_color(T::t3()).child(t) }
+fn chat_time(t: String) -> Div { div().mt(T::S_05).font_family(T::MONO_DS).text_size(T::TX_SMALL).line_height(relative(1.4)).text_color(T::t3()).child(t) }
 
 /// His message (.crv-m.me): at the right, bg3, its files as chips; faded while it is live (queued, being heard).
 fn me_bubble(id: (&'static str, usize), text: String, when: Option<String>, live: bool) -> Stateful<Div> {
@@ -1067,7 +1066,7 @@ fn reply_media(n: usize, media: &[Value], time: Option<String>, host: EntityId, 
             None => d.child(div().max_w_full().min_w_0().text_size(px(12.5)).text_color(T::t3()).child("This needs a newer page to show.")),
         };
     }
-    d.when_some(time, |d, t| d.child(div().font_family(T::MONO).text_size(T::TX_SMALL).line_height(relative(1.4)).text_color(T::t3()).child(t)))
+    d.when_some(time, |d, t| d.child(div().font_family(T::MONO_DS).text_size(T::TX_SMALL).line_height(relative(1.4)).text_color(T::t3()).child(t)))
 }
 
 #[cfg(test)]

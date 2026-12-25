@@ -10,11 +10,11 @@ use gpui::{prelude::FluentBuilder as _, *};
 /// the window's ×, whose hover is `bad` with `t1` (`.shl-win__x`).
 pub fn win_button(id: impl Into<ElementId>, icon: Ico, tip: impl Into<SharedString>, close: bool) -> Stateful<Div> {
     let tip: SharedString = tip.into();
-    let d = div().id(id).relative().flex().flex_none().items_center().justify_center().w(T::SHL_WIN_W).h(T::ICON_BTN)
+    let d = div().id(id).relative().flex().flex_none().items_center().justify_center().w(T::SHL_WIN_W).h(T::H_SM)
         .rounded(T::R_CTL).text_color(T::t2()).cursor_pointer()
         .map(|d| if close { d.hover(|s| s.bg(T::bad()).text_color(T::t1())).active(|s| s.bg(T::bad()).text_color(T::t1())) }
             else { d.hover(|s| s.bg(T::bg3()).text_color(T::t1())).active(|s| s.bg(T::bg3())) })
-        .child(crate::ico(icon, T::ICON_BTN_ICON))
+        .child(crate::ico(icon, T::IC))
         .child(crate::find::label_mark(tip.clone()));
     crate::tip(d, tip)
 }

@@ -390,7 +390,7 @@ impl Render for SignIn {
         let session = self.stores.session.clone();
 
         // The window's own bar: drag to move; minimise, maximise, close.
-        let bar = div().id("signin-bar").flex().flex_none().items_center().h(T::TOPBAR_H).px(T::SP_4).justify_end()
+        let bar = div().id("signin-bar").flex().flex_none().items_center().h(T::TOPBAR_H).px(T::S_1).justify_end()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, _| this.press.0 = Some(e.position)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, _| this.press.drag(e, window)))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.press.0 = None))
@@ -550,8 +550,8 @@ impl Render for SignIn {
                 let way = |id: &'static str, label: &'static str, provider: &'static str| {
                     let session = session.clone();
                     // The provider's mark before the words (signin_marks.rs).
-                    let b = w::look(gpui_component::button::Button::new(id), w::Kind::Default).children(crate::signin_marks::mark(provider));
-                    wide(w::disabled(w::sized_text(b, label.into(), T::BTN_TEXT, w::Ctl::Normal), busy)).on_click(move |_, _, cx| session.update(cx, |s, cx| s.sign_in_oauth(provider, cx)))
+                    let b = w::face_button(id, w::Kind::Default).children(crate::signin_marks::mark(provider));
+                    wide(w::disabled(w::sized_text(b, label.into(), T::TX, w::Ctl::Normal), busy)).on_click(move |_, _, cx| session.update(cx, |s, cx| s.sign_in_oauth(provider, cx)))
                 };
                 let mut ways = div().flex().flex_col().gap(T::S_2);
                 for (on, id, label, k) in [(telegram, "oauth-btn-telegram", "Sign in with Telegram", "telegram"), (google, "oauth-btn-google", "Sign in with Google", "google"), (github, "oauth-btn-github", "Sign in with GitHub", "github")] {

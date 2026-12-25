@@ -792,7 +792,7 @@ pub fn segments(id: &'static str, items: Vec<(Option<Ico>, SharedString, SharedS
     div().flex().flex_none().items_center().p(T::S_05).gap(T::S_05).rounded(T::R_CTL).bg(T::bg0()).border_1().border_color(if bad { T::bad() } else { T::line() })
         .children(items.into_iter().enumerate().map(|(i, (ic, label, count))| {
             let (sel, p) = (on == Some(i), pick.clone());
-            keys.item(look::own(div().id((id, i))), i, n, stop, cx).focus_visible(|s| s.shadow(look::inner_ring())).flex().flex_none().items_center().gap(GAP_6).h(T::H_PILL).px(T::SP_10).rounded(T::R_ITEM)
+            keys.item(look::own(div().id((id, i))), i, n, stop, cx).focus_visible(|s| s.shadow(look::inner_ring())).flex().flex_none().items_center().gap(GAP_6).h(T::H_PILL).px(T::S_25).rounded(T::R_ITEM)
                 .text_size(T::TX_META).whitespace_nowrap().text_color(if sel { T::t1() } else { T::t2() })
                 .map(|d| if sel { d.bg(T::bg3()) } else { d.hover(|s| s.text_color(T::t1())) })
                 .when(stop.is_some(), |d| d.cursor_pointer().on_click(move |_, window, cx| p(i, window, cx)))

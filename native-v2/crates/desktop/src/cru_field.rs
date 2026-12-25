@@ -330,7 +330,7 @@ fn paint(b: Bounds<Pixels>, inp: &FieldIn, st: &FieldState, (ca, cb): (Hsla, Hsl
         let cb0 = Bounds { origin: pt(ox + x - 14., oy + y - 10.), size: size(T::CRU_CELL_W, T::CRU_CELL_H) };
         window.paint_quad(fill(cb0, T::bg2()).corner_radii(T::CRV_CELL_R).border_widths(px(1.)).border_color(T::line_2()));
         let s = letters(&c.name);
-        let run = TextRun { len: s.len(), font: Font { weight: T::W_500, ..font(T::MONO) }, color: T::t2(), background_color: None, underline: None, strikethrough: None };
+        let run = TextRun { len: s.len(), font: Font { weight: T::W_500, ..font(T::MONO_DS) }, color: T::t2(), background_color: None, underline: None, strikethrough: None };
         let line = window.text_system().shape_line(s.into(), T::CRU_CELL_TEXT, &[run], None);
         let lw = f32::from(line.width);
         let _ = line.paint(pt(ox + x - lw / 2., oy + y - f32::from(T::CRU_CELL_TEXT) / 2.), T::CRU_CELL_TEXT, TextAlign::Left, None, window, cx);

@@ -106,7 +106,7 @@ impl Toolbar {
         let list = self.shows.projects.clone();
         let some_off = list.iter().any(|p| p.off);
         let said = projects_words(&list);
-        let lead = move |i: gpui_component::Icon| if some_off { i.text_color(T::accent()) } else { i };
+        let tint = some_off.then(T::accent);
         let anchor = w::Anchor::of("mm-projects-at", window, cx);
         let (a, at) = (anchor.clone(), self.at.clone());
         let open = move |e: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -118,11 +118,9 @@ impl Toolbar {
         };
         let tip = format!("Projects: {said}");
         let b = if words {
-            // (Its icon has a colour of its own, so it goes in by hand.)
-            w::look(Button::new("mm-projects"), Kind::Default).h(T::H_SM).px(PROJECTS_X).gap(T::S_2).rounded(T::R_CTL).flex_none().tooltip(tip)
-                .child(w::find::mark(said.clone())).child(lead(w::ico(Ico::Filter, T::IC))).child(div().whitespace_nowrap().text_size(T::TX_META).font_weight(T::W_500).child(said))
+            w::small_face("mm-projects", w::Face { icon: Some(Ico::Filter), tint, words: said.into(), ..Default::default() }, Kind::Default).tooltip(tip)
         } else {
-            w::sized(w::look(Button::new("mm-projects"), Kind::Icon), None, None, false, w::Ctl::Normal).child(lead(w::ico(Ico::Filter, T::IC))).child(w::find::label_mark(tip.clone())).tooltip(tip)
+            w::ico_button_tint("mm-projects", Ico::Filter, tip, tint)
         };
         div().relative().flex_none().child(anchor.measure()).child(b.on_click(open))
     }

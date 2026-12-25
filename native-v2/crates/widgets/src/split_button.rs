@@ -17,7 +17,7 @@ type More = Rc<dyn Fn(Bounds<Pixels>, &ClickEvent, &mut Window, &mut App)>;
 
 /// The button: its id, the main half's icon and name.
 pub fn split(id: &'static str, icon: IconName, tip: impl Into<SharedString>) -> Split {
-    Split { id, icon, tip: tip.into(), open: false, off: false, busy: false, only: false, main_w: T::ICON_BTN, main: None, more: None }
+    Split { id, icon, tip: tip.into(), open: false, off: false, busy: false, only: false, main_w: T::H_SM, main: None, more: None }
 }
 
 #[derive(IntoElement)]
@@ -44,7 +44,7 @@ impl RenderOnce for Split {
         let Split { id, icon, tip, open, off, busy, only, main_w, main, more } = self;
         let anchor = crate::Anchor::of((id, 1usize), window, cx);
         let a = anchor.clone();
-        let half = |d: Stateful<Div>, live: bool| d.flex().flex_none().items_center().justify_center().h(T::ICON_BTN).bg(T::t1()).text_color(T::bg0())
+        let half = |d: Stateful<Div>, live: bool| d.flex().flex_none().items_center().justify_center().h(T::H_SM).bg(T::t1()).text_color(T::bg0())
             .when(live, |d| d.cursor_pointer().hover(|d| d.bg(T::white())));
         let main_live = !off && !busy;
         let face = if busy { crate::spinner(T::SPIN).color(T::bg0()).into_any_element() } else { crate::icon_of(icon, T::IC).into_any_element() };

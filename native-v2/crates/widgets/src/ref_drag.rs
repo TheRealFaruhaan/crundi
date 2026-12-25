@@ -50,8 +50,8 @@ pub fn ref_text(kind: &str, value: &str) -> String {
 pub struct RefGhost(SharedString);
 impl Render for RefGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px(T::SP_8).py(T::SP_4).rounded(T::R_PILL).bg(T::bg_tertiary()).border_1().border_color(T::accent())
-            .text_size(T::TEXT_12).text_color(T::text()).child(self.0.clone())
+        div().px(T::S_2).py(T::S_1).rounded(T::R_FULL).bg(T::bg2()).border_1().border_color(T::accent())
+            .text_size(T::TX_META).text_color(T::t1()).child(self.0.clone())
     }
 }
 

@@ -70,26 +70,6 @@ pub(crate) fn choices(
     SelectField { id: id.into(), label, rows, disabled, full, invalid: false, focus: None, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
 }
 
-/// A dropdown whose choices come in named groups (a <select> with
-/// <optgroup>s: the Browsers tab's devices by maker). `on` and `pick` count
-/// the choices in order across the groups; the field shows the choice.
-pub fn dropdown_groups(
-    id: impl Into<ElementId>,
-    groups: Vec<(SharedString, Vec<SharedString>)>,
-    on: usize,
-    full: bool,
-    pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> SelectField {
-    let label = groups.iter().flat_map(|g| g.1.iter()).nth(on).cloned().unwrap_or_default();
-    let mut rows = vec![];
-    let mut n = 0;
-    for (g, items) in &groups {
-        rows.push(MenuRow::group(g.clone()));
-        for l in items { rows.push(MenuRow::item(n.to_string(), l.clone()).on(n == on)); n += 1; }
-    }
-    SelectField { id: id.into(), label, rows, disabled: false, full, invalid: false, focus: None, pick: std::rc::Rc::new(move |s: String, w: &mut Window, cx: &mut App| if let Ok(i) = s.parse() { pick(i, w, cx) }) }
-}
-
 /// The select's field (DS › Select; a stateful element: its focus and where
 /// it is drawn are kept between frames, nothing redrawn for them).
 /// `.invalid(on)` gives it the `bad` edge.
@@ -129,7 +109,7 @@ impl RenderOnce for SelectField {
         };
         let opener = std::rc::Rc::new(opener);
         let (a1, a2, o1, o2) = (anchor.clone(), anchor.clone(), opener.clone(), opener);
-        div().id(self.id).relative().flex().flex_none().items_center().gap(T::S_2).h(T::INPUT_H).px(T::INPUT_PAD_X).rounded(T::R_CTL)
+        div().id(self.id).relative().flex().flex_none().items_center().gap(T::S_2).h(T::H_CTL).px(T::S_3).rounded(T::R_CTL)
             .bg(if open { T::bg3() } else { T::bg2() }).border_1().border_color(if self.invalid { T::bad() } else { T::line_2() })
             .text_size(T::TX).text_color(T::t1())
             .when(self.full, |d| d.w_full())

@@ -262,8 +262,8 @@ fn rgb3(r: u8, g: u8, b: u8) -> Hsla { rgb(((r as u32) << 16) | ((g as u32) << 8
 /// TERM_THEME's sixteen: black, red, green, yellow, blue, magenta, cyan,
 /// white, then the bright ones.
 pub(crate) fn named() -> [Hsla; 16] {
-    [T::bg_tertiary(), T::red(), T::green(), T::yellow(), T::accent(), T::ws_term_magenta(), T::ws_term_cyan(), T::text(),
-     T::text_muted(), T::ws_diff_del_text(), T::ws_diff_add_text(), T::amber(), T::accent_hover(), T::ws_term_magenta_hi(), T::ws_term_cyan_hi(), T::white()]
+    [T::bg2(), T::bad(), T::ok(), T::warn(), T::accent(), T::ws_term_magenta(), T::ws_term_cyan(), T::t1(),
+     T::t3(), T::ws_diff_del_text(), T::ws_diff_add_text(), T::brand_warm(), T::t1(), T::ws_term_magenta_hi(), T::ws_term_cyan_hi(), T::white()]
 }
 
 /// The xterm 256-colour palette's colour (16 named from the theme).
@@ -291,10 +291,10 @@ fn resolve(c: vt::Color, fallback: Hsla, bold: bool, named: &[Hsla]) -> Hsla {
 
 /// A run's colours as drawn (inverse swapped, dim faded): fg, bg.
 pub(crate) fn run_colors(st: &vt::Style, named: &[Hsla]) -> (Hsla, Option<Hsla>) {
-    let mut fg = resolve(st.fg, T::text(), st.bold, named);
-    let bgc = if st.bg == vt::Color::Default { None } else { Some(resolve(st.bg, T::bg(), false, named)) };
+    let mut fg = resolve(st.fg, T::t1(), st.bold, named);
+    let bgc = if st.bg == vt::Color::Default { None } else { Some(resolve(st.bg, T::bg0(), false, named)) };
     let mut bg = bgc;
-    if st.inverse { let f = fg; fg = bgc.unwrap_or(T::bg()); bg = Some(f); }
+    if st.inverse { let f = fg; fg = bgc.unwrap_or(T::bg0()); bg = Some(f); }
     if st.dim { fg = fg.opacity(T::WS_TERM_DIM); }
     (fg, bg)
 }
@@ -349,7 +349,7 @@ type CharKey = (char, bool, bool);
 fn shape_char(c: char, bold: bool, italic: bool, fsize: Pixels, cw: f32, lh: Pixels, window: &Window) -> CharShape {
     let mut buf = [0u8; 4];
     let text = c.encode_utf8(&mut buf);
-    let tr = TextRun { len: text.len(), font: mono(bold, italic), color: T::text(), background_color: None, underline: None, strikethrough: None };
+    let tr = TextRun { len: text.len(), font: mono(bold, italic), color: T::t1(), background_color: None, underline: None, strikethrough: None };
     let layout = window.text_system().layout_line(text, fsize, &[tr], c.is_ascii().then_some(px(cw)));
     let glyphs = layout.runs.iter().flat_map(|sr| sr.glyphs.iter().map(move |g| (g.position.x, sr.font_id, g.id, g.is_emoji))).collect();
     CharShape { glyphs, base: (lh - layout.ascent - layout.descent) / 2. + layout.ascent, uy: underline_y_offset(lh, layout.ascent, layout.descent) }
@@ -520,8 +520,8 @@ pub fn key_text(key: &str, key_char: Option<&str>, ctrl: bool) -> Option<String>
 struct Sel { c0: usize, r0: usize, c1: usize, r1: usize, on: bool, screen: u64 }
 
 fn mono(bold: bool, italic: bool) -> Font {
-    let mut f = font(T::MONO);
-    if bold { f.weight = T::W_BOLD; }
+    let mut f = font(T::MONO_DS);
+    if bold { f.weight = T::W_700; }
     if italic { f.style = FontStyle::Italic; }
     f
 }
@@ -640,7 +640,7 @@ impl TermScreen {
     }
 
     fn cell_at(&self, p: Point<Pixels>) -> (usize, usize) {
-        let pad = f32::from(T::SP_4);
+        let pad = f32::from(T::S_1);
         let o = self.origin.get();
         let (cw, ch) = (self.cell.0.max(1.), self.cell.1.max(1.));
         let x = (f32::from(p.x - o.x) - pad).max(0.);
@@ -677,7 +677,7 @@ impl Render for TermScreen {
         // that scrolls moves by whole pixels; once per text size and scale.
         if self.cell_for != (fsize, sf.to_bits()) {
             const PROBE: &str = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
-            let run = TextRun { len: PROBE.len(), font: font(T::MONO), color: T::text(), background_color: None, underline: None, strikethrough: None };
+            let run = TextRun { len: PROBE.len(), font: font(T::MONO_DS), color: T::t1(), background_color: None, underline: None, strikethrough: None };
             let line = window.text_system().shape_line(PROBE.into(), fsize, &[run], None);
             let ch = (f32::from(fsize) * T::WS_TERM_LH * sf).floor().max(1.) / sf;
             self.cell = (f32::from(line.width) / PROBE.len() as f32, ch);
@@ -719,7 +719,7 @@ impl Render for TermScreen {
         let origin = self.origin.clone();
         let screen_h = st.screen_h.clone();
         let state = self.state.downgrade();
-        let pad = T::SP_4;
+        let pad = T::S_1;
         // What the screen paints itself: the rows under the selection (their
         // backgrounds, the selection, then their text) and a line twice on
         // show; every row while the screen is clipped.
@@ -782,7 +782,7 @@ impl Render for TermScreen {
             Some(v.clone().cached(StyleRefinement::default().absolute().top(pad + px(r as f32 * ch)).left(pad).w(width).h(px(ch))).into_any_element())
         }).collect();
         add_us(t0);
-        div().id(SharedString::from(format!("term-{id}"))).track_focus(&self.focus).relative().size_full().overflow_hidden().bg(T::bg()).cursor_text()
+        div().id(SharedString::from(format!("term-{id}"))).track_focus(&self.focus).relative().size_full().overflow_hidden().bg(T::bg0()).cursor_text()
             .child(grid)
             .children(line_views)
             .child(own_marks)
@@ -825,7 +825,7 @@ impl Render for TermScreen {
                 cx.stop_propagation();
             }))
             // Scrolled up: the jump to the bottom (.term-scroll-bottom).
-            .when(back > 0, |d| d.child(div().absolute().right(T::SP_12).bottom(T::SP_12)
+            .when(back > 0, |d| d.child(div().absolute().right(T::S_3).bottom(T::S_3)
                 .child(w::icon_button(SharedString::from(format!("term-bottom-{id}")), IconName::ArrowDown, "Scroll to bottom").on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |t, cx| t.bottom(cx)))))))
     }
 }
@@ -886,11 +886,11 @@ impl Render for TermCursor {
         if !shown { return root; }
         let (cw, ch) = st.cell.get();
         let (x, y) = st.term.cursor();
-        let pad = T::SP_4;
+        let pad = T::S_1;
         let focused = self.focus.is_focused(window);
         // A block while the terminal has the keys, a frame when not.
         let c = div().absolute().top(pad + px(y as f32 * ch)).left(pad + px(x as f32 * cw)).w(px(cw)).h(px(ch));
-        root.child(if focused { c.when(self.blink_on, |d| d.bg(T::accent_edge())) } else { c.border_1().border_color(T::accent()) })
+        root.child(if focused { c.when(self.blink_on, |d| d.bg(T::line_2())) } else { c.border_1().border_color(T::accent()) })
     }
 }
 
@@ -1176,7 +1176,7 @@ impl Render for TermInput {
             .rounded(T::R_CARD).border_1().border_color(T::line_2()).bg(T::bg2())
             .on_mouse_down(MouseButton::Left, move |_, window, cx| if !fh.contains_focused(window, cx) { window.focus(&fh, cx); })
             .child(div().w_full().min_h(T::S_5).mb(T::S_1).child(field))
-            .child(div().flex().items_center().gap(T::SP_6)
+            .child(div().flex().items_center().gap(T::S_15)
                 .child(w::layer(attach))
                 .child(div().flex_1().min_w_0())
                 .child(hint)
@@ -1226,7 +1226,7 @@ impl TermParts {
         });
         // Files from the system dropped anywhere on the terminal: into its box.
         let input = self.input.clone();
-        div().id(SharedString::from(format!("term-files-{id}"))).flex().flex_col().size_full().min_h_0().bg(T::bg())
+        div().id(SharedString::from(format!("term-files-{id}"))).flex().flex_col().size_full().min_h_0().bg(T::bg0())
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_color(T::accent()))
             .on_drop(move |p: &ExternalPaths, window, cx| { let v = p.paths().to_vec(); input.update(cx, |t, cx| t.drop_files(v, false, window, cx)); cx.stop_propagation(); })
             .child(screen.relative().w_full().flex_1().min_h_0().overflow_hidden()
@@ -1495,7 +1495,7 @@ pub fn props(cx: &App) -> Value {
         v["sel"] = sc.sel_props(cx);
         // Where the screen's first cell is drawn, and a cell's size (the
         // driver's mouse drags over it).
-        let o = sc.origin.get() + point(T::SP_4, T::SP_4);
+        let o = sc.origin.get() + point(T::S_1, T::S_1);
         v["grid"] = json!({ "x": f32::from(o.x), "y": f32::from(o.y), "cw": sc.cell.0, "ch": sc.cell.1 });
         v["screenUs"] = json!(SCREEN_US.load(std::sync::atomic::Ordering::Relaxed));
         v["screenPaints"] = json!(SCREEN_PAINTS.load(std::sync::atomic::Ordering::Relaxed));

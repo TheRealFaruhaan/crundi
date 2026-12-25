@@ -83,8 +83,7 @@ function generate() {
   rs += '/// The asset path the client serves an icon at.\npub const ICO_DIR: &str = "crundi-icons/";\n\n';
   rs += '/// The lucide IconName paths in use today and the Crundi icon drawn in their place\n/// (tools/icon-map.json); a lucide name not here (null in the map) keeps its own drawing.\npub const LUCIDE: &[(&str, Ico)] = &[\n';
   for (const k of Object.keys(map).sort()) if (map[k] !== null) rs += `    (${rstr(lucidePath(k, cat))}, Ico::${pascal(map[k])}),\n`;
-  rs += '];\n\n/// The lucide names in use with no Crundi icon yet (null in tools/icon-map.json).\npub const LUCIDE_KEPT: &[&str] = &[' +
-    Object.keys(map).sort().filter((k) => map[k] === null).map((k) => rstr(lucidePath(k, cat))).join(', ') + '];\n\n';
+  rs += '];\n\n';
   rs += '#[cfg(test)]\nmod tests {\n    /// Each mapped name is the lucide path gpui-kit-assets gives that IconName.\n    #[test]\n    fn the_lucide_paths_are_the_catalogs() {\n        use gpui_kit_assets::IconName;\n';
   for (const k of Object.keys(map).sort()) rs += `        assert_eq!(IconName::${k}.path().as_ref(), ${rstr(lucidePath(k, cat))});\n`;
   rs += '    }\n}\n';

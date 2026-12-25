@@ -708,9 +708,6 @@ pub const LUCIDE: &[(&str, Ico)] = &[
     ("icons/zap.svg", Ico::Zap),
 ];
 
-/// The lucide names in use with no Crundi icon yet (null in tools/icon-map.json).
-pub const LUCIDE_KEPT: &[&str] = &["icons/bot.svg", "icons/chevrons-right.svg", "icons/hexagon.svg", "icons/mouse-pointer-2.svg", "icons/sun.svg"];
-
 #[cfg(test)]
 mod tests {
     /// Each mapped name is the lucide path gpui-kit-assets gives that IconName.

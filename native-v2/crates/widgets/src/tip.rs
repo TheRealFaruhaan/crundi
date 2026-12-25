@@ -63,14 +63,14 @@ impl Render for TipView {
         // As wide as the room right of the pointer allows (the text wraps),
         // so at the right edge it stays by the pointer, as the PC client's,
         // rather than jumping to its left.
-        let room = window.viewport_size().width - window.mouse_position().x - T::SP_8;
-        let max_w = room.min(T::DIALOG_W).max(T::TIP_MIN_W);
+        let room = window.viewport_size().width - window.mouse_position().x - T::S_2;
+        let max_w = room.min(T::ASK_W).max(T::TIP_MIN_W);
         // A clear gap the cursor's height above the box: below the pointer
         // the text clears the cursor (the web's offset), and near the
         // window's bottom the taller box doesn't fit, so gpui flips it
         // above the pointer (F43).
-        div().pt(T::SP_20).child(div().max_w(max_w).px(T::SP_8).py(T::SP_4).rounded(T::R_CONTROL).border_1().border_color(T::border())
-            .bg(T::bg_secondary()).text_size(T::TEXT_12).text_color(T::text()).font_family(T::UI_FONT)
+        div().pt(T::S_5).child(div().max_w(max_w).px(T::S_2).py(T::S_1).rounded(T::R_CTL).border_1().border_color(T::line_2())
+            .bg(T::bg1()).text_size(T::TX_META).text_color(T::t1()).font_family(T::SANS)
             .child(self.text.clone()))
     }
 }

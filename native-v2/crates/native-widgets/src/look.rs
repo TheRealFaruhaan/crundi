@@ -145,8 +145,8 @@ pub fn arc_points(cx: f32, cy: f32, r: f32, a0: f32, sweep: f32) -> Vec<(f32, f3
     (0..=n).map(|i| { let a = a0 + sweep * i as f32 / n as f32; (cx + r * a.cos(), cy + r * a.sin()) }).collect()
 }
 
-/// A dot of 6.
-pub fn dot(c: Hsla) -> Div { div().flex_none().size(T::DOT_DS).rounded_full().bg(c) }
+/// A dot of 6: the set's.
+pub use crundi_widgets::dot;
 
 /// The chevron of a head that opens: down when open, else turned.
 pub fn chevron(open: bool, shut: &'static str) -> AnyElement { icon(if open { "chevron-down" } else { shut }, T::IC_ROW, T::t3()) }

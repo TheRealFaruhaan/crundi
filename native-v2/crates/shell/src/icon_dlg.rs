@@ -38,6 +38,15 @@ pub struct IconDlg {
     focus: FocusHandle,
     stage: FocusHandle,
     zoom: FocusHandle,
+    /// The project as last drawn (its entry and its picture): a change to
+    /// another project draws nothing here.
+    shown: Option<(crate::projects::Project, usize)>,
+}
+
+/// What the dialog shows of the project `alias`.
+fn shown_of(alias: &str, p: &crate::projects::Projects) -> Option<(crate::projects::Project, usize)> {
+    let pr = p.list.iter().find(|x| x.alias == alias)?;
+    Some((pr.clone(), p.icon_of(alias).map_or(0, |i| std::sync::Arc::as_ptr(&i) as *const u8 as usize)))
 }
 
 thread_local! { static OPEN: RefCell<Option<WeakEntity<IconDlg>>> = const { RefCell::new(None) }; }
@@ -49,9 +58,13 @@ pub fn open(alias: &str, window: &mut Window, cx: &mut App) {
     if !stores(cx).projects.read(cx).list.iter().any(|p| p.alias == alias) { return; }
     let alias = alias.to_string();
     let view = cx.new(|cx| {
-        // The project's icon changing under it (saved, removed, the state) draws it again.
-        cx.observe(&stores(cx).projects, |_, _, cx| cx.notify()).detach();
-        IconDlg { alias, picked: None, busy: false, err: String::new(), found_wait: false, focus: cx.focus_handle(), stage: cx.focus_handle(), zoom: cx.focus_handle() }
+        // The project's icon changing under it (saved, removed, the state) draws it again; nothing else does.
+        cx.observe(&stores(cx).projects, |d: &mut IconDlg, p, cx| {
+            let now = shown_of(&d.alias, p.read(cx));
+            if now != d.shown { d.shown = now; cx.notify(); }
+        }).detach();
+        let shown = shown_of(&alias, stores(cx).projects.read(cx));
+        IconDlg { alias, picked: None, busy: false, err: String::new(), found_wait: false, focus: cx.focus_handle(), stage: cx.focus_handle(), zoom: cx.focus_handle(), shown }
     });
     OPEN.with(|o| *o.borrow_mut() = Some(view.downgrade()));
     let fh = view.read(cx).focus.clone();
@@ -287,7 +300,7 @@ impl Render for IconDlg {
                 else { w::primary_icon("icon-save", IconName::Check, "Save").on_click(cx.listener(|d, _, _, cx| d.save(cx))) };
             body = body
                 .child(div().flex().items_center().gap(T::S_2).px(T::S_3).pt(T::S_1).text_size(T::TX).line_height(relative(T::LH)).text_color(T::t2())
-                    .child(div().flex().flex_none().text_color(T::t3()).child(w::ico(Ico::Crop, T::ICON_MD))).child("Crop to a square"))
+                    .child(div().flex().flex_none().text_color(T::t3()).child(w::ico(Ico::Crop, T::IC))).child("Crop to a square"))
                 .child(div().px(T::S_3).py(T::S_2).child(crop))
                 .child(div().flex().flex_wrap().justify_center().gap(T::S_2).w_full().max_w(T::CROP_STAGE + T::S_3 * 2.).mx_auto().px(T::S_3).pb(T::S_2)
                     .child(save)

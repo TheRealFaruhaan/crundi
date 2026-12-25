@@ -48,21 +48,21 @@ fn text_em(t: &str, bold: bool) -> f32 {
 }
 
 pub fn blocks(list: &[Value], kid: bool) -> Div {
-    let (fg, sub) = if kid { (T::kid_text(), T::kid_text()) } else { (T::text(), T::text_secondary()) };
+    let (fg, sub) = if kid { (T::kid_text(), T::kid_text()) } else { (T::t1(), T::t2()) };
     // (.crv-scr-b and .crv-card: 10 between blocks.)
-    let mut d = div().flex().flex_col().gap(if kid { T::SP_8 } else { T::SP_10 }).text_color(fg);
+    let mut d = div().flex().flex_col().gap(if kid { T::S_2 } else { T::S_25 }).text_color(fg);
     for (n, b) in list.iter().enumerate() {
         let el: Option<AnyElement> = match s(b, "type").as_str() {
             // (.crv-b-h 15/500; .crv-b-t in the box's own colour.)
-            "heading" => Some(div().text_size(if kid { T::KID_HEADING } else { T::TEXT_15 }).font_weight(if kid { T::W_BOLD } else { T::W_500 }).child(s(b, "text")).into_any_element()),
-            "text" => Some(div().text_size(if kid { T::KID_TEXT } else { T::TEXT_13 }).child(s(b, "text")).into_any_element()),
+            "heading" => Some(div().text_size(if kid { T::KID_HEADING } else { T::TX_BAR }).font_weight(if kid { T::W_700 } else { T::W_500 }).child(s(b, "text")).into_any_element()),
+            "text" => Some(div().text_size(if kid { T::KID_TEXT } else { T::TX }).child(s(b, "text")).into_any_element()),
             "list" => {
                 let ordered = b.get("ordered").and_then(|x| x.as_bool()).unwrap_or(false);
-                let mut l = div().flex().flex_col().gap(T::SP_4).pl(T::SP_8);
+                let mut l = div().flex().flex_col().gap(T::S_1).pl(T::S_2);
                 for (i, it) in b.get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default().iter().enumerate() {
                     let t = match it { Value::String(s) => s.clone(), o => o.to_string() };
-                    l = l.child(div().flex().gap(T::SP_8).text_size(T::TEXT_13)
-                        .child(div().text_color(T::text_muted()).child(if ordered { format!("{}.", i + 1) } else { "•".to_string() }))
+                    l = l.child(div().flex().gap(T::S_2).text_size(T::TX)
+                        .child(div().text_color(T::t3()).child(if ordered { format!("{}.", i + 1) } else { "•".to_string() }))
                         .child(div().flex_1().child(t)));
                 }
                 Some(l.into_any_element())
@@ -72,7 +72,7 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 let mut l = div().flex().flex_col().gap(T::CRU_CHECK_GAP).py(T::CRU_CHECK_GAP);
                 for it in b.get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
                     let done = it.get("done").and_then(|x| x.as_bool()).unwrap_or(false);
-                    l = l.child(div().flex().items_start().gap(T::SP_8).text_size(T::TEXT_13)
+                    l = l.child(div().flex().items_start().gap(T::S_2).text_size(T::TX)
                         .child(div().flex_none().size(T::CRU_CHECK).mt(T::CRU_CHECK_GAP).rounded(T::CRU_CHECK_R).border_1()
                             .map(|d| if done { d.bg(T::ok()).border_color(T::ok()) } else { d.border_color(T::t3()) }))
                         .child(div().flex_1().when(done, |d| d.line_through().text_color(sub)).child(s(&it, "text"))));
@@ -88,7 +88,7 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 let n = rows.iter().map(Vec::len).chain([heads.len()]).max().unwrap_or(0);
                 // Each column as wide as its widest words (the header's in 500), in em of the cells' text.
                 // (The kid's screen: larger and bold, so measured so too, never too narrow.)
-                let size = if kid { T::TEXT_16 } else { T::TX };
+                let size = if kid { T::TX_KID } else { T::TX };
                 let ems: Vec<f32> = (0..n).map(|i| rows.iter().filter_map(|r| r.get(i)).map(|t| text_em(t, kid)).chain(heads.get(i).map(|t| text_em(t, true))).fold(1., f32::max)).collect();
                 let line = |cells: &[String], head: bool| {
                     let mut r = div().flex().w_full().border_b_1().border_color(T::line()).when(head, |d| d.text_color(T::t2()).font_weight(T::W_500));
@@ -106,9 +106,9 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
             }
             "progress" => {
                 let v = b.get("value").and_then(|x| x.as_f64()).unwrap_or(0.0).clamp(0.0, 100.0);
-                Some(div().flex().flex_col().gap(T::SP_4)
-                    .child(div().text_size(T::TEXT_12).text_color(sub).child(format!("{} {}%", s(b, "label"), v.round())))
-                    .child(div().h(T::SP_6).rounded(T::R_PILL).bg(T::bg3()).child(div().h_full().rounded(T::R_PILL).bg(if kid { T::accent() } else { T::t2() }).w(relative(v as f32 / 100.0))))
+                Some(div().flex().flex_col().gap(T::S_1)
+                    .child(div().text_size(T::TX_META).text_color(sub).child(format!("{} {}%", s(b, "label"), v.round())))
+                    .child(div().h(T::S_15).rounded(T::R_FULL).bg(T::bg3()).child(div().h_full().rounded(T::R_FULL).bg(if kid { T::accent() } else { T::t2() }).w(relative(v as f32 / 100.0))))
                     .into_any_element())
             }
             "image" => {
@@ -118,11 +118,11 @@ pub fn blocks(list: &[Value], kid: bool) -> Div {
                 else { None }
             }
             "chips" => {
-                let mut r = div().flex().flex_wrap().gap(T::SP_6);
+                let mut r = div().flex().flex_wrap().gap(T::S_15);
                 for c in b.get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
                     let col = tone(&s(&c, "tone"));
                     // (.crv-b-ch span: the tone in the words alone, on a line-2 edge, radius 6.)
-                    r = r.child(div().px(T::S_2).py(px(2.)).rounded(T::CRV_CELL_R).border_1().border_color(T::line_2()).text_color(col).text_size(T::TEXT_12).child(s(&c, "text")));
+                    r = r.child(div().px(T::S_2).py(px(2.)).rounded(T::CRV_CELL_R).border_1().border_color(T::line_2()).text_color(col).text_size(T::TX_META).child(s(&c, "text")));
                 }
                 Some(r.into_any_element())
             }

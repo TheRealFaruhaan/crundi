@@ -166,8 +166,8 @@ pub(crate) mod tests {
         hold(&f["empty"], "empty", &[("icon", p(T::IC_EMPTY)), ("iconGap", p(T::S_2)), ("title", p(T::TX)), ("body", p(T::TX_DESC)), ("bodyGap", p(T::S_1)), ("actionGap", p(T::S_4)), ("pad", p(T::S_6)), ("between", p(T::S_2))]);
         hold(&f["alert"], "alert", &[("icon", p(T::IC)), ("text", p(T::TX_DESC)), ("padY", p(ROW_PY)), ("padX", p(T::S_2)), ("gap", p(T::S_2)), ("radius", p(T::R_CTL))]);
         hold(&f["output"], "output", &[("text", p(T::TX_META)), ("line", p(LOG_ROW) / p(T::TX_META)), ("padY", p(T::S_2)), ("padX", p(T::S_3)), ("maxH", p(T::PRE_MAX_H)), ("radius", p(T::R_CTL)),
-            ("copy", p(T::ICON_BTN_ROW)), ("copyInset", p(T::S_1)), ("endSlack", p(END_SLACK))]);
-        hold(&f["keyValue"], "keyValue", &[("minH", p(KV_MIN_H)), ("padY", p(ROW_PY)), ("padX", p(T::S_3)), ("keyW", p(T::KV_KEY_W)), ("gap", p(T::S_3)), ("key", p(T::TX_DESC)), ("value", p(T::TX_DESC)), ("copy", p(T::ICON_BTN_ROW))]);
+            ("copy", p(T::H_PILL)), ("copyInset", p(T::S_1)), ("endSlack", p(END_SLACK))]);
+        hold(&f["keyValue"], "keyValue", &[("minH", p(KV_MIN_H)), ("padY", p(ROW_PY)), ("padX", p(T::S_3)), ("keyW", p(T::KV_KEY_W)), ("gap", p(T::S_3)), ("key", p(T::TX_DESC)), ("value", p(T::TX_DESC)), ("copy", p(T::H_PILL))]);
     }
 
     #[core::prelude::v1::test]

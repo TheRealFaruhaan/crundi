@@ -53,7 +53,7 @@ impl MediaView {
 
     fn upload_button(&self, icon_alone: bool, cx: &mut Context<Self>) -> AnyElement {
         let tip = if self.target.is_some() { "Upload files here".to_string() } else { format!("Upload{}", self.place_words(cx)) };
-        let b = if icon_alone { w::sized(w::look(gpui_component::button::Button::new("media-upload"), w::Kind::Primary), None, Some(IconName::Upload), false, w::Ctl::Small) } else { w::small_button("media-upload", "Upload", Some(IconName::Upload), w::Kind::Primary) };
+        let b = if icon_alone { w::btn("media-upload", None, Some(IconName::Upload), w::Kind::Primary, w::Ctl::Small) } else { w::small_button("media-upload", "Upload", Some(IconName::Upload), w::Kind::Primary) };
         w::tip(div().id("media-upload-tip").flex_none().child(b.on_click(cx.listener(|m, _, _, cx| m.upload(cx)))), tip).into_any_element()
     }
 }

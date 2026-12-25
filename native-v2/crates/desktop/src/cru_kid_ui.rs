@@ -265,7 +265,7 @@ fn waiting(pending: usize, phase: &str, cx: &mut Context<CruScreen>) -> bool {
 /// What cru_ui.rs still keeps for this screen as it was (its frames, its liquid mic): nothing here takes them any
 /// more, and they go with their fields there.
 #[allow(dead_code)]
-fn of_before(s: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScreen>) -> (Instant, bool) { s.liquid = Default::default(); s.next_frame(window, cx); (s.start, s.level > 0.) }
+fn of_before(s: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScreen>) -> (Instant, bool) { s.next_frame(window, cx); (s.start, s.level > 0.) }
 
 // ─── The screen ───
 
@@ -291,9 +291,10 @@ fn family(cx: &App) -> SharedString {
         [T::KID_FONT, "Chalkboard SE"].into_iter().find(|f| has.iter().any(|n| n.eq_ignore_ascii_case(f))).unwrap_or(T::SANS).into()
     }).clone()
 }
-fn face(cx: &App) -> Font { Font { family: family(cx), features: Default::default(), fallbacks: Some(FontFallbacks::from_fonts(vec![T::SANS.into()])), weight: T::W_BOLD, style: FontStyle::Normal } }
+fn face(cx: &App) -> Font { Font { family: family(cx), features: Default::default(), fallbacks: Some(FontFallbacks::from_fonts(vec![T::SANS.into()])), weight: T::W_700, style: FontStyle::Normal } }
 
 /// The grown-ups' lock (.crv-lock): calm until it is pointed at. Over a break too: the PIN is the grown-ups' way out.
+// (Its own, not w::icon_button: the kid screen's palette and an opacity hover, .crv-lock.)
 fn lock() -> Stateful<Div> {
     div().id("kid-lock").flex().flex_none().items_center().justify_center().size(T::H_SM).rounded(T::R_CTL).cursor_pointer()
         .text_color(T::kid_lock()).opacity(T::KID_LOCK_O).hover(|s| s.opacity(T::KID_LOCK_O_HOVER))
@@ -385,7 +386,7 @@ pub fn view(this: &mut CruScreen, window: &mut Window, cx: &mut Context<CruScree
         let words = this.input.as_ref().map(|i| {
             let fh = i.read(cx).focus_handle(cx);
             w::text_box(&fh, w::message_box(i, 1.).appearance(false).bg(transparent_black()).border_0().rounded_none().text_color(T::kid_text()).text_size(T::KID_TYPE_TEXT)
-                .font_weight(T::W_BOLD).font_family(family(cx)).on_paste(paste_files), window, cx)
+                .font_weight(T::W_700).font_family(family(cx)).on_paste(paste_files), window, cx)
         });
         bottom.gap(T::S_3).child(kbb).child(div().id("kid-type").flex().flex_1().min_w_0().items_center().gap(T::S_2).pl(T::S_2).pr(T::S_2).py(T::S_2)
             .rounded(T::KID_TYPE_R).bg(T::white()).border_3().border_color(T::kid_type_border()).child(div().flex_1().min_w_0().children(words)).child(send))

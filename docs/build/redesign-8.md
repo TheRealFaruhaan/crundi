@@ -231,6 +231,15 @@ Rest: `launch_button`, `liquid_mic`, `queue_drawer`, `suggest_row`, `chat_contro
 2. **Buttons, fields, menus, dialogs, form, toast, segmented, switch, check, tags, cards, rows; when.**
 3. **The shell's controls** (the last but one row of 6.3), then the page parts and the gallery's rest.
 
+### 6.7 Round 12 (Native, 25 Dec): one set of controls, the theme's names
+
+1. **The screens' copies into crundi-widgets.** New in the set: `btn` (any look, any size), `face_button` (a face the caller draws), `small_face` / `Face` (Git's, with a tint for Mindmap), `ico_button_tint`, `icon_button_busy`, `ico_toggle`, `canvas_tool`, `mono_link`, `tag_link`, `row_tagged` and `pressable`; `tab_with` lights under the pointer. No `Button::new` outside the set but kanban's two (PC builder 1's). Copies that stay say why in a line: the kid lock, the start pill's ×, Notes' caret menu, Git's branch list, Cru's work head, the file tabs, Thinking's head.
+2. **Dead code out**: every widgets function nobody calls, push to talk's `begin_capture`, the sidebar's ease, `show_list`, `Api::put` and `request`, 255 theme tokens, `LUCIDE_KEPT`, the mic's `Liquid`, the wake steps' eprintln.
+3. **The old names to the new ones** (`tools/old-names.py`, 764 uses; a branch written before it runs it before its join). `check.sh --names` stops at the areas' tokens.
+4. **Idle**: a widget's height report bumps only on a change; the icon dialog redraws for its own project alone; the secrets' look runs only while a grant can run out.
+
+Left for the next round, shared by crate (the Director's): the literals that equal a token or repeat (item 4) and `check.sh`'s gate on raw `px()` and colours (item 5).
+
 ## 7. P1a and P2a, the running cards
 
 As the Director briefed them, on their files above. What the spec adds:

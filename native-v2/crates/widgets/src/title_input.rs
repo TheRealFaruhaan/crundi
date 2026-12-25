@@ -9,6 +9,6 @@ use gpui::*;
 pub fn title_input(state: &Entity<InputState>) -> Input {
     // The height through Styled (the kit's `h` is for many lines), at the
     // smallest size so its padding leaves the 20 for the words.
-    Styled::h(gpui_component::Sizable::with_size(Input::new(state), gpui_component::Size::XSmall), T::SP_20).w(T::TITLE_CAP).px(T::SP_6).text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD)
-        .bg(T::bg()).border_1().border_color(T::accent()).rounded(T::R_CONTROL)
+    Styled::h(gpui_component::Sizable::with_size(Input::new(state), gpui_component::Size::XSmall), T::S_5).w(T::TITLE_CAP).px(T::S_15).text_size(T::TX_META).font_weight(T::W_600)
+        .bg(T::bg0()).border_1().border_color(T::accent()).rounded(T::R_CTL)
 }

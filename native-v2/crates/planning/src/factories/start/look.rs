@@ -77,6 +77,7 @@ impl Form {
                 w::tip(w::pill_box(("file", i)).max_w(z::CHIP_W).border_1().border_color(if f.error.is_empty() { T::line_2() } else { T::bad() }).bg(transparent_black()), f.name.clone())
                     .child(div().flex_none().child(w::ico(if f.is_image() { Ico::Image } else { Ico::File }, T::IC_CHEV)))
                     .child(div().min_w_0().truncate().child(f.name.clone()))
+                    // (The pill's own ×, not a row icon button: 24 square would make the pill taller.)
                     .child(div().id("remove").flex_none().role(Role::Button).aria_label(format!("Remove {}", f.name)).tab_index(0).rounded(T::R_KEY).cursor_pointer().text_color(T::t3()).hover(|d| d.text_color(T::t1())).focus_visible(|d| d.bg(T::bg3()).text_color(T::t1()))
                         .child(w::ico(Ico::X, T::IC_CHEV)).on_click(self.on(cx, move |f, cx| f.unattach(i, cx))))
             }))

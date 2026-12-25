@@ -21,19 +21,6 @@ pub struct PickItem {
     pub icon: Option<IconName>,
 }
 
-/// An icon button with a menu of `items()` (called each time it opens), its
-/// `title` on top when not empty; `pick(id)` on a click.
-pub fn pick_menu(
-    id: impl Into<ElementId>,
-    icon: IconName,
-    tip: impl Into<SharedString>,
-    title: impl Into<SharedString>,
-    items: impl Fn() -> Vec<PickItem> + 'static,
-    pick: impl Fn(&str, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    pick_menu_open(id, icon, tip, title, items, pick, |_, _, _| {})
-}
-
 /// `pick_menu`, told when its menu opens and closes (`open(true)` as it
 /// shows): the drawer keeps which popover is open for its driver state.
 pub fn pick_menu_open(

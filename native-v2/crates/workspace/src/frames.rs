@@ -40,7 +40,7 @@ pub fn page(key: &str, url: &str, window: &mut Window, cx: &mut App) -> AnyEleme
     }
     let u = url.to_string();
     div().absolute().inset_0().flex().items_center().justify_center()
-        .child(crundi_widgets::link(SharedString::from(format!("page-open-{key}")), "Open").text_size(T::TEXT_13)
+        .child(crundi_widgets::link(SharedString::from(format!("page-open-{key}")), "Open").text_size(T::TX)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, _, cx| open(&u, cx)))
         .into_any_element()

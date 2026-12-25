@@ -148,9 +148,6 @@ pub fn row(v: &mut LogView, e: &Shown, fs: f32, cx: &mut Context<LogView>) -> Op
     Some(div().id(SharedString::from(format!("ag-rw-{}", e.id))).tooltip(w::tooltip("Open this agent\u{2019}s transcript")).child(r).into_any_element())
 }
 
-/// The wait line's press for a background command (`task`): the header's list.
-pub fn show_list(v: &mut LogView, task: bool, cx: &mut Context<LogView>) { badge_click(v, task, cx); }
-
 /// The panel's entries: a command's own tool row from the chat, else the agent's transcript.
 fn panel_entries(st: &crate::store::ChatStore, tid: &str) -> Vec<Shown> {
     let task = st.conv.agents.iter().find(|a| s(a, "toolUseId") == tid).is_some_and(agents::is_task);
@@ -175,7 +172,7 @@ fn entry_el(v: &mut LogView, e: &Shown, task: bool, fs: f32, cx: &mut Context<Lo
     let line = || div().flex_1().h(px(1.)).bg(T::line());
     Some(match e.kind {
         "user" => div().flex().justify_end().child(div().max_w(relative(0.85)).px(T::S_3).py(T::S_2)
-            .rounded_tl(T::R_BUBBLE).rounded_tr(T::R_BUBBLE).rounded_bl(T::R_BUBBLE).rounded_br(T::S_1).bg(T::bg3())
+            .rounded_tl(T::R_CARD).rounded_tr(T::R_CARD).rounded_bl(T::R_CARD).rounded_br(T::S_1).bg(T::bg3())
             .text_size(T::TX * fs).line_height(relative(T::LH)).text_color(T::t1()).child(e.text.clone())).into_any_element(),
         "assistant" => {
             let b = v.ui.md.blocks(&format!("agp-{}", e.id), &e.text);

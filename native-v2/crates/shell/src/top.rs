@@ -234,10 +234,10 @@ impl Render for TopBar {
         let a2 = anchor.clone();
         let shown_name: SharedString = match &self.flash { Some(l) => l.clone(), None if name.is_empty() => "No project".to_string(), None => name }.into();
         // crundi / Project ▾ (.shl-where, flex 0 1 auto: it gives way down to 152, the name cut with its ellipsis).
-        let place = div().relative().flex().flex_shrink(1.).items_center().gap(T::SP_6).min_w(WHERE_MIN).overflow_hidden()
+        let place = div().relative().flex().flex_shrink(1.).items_center().gap(T::S_15).min_w(WHERE_MIN).overflow_hidden()
             .child(w::brand_word())
             .child(div().flex_none().text_color(T::t3()).child("/"))
-            .child(div().id("shl-proj").relative().flex().items_center().gap(T::SP_6).min_w_0().h(T::H_SM).px(T::SP_6).rounded(T::R_CTL).cursor_pointer()
+            .child(div().id("shl-proj").relative().flex().items_center().gap(T::S_15).min_w_0().h(T::H_SM).px(T::S_15).rounded(T::R_CTL).cursor_pointer()
                 .text_size(T::TX).font_weight(T::W_500).text_color(T::t1())
                 .when(self.menu_open, |d| d.bg(T::bg3())).when(!self.menu_open, |d| d.hover(|s| s.bg(T::bg2())))
                 .when(!name_raw.is_empty(), |d| d.child(w::project_pic(w::letters(&name_raw), picon.map(|i| ImageSource::from(i)), w::Pic::S16)))
@@ -310,7 +310,7 @@ impl Render for TopChips {
         let els: Vec<AnyElement> = self.chips.iter().filter_map(|s| (s.draw)(window, cx)).collect();
         let bar = self.bar.clone();
         // At its own width, from the leaf's right edge (as `slots::measured`).
-        div().size_full().relative().child(div().absolute().top_0().bottom_0().right_0().flex().items_center().gap(T::SP_6).children(els)
+        div().size_full().relative().child(div().absolute().top_0().bottom_0().right_0().flex().items_center().gap(T::S_15).children(els)
             .child(canvas(move |b, _, cx| {
                 let w = b.size.width;
                 let bar = bar.clone();

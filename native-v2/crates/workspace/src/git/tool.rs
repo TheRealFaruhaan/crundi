@@ -482,7 +482,7 @@ impl ToolView {
         let v = if first { from } else { to };
         let refs = self.store.read(cx).refs(&self.repo).and_then(|r| r.held.clone());
         let label = if v.is_empty() { "Choose…".to_string() } else { ref_label(v) };
-        let b = w::look(gpui_component::button::Button::new(if first { "compare-from" } else { "compare-to" }), w::Kind::Default).w_full().h(if self.narrow { T::H_CTL } else { S::END_H }).pl(T::S_3).pr(T::S_2).rounded(T::R_CTL)
+        let b = w::face_button(if first { "compare-from" } else { "compare-to" }, w::Kind::Default).w_full().h(if self.narrow { T::H_CTL } else { S::END_H }).pl(T::S_3).pr(T::S_2).rounded(T::R_CTL)
             .tooltip(if v.is_empty() { "Choose".into() } else { label.clone() })
             .child(div().w_full().flex().items_center().gap(T::S_2).child(w::ico(ref_icon(v, refs.as_deref()), T::IC).text_color(T::t3())).child(div().flex_1().min_w_0().truncate().text_size(T::TX).font_weight(T::W_400).child(label)).child(w::ico(Ico::ChevronDown, T::IC_CHEV).text_color(T::t3())))
             .on_click(cx.listener(move |t, _, window, cx| t.pick_end(first, window.last_input_was_keyboard(), cx)));

@@ -61,6 +61,7 @@ impl Render for Tabs {
             let Some(wn) = l.get(id) else { continue };
             let (name, on) = (base_name(&wn.file), id == at);
             let (a, b, c) = (layer.clone(), layer.clone(), layer.clone());
+            // (A closable file tab with its dirty dot and ×: w::nav_tab has neither.)
             strip = strip.child(w::tip(div().id(("tab", id as usize)), rules::norm(&wn.file)).role(Role::Tab).aria_label(name.clone()).flex().flex_none().items_center().max_w(TAB_W).h(T::H_SM).pr(T::S_05).rounded(T::R_CTL).cursor_pointer()
                 .map(|d| if on { d.bg(T::bg3()).text_color(T::t1()) } else { d.text_color(T::t2()).hover(|s| s.text_color(T::t1())) })
                 .when(on && ring, |d| d.map(|mut d| { let s = ring_in(StyleRefinement::default()); d.style().box_shadow = s.box_shadow; d }))

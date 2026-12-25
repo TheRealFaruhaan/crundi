@@ -601,7 +601,7 @@ pub fn vline(c: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
             let hit = with(cx, |v| {
                 let b = Some(v.x_at.bounds()).filter(|b| b.size.width > px(0.))?;
                 let r = v.rec.as_mut().filter(|r| r.hold && !r.sending)?;
-                let n = b.dilate(T::SP_8).contains(&e.position);
+                let n = b.dilate(T::S_2).contains(&e.position);
                 (n != r.cancelling).then(|| { r.cancelling = n; r.chat.clone() })
             });
             if let Some(k) = hit { changed(cx, Some(&k)); }

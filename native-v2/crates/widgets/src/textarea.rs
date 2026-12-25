@@ -26,7 +26,7 @@ pub fn textarea(state: &Entity<TextareaState>) -> Textarea {
 pub fn message_box(state: &Entity<TextareaState>, scale: f32) -> Textarea {
     use crundi_theme::T;
     crate::in_focus(KitTextarea::new(state).bordered(false).border_1().bg(T::bg2()).border_color(T::line_2()).rounded(T::R_CARD)
-        .text_size(T::TEXT_13 * scale).line_height(gpui::relative(T::LH)).min_h(T::CONTROL).max_h(T::COMPOSER_MAX), state)
+        .text_size(T::TX * scale).line_height(gpui::relative(T::LH)).min_h(T::H_CTL).max_h(T::COMPOSER_MAX), state)
 }
 
 /// A source file's editor: line numbers and syntax highlighting by the
@@ -34,10 +34,4 @@ pub fn message_box(state: &Entity<TextareaState>, scale: f32) -> Textarea {
 pub fn code_state(file: &str, window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
     let ext = std::path::Path::new(file).extension().and_then(|e| e.to_str()).unwrap_or("text").to_string();
     EditorState::new(window, cx).language(ext)
-}
-
-/// The editor over a code_state.
-pub fn code_editor(state: &Entity<EditorState>) -> Editor {
-    use crundi_theme::T;
-    Editor::new(state).bordered(false).text_size(T::TEXT_13)
 }

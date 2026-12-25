@@ -224,7 +224,7 @@ impl Render for Sheet {
         let fields: Vec<Div> = self.parts.iter().enumerate().map(|(i, p)| self.field(i, p, window, cx)).collect();
         let kind = if self.danger { w::Kind::Danger } else { w::Kind::Primary };
         let ok = if self.busy { w::busy("sheet-ok", self.ok, kind, w::Ctl::Normal) } else {
-            w::disabled(w::sized(w::look(gpui_component::button::Button::new("sheet-ok"), kind), Some(self.ok.into()), self.icon.clone(), false, w::Ctl::Normal), self.waits(cx)).on_click(cx.listener(|s, _, window, cx| s.answer(window, cx)))
+            w::disabled(w::btn("sheet-ok", Some(self.ok.into()), self.icon.clone(), kind, w::Ctl::Normal), self.waits(cx)).on_click(cx.listener(|s, _, window, cx| s.answer(window, cx)))
         };
         let foot = div().flex().flex_none().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
             .child(w::disabled(w::button("sheet-no", "Cancel"), self.busy).track_focus(&self.no).on_click(|_, window, cx| window.defer(cx, w::modal_leave))).child(ok);

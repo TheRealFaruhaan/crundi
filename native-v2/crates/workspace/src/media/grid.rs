@@ -156,7 +156,7 @@ impl MediaView {
         let st = self.store.read(cx);
         let state: Option<AnyElement> = match (&st.items, &st.err) {
             (None, Some(e)) => Some(w::not_loaded("media-not-loaded", "the media", e, Some(self.retry())).name("media").icon(Ico::Images).into_any_element()),
-            (None, None) => st.slow.then(|| w::spinner(T::SPINNER).into_any_element()),
+            (None, None) => st.slow.then(|| w::spinner(T::SPIN).into_any_element()),
             (Some(i), _) if i.is_empty() => {
                 let e = if self.target.is_some() { w::empty_state("Nothing attached here yet").icon(Ico::Paperclip).body("Upload files, or drop them here, to attach them.") }
                     else { w::empty_state(if self.all() { "No media yet" } else { "No media in this project yet" }).icon(Ico::Images).body("Upload files, or drop them here. Pictures put on a card or an idea show here too.") };

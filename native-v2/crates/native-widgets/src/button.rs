@@ -40,14 +40,11 @@ fn kind(variant: Option<&str>, quiet: bool) -> Kind {
 /// A button's face: at rest, busy (its -ing word), or off (40%).
 pub fn face(id: impl Into<ElementId>, label: &SharedString, icon: Option<Ico>, kind: Kind, ctl: Ctl, busy: bool, off: bool) -> Button {
     if busy { return look::own(w::busy(id, busy_label(label), kind, ctl)); }
-    let b = w::look(Button::new(id), kind);
-    // The kit's sizing takes the kit's icon names; ours go before the words by hand.
+    // (The kit's sizing takes the kit's icon names; ours go through the set's small face, or the kit's icon slot.)
     let b = match (ctl, icon) {
-        (Ctl::Small, Some(i)) => b.rounded(T::BTN_RADIUS).flex_none().h(T::BTN_H_SM).px(T::BTN_PAD_X_SM).gap(T::BTN_GAP)
-            .child(w::find::mark(label.clone())).child(Icon::new(i).size(T::BTN_ICON))
-            .child(div().min_w_0().truncate().text_size(T::BTN_TEXT_SM).font_weight(T::BTN_WEIGHT).child(label.clone())),
-        (_, Some(i)) => w::sized(b, Some(label.clone()), None, false, ctl).icon(Icon::new(i)),
-        _ => w::sized(b, Some(label.clone()), None, false, ctl),
+        (Ctl::Small, Some(i)) => w::small_face(id, w::Face { icon: Some(i), words: label.clone(), ..Default::default() }, kind),
+        (_, Some(i)) => w::sized(w::face_button(id, kind), Some(label.clone()), None, false, ctl).icon(Icon::new(i)),
+        _ => w::btn(id, Some(label.clone()), None, kind, ctl),
     };
     look::own(w::disabled(b, off))
 }

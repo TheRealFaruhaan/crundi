@@ -97,6 +97,7 @@ impl PlaceView {
 }
 
 /// A row of the "/" menu, or of the languages (`ticks`: the one in use is ticked).
+// (Not w::open_menu's rows: this menu follows the caret and leaves the typing in the editor, and its rows take heading letters and a mono value.)
 fn menu_row(i: usize, it: &Mi, ticks: bool, on: bool) -> impl IntoElement {
     let lead = div().flex_none().size(sizes::MENU_IC).mt(T::S_05).flex().items_center().justify_center().text_color(T::t3());
     div().id(ElementId::Name(format!("nt-mi-{i}").into())).flex_none().w_full().flex().items_start().gap(sizes::MENU_ROW_GAP).p(T::S_2).rounded(T::R_ITEM).cursor_pointer()

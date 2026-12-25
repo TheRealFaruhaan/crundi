@@ -12,7 +12,6 @@ use super::rendered;
 use crundi_theme::{Ico, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::button::Button;
 use std::collections::HashMap;
 
 /// What it shows, compared before it is drawn again.
@@ -65,7 +64,7 @@ impl Bar {
     fn legend(&self, cx: &mut Context<Self>) -> AnyElement {
         let card = || div().absolute().left(z::OVER_IN).bottom(z::OVER_IN).bg(T::bg1()).border_1().border_color(T::line()).occlude();
         if !self.legend_open() {
-            return card().rounded(T::R_CTL).child(icon(Button::new("canvas-legend-open"), Ico::HelpCircle, "What the lines mean", px(30.), px(16.), false).on_click(cx.listener(|b, _, _, cx| b.fold_legend(true, cx)))).into_any_element();
+            return card().rounded(T::R_CTL).child(w::canvas_tool("canvas-legend-open", Ico::HelpCircle, "What the lines mean", px(30.), px(16.), false).on_click(cx.listener(|b, _, _, cx| b.fold_legend(true, cx)))).into_any_element();
         }
         let row = |mark: AnyElement, words: &'static str| div().flex().items_center().gap(T::S_2).child(mark).child(words);
         let line = |c: Hsla| div().flex_none().w(z::LEGEND_LINE).h(px(1.5)).bg(c).into_any_element();
@@ -73,13 +72,13 @@ impl Bar {
             .child(row(line(T::line_2()), "Sends work")).child(row(line(T::accent()), "Returns to its manager")).child(row(line(T::ok()), "Finish, to the parent"))
             .child(row(div().flex_none().w(z::LEGEND_LINE).h(z::LEGEND_FRAME_H).rounded(T::R_KEY).border(px(1.5)).border_dashed().border_color(T::accent().opacity(0.5)).bg(T::accent().opacity(0.05)).into_any_element(), "Department"))
             .child(row(w::tag("max 3", "").into_any_element(), "Round limit"))
-            .child(div().absolute().top(px(6.)).right(px(6.)).child(icon(Button::new("canvas-legend-close"), Ico::X, "Close the legend", T::H_PILL, T::IC, false).on_click(cx.listener(|b, _, _, cx| b.fold_legend(false, cx)))))
+            .child(div().absolute().top(px(6.)).right(px(6.)).child(w::canvas_tool("canvas-legend-close", Ico::X, "Close the legend", T::H_PILL, T::IC, false).on_click(cx.listener(|b, _, _, cx| b.fold_legend(false, cx)))))
             .into_any_element()
     }
 
     fn zoom(&self) -> AnyElement {
         let to = |f: fn(&mut CanvasView, &mut Window, &mut Context<CanvasView>)| { let v = self.view.clone(); move |_: &ClickEvent, window: &mut Window, cx: &mut App| { let _ = v.update(cx, |v, cx| f(v, window, cx)); } };
-        let b = |id: &'static str, i: Ico, tip: &'static str, on: bool| icon(Button::new(id), i, tip, T::H_PILL, T::IC, on);
+        let b = |id: &'static str, i: Ico, tip: &'static str, on: bool| w::canvas_tool(id, i, tip, T::H_PILL, T::IC, on);
         div().absolute().right(z::OVER_IN).bottom(z::OVER_IN).flex().items_center().gap(T::S_05).p(T::S_05).rounded(T::R_CTL).bg(T::bg1()).border_1().border_color(T::line()).occlude()
             .when(self.mode.runs(), |d| d
                 .child(b("canvas-now", Ico::Pin, "Go to the current step", false).on_click(to(|v, _, cx| v.go_current(cx))))
@@ -134,10 +133,6 @@ impl Bar {
 }
 
 /// An icon button of the canvas (.ff-ib: 24, radius 6, a 14 icon), on while pressed.
-fn icon(b: Button, i: Ico, tip: &'static str, side: Pixels, size: Pixels, on: bool) -> Button {
-    w::look(b, if on { w::Kind::Open } else { w::Kind::Icon }).w(side).h(side).p_0().rounded(T::R_ITEM)
-        .child(div().flex().text_size(size).child(i)).child(w::find::label_mark(SharedString::from(tip))).tooltip(tip)
-}
 
 impl Render for Bar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

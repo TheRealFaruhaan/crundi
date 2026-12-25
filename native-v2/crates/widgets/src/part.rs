@@ -100,7 +100,7 @@ pub(crate) fn at(c: Hsla, share: f32) -> Hsla { Hsla { a: c.a * share, ..c } }
 /// `title`); over it the row's own tip gives way, so its own is the kit's, as
 /// a button's (`tip::inner` hides every `w::tip` there). `id`: one of its row's.
 pub(crate) fn whole_tip(line: Div, id: &'static str, t: SharedString) -> Stateful<Div> {
-    crate::tip::inner(line.id(id).tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(t.clone()).max_w(T::DIALOG_W).build(window, cx)))
+    crate::tip::inner(line.id(id).tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(t.clone()).max_w(T::ASK_W).build(window, cx)))
 }
 
 /// Words in their line. GPUI measures where to cut by the line's own font,

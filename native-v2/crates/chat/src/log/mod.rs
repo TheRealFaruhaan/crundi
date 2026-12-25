@@ -457,13 +457,13 @@ impl LogView {
         let p0 = |look: Look| b.parts.first().map(|i| self.text(ix, 0, r, i, look)).unwrap_or_else(|| div().into_any_element());
         let lh = relative(T::LH);
         match &b.kind {
-            Kind::Para => div().text_size(body).line_height(lh).child(p0(base(T::text()))),
-            Kind::Heading(lv) => div().text_size(heading_size(*lv, fs)).line_height(lh).child(p0(Look { bold: true, ..base(T::text()) })),
+            Kind::Para => div().text_size(body).line_height(lh).child(p0(base(T::t1()))),
+            Kind::Heading(lv) => div().text_size(heading_size(*lv, fs)).line_height(lh).child(p0(Look { bold: true, ..base(T::t1()) })),
             // The quote's bar is its padding box's left border.
             Kind::Quote => div().text_size(body).line_height(lh).child(div().pl(T::S_3).border_l_1().border_color(T::line_2()).child(p0(base(T::t2())))),
             Kind::Item { ordered, n, .. } => div().flex().text_size(body).line_height(lh)
                 // The marker outside the item, in the list's 20 px (the web's ul/ol padding).
-                .child(div().flex_none().w(T::MD_LIST_INDENT).flex().justify_end().pr(T::MD_MARKER_GAP * fs).text_color(T::text())
+                .child(div().flex_none().w(T::MD_LIST_INDENT).flex().justify_end().pr(T::MD_MARKER_GAP * fs).text_color(T::t1())
                     .child(if *ordered { SharedString::from(format!("{n}.")) } else { SharedString::from("\u{2022}") }))
                 .child(div().flex_1().min_w_0().child(p0(base(T::t1())))),
             // `.cc-assistant pre`: 8 x 12 in, radius 8, on the log's code ground (`bg0` in a panel, `bg1` full screen), no edge.
@@ -526,7 +526,7 @@ impl LogView {
         // Side questions asked after this entry (2.21), under its last row.
         let asides = aside::under(self, ix, &r, window, cx);
         if asides.is_empty() { return body; }
-        div().flex().flex_col().w_full().child(body).child(div().flex().flex_col().gap(T::SP_10).px(T::SP_16).pb(T::SP_10).children(asides)).into_any_element()
+        div().flex().flex_col().w_full().child(body).child(div().flex().flex_col().gap(T::S_25).px(T::S_4).pb(T::S_25).children(asides)).into_any_element()
     }
 
     fn row_el(&mut self, ix: usize, r: &Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -538,7 +538,7 @@ impl LogView {
             let caret = prose::caret_of(self, r, cx);
             let below = match caret { Some(_) => px(caret_room(&r.block.as_ref().map_or(Kind::Para, |b| b.kind.clone()), fs) + 10.), None => below };
             if let Some(el) = self.block_el(ix, r, fs, (above, below), window.scale_factor(), caret) { return el; }
-            return self.block(ix, r, fs).w_full().px(T::SP_16).pt(above).pb(below).children(caret.map(|c| prose::caret_line(c, fs))).into_any_element();
+            return self.block(ix, r, fs).w_full().px(T::S_4).pt(above).pb(below).children(caret.map(|c| prose::caret_line(c, fs))).into_any_element();
         }
         if r.shown.kind == "tool" { return tools::row(self, ix, r, fs, (above, below), window, cx); }
         let el = match r.shown.kind {
@@ -552,9 +552,9 @@ impl LogView {
             "factory-result" => cards::row(self, r, fs, window, cx),
             "worker-job" => pc_job::card(self, r, fs, cx),
             "homepool" => homepool::card(self, r, fs, window, cx),
-            _ => div().w_full().text_size(T::TEXT_12 * fs).text_color(T::text_secondary()).child(r.text.clone()).into_any_element(),
+            _ => div().w_full().text_size(T::TX_META * fs).text_color(T::t2()).child(r.text.clone()).into_any_element(),
         };
-        div().w_full().px(T::SP_16).pt(above).pb(below).child(el).into_any_element()
+        div().w_full().px(T::S_4).pt(above).pb(below).child(el).into_any_element()
     }
 
     /// The selection's range in one piece of text, for this render.
@@ -574,7 +574,7 @@ impl LogView {
     fn block_el(&mut self, ix: usize, r: &Row, fs: f32, pad: (Pixels, Pixels), sf: f32, caret: Option<(Pixels, bool)>) -> Option<AnyElement> {
         let blk = r.blk.clone()?;
         let sn = |v: Pixels| snap(v, sf);
-        let edge = sn(T::SP_16);
+        let edge = sn(T::S_4);
         let pad = (sn(pad.0), sn(pad.1));
         if let Kind::Table { cols, rows } = blk.kind {
             let sels = (0..cols * rows).map(|k| self.sel_in(ix, k, r.parts.get(k).map_or(0, |t| t.len()))).collect();
@@ -582,7 +582,7 @@ impl LogView {
             let hot = self.hot.as_ref().filter(|h| h.0 == ix).map(|h| (h.1, h.2.clone()));
             let (pad, below) = if caret.is_some() { ((pad.0, px(0.)), pad.1) } else { (pad, px(0.)) };
             let el = TableEl { slot, blk, parts: r.parts.clone(), sels, fs, pad, edge, sf, row: ix, hits: self.hits.clone(), hot }.into_any_element();
-            return Some(match caret { Some(c) => div().w_full().child(el).child(div().px(T::SP_16).pb(below).child(prose::caret_line(c, fs))).into_any_element(), None => el });
+            return Some(match caret { Some(c) => div().w_full().child(el).child(div().px(T::S_4).pb(below).child(prose::caret_line(c, fs))).into_any_element(), None => el });
         }
         self.block_raw(ix, r, fs, pad, sf, caret).map(|b| b.into_any_element())
     }
@@ -592,7 +592,7 @@ impl LogView {
     pub(crate) fn block_raw(&mut self, ix: usize, r: &Row, fs: f32, pad: (Pixels, Pixels), sf: f32, caret: Option<(Pixels, bool)>) -> Option<BlockEl> {
         let blk = r.blk.clone()?;
         let sn = |v: Pixels| snap(v, sf);
-        let edge = sn(T::SP_16);
+        let edge = sn(T::S_4);
         let (font_size, bold, left, color, bar, rule, marker) = match &blk.kind {
             Kind::Para => (T::TX * fs, false, edge, T::t1(), false, false, None),
             Kind::Heading(lv) => (heading_size(*lv, fs), true, edge, T::t1(), false, false, None),

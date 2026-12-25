@@ -32,8 +32,6 @@ pub const DOT_GAP: Pixels = px(6.);
 pub const REQ: Pixels = px(11.);
 /// `.ds-pill--dash`: a department's edge, of the accent.
 pub const DASH: f32 = 0.4;
-/// `.ds-btn--sm`: 10 at its sides.
-pub const BTN_PX: Pixels = px(10.);
 /// `.fac-lfoot`.
 pub const FOOT_H: Pixels = px(40.);
 /// `.fac-ltools`: the filter's own line.

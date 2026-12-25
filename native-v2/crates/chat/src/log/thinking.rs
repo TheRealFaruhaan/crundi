@@ -27,6 +27,7 @@ pub fn row(v: &mut LogView, r: &Row, fs: f32, cx: &mut Context<LogView>) -> AnyE
     let open = v.store.read(cx).log.think.open(&e.id);
     let id = e.id.clone();
     let store = v.store.clone();
+    // (The web's .cl-think head: 28 high, 8 apart, a 13 chevron in t3 and a spinner while it thinks; w::disclosure is a 12 text link.)
     let head = div().id(SharedString::from(format!("thh-{}", e.id))).flex().items_center().gap(T::S_2).h(T::H_SM).cursor_pointer()
         .role(Role::Button).aria_label("Thinking").aria_expanded(open)
         .child(div().flex_none().text_color(T::t3()).child(w::part::ico(if open { Ico::ChevronDown } else { Ico::ChevronRight }, T::IC_ROW)))

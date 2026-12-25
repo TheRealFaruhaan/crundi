@@ -66,9 +66,20 @@ pub fn status_dot(tone: &str, live: bool) -> AnyElement {
 /// DS › Count badge: 16 high, the `t1` fill, `bg0` mono 10/500; "" draws nothing.
 pub fn count(text: impl Into<SharedString>) -> Div {
     let t: SharedString = text.into();
-    div().flex_none().when(t.is_empty(), |d| d.invisible()).min_w(T::COUNT).h(T::COUNT).px(T::S_1).rounded(T::R_PILL)
+    div().flex_none().when(t.is_empty(), |d| d.invisible()).min_w(T::COUNT).h(T::COUNT).px(T::S_1).rounded(T::R_FULL)
         .bg(T::t1()).text_color(T::bg0()).text_size(T::TX_COUNT).font_weight(T::W_500).font_family(T::MONO_DS)
         .flex().items_center().justify_center().child(t)
+}
+
+/// `.ds-tag` that goes somewhere (Docker's "used by" chips: a container, a
+/// published address): the tag's edge and its mono 11/500 `t2` as a row
+/// `h` high and at most `max` wide, its icon 4 from the words; `go`, pressed
+/// as a link (hover and press `bg3` and `t1`, the accent edge under the
+/// keys). The caller adds the words, the icon and the press.
+pub fn tag_link(id: impl Into<ElementId>, h: Pixels, max: Pixels, go: bool) -> Stateful<Div> {
+    div().id(id).flex().items_center().gap(T::S_1).h(h).max_w(max).px(T::S_1).rounded(T::R_KEY).border_1().border_color(T::line_2()).overflow_hidden()
+        .text_color(T::t2()).text_size(T::TX_SMALL).font_weight(T::W_500).font_family(T::MONO_DS).line_height(relative(1.))
+        .when(go, |d| d.cursor_pointer().tab_index(0).hover(|d| d.bg(T::bg3()).text_color(T::t1())).active(|d| d.bg(T::bg3())).focus_visible(|d| d.border_color(T::accent())))
 }
 
 /// DS › Tag: 2 × 4 padding, a `line_2` edge, radius 4, `t2`, mono 11/500.

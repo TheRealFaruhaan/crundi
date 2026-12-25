@@ -1013,7 +1013,7 @@ impl Workbench {
     /// show while the pointer is on it (the web's .leaf-ctrls).
     fn empty_leaf(&self, id: u32, w: f32, open: &[String], cx: &mut Context<Self>) -> Div {
         // The chips wrap in a row at most 300 wide, centred (.me-chips).
-        let mut chips = div().flex().flex_wrap().justify_center().gap(T::SP_6).max_w(T::LEAF_CHIPS_W).mb(T::S_05);
+        let mut chips = div().flex().flex_wrap().justify_center().gap(T::S_15).max_w(T::LEAF_CHIPS_W).mb(T::S_05);
         for (k, label) in empty_chips(open, crundi_shell::collaborator(cx)) {
             let icon = if k == "widget" { IconName::LayoutGrid } else { add_menu::icon_of(k) };
             let me = cx.entity();
@@ -1033,10 +1033,10 @@ impl Workbench {
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| if e.click_count == 2 { this.pane_maximize(id, cx); }))
             .child(
             div().size_full().rounded(T::R_PANEL).border_1().border_dashed().border_color(T::line_2()).overflow_hidden()
-                .flex().flex_col().gap(T::SP_10).items_center().justify_center().text_size(T::TX).text_color(T::t3())
+                .flex().flex_col().gap(T::S_25).items_center().justify_center().text_size(T::TX).text_color(T::t3())
                 .child("Drop a panel here or launch a new one")
                 .child(chips)
-                .child(div().flex().items_center().gap(T::SP_6)
+                .child(div().flex().items_center().gap(T::S_15)
                     .child(ghost("e-right", IconName::Columns2, "Split right").on_click(cx.listener(move |this, _, _, cx| this.split(id, false, cx))))
                     .child(ghost("e-down", IconName::Rows2, "Split down").on_click(cx.listener(move |this, _, _, cx| this.split(id, true, cx))))
                     .child(ghost("e-x", IconName::X, "Remove pane").on_click(cx.listener(move |this, _, _, cx| { this.mosaic().close(id); this.changed(cx); })))))

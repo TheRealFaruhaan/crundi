@@ -9,6 +9,7 @@ use crate::sizes::*;
 use crundi_core::nw_bind::{self, Tone};
 use crundi_core::nw_format::to_text;
 use crundi_theme::T;
+use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::Value;
 use std::rc::Rc;
@@ -179,8 +180,7 @@ impl Checklist {
         let (rows, can, hand) = (self.rows.clone(), self.can, hand.clone());
         let row = Rc::new(move |i: usize| {
             let r = &rows[i];
-            let mark = div().flex_none().size(T::CHECKBOX).flex().items_center().justify_center().rounded(T::R_KEY).border_1()
-                .border_color(if r.done { T::t1() } else { T::line_2() }).when(r.done, |d| d.bg(T::t1()).child(icon("check", T::IC_CHEV, T::bg0())));
+            let mark = w::check_box(r.done);
             div().id(("tick", i)).w_full().min_h(h).px(T::S_1).flex().items_center().gap(T::S_2).rounded(T::R_ITEM)
                 .when(can, |d| look::press(d).hover(|s| s.bg(T::bg3())).on_click(hand.press(Some(r.row.clone()))))
                 .child(mark).child(body(r.text.clone(), if r.done { T::t2() } else { T::t1() }).min_w_0().flex_1().when(long, |d| d.truncate()))
