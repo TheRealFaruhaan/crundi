@@ -22,6 +22,9 @@ const fx = (...a) => T.act('factories-act', ...a);
 const fe = (...a) => T.act('factories-edit', ...a);
 // The open confirm or prompt (the widgets' ask layer): the driver's "dialog".
 const DLG = (p) => p.dialog || F(p)?.dialog;
+// The runs listed before this part started (a part before left them): its own are the others.
+let pre = new Set();
+const own = (p) => (F(p)?.runs?.items || []).filter((r) => !pre.has(r.id));
 const answer = (ok, v = '') => T.ui('dialog-answer', ok ? 'true' : 'false', v);
 
 export async function run(T_, t) {
@@ -64,8 +67,7 @@ export async function run(T_, t) {
   await fx('view', 'runs');
   // (Runs a part before left, kanban's trigger run, stay listed: this part counts its own.)
   const listed = await T.until('Runs read', (p) => F(p).view === 'runs' && !F(p).runs.loading);
-  const pre = new Set((F(listed || {})?.runs?.items || []).map((r) => r.id));
-  const own = (p) => (F(p)?.runs?.items || []).filter((r) => !pre.has(r.id));
+  pre = new Set((F(listed || {})?.runs?.items || []).map((r) => r.id));
 
   // ── Start a factory: the change request ──
   writeFileSync(`${projDir}/not-committed.txt`, 'x');
