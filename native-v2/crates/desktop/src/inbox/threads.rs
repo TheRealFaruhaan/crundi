@@ -45,13 +45,15 @@ impl Render for Bar {
 
 // ─── The conversations ───
 
-pub struct Threads { store: Entity<Store>, _subs: [Subscription; 2] }
+pub struct Threads { store: Entity<Store>, shown: Vec<(String, String, usize)>, _subs: [Subscription; 2] }
 
 impl Threads {
     pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
         // A project's picture or name came.
         let projects = crundi_shell::stores(cx).projects.clone();
-        Threads { _subs: [cx.subscribe(&store, |_, _, t: &Told, cx| if t.has(Told::LIST) { cx.notify() }), cx.observe(&projects, |_, _, cx| cx.notify())], store }
+        let shown = super::store::projects_shown(projects.read(cx));
+        let seen = cx.observe(&projects, |this: &mut Self, p, cx| { let n = super::store::projects_shown(p.read(cx)); if n != this.shown { this.shown = n; cx.notify(); } });
+        Threads { _subs: [cx.subscribe(&store, |_, _, t: &Told, cx| if t.has(Told::LIST) { cx.notify() }), seen], store, shown }
     }
 }
 

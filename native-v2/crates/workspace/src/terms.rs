@@ -851,6 +851,8 @@ impl TermCursor {
             // then; a blur stops it).
             cx.on_focus(&focus, window, |this, _, cx| { this.blink_on = true; this.blink(cx); cx.notify(); }),
             cx.on_blur(&focus, window, |this, _, cx| { this._blink = None; this.blink_on = true; cx.notify(); }),
+            // Another app in front: the caret stands still (the focus stays).
+            cx.observe_window_activation(window, |_, _, cx| cx.notify()),
         ];
         TermCursor { state, focus, blink_on: true, painted: Rc::new(StdCell::new(true)), _blink: None, _subs: subs }
     }
@@ -871,12 +873,17 @@ impl TermCursor {
 impl Render for TermCursor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("term-cursor");
-        self.painted.set(true);
-        // Shown again with the keys: the blink comes back.
-        if self._blink.is_none() && self.focus.is_focused(window) { self.blink(cx); }
+        // It blinks only drawn, with the keys, in the window in front, and
+        // with a caret to show (none while the program hides it or the view
+        // is scrolled back): else its timer stops, nothing redrawn for it.
+        let shown = { let st = self.state.read(cx); st.term.cursor_on && st.back == 0 };
+        if shown && self.focus.is_focused(window) && window.is_window_active() {
+            self.painted.set(true);
+            if self._blink.is_none() { self.blink(cx); }
+        } else if self._blink.is_some() { self._blink = None; self.blink_on = true; }
         let st = self.state.read(cx);
         let root = div().size_full();
-        if !st.term.cursor_on || st.back > 0 { return root; }
+        if !shown { return root; }
         let (cw, ch) = st.cell.get();
         let (x, y) = st.term.cursor();
         let pad = T::SP_4;
