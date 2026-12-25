@@ -580,6 +580,14 @@ From `~/.cache/crundi-native-logs/builds.tsv` on the PC (`tools/pc-build.sh` wri
 | 25 Dec 09:49, r14 (Android 2) | 13027535+ | `test -p crundi-webview` (a test built a panel with private fields: no test ran) | 6 | 66 s | 1.4 GB | 7.9 GB | 101 |
 | 25 Dec 10:01, r14 (Android 2) | 13027535+ | `test -p crundi-webview` (20, three new: the waker, its race, a hidden panel's messages) | 6 | 50 s | 1.5 GB | 7.8 GB | 0 |
 | 25 Dec 10:08, r14 (Android 2) | 13027535+ | client and host (the hops of the host's messages, the pump task without its window) | 6 | 144 s | 2.4 GB | 6.8 GB | 0 |
+| 25 Dec 11:41, r14 (P1) | e18f2706+ | client (kanban press logging, temporary) | 6 | 148 s | 2.5 GB | 6.3 GB | 0 |
+| 25 Dec 11:59, r14 (P1) | e18f2706+ | client (kanban press logging 2, temporary) | 6 | 71 s | 2.3 GB | 6.6 GB | 0 |
+| 25 Dec 12:34, r14 (P1) | e18f2706+ | client (kanban press logging 3, temporary) | 6 | 209 s | 2.1 GB | 6.6 GB | 0 |
+| 25 Dec 13:02, r14 (P1) | e18f2706+ | client (the card at rest's press keeps the focus: the fix, e39b1248) | 6 | 146 s | 2.4 GB | 6.2 GB | 0 |
+| 25 Dec 13:39, r14 (P1) | e39b1248 | `test -p crundi-operations --lib panels::words` (2) | 6 | 127 s | 1.6 GB | 6.9 GB | 0 |
+| 25 Dec 14:18, r14 (P1) | e39b1248+ | `test -p crundi-planning --lib` (347) | 6 | 111 s | 1.6 GB | 7.2 GB | 0 |
+| 25 Dec 14:21, r14 (P1) | e39b1248+ | client (hit-test logging in gpui, temporary) | 6 | 144 s | 2.5 GB | 6.4 GB | 0 |
+| 25 Dec 14:48, r14 (P1) | e39b1248 | client (the final tree). Round 14's builds all at -j6: 71 to 209 s, peaks 1.6 to 2.5 GB, least free 6.2 to 7.2 GB, no out-of-memory kill; -j6 stays | 6 | 196 s | 2.5 GB | 7.1 GB | 0 |
 
 **The Windows VM** (Android 2, r11, 24 Dec; `tools/win-check.mjs` through `tools/pc-win.sh`, which takes the build lock, waits for 9000 MB and always stops win11): four starts, about 20 minutes of VM in all. (1) 35 s: the script refused the desktop bus (run it under `dbus-run-session`). (2) about 5 min: through `ssh -L` the driver's port answers at once even before the app listens, so the link hung (the script now counts a link only once a state question is answered, and every question has a time limit). (3) about 4 min: a `Remove-Item` of a missing file ends PowerShell with exit 1 over ssh, which failed every picture (now `; exit 0`). (4) about 7 min: the whole check, results and pictures in `screens/redesign-8/windows/`. The VM held 6 GB; the least available on the PC was 8.4 GB before each start. The owner's own Crundi runs in the VM's session: the script stops only crundi-v2 and crundi-browser-host, by id.
 
