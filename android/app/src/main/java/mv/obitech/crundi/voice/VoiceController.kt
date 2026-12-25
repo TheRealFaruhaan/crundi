@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -95,6 +96,14 @@ class LiveActions(
     val onAsk: () -> Unit = {},
 )
 
+/** What a session runs on: this phone's server, its clock and its threads. A test gives its own. */
+class CruWorld(
+    val server: (Context) -> mv.obitech.crundi.Server? = Servers::current,
+    val services: (Context, mv.obitech.crundi.Server) -> mv.obitech.crundi.ui.shell.AppServices = AppGraph::forServer,
+    val now: () -> Long = System::currentTimeMillis,
+    val io: kotlin.coroutines.CoroutineContext = Dispatchers.IO,
+)
+
 /**
  * One voice session: the side-key overlay (CrundiSession) or the Cru
  * screen (VoiceActivity). Runs [VoiceMachine]'s effects:
@@ -119,6 +128,7 @@ class VoiceController(
     private val onAsleep: (() -> Unit)? = null,
     /** Something of the app was opened from here: the side-key overlay makes way for it. */
     private val onLeft: () -> Unit = {},
+    private val world: CruWorld = CruWorld(),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val machine = VoiceMachine(silenceMs = VoicePrefs.silenceSeconds(ctx) * 1000L)
@@ -144,21 +154,27 @@ class VoiceController(
     /** Keyboard mode (no microphone); [ownerChose]: he switched it himself, so the server's settings don't switch it back. */
     private var keyboard = false
     private var ownerChose = false
-    /** Keyboard mode's line (capability "voice-keyboard"): Cru's reports and settings changes, no audio. */
-    @Volatile private var kbSocket: DataSocket? = null
-    /** Each stream opened is numbered: one closed on purpose (a mode switch) is not "lost". */
-    @Volatile private var streamGen = 0
-    @Volatile private var kbGen = 0
+    /** Something of Cru is on screen ([shown]): off it, a lost socket is not tried again. */
+    private var onScreen = false
+    /** Off screen since: the next opening is a new one, and older news is not news to it. */
+    private var fresh = true
+    /** When this showing of Cru began. */
+    private var openedAt = 0L
 
     init { _ui.update { it.copy(chat = VoicePrefs.chatView(ctx)) } }
 
     /** The app's live picture of the server (projects, their state, usage) for the field; null without a paired server. */
-    val shell: StateFlow<mv.obitech.crundi.ui.shell.ShellData>? = Servers.current(ctx)?.let { AppGraph.forServer(ctx, it).shell.state }
+    val shell: StateFlow<mv.obitech.crundi.ui.shell.ShellData>? = world.server(ctx)?.let { world.services(ctx, it).shell.state }
     /** The paired server's client and caches, for what Cru shows in its replies (pictures, players, downloads); null without one. */
-    val services: mv.obitech.crundi.ui.shell.AppServices? = Servers.current(ctx)?.let { AppGraph.forServer(ctx, it) }
+    val services: mv.obitech.crundi.ui.shell.AppServices? = world.server(ctx)?.let { world.services(ctx, it) }
+    /** The microphone's stream while the server takes it ([link]'s); null in keyboard mode and while it is lost. */
     @Volatile private var socket: DataSocket? = null
     private var mic: MicStream? = null
     private var fallback: FallbackRecognizer? = null
+    /** The phone's own recogniser stands in while the server is away. */
+    private var standIn = false
+    /** The server is back while he is in the middle of a sentence to the stand-in: taken once it has ended ([takeBack]). */
+    private var back: ListenEvent.Ready? = null
     private var tick: Job? = null
     /** The 'voice-step' events while the session runs (capability "cru-workings"). */
     private var steps: Job? = null
@@ -186,7 +202,7 @@ class VoiceController(
             // Cru's voice muted, and how the owner's last message came in: both kept on this phone.
             state = VoiceState(lastTyped = VoicePrefs.lastTyped(ctx), voiceOff = VoicePrefs.voiceOff(ctx)))
         if (!VoicePrefs.enabled(ctx)) { block("The voice assistant is turned off. Turn it on in App settings, Voice assistant."); return }
-        val server = Servers.current(ctx) ?: run { block("Pair this phone with a Crundi server first."); return }
+        val server = world.server(ctx) ?: run { block("Pair this phone with a Crundi server first."); return }
         val caps = ServerCaps.get(ctx, server.id)
         _ui.update { it.copy(server = server.host, caps = caps, servers = runCatching { Servers.all(ctx).size }.getOrDefault(1)) }
         // Known capabilities without the assistant: say so before trying. Unknown (never
@@ -200,7 +216,7 @@ class VoiceController(
             _ui.update { it.copy(needsMic = true) }
             return
         }
-        val voice = AppGraph.forServer(ctx, server).api.voice
+        val voice = world.services(ctx, server).api.voice
         api = voice
         speaker.api = voice
         // Cru's voice from the last session until the server's settings arrive (checkServer).
@@ -209,6 +225,7 @@ class VoiceController(
         speaker.streams = VoiceApi.TTS_STREAM in caps
         running = true
         streaming = true
+        if (fresh) { fresh = false; openedAt = now() }
         // One microphone owner: "Hey Cru" lets go of it before the session takes it.
         holdsMic = true
         HeyCrundi.sessionOpened()
@@ -217,15 +234,18 @@ class VoiceController(
         dispatch(VoiceEvent.Opened(isLocked(), now(), cancellable = VoiceApi.CANCEL in caps))
         scope.launch { voice.warm() }
         scope.launch { checkServer(voice, server.host) }
-        if (keyboard) startKeyboard(voice) else startVoice(voice)
+        if (keyboard) startKeyboard() else startVoice()
+        link.open()
         // No interval: one wake at the machine's next due time, set again after every change (arm).
         arm()
-        if ((_ui.value.chat || conversationOnScreen) && !_ui.value.historyLoaded) loadHistory(false)
+        if (inView() && !_ui.value.historyLoaded) loadHistory(false)
+        // Awake again on a server with no line for typing: nothing will say it is up, so what came is read now.
+        else if (linkKind() == null && link.takeMissed()) readMissed()
         // The live steps of the turn being answered (capability "cru-workings"): its Workings row shows the step under way.
         // Subscribed on every server: it keeps the events line open, whose coming back asks for a lost answer again (below).
         val workings = VoiceApi.WORKINGS in caps
         steps = scope.launch {
-            AppGraph.forServer(ctx, server).api.events.changes(VoiceApi.STEP_EVENT).collect { ev ->
+            world.services(ctx, server).api.events.changes(VoiceApi.STEP_EVENT).collect { ev ->
                 if (!workings) return@collect
                 val e = mv.obitech.crundi.api.VoiceStepEvent.parse(ev.data) ?: return@collect
                 // Only the turn still waited on: a step (or a step's end) that comes after its answer changes nothing.
@@ -236,28 +256,78 @@ class VoiceController(
         // asked for again, in case its response was lost on the way (as the web's resendTurn). On events only, never a clock.
         relink = scope.launch {
             var was = mv.obitech.crundi.api.LiveStatus.Connected
-            AppGraph.forServer(ctx, server).api.events.status.collect { st ->
-                if (st == mv.obitech.crundi.api.LiveStatus.Connected && was != st) resendTurn()
+            val client = world.services(ctx, server).api
+            // The phone on another network: Cru's socket was made on the old one.
+            launch { client.networks.drop(1).collect { link.retry(CruLink.Why.Network) } }
+            client.events.status.collect { st ->
+                if (st == mv.obitech.crundi.api.LiveStatus.Connected && was != st) {
+                    resendTurn()
+                    // Dropped and back: Cru's comes back with it. Only made again (the app back in front): if it was lost.
+                    link.retry(if (was == mv.obitech.crundi.api.LiveStatus.Reconnecting || was == mv.obitech.crundi.api.LiveStatus.Offline) CruLink.Why.Line else CruLink.Why.Shown)
+                }
                 was = st
             }
         }
         // Asked for the chat view while open (a notification of unheard reports on a tablet, UAT F21): it switches.
         chatAsks = scope.launch { val at = CruAsks.chats.value; CruAsks.chats.collect { if (it != at && running) setChat(true) } }
         // The app back in front (ON_RESUME of any of its windows): the same (UAT F20, as the web's visibilitychange).
-        (ctx.applicationContext as? android.app.Application)?.let { app -> resumed?.let { app.unregisterActivityLifecycleCallbacks(it) }; resumed = OnResume { resendTurn() }.also { app.registerActivityLifecycleCallbacks(it) } }
+        (ctx.applicationContext as? android.app.Application)?.let { app -> resumed?.let { app.unregisterActivityLifecycleCallbacks(it) }; resumed = OnResume { resendTurn(); link.retry(CruLink.Why.Shown) }.also { app.registerActivityLifecycleCallbacks(it) } }
         // What is on Cru's live screen, and whether kid mode is on (each only on a server that has it).
-        val kidApi = AppGraph.forServer(ctx, server).api.kid
+        readScreen()
+        // Cru's unheard reports: seen once the conversation that has them is in view (seenNow), else counted for the chat button's dot.
+        if (VoiceApi.UNREAD in caps) {
+            if (inView()) { if (VoiceApi.HISTORY !in caps) markSeen() }
+            else scope.launch { runCatching { voice.unread() }.getOrNull()?.let { CruUnread.set(it.count) } }
+        }
+        // Kept unread while the conversation is in view: no socket of hers took it (asleep, or lost), so it is read.
+        if (unheard == null) unheard = scope.launch { CruUnread.count.collect { n -> if (n > 0 && onScreen && inView() && _ui.value.historyLoaded && VoiceApi.UNREAD in _ui.value.caps) readMissed() } }
+    }
+    private var unheard: Job? = null
+
+    /** What is on Cru's live screen, and kid mode, as the server has them. */
+    private fun readScreen() {
+        val caps = _ui.value.caps
+        val kidApi = kidApi() ?: return
         if (mv.obitech.crundi.api.KidApi.SCREEN in caps) scope.launch { runCatching { kidApi.screen() }.onSuccess { sc -> _ui.update { it.copy(screen = sc) } } }
         if (mv.obitech.crundi.api.KidApi.KID in caps) scope.launch {
             val k = try { kidApi.status() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             _ui.update { kidAnswered(it, k) }
         }
-        // Cru's unheard reports: seen once the chat view is up, else counted for the chat button's dot.
-        if (VoiceApi.UNREAD in caps) {
-            if (_ui.value.chat || conversationOnScreen) markSeen()
-            else scope.launch { runCatching { voice.unread() }.getOrNull()?.let { CruUnread.set(it.count) } }
-        }
     }
+
+    /**
+     * The host's screen of Cru is in front of the owner, or not (another app over it, the overlay hidden, a bubble
+     * folded, the display off). Off it nothing is tried; back on it a lost socket is, at once.
+     */
+    fun shown(on: Boolean) {
+        if (onScreen == on) return
+        onScreen = on
+        if (on) { if (running) { fresh = false; link.retry(CruLink.Why.Shown) } }
+        else { fresh = true; link.hidden() }
+    }
+
+    /** The conversation is what this screen shows: the chat view, or docked. */
+    private fun inView() = _ui.value.chat || conversationOnScreen
+
+    /** The conversation was read: the reports in it are seen, if it is in view. */
+    private fun seenNow() { if (onScreen && inView()) markSeen() }
+
+    /** What came while no socket was open, read once and shown, never said. */
+    private fun readMissed() {
+        if (VoiceApi.HISTORY !in _ui.value.caps) { seenNow(); return }
+        // A little earlier than it went: the server's clock is not this phone's.
+        missed.read(maxOf(openedAt, link.goneAt - CLOCKS_MS))
+    }
+    private val missed = CruMissed(
+        _ui, scope, ::now,
+        fetch = { voiceApi()?.history(40, 0) },
+        mine = { turns.asking?.key.orEmpty() },
+        done = ::seenNow,
+        show = { m -> if (running) dispatch(VoiceEvent.Missed(m.speak, m.show, now())) },
+        found = { turns.found(it) },
+        up = { link.isUp },
+        failed = { link.stillMissed() },
+    )
 
     /** The chat view is open: Cru's unheard reports are read now. */
     private fun markSeen() {
@@ -278,17 +348,17 @@ class VoiceController(
     }.getOrDefault(false)
 
     /** The microphone to the server (or the phone's recogniser, once the stream was lost). */
-    private fun startVoice(voice: VoiceApi) {
+    private fun startVoice() {
         VoiceMicService.start(ctx)
-        if (_ui.value.state.offline) { useFallback(); return }
-        scope.launch(Dispatchers.IO) { openStream(voice) }
-        startMic()
+        // Heard at once, but for Cru's own voice if it is talking now (a reply asked by typing).
+        streaming = !speakingNow
+        if (!streaming) { gate.start(); gateFired = false }
+        if (_ui.value.state.offline && recogniserAvailable()) useFallback() else startMic()
     }
 
-    /** Keyboard mode: nothing to wait for, and the line for Cru's reports when the server has one. */
-    private fun startKeyboard(voice: VoiceApi) {
+    /** Keyboard mode: nothing to wait for (the line for Cru's reports is [link]'s, when the server has one). */
+    private fun startKeyboard() {
         if (_ui.value.state.phase == Phase.Starting) dispatch(VoiceEvent.Ready(now(), false))
-        if (VoiceApi.KEYBOARD in _ui.value.caps) scope.launch(Dispatchers.IO) { openKeyboardLine(voice) }
     }
 
     /**
@@ -318,20 +388,21 @@ class VoiceController(
         if (on == keyboard && running) return
         keyboard = on
         _ui.update { it.copy(keyboard = on, needsMic = false, state = it.state.copy(typing = on)) }
-        val v = api
-        if (!running || v == null) {
+        if (!running || api == null) {
             // Asleep, or stopped for the microphone: start again in the mode chosen.
             if (_ui.value.blocked.isEmpty()) { stopAll(); open() }
             return
         }
         if (on) {
             stopVoice()
-            startKeyboard(v)
+            startKeyboard()
+            // A server without a line for typing: nothing to be offline from.
+            if (linkKind() == null) { link.stop(); dispatch(VoiceEvent.LineBack(now())) } else link.renew()
         } else {
-            stopKeyboardLine()
             // No microphone permission: stopped, asking for it (allowed, open() starts again in voice).
             if (!micGranted()) { stopAll(); _ui.update { it.copy(needsMic = true) }; return }
-            startVoice(v)
+            startVoice()
+            if (running) link.renew()
         }
     }
 
@@ -364,8 +435,15 @@ class VoiceController(
     fun setChat(on: Boolean) {
         VoicePrefs.setChatView(ctx, on)
         _ui.update { it.copy(chat = on) }
-        if (on && !_ui.value.historyLoaded) loadHistory(false)
-        if (on) markSeen()
+        if (on) conversationNow()
+    }
+
+    /** The conversation comes into view: read if it never was, or if news is in it that this screen has not. */
+    private fun conversationNow() = when {
+        VoiceApi.HISTORY !in _ui.value.caps -> markSeen()
+        !_ui.value.historyLoaded -> loadHistory(false)
+        CruUnread.count.value > 0 -> readMissed()
+        else -> seenNow()
     }
 
     /** Docked, the conversation always shows (D5): its history is loaded, and Cru's reports are seen as they come. */
@@ -373,9 +451,7 @@ class VoiceController(
 
     fun conversationShown(on: Boolean) {
         conversationOnScreen = on
-        if (!on) return
-        if (!_ui.value.historyLoaded) loadHistory(false)
-        markSeen()
+        if (on) conversationNow()
     }
 
     /** "Earlier messages". */
@@ -387,7 +463,7 @@ class VoiceController(
     /** The speaker tapped while its reply is being said: stop, and listen (as tapping over Cru does). */
     fun stopSaying() { if (running && _ui.value.state.phase == Phase.Speaking) bargeIn() }
 
-    private fun voiceApi(): VoiceApi? = api ?: Servers.current(ctx)?.let { AppGraph.forServer(ctx, it).api.voice }
+    private fun voiceApi(): VoiceApi? = api ?: world.server(ctx)?.let { world.services(ctx, it).api.voice }
 
     private var historyJob: Job? = null
     private fun loadHistory(older: Boolean) {
@@ -399,7 +475,8 @@ class VoiceController(
             try {
                 val r = v.history(40, before)
                 if (r == null) { _ui.update { it.copy(historyLoaded = true, historyError = "Not supported by this server.") }; return@launch }
-                _ui.update { it.copy(history = CruChat.merge(it.history, CruChat.fromTurns(r.turns), older), moreHistory = r.more, historyLoaded = true, historyError = "") }
+                _ui.update { it.copy(history = CruChat.merge(it.history, CruChat.fromTurns(r.turns), older, turns.asking?.key.orEmpty()), moreHistory = r.more, historyLoaded = true, historyError = "") }
+                if (!older) seenNow()
             } catch (e: Exception) {
                 _ui.update { it.copy(historyError = e.message ?: "Could not load the conversation") }
             }
@@ -624,6 +701,7 @@ class VoiceController(
                 held.clear()
                 socket?.send("""{"type":"pause"}""")
                 fallback?.pause()
+                takeBack()
             }
             VoiceEffect.ResumeStream -> {
                 val bargedIn = sendPreroll
@@ -636,10 +714,10 @@ class VoiceController(
                         s.send("""{"type":"resume"}""")
                         // Talked over: The owner\'s first words are in the last moment held back.
                         if (bargedIn) for (b in held.drain(take)) s.send(b)
-                    }
+                    } else if (bargedIn && mic != null) synchronized(preroll) { preroll.addAll(held.drain(take)) }
                     held.clear()
                     streaming = true
-                    if (!keyboard) fallback?.start()
+                    if (standIn) fallback?.start()
                 }
                 // After an answer, wait for the speaker and the room to go quiet,
                 // or the end of Crundi's own voice is heard as the owner's words.
@@ -769,73 +847,86 @@ class VoiceController(
             if (!s.anthropicKeySet && s.brain != "claude-code") block("There is no Claude API key on $host yet. Add one in Settings > Voice assistant, under Keys.")
         } catch (e: ApiException) {
             if (VoiceApi.unsupported(e)) block(VoiceApi.UNSUPPORTED)
-            // Offline or signed out: the stream says so in its own way.
+            // Offline or signed out: the socket says so in its own way (and once it is back, this is asked again).
         }
     }
 
-    private fun openStream(voice: VoiceApi) {
-        val gen = streamGen
-        try {
-            val s = voice.listen(object : SocketListener {
-                override fun onMessage(text: String) {
-                    val ev = ListenEvent.parse(text) ?: return
-                    scope.launch { if (gen == streamGen) heard(ev) }
-                }
-                override fun onClosed(code: Int, reason: String) {
-                    scope.launch {
-                        if (!running || gen != streamGen) return@launch
-                        lost(when (code) { 404 -> "this server has no live speech"; 401 -> "signed out"; else -> reason.ifEmpty { "the stream closed" } })
-                    }
-                }
-            })
-            scope.launch { if (running && gen == streamGen) socket = s else runCatching { s.close() } }
-        } catch (e: ApiException) {
-            scope.launch { if (gen == streamGen) lost(e.message) }
-        }
+    /** What Cru's socket is wanted for now; null: closed, asleep, off screen, or typing on a server without a line for it. */
+    private fun linkKind(): CruLink.Kind? = when {
+        !running || !onScreen -> null
+        !keyboard -> CruLink.Kind.Mic
+        VoiceApi.KEYBOARD in _ui.value.caps -> CruLink.Kind.Keys
+        else -> null
     }
 
-    /** Keyboard mode's line: reports and settings changes only. Losing it loses only those. */
-    private fun openKeyboardLine(voice: VoiceApi) {
-        val gen = kbGen
-        try {
-            val s = voice.listenKeyboard(object : SocketListener {
-                override fun onMessage(text: String) {
-                    val ev = ListenEvent.parse(text) ?: return
-                    if (ev is ListenEvent.Report || ev is ListenEvent.Update || ev is ListenEvent.Settings || ev is ListenEvent.Screen || ev is ListenEvent.Kid || ev is ListenEvent.GameCommand) scope.launch { if (gen == kbGen && running) heard(ev) }
-                }
-                override fun onClosed(code: Int, reason: String) {
-                    scope.launch { if (gen == kbGen) kbSocket = null }
-                }
-            })
-            scope.launch {
-                if (running && keyboard && gen == kbGen) kbSocket = s
-                else runCatching { s.send("""{"type":"stop"}"""); s.close() }
+    /** The one socket to the server, brought back whenever it is lost ([CruLink]). */
+    private val link: CruLink = CruLink(scope, ::now, object : CruLink.Host {
+        override fun wants() = linkKind()
+        override fun open(kind: CruLink.Kind, listener: SocketListener): DataSocket {
+            val v = api ?: throw ApiException(0, "closed")
+            return if (kind == CruLink.Kind.Keys) v.listenKeyboard(listener) else v.listen(listener)
+        }
+        override fun event(ev: ListenEvent) = heard(ev)
+        override fun lost() { socket = null; back = null }
+        override fun offline() { if (running) dispatch(VoiceEvent.StreamLost("the server is away", now())) }
+        override fun up(kind: CruLink.Kind, ready: ListenEvent.Ready, was: Boolean, missed: Boolean) {
+            if (!running) return
+            dispatch(VoiceEvent.LineBack(now()))
+            if (kind == CruLink.Kind.Mic) {
+                back = ready
+                // He is in the middle of a sentence to the stand-in: the new stream waits, holding nothing.
+                if (standIn && fallback?.hearing == true) this@VoiceController.link.socket?.send("""{"type":"pause"}""") else takeBack(was)
             }
-        } catch (e: ApiException) {
-            Log.i(TAG, "keyboard line: ${e.message}")
+            if (was) {
+                resendTurn()
+                // What may have changed meanwhile.
+                api?.let { v -> scope.launch { checkServer(v, _ui.value.server) } }
+                readScreen()
+            }
+            if (missed) readMissed()
         }
-    }
+    }, world.io)
 
-    private fun stopKeyboardLine() {
-        kbGen++
-        kbSocket?.let { s -> runCatching { s.send("""{"type":"stop"}"""); s.close() } }
-        kbSocket = null
+    /** The microphone goes to the server's new stream ([back]), from the phone's own recogniser if that stood in: between two sentences. */
+    private fun takeBack(was: Boolean = true) {
+        val ready = back ?: return
+        val s = link.socket
+        if (!running || keyboard || s == null) { back = null; return }
+        if (standIn && fallback?.hearing == true) return
+        back = null
+        val waited = standIn
+        if (standIn) {
+            standIn = false
+            fallback?.pause()
+            startMic()
+            if (!running) return
+        }
+        dispatch(VoiceEvent.Ready(now(), ready.echoFilter, again = was))
+        // A new stream knows nothing of what is being said now: told, so Cru's own words are dropped and the microphone held.
+        if (!streaming) {
+            val st = _ui.value.state
+            if (st.live && st.phase == Phase.Speaking) s.send(buildJsonObject { put("type", "saying"); put("text", st.lastSaid) }.toString())
+            s.send("""{"type":"pause"}""")
+        } else if (waited) s.send("""{"type":"resume"}""")
+        socket = s
     }
 
     private fun heard(ev: ListenEvent) {
         if (!running) return
         when (ev) {
-            // The voice socket (back) up: an answer lost meanwhile is asked for again (as the web's 'ready').
-            is ListenEvent.Ready -> { dispatch(VoiceEvent.Ready(now(), ev.echoFilter && fallback == null)); resendTurn() }
+            // The phone's own recogniser listens (the server's ready is the link's: up).
+            is ListenEvent.Ready -> if (_ui.value.state.phase == Phase.Starting) dispatch(VoiceEvent.Ready(now(), false))
             ListenEvent.Speech -> dispatch(VoiceEvent.SpeechStarted(now()))
             is ListenEvent.Interim -> dispatch(VoiceEvent.Interim(ev.text, now()))
             is ListenEvent.Utterance -> {
                 dispatch(VoiceEvent.Utterance(ev.text, now(), ev.held))
                 if (ev.owner == false && _ui.value.state.phase == Phase.Thinking) note(NOT_RECOGNISED)
             }
-            is ListenEvent.Failed -> if (fallback != null) block("No speech recognition: ${ev.error}.") else lost(ev.error)
+            // The server cannot listen (its speech service, or no key): the link tries again, the phone's recogniser
+            // stands in. With none here, why. The server is there: what was missed is read.
+            is ListenEvent.Failed -> { if (!keyboard && !recogniserAvailable()) note(ev.error); if (link.takeMissed()) readMissed() }
             // What it showed joins the chat view; only words are said (a report of media alone is just shown).
-            is ListenEvent.Report -> { chatAdd("", ev.speak, ev.show, ev.media); if (conversationOnScreen) markSeen(); if (ev.speak.isNotBlank() || ev.show.isNotBlank()) dispatch(VoiceEvent.Report(ev.speak, ev.show, now())) }
+            is ListenEvent.Report -> { if (!missed.already(ev.speak, ev.show, ev.media)) chatAdd("", ev.speak, ev.show, ev.media); if (conversationOnScreen) markSeen(); if (ev.speak.isNotBlank() || ev.show.isNotBlank()) dispatch(VoiceEvent.Report(ev.speak, ev.show, now())) }
             is ListenEvent.Discard -> dispatch(VoiceEvent.Discard(now()))
             // A line Cru says during the turn this screen waits on: its own message, said now (the machine).
             is ListenEvent.Update -> turns.asking?.let { a ->
@@ -846,14 +937,19 @@ class VoiceController(
             // A setting changed on the server (Cru's volume, say): picked up at once.
             ListenEvent.Settings -> api?.let { v -> scope.launch { refreshSettings(v) } }
             is ListenEvent.Screen -> _ui.update { it.copy(screen = ev.screen) }
-            is ListenEvent.Kid -> _ui.update { it.copy(kid = ev.status) }
+            is ListenEvent.Kid -> {
+                val was = _ui.value.kid?.on == true
+                _ui.update { it.copy(kid = ev.status) }
+                // The owner's conversation is his again: the server gives none of it while kid mode is on.
+                if (was && !ev.status.on && _ui.value.historyLoaded) readMissed()
+            }
             is ListenEvent.GameCommand -> _ui.update { it.copy(gameCommand = GameCommand((it.gameCommand?.seq ?: 0) + 1, ev.action)) }
         }
     }
 
     // ─── the live screen (capability "voice-screen") and kid mode (capability "voice-kid") ───
 
-    private fun kidApi(): mv.obitech.crundi.api.KidApi? = Servers.current(ctx)?.let { AppGraph.forServer(ctx, it).api.kid }
+    private fun kidApi(): mv.obitech.crundi.api.KidApi? = world.server(ctx)?.let { world.services(ctx, it).api.kid }
 
     /** What the live screen and the kid-mode note do. */
     val live = LiveActions(
@@ -943,17 +1039,17 @@ class VoiceController(
         }
     }
 
-    private fun lost(why: String) {
-        socket?.let { runCatching { it.close() } }
-        socket = null
-        dispatch(VoiceEvent.StreamLost(why.trimEnd('.'), now()))
-    }
-
+    /** The phone's own recogniser stands in while the server is away. None here: the microphone stays, and is heard once the server is back. */
     private fun useFallback() {
-        if (keyboard) return
+        if (keyboard || standIn) return
+        val f = fallback ?: FallbackRecognizer(ctx, VOCABULARY, onLevel = { _mic.value = it }, onQuiet = { takeBack() }) { ev ->
+            if (ev is ListenEvent.Failed) block("No speech recognition: ${ev.error}.") else heard(ev)
+        }.also { fallback = it }
+        if (!f.available) return
         stopMic()
-        val f = fallback ?: FallbackRecognizer(ctx, VOCABULARY, onLevel = { _mic.value = it }) { ev -> heard(ev) }.also { fallback = it }
-        if (!f.available) { block("Live speech recognition is unavailable and this phone has none of its own."); return }
+        synchronized(preroll) { preroll.clear() }
+        held.clear()
+        standIn = true
         if (_ui.value.state.phase != Phase.Speaking) f.start()
     }
 
@@ -1012,19 +1108,18 @@ class VoiceController(
         speakingNow = false
         speaker.stop()
         thinking?.cancel(); speaker.stopTone()
+        link.stop()
         stopVoice()
-        stopKeyboardLine()
         if (holdsMic) { holdsMic = false; HeyCrundi.sessionCloser(null); HeyCrundi.sessionClosed() }
     }
 
-    /** The microphone, its stream and the phone's recogniser stop (closed, or keyboard mode). */
+    /** The microphone and the phone's recogniser stop (closed, or keyboard mode). */
     private fun stopVoice() {
-        streamGen++
         stopMic()
         callAudio.onRoute = null
         callAudio.stop(); speaker.route = CruAudio.Route.Media; speaker.device = null; speaker.sessionId = 0
-        socket?.let { s -> runCatching { s.send("""{"type":"stop"}"""); s.close() } }
         socket = null
+        standIn = false; back = null
         fallback?.pause()
         synchronized(preroll) { preroll.clear() }
         held.clear()
@@ -1042,7 +1137,7 @@ class VoiceController(
     /** Why files can't go to Cru now, or "" (they can, or the server has not said yet). */
     private fun attachRefused(): String {
         if (_ui.value.kid?.on == true) return "Files are off in kid mode."
-        val server = Servers.current(ctx) ?: return "Pair this phone with a Crundi server first."
+        val server = world.server(ctx) ?: return "Pair this phone with a Crundi server first."
         val caps = ServerCaps.get(ctx, server.id)
         return if (caps.isNotEmpty() && "handshake" in caps && VoiceApi.ATTACH !in caps) VoiceApi.ATTACH_UNSUPPORTED else ""
     }
@@ -1112,8 +1207,8 @@ class VoiceController(
 
     /** A small copy of an attached picture, for the chat view's chips. */
     suspend fun attachmentThumb(id: String): androidx.compose.ui.graphics.ImageBitmap? {
-        val server = Servers.current(ctx) ?: return null
-        return runCatching { AppGraph.forServer(ctx, server).api.images.load("/api/voice/attach?id=" + java.net.URLEncoder.encode(id, "UTF-8") + "&preview=1", 160) }.getOrNull()
+        val server = world.server(ctx) ?: return null
+        return runCatching { world.services(ctx, server).api.images.load("/api/voice/attach?id=" + java.net.URLEncoder.encode(id, "UTF-8") + "&preview=1", 160) }.getOrNull()
     }
 
     private fun block(why: String) {
@@ -1122,7 +1217,7 @@ class VoiceController(
         _ui.update { it.copy(blocked = why, state = it.state.copy(phase = Phase.Ended)) }
     }
 
-    private fun now() = System.currentTimeMillis()
+    private fun now() = world.now()
 
     companion object {
         /**
@@ -1136,6 +1231,8 @@ class VoiceController(
         }
 
         private const val TAG = "CrundiVoice"
+        /** How far the server's clock may be from this phone's, for what counts as new. */
+        private const val CLOCKS_MS = 120_000L
         private const val NOT_RECOGNISED = "Not recognised: Cru answers but won't act."
         /** Quiet after Crundi finishes before listening again: the speaker's tail and the room's echo. */
         private const val RESUME_AFTER_SPEECH_MS = 450L

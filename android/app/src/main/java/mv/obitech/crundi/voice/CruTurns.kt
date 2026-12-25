@@ -140,6 +140,12 @@ internal class CruTurns(
         after(r, current)
     }
 
+    /** The answers of these messages came after all, in the conversation read again (CruMissed): no Resend for them. */
+    fun found(keys: Set<String>) {
+        for (k in keys) lost.remove(k)
+        ui.update { u -> if (u.lost !in keys) u else u.copy(lost = "", state = if (u.state.notice == UNREACHABLE) u.state.copy(notice = "") else u.state) }
+    }
+
     /** The session is over: nothing is waited on. */
     fun clear() { asking = null }
 

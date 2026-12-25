@@ -208,6 +208,7 @@ class OkHttpTransport(
             override fun send(text: String) = ws.send(text)
             override fun send(bytes: ByteArray, length: Int) = ws.send(bytes.toByteString(0, length))
             override fun close() { ws.close(1000, null) }
+            override fun cancel() = ws.cancel()
         }
     }
 
