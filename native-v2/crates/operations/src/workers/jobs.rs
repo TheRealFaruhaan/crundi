@@ -42,7 +42,7 @@ pub fn section(s: &Store, pc: &Value, output: &Entity<w::LogView>) -> Div {
         let j = rules::job(j, s.now);
         // (Its dot stands still: nothing here pulses.)
         let (id, open) = (j.id.clone(), s.job.as_ref() == Some(&j.id));
-        div().flex().flex_col().child(w::lrow(ElementId::Name(format!("workers-job-{id}").into()), j.command.clone()).dot(j.dot.key(), false).sub(j.sub.clone()).rt(w::mono(&j.took), j.ago.clone()).on(move |_, cx| store::open_job(&id, cx)))
+        div().flex().flex_col().child(w::lrow(ElementId::Name(format!("workers-job-{id}").into()), j.command.clone()).mono(true).dot(j.dot.key(), false).sub(j.sub.clone()).rt(w::mono(&j.took), j.ago.clone()).on(move |_, cx| store::open_job(&id, cx)))
             .when(open, |d| d.child(body(s, &j, output)))
     })))
 }

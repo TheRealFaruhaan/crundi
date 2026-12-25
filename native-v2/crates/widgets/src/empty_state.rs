@@ -28,7 +28,8 @@ impl RenderOnce for EmptyState {
         let w = |size: Pixels| size * CH_SANS * EMPTY_CH;
         div().flex().flex_1().flex_col().items_center().justify_center().min_w_0().p(T::S_6).text_align(TextAlign::Center)
             .when_some(icon, |d, i| d.child(div().flex_none().mb(T::S_2).text_color(T::t3()).child(ico(i, T::IC_EMPTY))))
-            .child(div().max_w(w(T::TX)).text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child(title))
+            // (Its words can be found, as the web's cruFindText finds any.)
+            .child(div().relative().max_w(w(T::TX)).text_size(T::TX).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::t1()).child(crate::find::mark(title.clone())).child(title))
             .when(!body.is_empty(), |d| d.child(div().max_w(w(T::TX_DESC)).mt(T::S_1).text_size(T::TX_DESC).line_height(relative(T::LH_DESC)).text_color(T::t2()).child(body)))
             .when(!acts.is_empty(), |d| d.child(div().flex().flex_wrap().justify_center().gap(T::S_2).mt(T::S_4).children(acts)))
     }

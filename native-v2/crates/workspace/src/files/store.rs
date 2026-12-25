@@ -114,8 +114,6 @@ pub struct FilesStore {
     pub clip: Option<Clip>,
     pub ups: Vec<transfers::Up>,
     pub upping: bool,
-    pub downs: Vec<transfers::Down>,
-    pub downing: bool,
     pub n: u64,
 }
 
@@ -130,7 +128,7 @@ impl FilesStore {
     pub fn new(project: String) -> Self {
         FilesStore {
             project, follows: true, root: String::new(), wide: false, as_tree: super::prefs::view() != "list", file_side: false, dir: None, asking: None, seq: 0, busy: false, lost: None, stale: None, kids: HashMap::new(), open: BTreeMap::new(),
-            q: String::new(), q_turn: 0, found: None, rows: Rc::new(vec![]), sel: vec![], on: HashSet::new(), pick: false, anchor: String::new(), cur: String::new(), clip: None, ups: vec![], upping: false, downs: vec![], downing: false, n: 0,
+            q: String::new(), q_turn: 0, found: None, rows: Rc::new(vec![]), sel: vec![], on: HashSet::new(), pick: false, anchor: String::new(), cur: String::new(), clip: None, ups: vec![], upping: false, n: 0,
         }
     }
 

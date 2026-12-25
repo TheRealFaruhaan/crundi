@@ -104,18 +104,57 @@ pub fn save(path: &str, name: &str, size: u64, cx: &mut App) {
 /// The same, to a place chosen already (several into one folder).
 pub fn save_to(path: &str, name: &str, size: u64, to: PathBuf, cx: &mut App) {
     let Some(api) = crate::api(cx) else { return };
-    let Some(t) = tray(cx) else { return };
-    let (way, path) = (Way::of(size), path.to_string());
-    let n = t.update(cx, |t, cx| t.add(name, way.clone(), cx));
+    let path = path.to_string();
+    save_with(name, size, to, Box::new(move |way, on| dl::fetch(&api, &path, on, way)), None, cx);
+}
+
+/// What the one who asked hears at the end: where it was saved, or why not.
+pub type Then = Box<dyn FnOnce(Result<PathBuf, String>, &mut App)>;
+/// The person left the dialog: neither saved nor broken.
+pub const NOWHERE: &str = "no place was chosen for it";
+
+/// Download, told at the end (a widget's `download()` waits for it).
+pub fn save_then(path: &str, name: &str, size: u64, then: Then, cx: &mut App) {
+    let Some(api) = crate::api(cx) else { return then(Err("you are not signed in".into()), cx) };
+    let (path, name) = (path.to_string(), dl::safe_name(name));
+    let ask = name.clone();
+    crate::run(cx, move || ask_where(&ask), move |to, cx| match to {
+        Some(to) => save_with(&name, size, to, Box::new(move |way, on| dl::fetch(&api, &path, on, way)), Some(then), cx),
+        None => then(Err(NOWHERE.into()), cx),
+    });
+}
+
+/// What the client made (a widget's export), saved where the person says
+/// with the same row in the tray; told at the end.
+pub fn save_made(bytes: Vec<u8>, name: &str, then: Then, cx: &mut App) {
+    let name = dl::safe_name(name);
+    let ask = name.clone();
+    crate::run(cx, move || ask_where(&ask), move |to, cx| match to {
+        Some(to) => { let n = bytes.len() as u64; save_with(&name, n, to, Box::new(move |way, on| dl::write(&bytes, on, way)), Some(then), cx) }
+        None => then(Err(NOWHERE.into()), cx),
+    });
+}
+
+type Work = Box<dyn FnOnce(&Way, &std::path::Path) -> Result<u64, Failed> + Send>;
+
+/// A row in the tray while `work` writes the file to `to`, then its end.
+/// With no tray (a window without the shell) it is saved all the same.
+fn save_with(name: &str, size: u64, to: PathBuf, work: Work, then: Option<Then>, cx: &mut App) {
+    let way = Way::of(size);
+    let row = tray(cx).map(|t| { let n = t.update(cx, |t, cx| t.add(name, way.clone(), cx)); (t, n) });
     let (w2, on) = (way.clone(), to.clone());
-    crate::run(cx, move || dl::fetch(&api, &path, &on, &w2), move |r, cx| {
+    crate::run(cx, move || work(&w2, &on), move |r, cx| {
         if matches!(r, Err(Failed::SignedOut)) { signed_out(cx); }
-        t.update(cx, |t, cx| match r {
-            Ok(bytes) => t.end(n, St::Saved, format!("Saved, {}", crundi_core::files::size(bytes as i64)), Some(to), cx),
-            Err(Failed::Stopped) => t.end(n, St::Cancelled, "Cancelled".into(), None, cx),
-            Err(Failed::SignedOut) => t.end(n, St::Failed, "Download failed: your sign-in ended".into(), None, cx),
-            Err(Failed::Said(why)) => t.end(n, St::Failed, format!("Download failed: {why}"), None, cx),
-        });
+        let told = match &r { Ok(_) => Ok(to.clone()), Err(Failed::Stopped) => Err("it was cancelled".to_string()), Err(Failed::SignedOut) => Err("your sign-in ended".to_string()), Err(Failed::Said(why)) => Err(why.clone()) };
+        if let Some((t, n)) = row {
+            t.update(cx, |t, cx| match r {
+                Ok(bytes) => t.end(n, St::Saved, format!("Saved, {}", crundi_core::files::size(bytes as i64)), Some(to), cx),
+                Err(Failed::Stopped) => t.end(n, St::Cancelled, "Cancelled".into(), None, cx),
+                Err(Failed::SignedOut) => t.end(n, St::Failed, "Download failed: your sign-in ended".into(), None, cx),
+                Err(Failed::Said(why)) => t.end(n, St::Failed, format!("Download failed: {why}"), None, cx),
+            });
+        }
+        if let Some(f) = then { f(told, cx); }
     });
 }
 

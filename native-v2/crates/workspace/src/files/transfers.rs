@@ -25,7 +25,6 @@ impl Way {
 }
 
 pub struct Up { pub id: u64, pub project: String, pub dir: String, pub file: PathBuf, pub name: String, pub size: i64, pub over: bool, pub state: State, pub way: Way }
-pub struct Down { pub id: u64, pub project: String, pub path: String, pub name: String, pub size: i64, pub to: PathBuf, pub state: State, pub way: Way }
 
 /// "1.2 MB of 3.4 MB, 2 more after it"; the last of it sent: "Saving".
 pub fn share_words(share: f32, size: i64, left: usize) -> String {
@@ -274,41 +273,6 @@ impl FilesStore {
         });
     }
 
-    fn next_down(&mut self, did: Vec<String>, cx: &mut Context<Self>) {
-        if self.downing { return; }
-        let Some(api) = crundi_shell::api(cx) else { return };
-        let Some(d) = self.downs.iter_mut().find(|d| d.state == State::Wait) else {
-            if let Some(n) = did.first() { toast(cx, format!("Saved {}", if did.len() == 1 { n.clone() } else { plural(did.len(), "file") }), w::Toast::Success); }
-            return;
-        };
-        self.downing = true;
-        (d.state, d.way) = (State::Run, Way::default());
-        d.way.set(0, d.size.max(0) as u64);
-        let (id, to, way, name) = (d.id, d.to.clone(), d.way.clone(), d.name.clone());
-        let url = format!("/api/files/download?project={}&file={}", crate::enc(&d.project), crate::enc(&d.path));
-        cx.emit(Part::Transfers);
-        self.watch(way.clone(), cx);
-        let me = cx.entity().downgrade();
-        crundi_shell::run(cx, move || bring(&api, &url, &to, &way), move |r, cx| {
-            if let Err(crundi_core::api::ApiError::SignedOut) = &r { crate::signed_out(cx); }
-            let _ = me.update(cx, |f, cx| {
-                f.downing = false;
-                let mut did = did;
-                if let Some(i) = f.downs.iter().position(|d| d.id == id) {
-                    match r { Ok(true) => { f.downs.remove(i); did.push(name); } Ok(false) => { f.downs.remove(i); } Err(e) => { let w = refused(e).1; f.downs[i].state = State::Failed(if w.is_empty() { "It could not be downloaded".into() } else { w }); } }
-                }
-                cx.emit(Part::Transfers);
-                f.next_down(did, cx);
-            });
-        });
-    }
-    pub fn downs_off(&mut self, cx: &mut Context<Self>) {
-        self.downs.retain(|d| { let on = matches!(d.state, State::Wait | State::Run); if on { d.way.off.store(true, Relaxed); } !on });
-        cx.emit(Part::Transfers);
-    }
-    pub fn down_again(&mut self, id: u64, cx: &mut Context<Self>) { if let Some(d) = self.downs.iter_mut().find(|d| d.id == id) { d.state = State::Wait; } cx.emit(Part::Transfers); self.next_down(vec![], cx); }
-    pub fn down_forget(&mut self, id: u64, cx: &mut Context<Self>) { self.downs.retain(|d| d.id != id); cx.emit(Part::Transfers); }
-
     /// While one is under way its line is drawn as its share grows; it ends with it.
     fn watch(&self, way: Way, cx: &mut Context<Self>) {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -317,7 +281,7 @@ impl FilesStore {
                 cx.background_executor().timer(EVERY).await;
                 let now = way.share();
                 let on = this.update(cx, |f, cx| {
-                    let on = f.ups.iter().any(|u| u.state == State::Run && Arc::ptr_eq(&u.way.off, &way.off)) || f.downs.iter().any(|d| d.state == State::Run && Arc::ptr_eq(&d.way.off, &way.off));
+                    let on = f.ups.iter().any(|u| u.state == State::Run && Arc::ptr_eq(&u.way.off, &way.off));
                     if on && now != was { cx.emit(Part::Transfers); }
                     on
                 }).unwrap_or(false);
@@ -404,34 +368,6 @@ fn send_up(api: &crundi_core::api::Api, project: &str, dir: &str, name: &str, fi
         way.set(done, of);
     })?;
     Ok(sent(status, &text))
-}
-
-/// One file to its place on this PC: beside it first, and there under its name only when it is whole. False: called off.
-fn bring(api: &crundi_core::api::Api, url: &str, to: &Path, way: &Way) -> Result<bool, crundi_core::api::ApiError> {
-    use std::io::Write;
-    let said = |e: std::io::Error| crundi_core::api::ApiError::Status(200, format!("It could not be written here: {e}"));
-    let part = to.with_file_name(format!("{}.crundi-part", name_of(to)));
-    let mut f = std::fs::File::create(&part).map_err(said)?;
-    let (mut done, mut bad, from, size) = (0u64, None, std::time::Instant::now(), way.of.load(Relaxed));
-    let r = api.get_stream(url, &mut |bytes, total| {
-        if way.off.load(Relaxed) { return false; }
-        if let Err(e) = f.write_all(bytes) { bad = Some(e); return false; }
-        done += bytes.len() as u64;
-        way.set(done, if total > 0 { total } else { size });
-        hold(from, done, &way.off);
-        true
-    });
-    let whole = f.flush().and_then(|_| f.sync_all());
-    drop(f);
-    let end = match r {
-        _ if way.off.load(Relaxed) => Ok(false),
-        _ if bad.is_some() => Err(said(bad.unwrap_or_else(|| std::io::Error::other("")))),
-        Ok((200, _)) => whole.and_then(|_| std::fs::rename(&part, to)).map(|_| true).map_err(said),
-        Ok((status, text)) => Err(crundi_core::api::ApiError::Status(status, serde_json::from_str::<Value>(&text).map(|v| s(&v, "error")).ok().filter(|e| !e.is_empty()).unwrap_or_else(|| if status == 404 { "It is not there".into() } else { "It could not be downloaded".into() }))),
-        Err(e) => Err(e),
-    };
-    if !matches!(end, Ok(true)) { let _ = std::fs::remove_file(&part); }
-    end
 }
 
 #[cfg(test)]

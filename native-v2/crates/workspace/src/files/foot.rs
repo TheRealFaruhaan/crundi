@@ -43,14 +43,9 @@ impl Render for Foot {
         let mut out: Vec<AnyElement> = vec![];
         let on = |f: fn(&mut FilesStore, u64, &mut Context<FilesStore>), id: u64| { let st = st.clone(); move |cx: &mut App| st.update(cx, |s, cx| f(s, id, cx)) };
         for u in &s.ups { if let State::Failed(why) = &u.state { out.push(failed(format!("up-{}", u.id), &u.name, why, on(FilesStore::up_again, u.id), on(FilesStore::up_forget, u.id))); } }
-        for d in &s.downs { if let State::Failed(why) = &d.state { out.push(failed(format!("down-{}", d.id), &d.name, why, on(FilesStore::down_again, d.id), on(FilesStore::down_forget, d.id))); } }
         if let Some(u) = s.ups.iter().find(|u| u.state == State::Run) {
             let g = Going { name: u.name.clone(), size: u.size, share: u.way.share(), left: s.ups.iter().filter(|u| u.state == State::Wait).count() };
             out.push(going("up", g, { let st = st.clone(); move |cx| st.update(cx, |s, cx| s.ups_off(cx)) }));
-        }
-        if let Some(d) = s.downs.iter().find(|d| d.state == State::Run) {
-            let g = Going { name: d.name.clone(), size: d.size, share: d.way.share(), left: s.downs.iter().filter(|d| d.state == State::Wait).count() };
-            out.push(going("down", g, { let st = st.clone(); move |cx| st.update(cx, |s, cx| s.downs_off(cx)) }));
         }
         let inside = s.inside();
         if s.pick || s.sel.len() > 1 {

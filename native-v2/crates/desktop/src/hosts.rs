@@ -17,6 +17,7 @@
 //! drawn again).
 
 use crundi_operations::web as ops;
+use crundi_theme::T;
 use crundi_webview::{engine, frames};
 use gpui::{prelude::FluentBuilder as _, *};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::{Duration, Instant}};
@@ -248,15 +249,20 @@ pub struct LiveFrame {
     origin: Point<Pixels>,
     size: (f32, f32),
     look: Option<frames::Look>,
+    /// The loads the media look was put into (a workspace page's).
+    styled: u64,
 }
 
 impl LiveFrame {
     fn new(key: String, cx: &mut Context<Self>) -> Self {
-        LiveFrame { key, url: String::new(), focus: cx.focus_handle(), origin: Point::default(), size: (0., 0.), look: None }
+        LiveFrame { key, url: String::new(), focus: cx.focus_handle(), origin: Point::default(), size: (0., 0.), look: None, styled: 0 }
     }
 
     /// The page moved (painted, loaded, crashed): draw again.
     fn pump(&mut self, cx: &mut Context<Self>) {
+        // A video is Chromium's own page: the web viewer's look put into it
+        // once each time it has loaded (it acts on that page alone).
+        if self.key.starts_with("ws:") { let n = frames::loads(&self.key); if n > self.styled { self.styled = n; frames::run_js(&self.key, &media_look_js()); } }
         let look = frames::look(&self.key);
         if look == self.look { return; }
         if look.is_none() { self.size = (0., 0.); }
@@ -311,7 +317,37 @@ impl Render for LiveFrame {
     }
 }
 
+/// The web viewer's look for Chromium's own video page (media.css
+/// `.md-v__vid`): the ground bg0, the video centred, 48 short of the box
+/// each way, its corners R_CTL, bg1 behind it, its controls on; over the
+/// page's own inline styles. A page that is not a bare video is left as it is.
+fn media_look_js() -> String {
+    let css = |c: Hsla| { let c = Rgba::from(c); format!("rgb({},{},{})", (c.r * 255.).round(), (c.g * 255.).round(), (c.b * 255.).round()) };
+    format!("(function(){{var v=document.querySelector('body>video:only-child');if(!v||document.getElementById('cru-look'))return;\
+var s=document.createElement('style');s.id='cru-look';\
+s.textContent='html,body{{margin:0!important;width:100%!important;height:100%!important;background:{bg0}!important}}\
+body{{display:flex!important;align-items:center!important;justify-content:center!important}}\
+video{{position:static!important;display:block!important;margin:0!important;max-width:calc(100% - 48px)!important;max-height:calc(100% - 48px)!important;border-radius:{r}px!important;background:{bg1}!important;outline:0!important}}';\
+(document.head||document.documentElement).appendChild(s);v.controls=true;}})()",
+        bg0 = css(T::bg0()), bg1 = css(T::bg1()), r = f32::from(T::R_CTL))
+}
+
 /// The chat frames live now (the driver's).
 pub fn props() -> serde_json::Value {
     FRAMES.with(|f| serde_json::Value::Array(f.borrow().keys().map(|k| serde_json::json!({ "key": k, "frames": frames::frame_count(k), "hidden": frames::is_hidden(k), "page": frames::page_id(k), "drawn": drawn(k), "near": near_now(k), "playing": frames::playing(k) })).collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_video_page_takes_the_web_viewers_look_and_nothing_else_does() {
+        let js = super::media_look_js();
+        // Only a bare video's page, and once.
+        assert!(js.contains("body>video:only-child") && js.contains("if(!v||document.getElementById('cru-look'))return;"));
+        // The ground bg0, bg1 behind the video, 48 short each way, the corners R_CTL, its controls on.
+        assert!(js.contains("background:rgb(14,15,17)!important") && js.contains("background:rgb(20,21,24)!important"));
+        assert!(js.contains("max-width:calc(100% - 48px)!important") && js.contains("border-radius:8px!important") && js.contains("v.controls=true"));
+        // One line of script: no newline in it.
+        assert!(!js.contains('\n'));
+    }
 }

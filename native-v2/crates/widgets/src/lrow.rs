@@ -30,18 +30,21 @@ impl<T: Into<Words>> From<T> for RtLine { fn from(w: T) -> Self { RtLine::Words(
 /// `lrow("run-412", "Release night").id("ci-12").sub("…").rt("0:42", "3 of 8").on(…)`.
 pub fn lrow(key: impl Into<ElementId>, name: impl Into<SharedString>) -> LRow {
     LRow { key: key.into(), name: name.into(), id: "".into(), note: "".into(), sub: Words::default(), sub_tone: "", rt: Default::default(),
-        dot: None, icon: None, sel: false, quiet: false, off: false, show: Show::Live, on: None, tip: "".into(), keys: None }
+        dot: None, icon: None, sel: false, quiet: false, off: false, show: Show::Live, on: None, tip: "".into(), keys: None, mono: false }
 }
 
 #[derive(IntoElement)]
 pub struct LRow {
     key: ElementId, name: SharedString, id: SharedString, note: SharedString, sub: Words, sub_tone: &'static str, rt: [RtLine; 2],
     dot: Option<(&'static str, bool)>, icon: Option<Ico>, sel: bool, quiet: bool, off: bool, show: Show, on: Option<Act>, tip: SharedString, keys: Option<FocusHandle>,
+    mono: bool,
 }
 
 impl LRow {
     /// Its id, in mono after the name: always whole (the note gives way first, then the name).
     pub fn id(mut self, id: impl Into<SharedString>) -> Self { self.id = id.into(); self }
+    /// Its name is a command or a path: mono 12.5 and regular (the web's `.ds-mono` name, `.wk-job__cmd`).
+    pub fn mono(mut self, on: bool) -> Self { self.mono = on; self }
     /// Words after the name, `t2` (a run's change request).
     pub fn note(mut self, t: impl Into<SharedString>) -> Self { self.note = t.into(); self }
     /// The line under the name.
@@ -77,7 +80,7 @@ pub(crate) fn dot(t: &str, live: bool) -> AnyElement {
 
 impl RenderOnce for LRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let LRow { key, name, id, note, sub, sub_tone, rt, dot: d, icon, sel, quiet, off, show, on, tip, keys } = self;
+        let LRow { key, name, id, note, sub, sub_tone, rt, dot: d, icon, sel, quiet, off, show, on, tip, keys, mono } = self;
         let live = on.is_some();
         let (fg, fg2) = if off { (T::t3(), T::t3()) } else { (T::t1(), T::t2()) };
         // Over or off, a tone is no longer news.
@@ -92,7 +95,7 @@ impl RenderOnce for LRow {
                 .map(|e| match (icon, d) { (Some(i), _) => e.child(ico(i, T::IC)), (_, Some((t, l))) => e.child(dot(t, l)), _ => e }))
             .child(div().flex_1().min_w_0().flex().flex_col()
                 .child(div().flex().items_baseline().min_w_0()
-                    .child(div().flex_shrink(1.).min_w_0().truncate().font_weight(T::W_500).child(name))
+                    .child(div().flex_shrink(1.).min_w_0().truncate().map(|d| if mono { d.font_family(T::MONO_DS).text_size(T::TX_DESC).font_weight(T::W_400) } else { d.font_weight(T::W_500) }).child(name))
                     .when(!id.is_empty(), |d| d.child(div().flex_none().ml(T::S_2).font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(id)))
                     .when(!note.is_empty(), |d| d.child(div().flex_shrink(1000.).min_w_0().truncate().ml(T::S_2).text_color(T::t2()).child(note))))
                 .when(!sub.is_empty(), |d| d.child(words_in(whole_tip(one_line(div(), T::TX_META), "sub", sub.plain()).text_color(sub_fg), &sub))))

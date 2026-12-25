@@ -108,8 +108,16 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     if let Some(g) = GALLERY.get() { m.insert("gallery".into(), (g.state)(cx)); }
     // The window as the system has it: active (mapped, in front, with the
     // keys: on Wayland, the compositor's "activated"), its bounds.
+    // Its x on the screen: on X11 gpui makes the window 2 px right of where
+    // it was asked (gpui-pre-linux x11/window.rs, create_window's
+    // `bounds.origin.x + 2`) and keeps the asked origin as its bounds while
+    // no window manager says otherwise, as under the tests' Xvfb. A capture
+    // at the asked x took 2 px of the bare screen at the left and lost 2 at
+    // the right; a pointer moved by the system landed 2 px short.
     let b = window.bounds();
-    m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }));
+    let x11 = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some();
+    let shift = if x11 && !window.is_maximized() && !window.is_fullscreen() { 2. } else { 0. };
+    m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x) + shift, "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }));
     m.insert("windows".into(), windows(window, cx));
     for a in registry::list(cx) {
         // Merged one level deep: two areas each giving "areas": {<theirs>}
@@ -245,6 +253,8 @@ fn key(r: &Request, window: &mut Window, cx: &mut App) {
         "Escape" => Some("escape"), "Return" => Some("enter"), "Backspace" => Some("backspace"), "Tab" => Some("tab"),
         "Backtab" => Some("tab"), "Insert" => Some("insert"), "Up" => Some("up"), "Down" => Some("down"), "Left" => Some("left"),
         "Right" => Some("right"), "Home" => Some("home"), "End" => Some("end"), "Delete" => Some("delete"), "Space" => Some("space"),
+        // A row's menu from the keys (Shift+F10, the Menu key).
+        "F10" => Some("f10"), "Menu" => Some("menu"),
         _ => None,
     };
     // dispatch_keystroke, as the platform: the key bindings first, then the

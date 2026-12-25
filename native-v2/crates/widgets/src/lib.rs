@@ -68,7 +68,7 @@ pub mod choice; pub use choice::{choice_card, choice_mark, option_tile};
 pub mod choice_row; pub use choice_row::choice_row;
 pub mod suggest_row; pub use suggest_row::suggest_row;
 pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_dialog, overlay_modal, Modal};
-mod ask; pub use ask::{ask, ask_buttons, ask_pick, ask_confirm, ask_answer, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_opener, menu_pick, menu_props, menu_refresh, open_menu, form, leave, Ask, MenuEntry};
+mod ask; pub use ask::{ask, ask_buttons, ask_buttons_danger, ask_pick, ask_confirm, ask_answer, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_opener, menu_pick, menu_props, menu_refresh, open_menu, form, leave, Ask, MenuEntry};
 pub mod when; pub use when::{when, When, WhenOpts};
 pub use crundi_core::when::WhenKind;
 pub mod form; pub use form::{alert_line, lose_list, Form, FormField, FormReply, Lose};

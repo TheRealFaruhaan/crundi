@@ -1,7 +1,6 @@
 //! One place a widget is drawn at.
 
-use super::files::{going_words, Down, DownAt};
-use super::widget::{Live, State, Widget};
+use super::widget::{State, Widget};
 use crundi_core::driver::rendered;
 use crundi_native_widgets::{Native, Place};
 use crundi_theme::T;
@@ -152,8 +151,6 @@ impl Copy {
 impl Render for Copy {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         rendered("nw:body");
-        let live = self.widget.read(cx).live.clone();
-        let down = live.down().map(|d| draw_down(d, live));
         let inner = match (&self.widget.read(cx).state, &self.native) {
             (State::Failed(why), _) => {
                 let widget = self.widget.downgrade();
@@ -173,35 +170,12 @@ impl Render for Copy {
             let on = w && b.left() < mask.right() && b.right() > mask.left() && b.top() < mask.bottom() && b.bottom() >= mask.top();
             if on != was { cx.defer(move |cx| { me.update(cx, |c, cx| { c.in_view = on; c.look(cx); }).ok(); }); }
         }, |_, _, _, _| {}).absolute().inset_0();
-        div().relative().w_full().min_w_0().flex_none().child(eye).children(inner).children(down)
+        div().relative().w_full().min_w_0().flex_none().child(eye).children(inner)
     }
 }
 
 /// ": No such widget", its full stop left out as the web does.
 fn because(why: &str) -> String { let w = why.trim().trim_end_matches('.'); if w.is_empty() { String::new() } else { format!(": {w}") } }
-
-/// The line of the last download: how far it is, or where it is now.
-fn draw_down(d: Down, live: Rc<Live>) -> AnyElement {
-    let n = d.n;
-    let line = match d.at {
-        DownAt::Going(done, of) => w::notice("nw-down", w::Tone::Info, going_words(&d.name, done, of)).action("Cancel", None, move |_, cx| live.stop_down(n, cx)).into_any_element(),
-        DownAt::Saved(to) => {
-            let show = to.clone();
-            let line = w::notice("nw-down", w::Tone::Done, format!("Saved {}", to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
-                .action("Open", None, move |_, cx| opened(&to, true, cx)).close(move |_, cx| live.show_down(None, cx));
-            div().w_full().flex().flex_wrap().items_center().gap(T::S_2).child(div().flex_1().min_w(T::PANELS_DOWN_MIN).child(line))
-                .child(w::small_button("nw-folder", "Show in folder", Some(w::IconName::Folder), w::Kind::Default).on_click(move |_, _, cx| opened(&show, false, cx))).into_any_element()
-        }
-    };
-    div().w_full().p(T::S_2).child(line).into_any_element()
-}
-
-/// A saved file in the system's app for it, or its folder (under the test
-/// driver neither).
-fn opened(at: &std::path::Path, open: bool, cx: &App) {
-    if crundi_core::driver::port().is_some() { return; }
-    if open { cx.open_with_system(at) } else { cx.reveal_path(at) }
-}
 
 /// How far what stands between `top` and `end` has to move to be seen between
 /// `from` and `to`: not at all, or as little as does it, its top first.

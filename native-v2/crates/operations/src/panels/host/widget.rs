@@ -5,7 +5,7 @@
 
 use crundi_core::api::ApiError;
 use crundi_native_widgets::{Action, CameraAsk, Camera, ChipFace, Do, Doc, Done, FileRef, Host, Native, Pick, Play, Player, Upload, UploadId};
-use super::files::{self, Down, Pic, Way};
+use super::files::{self, Pic, Way};
 use super::sound::{self, Playing};
 use gpui::*;
 use serde_json::{json, Map, Value};
@@ -210,8 +210,6 @@ struct St {
     count: u64,
     /// Why the last thing asked was not done, for the driver.
     refused: Option<String>,
-    /// The last download, as the copies show it.
-    down: Option<Down>,
     /// The copies on the screen: where a field is to be brought into view.
     brings: Vec<WeakEntity<super::copy::Copy>>,
     /// Which widget this is the host of, to draw its copies again.
@@ -296,28 +294,6 @@ impl Live {
     pub fn finish(&self, n: u64) -> bool { self.st.borrow_mut().goes.remove(&n).is_some() }
     /// Not wanted any more: nothing is told of it.
     pub fn stop(&self, n: u64) { if let Some(w) = self.st.borrow_mut().goes.remove(&n) { w.stop(); } }
-    /// A download nobody wants any more: its file is not there, and the row that asked says so.
-    pub fn stop_down(&self, n: u64, cx: &mut App) { let w = self.st.borrow().goes.get(&n).cloned(); if let Some(w) = w { w.stop(); } self.show_down(None, cx); }
-    pub fn show_down(&self, d: Option<Down>, cx: &mut App) {
-        let w = {
-            let mut st = self.st.borrow_mut();
-            if st.down == d { return; }
-            st.down = d;
-            st.widget.clone()
-        };
-        // (Not while the widget is at work itself.)
-        cx.defer(move |cx| if let Some(w) = w { w.update(cx, |_, cx| cx.notify()).ok(); });
-    }
-    pub fn down(&self) -> Option<Down> { self.st.borrow().down.clone() }
-    /// Its line goes after a while.
-    pub fn forget_down(&self, n: u64, cx: &mut App) {
-        let me = self.me();
-        cx.spawn(async move |cx: &mut AsyncApp| {
-            cx.background_executor().timer(Duration::from_secs(12)).await;
-            cx.update(|cx| if let Some(me) = me.upgrade().filter(|m| m.down().is_some_and(|d| d.n == n)) { me.show_down(None, cx); });
-        }).detach();
-    }
-
     /// Another view: its pictures are asked anew. The same one read again:
     /// only those that did not come.
     fn forget_pics(&self, all: bool, cx: &mut App) {
@@ -493,7 +469,6 @@ impl Live {
         self.cams.close_all();
         let mut st = self.st.borrow_mut();
         for (_, w) in st.goes.drain() { w.stop(); }
-        st.down = None;
         st.over = true;
         st.turn += 1;
         (st.data, st.kept) = Default::default();

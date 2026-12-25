@@ -8,7 +8,7 @@ use crundi_core::api::{Api, ApiError};
 use crundi_native_widgets::{Done, Export, Upload, UploadId};
 use gpui::*;
 use serde_json::{json, Value};
-use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, Arc}, time::Duration};
+use std::{path::PathBuf, sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, Arc}, time::Duration};
 
 /// The most of one file that is read into memory (a picture, a sound).
 pub const MOST: u64 = 64 * 1024 * 1024;
@@ -133,94 +133,19 @@ fn picture(b: Vec<u8>, ext: &str, svg: SvgRenderer) -> Option<RenderImage> {
 
 // ─── Downloads ───
 
-/// A download, as the copies show it under the widget.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Down { pub n: u64, pub name: SharedString, pub at: DownAt }
-#[derive(Clone, Debug, PartialEq)]
-pub enum DownAt { /** So much of so much (0: not known). */ Going(u64, u64), Saved(PathBuf) }
-
-/// "Downloading a.zip: 1.2 MB of 3.4 MB".
-pub fn going_words(name: &str, done: u64, of: u64) -> String {
-    let size = |n: u64| crundi_core::files::size(n as i64);
-    if of > 0 { format!("Downloading {name}: {} of {}", size(done.min(of)), size(of)) } else { format!("Downloading {name}: {}", size(done)) }
-}
-
-/// Where to, in the system's own dialog.
-fn ask_where(name: &str) -> Option<PathBuf> {
-    crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().set_title(format!("Save {name}")).set_file_name(name).save_file())
-}
-
-/// Written beside its place first, and under its name only when it is whole.
-fn put(to: &Path, fill: impl FnOnce(&mut std::fs::File) -> Result<(), String>) -> Result<(), String> {
-    let said = |e: std::io::Error| format!("it could not be written here: {e}");
-    let name = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let part = to.with_file_name(format!("{name}.crundi-part"));
-    let mut f = std::fs::File::create(&part).map_err(said)?;
-    let r = fill(&mut f).and_then(|_| f.sync_all().map_err(said));
-    drop(f);
-    let r = r.and_then(|_| std::fs::rename(&part, to).map_err(said));
-    if r.is_err() { let _ = std::fs::remove_file(&part); }
-    r
-}
-
-fn bring(api: &Api, url: &str, to: &Path, way: &Way) -> Result<(), String> {
-    use std::io::Write as _;
-    put(to, |f| {
-        let (mut done, mut bad) = (0, None);
-        let r = api.get_stream(url, &mut |b, of| {
-            if way.stopped() { return false; }
-            if let Err(e) = f.write_all(b) { bad = Some(e); return false; }
-            done += b.len() as u64;
-            way.set(done, of);
-            true
-        });
-        match r {
-            _ if way.stopped() => Err("it was stopped".into()),
-            _ if bad.is_some() => Err(format!("it could not be written here: {}", bad.unwrap_or_else(|| std::io::Error::other("")))),
-            Ok((200, _)) => Ok(()),
-            Ok((_, text)) => Err(Some(words(&text)).filter(|w| !w.is_empty()).unwrap_or_else(|| "it could not be fetched".into())),
-            Err(e) => Err(crundi_core::reach::reason(&e)),
-        }
-    })
-}
-
-/// The person left the dialog: neither saved nor broken, and the one is told as the other.
-pub const NOWHERE: &str = "no place was chosen for it";
-
 impl Live {
-    /// Ask where, then save it there.
+    /// Download: the one Download of the client (its tray, its dialog), and
+    /// the widget is told where it went or why not.
     pub fn download(&self, name: String, from: Export, done: Done, cx: &mut App) {
-        let (me, ask) = (self.me(), name.clone());
-        crundi_shell::run(cx, move || ask_where(&ask), move |to, cx| {
-            let Some(me) = me.upgrade().filter(|m| !m.over()) else { return };
-            match to { Some(to) => me.save(name, from, to, done, cx), None => done(Err(NOWHERE.into()), cx) }
+        let me = self.me();
+        let then: crundi_shell::downloads::Then = Box::new(move |r, cx| {
+            // A widget that is over hears nothing.
+            if me.upgrade().is_some_and(|m| !m.over()) { done(r.map(|_| Value::Null), cx); }
         });
-    }
-
-    fn save(&self, name: String, from: Export, to: PathBuf, done: Done, cx: &mut App) {
-        let Some(api) = crundi_shell::api(cx) else { return };
-        let (n, way) = self.begin(cx);
-        let (me, on, w) = (self.me(), to.clone(), way.clone());
-        let work: Box<dyn FnOnce() -> Result<(), String> + Send> = match from {
-            Export::File(f) => { let url = self.file_url(&f, true); Box::new(move || bring(&api, &url, &on, &w)) }
-            Export::Made(b) => { let b = b.to_vec(); Box::new(move || put(&on, |f| std::io::Write::write_all(f, &b).map_err(|e| format!("it could not be written here: {e}")))) }
-        };
-        let said: SharedString = name.into();
-        let (at, line) = (way.clone(), said.clone());
-        // Its line shows once it takes a while, and changes only with its words.
-        let looks = std::cell::Cell::new(0);
-        self.watch(n, move |live, cx| {
-            let (d, of) = at.at();
-            if at.stopped() || looks.replace(looks.get() + 1) < 3 { return; }
-            live.show_down(Some(Down { n, name: line.clone(), at: DownAt::Going(d, of) }), cx);
-        }, cx);
-        crundi_shell::run(cx, work, move |r, cx| {
-            let Some(me) = me.upgrade().filter(|m| m.finish(n)) else { return };
-            // One line at a time: the last download's.
-            me.show_down(r.is_ok().then(|| Down { n, name: said.clone(), at: DownAt::Saved(to.clone()) }), cx);
-            if r.is_ok() { me.forget_down(n, cx); }
-            done(r.map(|_| Value::Null), cx)
-        });
+        match from {
+            Export::File(f) => crundi_shell::downloads::save_then(&self.file_url(&f, true), &name, 0, then, cx),
+            Export::Made(b) => crundi_shell::downloads::save_made(b.to_vec(), &name, then, cx),
+        }
     }
 
     // ─── Uploads ───
@@ -318,22 +243,5 @@ mod tests {
         assert_eq!(kept(0, ""), Err("the server cannot be reached".into()));
     }
 
-    #[test]
-    fn how_far_a_download_is() {
-        assert_eq!(going_words("a.zip", 2048, 4096), "Downloading a.zip: 2.0 KB of 4.0 KB");
-        assert_eq!(going_words("a.zip", 2048, 0), "Downloading a.zip: 2.0 KB");
-    }
 
-    #[test]
-    fn a_file_is_there_whole_or_not_at_all() {
-        let d = std::env::temp_dir().join(format!("crundi-nw-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        let to = d.join("a.txt");
-        std::fs::write(&to, "before").unwrap();
-        assert_eq!(put(&to, |f| { std::io::Write::write_all(f, b"ha").unwrap(); Err("no".into()) }), Err("no".into()));
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "before");
-        assert_eq!(put(&to, |f| std::io::Write::write_all(f, b"all of it").map_err(|e| e.to_string())), Ok(()));
-        assert_eq!((std::fs::read_to_string(&to).unwrap().as_str(), std::fs::read_dir(&d).unwrap().count()), ("all of it", 1));
-        std::fs::remove_dir_all(&d).unwrap();
-    }
 }

@@ -82,6 +82,26 @@ pub fn fetch(api: &Api, path: &str, to: &Path, way: &Way) -> Result<u64, Failed>
     r.map(|_| done)
 }
 
+/// What the client itself made (a widget's export) to `to`, the same way:
+/// its `.part` first, its name once it is whole. The bytes it came to.
+pub fn write(bytes: &[u8], to: &Path, way: &Way) -> Result<u64, Failed> {
+    let part = part_of(to);
+    let said = |e: std::io::Error| Failed::Said(format!("it could not be written there: {e}"));
+    let n = bytes.len() as u64;
+    way.set(0, n);
+    let r = std::fs::File::create(&part).map_err(said).and_then(|mut f| {
+        for c in bytes.chunks(1 << 20) {
+            if way.stopped() { return Err(Failed::Stopped); }
+            f.write_all(c).map_err(said)?;
+            way.set(way.at().0 + c.len() as u64, n);
+        }
+        f.sync_all().map_err(said)
+    });
+    let r = r.and_then(|_| std::fs::rename(&part, to).map_err(said));
+    if r.is_err() { let _ = std::fs::remove_file(&part); }
+    r.map(|_| n)
+}
+
 // ─── Open ───
 
 static PRIVATE: OnceLock<PathBuf> = OnceLock::new();
@@ -202,6 +222,22 @@ mod tests {
         assert_eq!(safe_name("a\\b:c.txt"), "a_b_c.txt");
         assert_eq!((safe_name(""), safe_name("..")), ("download".into(), "download".into()));
         assert_eq!(safe_name("Report 2026.pdf"), "Report 2026.pdf");
+    }
+
+    #[test]
+    fn a_made_file_is_there_whole_or_not_at_all() {
+        let d = std::env::temp_dir().join(format!("crundi-dl-write-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let to = d.join("a.txt");
+        std::fs::write(&to, "before").unwrap();
+        let w = Way::default();
+        w.stop();
+        assert_eq!(write(b"ha", &to, &w), Err(Failed::Stopped));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "before");
+        let w = Way::default();
+        assert_eq!(write(b"all of it", &to, &w), Ok(9));
+        assert_eq!((std::fs::read_to_string(&to).unwrap().as_str(), std::fs::read_dir(&d).unwrap().count(), w.at()), ("all of it", 1, (9, 9)));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

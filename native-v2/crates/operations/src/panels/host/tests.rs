@@ -305,7 +305,7 @@ fn a_download_is_saved_where_the_person_says(cx: &mut TestAppContext) {
     assert_eq!(log.asked("path=report.txt").last().unwrap(), &("/api/widgets/file?project=demo&id=w&path=report.txt&download=1".to_string(), true));
     assert_eq!(get(Export::Made(Rc::new(b"a,b".to_vec())), "t.csv", cx), Ok(Value::Null));
     assert_eq!(std::fs::read_to_string(d.join("t.csv")).unwrap(), "a,b");
-    assert_eq!(get(Export::File("gone.txt".into()), "g.txt", cx), Err("No such file".into()));
+    assert_eq!(get(Export::File("gone.txt".into()), "g.txt", cx), Err("it is no longer on the server".into()));
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "nothing half done is left");
     std::fs::remove_dir_all(&d).unwrap();
 }
