@@ -108,11 +108,19 @@ await ui('usage-clock', 'off');
 await ui('select-project', 'harbour');
 await until('Harbour open', (s) => s.project === 'harbour');
 await ui('tab', TAB);
-// The Workbench as the web's rows have it (shots-kit.mjs's LAYOUT: the chat 44 to the column's 50, the terminal over Git).
-if (TAB === 'workbench') {
-  const leaf = (_id, key) => ({ t: 'leaf', _id, key });
-  const root = { t: 'split', _id: 5, dir: 'row', sizes: [4400 / 94, 5000 / 94], kids: [leaf(1, `live:${seed.chat}`), { t: 'split', _id: 4, dir: 'col', sizes: [50, 50], kids: [leaf(2, `term:${seed.terminal}`), leaf(3, 'panel:git')] }] };
+// The Workbench as the web's row has it: shots-kit.mjs's LAYOUT (the chat 44 to the column's 50, the terminal over Git),
+// or the chat and the terminal halves (`row('chat', 'term')`: the top bar's, the connection's and the rail's rows).
+const BARE = /^(top-|conn-(reconnecting|back|offline)$|rail$)/;
+let laid = null;
+async function lay(name) {
+  const bare = BARE.test(name);
+  if (TAB !== 'workbench' || laid === bare) return;
+  const leaf = (_id, key) => ({ t: 'leaf', _id, key }), chat = leaf(1, `live:${seed.chat}`), term = leaf(2, `term:${seed.terminal}`);
+  const root = bare ? { t: 'split', _id: 5, dir: 'row', sizes: [50, 50], kids: [chat, term] }
+    : { t: 'split', _id: 5, dir: 'row', sizes: [4400 / 94, 5000 / 94], kids: [chat, { t: 'split', _id: 4, dir: 'col', sizes: [50, 50], kids: [term, leaf(3, 'panel:git')] }] };
   await ui('wb-layout', JSON.stringify({ root, next_id: 6 }));
+  laid = bare;
+  await sleep(1000);
 }
 await sleep(1500);
 
@@ -164,6 +172,7 @@ for (const [name, sc, how, small, undo] of STATES) {
   if (only.length && !only.some((o) => (o.endsWith('*') ? name.startsWith(o.slice(0, -1)) : o === name))) continue;
   for (const size of small ? [[1440, 900], [1024, 700]] : [[1440, 900]]) {
     await d.send({ cmd: 'resize', w: size[0], h: size[1] });
+    await lay(name);
     await scene(sc);
     // The panels and the usage as the scene has them (the web page is loaded afresh for each state).
     await ui('panels-refresh');
