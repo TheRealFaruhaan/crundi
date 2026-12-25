@@ -109,7 +109,7 @@ pub mod pill_button; pub use pill_button::{pill_button, quiet_pill, scrim_button
 pub mod status_pill; pub use status_pill::{status_pill, PillTone};
 pub mod topbar_act; pub use topbar_act::topbar_act;
 pub mod code_input; pub use code_input::{code_input, digits_state};
-pub mod project_marks; pub use project_marks::{drop_line, factory_mark, remove_mark, sched_mark, tab_count, update_dot};
+pub mod project_marks; pub use project_marks::{drop_line, factory_mark, remove_mark, sched_mark, update_dot};
 pub mod launch_mark; pub use launch_mark::launch_mark;
 pub mod head_tag; pub use head_tag::{head_label_button, head_tag, state_badge, HeadTagLook};
 pub mod title_input; pub use title_input::title_input;
