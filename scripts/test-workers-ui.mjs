@@ -278,7 +278,7 @@ if (!headless.isSupported()) {
       ok(/Its key was revoked, so nothing can be measured/.test(r.b) && /cannot connect until it joins again/.test(r.alert) && r.again, 'revoked: said, and it can be let in again', r);
       await shot(k, 'wide-needs-update');
       // Add a PC.
-      r = await run(k, `btn('Add a PC').click(); await wait(() => $('.wk-code')); return { code: tx($('.wk-code')), cmd: tx($('.wk-cmd')), meta: tx($('.wk-add .wk-meta')), waiting: $$('.wk-add .wk-kv').map(tx) };`);
+      r = await run(k, `btn('Add a PC').click(); await wait(() => tx($('.wk-code')) && tx($('.wk-cmd'))); return { code: tx($('.wk-code')), cmd: tx($('.wk-cmd')), meta: tx($('.wk-add .wk-meta')), waiting: $$('.wk-add .wk-kv').map(tx) };`);
       ok(r.code === 'P4XR-7KQM' && r.cmd === 'crundi-worker join https://crundi.example P4XR-7KQM' && /Works once, until \d\d:\d\d\./.test(r.meta) && r.waiting.length === 1 && /K7Q2-M9XA/.test(r.waiting[0]), 'Add a PC: the code, the command, until when, and the codes still waiting', r);
       await shot(k, 'wide-add');
       r = await run(k, `return { native: window.NATIVE, selects: document.querySelectorAll('select').length };`);
@@ -327,7 +327,7 @@ if (!headless.isSupported()) {
       await shot(k, 'phone-offline');
       r = await run(k, `V.back(); await idle(); pc('Build box').click(); await wait(() => tx($('.wk-dbar .ds-crumbs__cur')) === 'Build box'); store().scrollIntoView(); return 1;`);
       await shot(k, 'phone-needs-update');
-      r = await run(k, `V.back(); await idle(); btn('Add a PC').click(); await wait(() => $('.wk-code')); return { over: document.documentElement.scrollWidth > innerWidth };`);
+      r = await run(k, `V.back(); await idle(); btn('Add a PC').click(); await wait(() => tx($('.wk-code')) && tx($('.wk-cmd'))); return { over: document.documentElement.scrollWidth > innerWidth };`);
       ok(!r.over, 'phone: Add a PC fits', r);
       await shot(k, 'phone-add');
     }
