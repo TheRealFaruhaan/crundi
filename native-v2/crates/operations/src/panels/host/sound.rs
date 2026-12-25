@@ -226,16 +226,30 @@ impl Live {
 /// In client.json, beside the other settings of this PC.
 const KEY: &str = "widgetsMuted";
 
+/// client.json, where the mute is kept.
+#[cfg(not(test))]
+fn kept() -> Option<std::path::PathBuf> { Some(crundi_core::store::config_dir().join("client.json")) }
+/// A test's own client.json; none, nothing is muted and nothing is kept.
+/// (Not CRUNDI_CONFIG_DIR: the tests run side by side in one process, and a
+/// widget another test made meanwhile began muted: macOS CI, run 51743692245.)
+#[cfg(test)]
+fn kept() -> Option<std::path::PathBuf> { KEPT.with(|k| k.borrow().clone()) }
+#[cfg(test)]
+thread_local! { pub static KEPT: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) }; }
+fn client() -> Value {
+    kept().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
+}
+
 /// "<project>/<id>", as the web's `muteKey`.
-pub fn is_muted(key: &str) -> bool { crundi_shell::local::client_raw()[KEY].as_array().is_some_and(|a| a.iter().any(|k| k == key)) }
+pub fn is_muted(key: &str) -> bool { client()[KEY].as_array().is_some_and(|a| a.iter().any(|k| k == key)) }
 /// False: it could not be written.
 pub fn keep_muted(key: &str, on: bool) -> bool {
-    let mut v = crundi_shell::local::client_raw();
+    let Some(f) = kept() else { return false };
+    let mut v = client();
     let mut all = v[KEY].as_array().cloned().unwrap_or_default();
     all.retain(|k| k != key);
     if on { all.push(key.into()); }
     if all.is_empty() { if let Some(o) = v.as_object_mut() { o.remove(KEY); } } else { v[KEY] = all.into(); }
-    let f = crundi_core::store::config_dir().join("client.json");
     if let Some(d) = f.parent() { std::fs::create_dir_all(d).ok(); }
     std::fs::write(f, serde_json::to_string_pretty(&v).unwrap_or_default()).is_ok()
 }
