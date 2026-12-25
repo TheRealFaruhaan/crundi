@@ -87,7 +87,7 @@ impl Copy {
         cru::with(|c| if c.detail != c.detail_was { c.detail_was = c.detail.clone(); c.detail_open = false; });
         let mut c = cru::with(|c| Copy {
             open: true, kid,
-            phase: c.phase.clone(), reply: c.reply.clone(), detail: c.detail.clone(), notice: c.notice.clone(), question: !c.question.is_empty(),
+            phase: cru::shown_phase(c), reply: c.reply.clone(), detail: c.detail.clone(), notice: c.notice.clone(), question: !c.question.is_empty(),
             keyboard: c.keyboard, voice_off: c.voice_off, chat_view: c.chat_view && !crate::pclock::on(), more: c.more, unavailable: c.unavailable.clone(),
             locked: crate::pclock::on(),
             under: c.usage_over,
@@ -187,8 +187,11 @@ impl CruScreen {
             this.rings = r;
             if this.copy.open { this.feed(cx); }
         });
+        // The client's own connection: her socket waits while the server is gone and comes back with it (cru::link).
+        cru::link(stores.session.read(cx).online);
+        let link = cx.observe(&stores.session, |_: &mut Self, s, cx| cru::link(s.read(cx).online));
         CruScreen { input: None, pin_in: None, frame, fieldv, micv, focus: cx.focus_handle(), shown: false, list: Self::chat_list(), row_sigs: vec![], count: 0, jump_new: false, scr_scroll: ScrollHandle::new(), scr_seen: Default::default(),
-            liquid: Default::default(), start: Instant::now(), prev: None, copy: Copy::default(), rings, level: 0., frame_due: false, win: None, kb: false, full_b: cx.focus_handle(), normal_b: cx.focus_handle(), was_full: false, _subs: vec![sub] }
+            liquid: Default::default(), start: Instant::now(), prev: None, copy: Copy::default(), rings, level: 0., frame_due: false, win: None, kb: false, full_b: cx.focus_handle(), normal_b: cx.focus_handle(), was_full: false, _subs: vec![sub, link] }
     }
 
     /// The window opened: the typing box (Enter sends; Shift+Enter is a new line).
@@ -196,8 +199,8 @@ impl CruScreen {
         let win = window.window_handle();
         if self.win == Some(win) { return; }
         self.win = Some(win);
-        // (The first is the usage watch, made with the view; the rest heard the old window.)
-        self._subs.truncate(1);
+        // (The first two are the usage and connection watches, made with the view; the rest heard the old window.)
+        self._subs.truncate(2);
         self.prev = None;
         // What may move her (cruRefit): the window resized, the drawer opened, closed or resized, the rail folded.
         // (Deferred: the refit updates this view.)

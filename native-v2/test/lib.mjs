@@ -131,12 +131,29 @@ export function driver(port, alive) {
 export function proxy(target) {
   const u = new URL(target);
   const pairs = new Set();
-  let held = '';
+  let held = '', refused = '', stalled = '', answer = null;
+  const seen = [];
   const srv = net.createServer((c) => {
     const up = net.connect(Number(u.port || 80), u.hostname);
     const p = { c, up, frozen: false, first: '' };
     pairs.add(p);
-    c.on('data', (d) => { if (!p.first) p.first = String(d).split('\r\n')[0]; if (!p.frozen) up.write(d); });
+    c.on('data', (d) => {
+      if (!p.first) {
+        p.first = String(d).split('\r\n')[0];
+        seen.push({ first: p.first, at: Date.now() });
+        // Refused: closed before the server hears of it (a server that turns that address away).
+        if (refused && (refused === '*' || p.first.startsWith(refused))) { pairs.delete(p); c.destroy(); up.destroy(); return; }
+        // Answered here, the server never asked (a server that refuses this client: 426).
+        if (answer && p.first.startsWith(answer.line)) {
+          const body = JSON.stringify(answer.body);
+          c.end(`HTTP/1.1 ${answer.status} X\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
+          pairs.delete(p); up.destroy(); return;
+        }
+        // Stalled: kept open and never answered (a network that swallows it).
+        if (stalled && p.first.startsWith(stalled)) p.frozen = true;
+      }
+      if (!p.frozen) up.write(d);
+    });
     // (A held connection drops what the server sends, as a dead stream would.)
     up.on('data', (d) => { if (!p.frozen && !(held && p.first.startsWith(held))) c.write(d); });
     const end = () => { pairs.delete(p); c.destroy(); up.destroy(); };
@@ -148,6 +165,16 @@ export function proxy(target) {
     /** Drop what the server sends on connections whose request line starts with `line`
      *  ('GET /api/events': the event stream goes quiet, the socket and the API stay); '' lets it through again. */
     hold: (line = '') => { held = line; return [...pairs].filter((p) => line && p.first.startsWith(line)).length; },
+    /** Close the connections open now whose request line starts with `line` (a socket the server dropped): how many. */
+    cut: (line) => { const l = [...pairs].filter((p) => p.first.startsWith(line)); for (const p of l) { pairs.delete(p); p.c.destroy(); p.up.destroy(); } return l.length; },
+    /** Turn away new connections whose request line starts with `line` ('*': all of them, the server gone; '' lets them through again). */
+    refuse: (line = '') => { refused = line; },
+    /** New connections whose request line starts with `line` get `status` and the JSON `body`, the server never asked (no line: ends it). */
+    answer: (line = '', status = 200, body = {}) => { answer = line ? { line, status, body } : null; },
+    /** New connections whose request line starts with `line` are taken and never answered ('' ends it). */
+    stall: (line = '') => { stalled = line; },
+    /** When each connection whose request line starts with `line` came, in ms since the epoch. */
+    tries: (line) => seen.filter((x) => x.first.startsWith(line)).map((x) => x.at),
     close: () => { for (const p of pairs) { p.c.destroy(); p.up.destroy(); } srv.close(); },
   })));
 }

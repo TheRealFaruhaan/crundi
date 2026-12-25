@@ -54,6 +54,22 @@ export async function run(T, t) {
   // (As the web's goTo: a card that had a picture takes it again, dimmed with a spinner until it comes.)
   p = await T.until('…and its picture is taken again', (p) => B(p).shots[key] === 'ok', 30000);
 
+  // Open in the drawer: the drawer opens on a new tab at the card's address, on its network (BR5).
+  {
+    const before = new Set(dr(T, await T.state()).tabs.map((x) => x.id));
+    await T.act('browsers-menu', key, 'drawer');
+    p = await T.until('Open in the drawer: the drawer opens on a new tab at its address', (p) => {
+      const d = dr(T, p); const a = d.tabs.find((x) => x.id === d.active);
+      return d.open && a && !before.has(a.id) && a.url === `${PAGE}/went`;
+    }, 15000);
+    if (p) {
+      const d = dr(T, p); const a = d.tabs.find((x) => x.id === d.active);
+      t.check('…on the card\'s network', a.network === (B(p).list.find((b) => b.key === key)?.on === 'server' ? 'server' : 'client'), a);
+      await T.act('close-tab', a.id);
+    }
+    await T.act('drawer', 'false');
+  }
+
   // v2: a drawer page's frames beside the tab redraw neither this page nor a bar.
   await T.act('drawer', 'true');
   const anim = (await T.act('new-tab', `${PAGE}/anim`)).id;

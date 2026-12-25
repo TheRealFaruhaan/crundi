@@ -337,8 +337,16 @@ export async function run(T, t) {
     let kept = null;
     try { kept = JSON.parse(readFileSync(join(T.configDir, 'desktop-drawer.json'), 'utf8')).width; } catch { /* not yet */ }
     t.check('…and the width is kept for the next launch', p1 && Math.abs(kept - D(p1).width) < 1, { kept, width: p1 && D(p1).width });
+    // A double click on the split puts it back at the design system's width, kept so (read until round 13).
     const [x1] = D(await T.state()).root || [0, 0];
-    await T.mouse('drag', x1 - 3, 500, { toX: x0 - 3, toY: 500 });
+    await T.mouse('dblclick', x1 - 3, 500);
+    const p2 = await T.until('a double click on the split puts the drawer back at 480', (p) => Math.abs(D(p).width - 480) < 1, 5000);
+    await t.sleep(1200);
+    let back = null;
+    try { back = JSON.parse(readFileSync(join(T.configDir, 'desktop-drawer.json'), 'utf8')).width; } catch { /* not yet */ }
+    t.check('…and that width is the one kept', p2 && Math.abs((back ?? 480) - 480) < 1, { kept: back });
+    const [x2] = D(await T.state()).root || [0, 0];
+    if (Math.abs(D(await T.state()).width - w0) >= 8) await T.mouse('drag', x2 - 3, 500, { toX: x2 - 3 - (w0 - D(await T.state()).width), toY: 500 });
     await T.until('…dragged back', (p) => Math.abs(D(p).width - w0) < 8, 5000);
   }
 

@@ -69,7 +69,8 @@ fn listen(e: &Entity<NoteState>, cx: &mut App) {
 /// The cover's look for an update (its `look`): asked of the updater quietly.
 fn look(s: &mut NoteState, cx: &mut Context<NoteState>) {
     s.looking = true;
-    s.saw_checking = false;
+    // A check already running (the automatic one) is the one waited for: its end ends the look.
+    s.saw_checking = s.upd.get("checking").and_then(|x| x.as_bool()).unwrap_or(false);
     crate::lifecycle::updater("check-quiet");
     cx.notify();
 }

@@ -940,6 +940,9 @@ pub fn props() -> Value {
             "view": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.browser))),
             "drawn": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.browser))).map(crundi_webview::page::taken).unwrap_or(0),
             "paused": t.panel.is_some_and(browser::is_hidden),
+            // A chat's cursor drawn on its page (page px; gone 1.8 s after it last moved), and its presses' ripples.
+            "cursor": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.cursor_at.map(|c| json!([c.0, c.1]))))),
+            "ripples": t.panel.map(|i| browser::with(|st| st.panels.get(i).map(|p| p.ripples).unwrap_or(0))).unwrap_or(0),
             "loading": t.panel.is_some_and(|i| browser::with(|st| st.panels.get(i).is_some_and(|p| p.loading))),
             // A load that failed, and whether that is its network not set up (Try again).
             "loadError": t.panel.and_then(|i| browser::with(|st| st.panels.get(i).and_then(|p| p.load_error.clone()))),

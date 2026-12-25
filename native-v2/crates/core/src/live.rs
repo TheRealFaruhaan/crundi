@@ -287,8 +287,11 @@ pub(crate) fn tls() -> Arc<rustls::ClientConfig> {
     }).clone()
 }
 
-/// /ws's connect (and the voice socket's), the TCP connect and the handshake each bounded.
-pub(crate) fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::Error> {
+/// /ws's connect, the TCP connect and the handshake each bounded.
+pub(crate) fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::Error> { connect_within(url, CONNECT_WITHIN) }
+
+/// The same with its own bound (Cru's socket: her own timer gives a try up, at the web's 15 s).
+pub(crate) fn connect_within(url: &str, within: Duration) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, tungstenite::Error> {
     use std::net::ToSocketAddrs;
     let uri: tungstenite::http::Uri = url.parse().map_err(|_| tungstenite::Error::Url(tungstenite::error::UrlError::NoHostName))?;
     let host = uri.host().ok_or(tungstenite::Error::Url(tungstenite::error::UrlError::NoHostName))?.trim_start_matches('[').trim_end_matches(']').to_string();
@@ -296,11 +299,11 @@ pub(crate) fn connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>,
     let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "no address");
     let mut tcp = None;
     for a in (host.as_str(), port).to_socket_addrs()? {
-        match TcpStream::connect_timeout(&a, CONNECT_WITHIN) { Ok(s) => { tcp = Some(s); break; } Err(e) => last = e }
+        match TcpStream::connect_timeout(&a, within) { Ok(s) => { tcp = Some(s); break; } Err(e) => last = e }
     }
     let tcp = tcp.ok_or(tungstenite::Error::Io(last))?;
-    tcp.set_read_timeout(Some(CONNECT_WITHIN))?;
-    tcp.set_write_timeout(Some(CONNECT_WITHIN))?;
+    tcp.set_read_timeout(Some(within))?;
+    tcp.set_write_timeout(Some(within))?;
     let _ = tcp.set_nodelay(true);
     match tungstenite::client_tls_with_config(url, tcp, None, Some(tungstenite::Connector::Rustls(tls()))) {
         Ok((ws, _)) => Ok(ws),

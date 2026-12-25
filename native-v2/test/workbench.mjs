@@ -172,6 +172,30 @@ await T.mouse('dblclick', empty.x + empty.w / 2, empty.y + 20);
 s = await T.until('a double-click on an empty pane fills its split', (s) => (s.leaves.find((l) => l.id === empty.id)?.w || 0) > empty.w + 50, 3000);
 await snap('empty-maximised');
 
+// ─── The divider's double click shares two panes evenly; a pane header's fills its split (read until round 13) ───
+// (Here, in the split layout: the empty pane, maximised, and the pane it was split from beside it. Put back as it was after.)
+{
+  let s = await T.state();
+  const e = s.leaves.find((l) => l.id === empty.id);
+  const nb = s.leaves.find((l) => l.key === bKey);
+  const beside = !!e && !!nb && Math.abs(nb.y - e.y) < 2 && nb.x < e.x && e.x - (nb.x + nb.w) < 16;
+  t.check('the empty pane and the pane it was split from, side by side', beside, s.leaves);
+  if (beside) {
+    await T.mouse('dblclick', nb.x + nb.w + (e.x - (nb.x + nb.w)) / 2, e.y + Math.min(e.h, nb.h) / 2);
+    s = await T.until('a double click on the divider between them shares the two out evenly', (s) => { const a = s.leaves.find((x) => x.id === e.id), b = s.leaves.find((x) => x.id === nb.id); return a && b && Math.abs(a.w - b.w) <= 3; }, 3000);
+    const even = s && s.leaves.find((x) => x.id === nb.id);
+    if (even) {
+      // (Right of its title, clear of its buttons: a press on the title renames.)
+      await T.mouse('dblclick', even.x + even.w * 0.6, even.y + 14);
+      s = await T.until('a double click on a pane\'s header fills its split', (s) => (s.leaves.find((l) => l.id === nb.id)?.w || 0) > even.w + 50, 3000);
+      await snap('header-maximised');
+    }
+    const e2 = (await T.state()).leaves.find((l) => l.id === empty.id);
+    if (e2) await T.mouse('dblclick', e2.x + e2.w / 2, e2.y + 20);
+    await T.until('…put back: the empty pane fills its split again', (s) => (s.leaves.find((l) => l.id === empty.id)?.w || 0) > (e2?.w || 0) + 50, 3000);
+  }
+}
+
 // ─── A narrow chat folds as the web, its "…" in the web's order (F80, N2) ───
 s = await T.until('the chat pane is narrow', (s) => leafOf(s, chat)?.narrow, 5000);
 cl = leafOf(s, chat);

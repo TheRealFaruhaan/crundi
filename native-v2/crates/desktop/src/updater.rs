@@ -698,6 +698,7 @@ pub fn props() -> Value {
         v["log"] = json!(i.log);
         v["feed"] = json!(feed_file());
         v["packaged"] = json!(packaged());
+        v["checking"] = json!(i.checking);
         v["pid"] = json!(std::process::id());
         v
     })

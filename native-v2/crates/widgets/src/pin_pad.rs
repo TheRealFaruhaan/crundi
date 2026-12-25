@@ -14,12 +14,19 @@
 //!   that long, by one timer) or `clear`.
 //! - The digits stay in here: no state, log or `Debug` shows them, nothing
 //!   can be copied out of the box, and `Pin` is let go once it is sent.
+//! - The lock's box and its strip's have the web's eye at the end (DS ›
+//!   Text field, `kind: 'secret'`, `.ds-field__eye`): Show draws the digits,
+//!   Hide the dots again. It is hidden again when the PIN is sent, refused or
+//!   cleared (the lock came back), and when the lock changes its form. The
+//!   kid screen's box has none, as the web's (crundi-voice.js `pinPad`).
+//!   Shown or not, the box's name stays "PIN" and the eye's "Show" or "Hide".
 //!
 //! Nothing moves: a change draws once, and at rest nothing is drawn.
 
 use crate::looks::{colours, ring_box, Kind};
 use crundi_theme::{mono_font, IconName, T};
 use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::Disableable as _;
 use std::{ops::Range, time::Duration};
 
 /// The keys, in rows of three, as `press` takes them.
@@ -105,6 +112,8 @@ pub struct PinPad {
     focus: FocusHandle,
     /// The dead time that runs (one started before it ends for nothing).
     dead_n: u64,
+    /// The eye shows the digits (the lock's and the strip's box only).
+    shown: bool,
     _keys: Subscription,
 }
 
@@ -117,14 +126,19 @@ impl PinPad {
         // Before every binding and every other box's own keys: what is not the pad's ends here.
         let f = focus.clone();
         let keys = cx.intercept_keystrokes(move |ev, window, cx| if f.is_focused(window) && key_of(&ev.keystroke).is_none() { cx.stop_propagation(); });
-        PinPad { look, typed: Typed::default(), words: SharedString::default(), focus, dead_n: 0, _keys: keys }
+        PinPad { look, typed: Typed::default(), words: SharedString::default(), focus, dead_n: 0, shown: false, _keys: keys }
     }
 
     /// The keys come to it.
     pub fn take_keys(&self, window: &mut Window, cx: &mut App) { window.focus(&self.focus, cx); }
 
     /// The other form (the lock went from full to visible): what is typed stays.
-    pub fn set_look(&mut self, look: PinLook, cx: &mut Context<Self>) { if self.look != look { self.look = look; cx.notify(); } }
+    pub fn set_look(&mut self, look: PinLook, cx: &mut Context<Self>) { if self.look != look { self.look = look; self.shown = false; cx.notify(); } }
+
+    /// The eye: the digits drawn or the dots (a box with an eye only).
+    pub fn show(&mut self, on: bool, cx: &mut Context<Self>) { let on = on && self.has_eye(); if self.shown != on { self.shown = on; cx.notify(); } }
+    pub fn is_shown(&self) -> bool { self.shown }
+    fn has_eye(&self) -> bool { self.look != PinLook::Kid }
 
     /// How many digits stand in it.
     pub fn len(&self) -> usize { self.typed.digits.len() }
@@ -135,7 +149,7 @@ impl PinPad {
     /// One key: a digit, "Back" or "OK" (`KEYS`).
     pub fn press(&mut self, key: &str, cx: &mut Context<Self>) {
         let (moved, enter) = self.typed.key(key);
-        if let Some(pin) = enter { cx.emit(PinEvent::Enter(pin)); cx.notify(); return; }
+        if let Some(pin) = enter { self.shown = false; cx.emit(PinEvent::Enter(pin)); cx.notify(); return; }
         // A key takes the words of the last try away, as the web's does (not the dead time's).
         let said = !self.typed.dead && !self.typed.busy && !self.words.is_empty();
         if said { self.words = SharedString::default(); }
@@ -150,6 +164,7 @@ impl PinPad {
     pub fn say(&mut self, words: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.typed = Typed { dead: self.typed.dead, ..Typed::default() };
         self.words = words.into();
+        self.shown = false;
         cx.notify();
     }
 
@@ -157,6 +172,7 @@ impl PinPad {
     pub fn dead_for(&mut self, long: Duration, words: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.typed = Typed { dead: true, ..Typed::default() };
         self.words = words.into();
+        self.shown = false;
         self.dead_n += 1;
         let n = self.dead_n;
         cx.spawn(async move |this, cx| {
@@ -170,13 +186,15 @@ impl PinPad {
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.typed = Typed::default();
         self.words = SharedString::default();
+        self.shown = false;
         self.dead_n += 1;
         cx.notify();
     }
 
     fn off(&self) -> bool { self.typed.dead }
 
-    /// The box: a dot for each digit, or "PIN" (the lock's), and the ring while it has the keys.
+    /// The box: a dot for each digit (the digits while the eye shows them), or "PIN" (the lock's),
+    /// the eye at its end (`.ds-field--32`: padding 12 before, 8 after), and the ring while it has the keys.
     fn field(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let kid = self.look == PinLook::Kid;
         let (w, h) = match self.look { PinLook::Lock => (T::PIN_FIELD_W, T::H_CTL), PinLook::Strip => (T::PIN_STRIP_W, T::H_CTL), PinLook::Kid => (T::KID_PIN_IN_W, T::KID_PIN_IN_H) };
@@ -184,16 +202,29 @@ impl PinPad {
         let me = cx.entity();
         let focus = self.focus.clone();
         let on = self.focus.is_focused(window);
+        let eye = self.has_eye();
+        let shown = self.shown && !self.is_empty();
         div().id("pin-field").relative().flex().flex_none().items_center().w(w).h(h).px(T::S_3).gap(gap)
+            .when(eye, |d| d.pr(T::S_2))
             .when(kid, |d| d.justify_center())
             .rounded(T::R_CTL).border_1().border_color(T::line_2()).bg(if self.look == PinLook::Strip { T::bg0() } else { T::bg2() })
             .role(Role::PasswordInput).aria_label("PIN")
             .when(self.off(), |d| d.opacity(T::O_OFF))
-            .children((0..self.len()).map(|_| div().flex_none().size(dot).rounded_full().bg(T::t1())))
+            .when(!shown, |d| d.children((0..self.len()).map(|_| div().flex_none().size(dot).rounded_full().bg(T::t1()))))
+            .when(shown, |d| d.child(div().font(mono_font()).text_size(T::TX).text_color(T::t1()).child(SharedString::from(self.typed.digits.clone()))))
             .when(self.is_empty() && !kid, |d| d.child(div().font(mono_font()).text_size(T::TX).text_color(T::t3()).child("PIN")))
             // An input method that writes the digits itself (no key of its own comes then).
             .child(canvas(|_, _, _| (), move |b, _, window, cx| window.handle_input(&focus, ElementInputHandler::new(b, me), cx)).absolute().inset_0())
             .when(on, |d| d.child(ring_box(T::R_CTL)))
+            .when(eye, |d| d.child(div().flex_1()).child(self.eye(cx)))
+    }
+
+    /// The eye (`.ds-field__eye`: a row icon button, 24 square): Show, or Hide while the digits are drawn.
+    /// A press puts the keys back in the pad, as the web's puts the focus back in its box.
+    fn eye(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (icon, name) = if self.shown { (IconName::EyeOff, "Hide") } else { (IconName::Eye, "Show") };
+        crate::row_icon_button("pin-eye", icon, name).tab_stop(false).disabled(self.off())
+            .on_click(cx.listener(|p, _, window, cx| { cx.stop_propagation(); window.focus(&p.focus, cx); let on = !p.shown; p.show(on, cx); }))
     }
 
     fn key(&self, key: &'static str, low: bool, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -360,6 +391,25 @@ mod tests {
         pad.read_with(cx, |p, _| { assert!(p.is_empty()); assert_eq!(p.words(), "That is not the PIN"); });
         cx.simulate_keystrokes("1");
         pad.read_with(cx, |p, _| { assert_eq!(p.len(), 1); assert_eq!(p.words(), "", "a key takes the words away"); });
+    }
+
+    #[gpui::test]
+    fn the_eye_is_shut_again_when_the_pin_goes(cx: &mut TestAppContext) {
+        let (pad, _, cx) = window(cx);
+        cx.simulate_keystrokes("1 3 5");
+        pad.update(cx, |p, cx| p.show(true, cx));
+        assert!(pad.read_with(cx, |p, _| p.is_shown()));
+        cx.simulate_keystrokes("enter");
+        assert!(!pad.read_with(cx, |p, _| p.is_shown()), "sent: hidden again");
+        pad.update(cx, |p, cx| { p.say("That is not the PIN", cx); p.show(true, cx); });
+        pad.update(cx, |p, cx| p.say("That is not the PIN", cx));
+        assert!(!pad.read_with(cx, |p, _| p.is_shown()), "refused: hidden again");
+        pad.update(cx, |p, cx| { p.show(true, cx); p.clear(cx); });
+        assert!(!pad.read_with(cx, |p, _| p.is_shown()), "the lock came back: hidden again");
+        pad.update(cx, |p, cx| { p.show(true, cx); p.set_look(PinLook::Strip, cx); });
+        assert!(!pad.read_with(cx, |p, _| p.is_shown()), "another form: hidden again");
+        pad.update(cx, |p, cx| { p.set_look(PinLook::Kid, cx); p.show(true, cx); });
+        assert!(!pad.read_with(cx, |p, _| p.is_shown()), "the kid screen's box has no eye");
     }
 
     #[gpui::test]

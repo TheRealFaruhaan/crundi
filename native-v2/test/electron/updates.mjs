@@ -65,6 +65,13 @@ export async function run(T, t, ctx) {
   t.check('updates: on by default, production, this build 8.0.0, the client\'s Linux feed', U(p).enabled === true && U(p).channel === 'production' && U(p).current === '8.0.0' && U(p).feed === 'client-linux.yml', U(p));
   t.check('updates: the tray says "Check for Updates…"', tray(p).label === 'Check for Updates…', tray(p));
 
+  // The Settings tab before an update is known (for its dot, below).
+  await T.ui('tab', 'settings');
+  await t.sleep(600);
+  const tabAt = await T.ui('find', 'Settings');
+  const noDot = join(T.OUT, 'updates-tab-before.png');
+  await T.d.send({ cmd: 'snapshot', path: noDot });
+
   // The automatic check, 8 s after launch (the suite signed in before it).
   p = await T.until('updates: 8 s after launch, "Crundi 9.0.0 is available." asks first', (p) => p.dialog?.title === 'Update available' && /^Crundi 9\.0\.0 is available\./.test(p.dialog.message), 30000);
   t.check('updates: …its buttons, Download & Install the default, Later the cancel', JSON.stringify(p.dialog?.buttons) === JSON.stringify(['Download & Install', 'Later']) && p.dialog.ok === 'Download & Install' && p.dialog.cancel === 'Later', p.dialog);
@@ -74,6 +81,17 @@ export async function run(T, t, ctx) {
   await T.key('Escape');
   await T.ops('settings-open', 'device');
   p = await T.until('updates: Esc is Later: closed, the update offered in Settings', (p) => !p.dialog && st(p).words === '9.0.0 is available' && p.areas.ops.settings.list.find((r) => r.id === 'device').news === '9.0.0 of the app is available');
+  // The update mark on the Settings tab (read until round 13): its dot drawn now, beside the word.
+  if (tabAt?.ok) {
+    await T.ui('toasts-clear');
+    await t.sleep(400);
+    const dot = join(T.OUT, 'updates-tab-dot.png');
+    await T.d.send({ cmd: 'snapshot', path: dot });
+    const crop = `${Math.ceil(tabAt.w) + 24}x${Math.ceil(tabAt.h) + 8}+${Math.max(0, Math.floor(tabAt.x) - 12)}+${Math.max(0, Math.floor(tabAt.y) - 4)}`;
+    const n = T.diff(noDot, dot, crop);
+    t.check('updates: the Settings tab has the update mark (its dot) once an update is known', n > 12, { differ: n, crop });
+    await T.snap('desktop', 'settings-tab-update-mark');
+  } else t.check('updates: the Settings tab found (for its mark)', false, tabAt);
   await T.act('update-check');
   await t.sleep(2500);
   p = await T.state();

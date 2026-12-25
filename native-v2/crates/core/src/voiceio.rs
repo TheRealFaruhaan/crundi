@@ -164,8 +164,9 @@ fn socket(url: String, rx: mpsc::Receiver<Ctl>, audio: mpsc::Receiver<(u32, Vec<
     // Connecting: the audio is kept (up to 40 frames).
     let (tx_conn, rx_conn) = mpsc::channel();
     let u = url.clone();
-    // Bounded as /ws's is (live.rs): a half-open origin never holds Cru at "Starting".
-    thread::spawn(move || { let _ = tx_conn.send(crate::live::connect(u.as_str())); });
+    // Bounded (live.rs): a half-open origin never holds Cru at "Starting". Just over the 15 s
+    // after which Cru's own timer gives a try up (the web's), so hers is the one that does.
+    thread::spawn(move || { let _ = tx_conn.send(crate::live::connect_within(u.as_str(), Duration::from_secs(16))); });
     let mut ws = loop {
         if stop.load(Ordering::Relaxed) { return; }
         take(&mut kept, &on);

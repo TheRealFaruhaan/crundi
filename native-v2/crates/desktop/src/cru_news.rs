@@ -142,6 +142,8 @@ impl News {
     }
 
     pub fn waiting(&self) -> usize { self.queue.len() }
+    /// The messages waiting to be told (the conversation read again leaves them to their telling).
+    pub fn items(&self) -> Vec<&Item> { self.queue.iter().collect() }
     pub fn report_only(&self) -> bool { self.report_only }
 }
 

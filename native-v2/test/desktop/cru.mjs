@@ -522,8 +522,10 @@ export async function run(T, t) {
       await T.act('cru-event', JSON.stringify({ type: 'update', id, requestId: C(q).requestId, speak: words }));
       const how = typed ? 'shown' : 'said';
       const r = await T.until(`…its line is ${how}, once, and the server told`, (p) => (C(p).updAcks || []).some(([i, h]) => i === id && h === how), 8000);
+      if (!r) { const c = C(await T.state()); console.log('  state:', JSON.stringify({ phase: c.phase, reply: c.reply, acks: c.updAcks, requestId: c.requestId, socket: c.socket, link: c.link, notice: c.notice })); }
       t.check('…acked once', r && C(r).updAcks.filter(([i]) => i === id).length === 1, r && C(r).updAcks);
       const a = await T.until('…then the answer, as a message of its own after the line', (p) => C(p).phase === 'listen' && C(p).reply && C(p).reply !== words && !C(p).held, 30000);
+      if (!a) { const c = C(await T.state()); console.log('  state:', JSON.stringify({ phase: c.phase, reply: c.reply, held: c.held, requestId: c.requestId, socket: c.socket, link: c.link, notice: c.notice, lost: c.lost, turns: c.turns, unavailable: c.unavailable })); }
       t.check('…his words, the line, the answer', a && C(a).turns === t0 + 3, a && { before: t0, after: C(a).turns });
     };
     await line(false, 'u-said', 'Looking now.');

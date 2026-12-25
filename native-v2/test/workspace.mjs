@@ -310,6 +310,14 @@ await T.until('↺ resets it', (s) => TS(s)?.zoom === 0);
 await act('term-input-paste-image', key, png);
 await T.until('a picture pasted in the box uploads, its path goes in', (s) => /crundi_attachments\/.*\.png $/.test(TS(s)?.text || '') && /^Attached/.test(s.toast), 20000);
 await act('term-input', key, '');
+// Files copied in the system's file manager, pasted in the box: their paths, a space between (read until round 13).
+{
+  const two = [join(scratch, 'shot.png'), join(scratch, 'notes one.txt')];
+  const r = await act('term-input-paste-files', key, ...two);
+  t.check('copied files pasted in the box are taken', r?.ok !== false, r);
+  await T.until('…their paths go in, a space between', (s) => (TS(s)?.text || '').includes(two.join(' ')), 5000);
+  await act('term-input', key, '');
+}
 // Files from the system dropped on the terminal: their paths into the box.
 await act('term-drop-files', key, join(scratch, 'shot.png'));
 await T.until('a file dropped on the terminal: its path in the box, "File added"', (s) => (TS(s)?.text || '').includes(join(scratch, 'shot.png')) && s.toast === 'File added');

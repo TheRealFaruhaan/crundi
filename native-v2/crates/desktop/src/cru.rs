@@ -12,6 +12,8 @@
 
 use crate::ctx as kit;
 use crate::{cru_mic, cru_news};
+#[path = "cru_link.rs"]
+pub mod cru_link;
 use crundi_core::{voice, voiceio};
 use crundi_webview::later;
 use serde_json::{json, Value};
@@ -52,9 +54,30 @@ fn thumb_of(bytes: &[u8]) -> Option<std::sync::Arc<gpui::Image>> {
     Some(std::sync::Arc::new(gpui::Image::from_bytes(f, bytes.to_vec())))
 }
 
+/// Her socket's state (the web's `S.lk`): tries since it was lost, the one
+/// timer that runs (`run`: a newer one, or the socket up, ends the older),
+/// lost, news maybe missed, Offline said, when it came up, when the try began
+/// and when it last brought anything.
+#[derive(Default, Clone, Debug)]
+pub struct Link {
+    pub n: u32, pub run: u64, pub timer: u64, pub down: bool, pub miss: bool, pub said: bool,
+    pub up_at: Option<Instant>, pub try_at: Option<Instant>, pub heard_at: Option<Instant>,
+    /// When it was lost, and when she opened (ms): news since then is shown on her return.
+    pub lost_ms: f64, pub opened_ms: f64,
+    /// Opened while the server could not be reached: started again as a lost socket is tried.
+    pub start_lost: bool,
+    /// The conversation being read again (and once more after it), and news just read that may still come on the socket.
+    pub catching: bool, pub catch_more: bool, pub caught: Option<(Instant, Vec<String>)>,
+    /// How many times the conversation was read again (the driver's).
+    pub reads: u32,
+}
+
 #[derive(Default)]
 pub struct Cru {
     pub open: bool,
+    /// Her socket's way back (cru_link.rs), and the server known gone (the client's own connection down).
+    pub link: Link,
+    pub server_gone: bool,
     /// The usage dialog her rings opened is open over her (cru_field.rs).
     pub usage_over: bool,
     /// Her messages, one at a time; opened only for them, she closes after (cru_news.rs).
@@ -205,6 +228,10 @@ pub fn tone(phase: &str, unavailable: bool) -> &'static str {
     if unavailable || phase == "problem" { return "problem"; }
     match phase { "offline" => "offline", "waking" => "start", "listen" => "listen", "think" => "think", "speak" => "speak", _ => "ended" }
 }
+
+/// The phase as drawn: Offline while her socket is lost and that was said
+/// (linkSay; the kid screen says its own line instead).
+pub fn shown_phase(c: &Cru) -> String { if c.link.said && c.unavailable.is_empty() { "offline".into() } else { c.phase.clone() } }
 
 /// The word at the bottom right, only when the blob does not make it plain
 /// (render: Unavailable, Offline, Waking, Asleep).
@@ -424,8 +451,8 @@ fn act(o: cru_news::Out) {
         cru_news::Out::Tell { item, say: aloud } => {
             with(|c| {
                 c.reply = item.say.clone(); c.detail = item.show.clone(); c.heard.clear(); c.notice.clear(); c.question.clear();
-                c.turns.push(json!({ "speak": item.say, "show": item.show, "media": item.media, "at": crundi_webview::engine::now_ms(), "live": true }));
             });
+            if !caught_already(&item) { with(|c| c.turns.push(json!({ "speak": item.say, "show": item.show, "media": item.media, "at": crundi_webview::engine::now_ms(), "live": true }))); }
             if aloud { say(&item.say, false); return; }
             render();
             with(|c| c.news.said(Instant::now()));
@@ -440,13 +467,207 @@ fn touched() { with(|c| { c.news.touched(); c.quiet_since = Some(Instant::now())
 /// The microphone's socket is the one open (not keyboard mode's).
 fn mic_on(c: &Cru) -> bool { c.listen.as_ref().is_some_and(|l| l.mic()) }
 
+/// What her socket is for now (linkKind): "" none (closed, asleep, the
+/// voice unavailable), "start" (never reached yet), "kb" (typing, or the kid
+/// screen muted) or "mic". The kid screen's break keeps its socket here (its
+/// microphone stops, the socket stays: cru_kid.rs `paused`).
+fn link_kind(c: &Cru) -> &'static str {
+    if !c.open { return ""; }
+    if c.link.start_lost { return "start"; }
+    if !c.unavailable.is_empty() { return ""; }
+    if c.keyboard || (crate::cru_kid::on() && crate::cru_kid::with(|k| k.muted)) { return "kb"; }
+    if c.phase == "ended" { return ""; }
+    "mic"
+}
+
+/// A try: the socket for what she is now (openLink).
+fn open_link() {
+    match with(|c| link_kind(c)) {
+        "start" => start(),
+        "kb" => keep_socket(),
+        "mic" => listen_as(false),
+        _ => {}
+    }
+}
+
+/// The link's one timer (the web's clearTimeout, then setTimeout): the one
+/// before it is cancelled, so a moot one never wakes the pump (F155); it
+/// runs only while she is open and no newer one was set.
+fn link_timer(after: Duration, f: impl FnOnce() + 'static) {
+    let run = link_clear();
+    let id = crundi_webview::later_id(after, move || if with(|c| c.open && c.link.run == run) { f() });
+    with(|c| c.link.timer = id);
+}
+
+/// No timer of the link's runs any more.
+fn link_clear() -> u64 {
+    with(|c| { if c.link.timer != 0 { crundi_webview::cancel(std::mem::take(&mut c.link.timer)); } c.link.run += 1; c.link.run })
+}
+
+/// A socket was just opened (every opening comes here): not up within
+/// `cru_link::OPEN`, it is given up as a failed try; while lost, a try that
+/// takes longer than a blip says Offline.
+fn link_opened() {
+    let down = with(|c| { c.link.try_at = Some(Instant::now()); c.link.up_at = None; c.link.down });
+    if down { link_timer(cru_link::BLIP, || { link_say(); link_timer(cru_link::OPEN - cru_link::BLIP, link_lost); }); }
+    else { link_timer(cru_link::OPEN, link_lost); }
+}
+
+/// The socket is lost, or a try failed (linkLost): the next try by one timer
+/// (`cru_link::wait`), none while she is closed or asleep or the server is known
+/// gone (then at once when it is back: `link`). The first try goes at once
+/// and says nothing; only when that fails too is it Offline. Nothing is
+/// drawn while it waits.
+fn link_lost() {
+    link_clear();
+    // Asleep (or closed): no tries and not Offline; what comes meanwhile is read on waking (sleepMic).
+    if with(|c| { let none = link_kind(c).is_empty(); if none { c.listen = None; c.link.miss = true; c.link.up_at = None; } none }) { return; }
+    let say = with(|c| {
+        c.listen = None;
+        if c.link.up_at.is_some_and(|t| t.elapsed() >= cru_link::STEADY) { c.link.n = 0; }
+        c.link.up_at = None;
+        if !c.link.down { c.link.lost_ms = crundi_webview::engine::now_ms() as f64; }
+        c.link.down = true; c.link.miss = true;
+        c.open.then_some(c.link.n > 0)
+    });
+    let Some(say) = say else { return };
+    if say { link_say(); }
+    let Some(n) = with(|c| (!c.server_gone).then(|| { c.link.n += 1; c.link.n - 1 })) else { return };
+    // (Not tried if the client learnt meanwhile that the server is gone: its return tries.)
+    link_timer(cru_link::wait(n, cru_link::chance()), || if !with(|c| c.server_gone) { open_link() });
+}
+
+/// Lost, said (linkSay): the word Offline and its colour, no notice line;
+/// the kid screen a friendly line, never a bare error.
+fn link_say() {
+    let kid = crate::cru_kid::on();
+    let changed = with(|c| if kid { c.notice != cru_link::KID_LOST && { c.notice = cru_link::KID_LOST.into(); true } } else { !std::mem::replace(&mut c.link.said, true) });
+    if changed { render(); }
+}
+
+/// Up (the server is ready): the timer ends, Offline goes, the answer
+/// waited on is asked for again, and what came meanwhile is read once.
+fn link_up() {
+    if with(|c| c.link.up_at.is_some()) { return; }
+    link_clear();
+    let r = with(|c| {
+        let now = Instant::now();
+        c.link.up_at = Some(now); c.link.heard_at = Some(now);
+        let (was, miss) = (std::mem::take(&mut c.link.down), std::mem::take(&mut c.link.miss));
+        let kid = c.notice == cru_link::KID_LOST;
+        if kid { c.notice.clear(); }
+        let said = std::mem::take(&mut c.link.said) || kid;
+        // Words half heard when it was lost have no end to come: a new stream begins.
+        if was && c.phase == "listen" && !c.keyboard { c.interim.clear(); }
+        (was, miss, said)
+    });
+    let (was, miss, said) = r;
+    if said { render(); }
+    if was { resend_waiting(); }
+    if miss { catch_up(0); }
+}
+
+/// The client's own connection to the server (the session's `online`):
+/// gone, no tries; back, her socket is tried at once (relinkNow), and one
+/// that still looks open but brought nothing since is dead without knowing
+/// it and made again.
+pub fn link(online: bool) {
+    let back = with(|c| { let was = c.server_gone; c.server_gone = !online; was && online });
+    if !back { return; }
+    let go = with(|c| {
+        if link_kind(c).is_empty() { return false; }
+        let l = &mut c.link;
+        if l.down {
+            if c.listen.is_some() && l.try_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) { return false; }
+        } else if !(c.listen.is_some() && l.up_at.is_some() && l.heard_at.is_none_or(|t| t.elapsed() > cru_link::SILENT)) { return false; }
+        else { l.down = true; l.miss = true; l.lost_ms = crundi_webview::engine::now_ms() as f64; }
+        c.listen = None; l.up_at = None; l.n = 1;
+        true
+    });
+    if go { link_clear(); open_link(); }
+}
+
+/// Something came on her socket: it is alive.
+fn link_heard() { with(|c| c.link.heard_at = Some(Instant::now())); }
+
+/// The socket is back (or news came while she could not take it): the
+/// conversation, the live screen and the settings are read once more
+/// (catchUp). News not seen yet is shown, never said: its moment is gone.
+/// Read again if the reading itself fails. The kid screen reads its screen
+/// and kid mode's state.
+fn catch_up(n: u32) {
+    if !with(|c| c.open) { return; }
+    if crate::cru_kid::on() { reload_screen(); crate::cru_kid::load(); return; }
+    if with(|c| std::mem::replace(&mut c.link.catching, true)) { with(|c| c.link.catch_more = true); return; }
+    with(|c| c.link.reads += 1);
+    let since = with(|c| c.link.opened_ms.max((if c.link.lost_ms > 0. { c.link.lost_ms } else { crundi_webview::engine::now_ms() as f64 }) - 120_000.));
+    if n == 0 { reload_screen(); reload_settings(); }
+    kit::call(|api| api.get("/api/voice/history?limit=40"), move |r| {
+        if !with(|c| c.open) { with(|c| c.link.catching = false); return; }
+        let raw = match r { Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) => Some(v), _ => None };
+        let Some(v) = raw else {
+            with(|c| { c.link.catching = false; c.link.catch_more = false; });
+            // The line went again: its return asks. Else a little later, a few times.
+            if n < 3 && with(|c| c.listen.is_some() && !c.link.down) { later(Duration::from_secs(2), move || if with(|c| c.open && !c.link.down) { catch_up(n + 1); }); }
+            else { with(|c| c.link.miss = true); }
+            return;
+        };
+        let first = with(|c| c.turns.is_empty());
+        let got = take_turns(v.get("turns").and_then(|t| t.as_array()).cloned().unwrap_or_default());
+        let drawn = !got.added.is_empty() || got.filled > 0;
+        if first { with(|c| c.more = kit::truthy(&v["more"])); }
+        // The voice view shows the newest of it, as when it is told.
+        let news: Vec<Value> = got.added.into_iter().filter(|m| kit::s(m, "said").is_empty() && (!kit::s(m, "speak").is_empty() || !kit::s(m, "show").is_empty()) && kit::n(m, "at") >= since).collect();
+        let tell = cru_news::can_tell(&news_now());
+        with(|c| {
+            c.link.caught = Some((Instant::now(), news.iter().map(cru_link::same_key).collect()));
+            if let Some(last) = news.last().filter(|_| tell) { c.reply = kit::s(last, "speak"); c.detail = kit::s(last, "show"); c.notice.clear(); c.question.clear(); c.quiet_since = Some(Instant::now()); }
+        });
+        if drawn { render(); }
+        if with(|c| chat_on(c)) && !kit::hidden() { mark_seen(); }
+        let more = with(|c| { c.link.catching = false; std::mem::take(&mut c.link.catch_more) });
+        if more { catch_up(1); }
+    });
+}
+
+/// The server's last turns into the conversation, each message once
+/// (cru_link::merge); a lost turn whose answer came is lost no more.
+fn take_turns(raw: Vec<Value>) -> cru_link::Merged {
+    let waiting = with(|c| c.news.items().iter().map(|i| json!({ "speak": i.say, "show": i.show, "media": i.media })).collect::<Vec<_>>());
+    with(|c| {
+        let key = c.req.as_ref().filter(|r| !r.done).map(|r| kit::s(&r.body, "requestId"));
+        let mine = key.and_then(|k| c.turns.iter().rposition(|t| kit::s(t, "key") == k));
+        let mut m = cru_link::merge(std::mem::take(&mut c.turns), raw, mine, &waiting);
+        c.turns = std::mem::take(&mut m.msgs);
+        if c.lost {
+            let key = c.req.as_ref().map(|r| kit::s(&r.body, "requestId")).unwrap_or_default();
+            if c.turns.iter().any(|t| kit::s(t, "key") == key && !kit::truthy(t.get("lost").unwrap_or(&Value::Null)) && !kit::s(t, "speak").is_empty()) {
+                c.lost = false;
+                if c.notice == LOST { c.notice.clear(); }
+            }
+        }
+        m
+    })
+}
+
+/// News that was read just now and comes on the socket too (caughtAlready): it is in the conversation already.
+fn caught_already(item: &cru_news::Item) -> bool {
+    let k = cru_link::same_key(&json!({ "speak": item.say, "show": item.show, "media": item.media }));
+    with(|c| match &mut c.link.caught {
+        Some((at, keys)) if at.elapsed() < Duration::from_secs(10) => keys.iter().position(|x| *x == k).map(|i| { keys.remove(i); }).is_some(),
+        _ => false,
+    })
+}
+
 /// Keyboard mode, or the microphone asleep, while she is open: the socket
 /// stays without the microphone, for what it carries (3.1).
 fn keep_socket() {
     if !with(|c| c.open && !c.listen.as_ref().is_some_and(|l| !l.mic())) { return; }
     let epoch = with(|c| { c.epoch += 1; c.epoch });
     let s = cru_mic::listen(cru_mic::Listen::Keyboard, None, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)), |_| {});
+    let opened = s.is_some();
     with(|c| c.listen = s);
+    if opened { link_opened(); }
 }
 
 /// For the test driver: a message as her socket brings it.
@@ -454,6 +675,7 @@ pub fn test_event(text: &str) { if let Some(e) = voice::parse_event(text) { on_e
 
 /// Cru's own messages on her socket (main thread).
 fn on_event(e: voice::Event) {
+    link_heard();
     match e {
         voice::Event::Report(v) => report(&v),
         voice::Event::Update(v) => update_line(&v),
@@ -618,14 +840,25 @@ fn when_quiet() {
 }
 
 /// The voice settings changed (`settings`): asked again, applied as they come.
+/// The settings as they are now (readSettings), drawn only when they changed.
 fn reload_settings() {
-    kit::call(|api| api.get("/api/voice/settings"), |r| if let Ok(v) = r { if v.get("ok").and_then(|o| o.as_bool()) != Some(false) { with(|c| { c.voice_usable = kit::truthy(&v["deepgramKeySet"]) && !kit::truthy(&v["deepgramLimitReached"]); c.settings = v; }); if with(|c| c.open) { render(); } } });
+    kit::call(|api| api.get("/api/voice/settings"), |r| if let Ok(v) = r { if v.get("ok").and_then(|o| o.as_bool()) != Some(false) && with(|c| c.settings != v) { with(|c| { c.voice_usable = kit::truthy(&v["deepgramKeySet"]) && !kit::truthy(&v["deepgramLimitReached"]); c.settings = v; }); if with(|c| c.open) { render(); } } });
+}
+
+/// Her live screen read again (loadScreen), shown only when it changed.
+fn reload_screen() {
+    kit::call(|api| api.get("/api/voice/screen"), |r| if let Ok(v) = r {
+        if v.get("ok").and_then(|o| o.as_bool()) == Some(false) || v.get("screen").is_none() || !with(|c| c.open) { return; }
+        let now = v.get("screen").cloned().filter(|x| !x.is_null());
+        if crate::cru_screen::with(|s| s.screen != now) { crate::cru_screen::show(now); }
+    });
 }
 
 /// The unread count (`voice-unread` on the event stream; C15): read only once shown.
 pub fn set_unread(n: i64) {
     with(|c| c.unread = n.max(0));
-    if with(|c| c.open && chat_on(c)) { mark_seen(); }
+    // (Kept unread: no socket of hers took it, asleep or lost, so it is read before it is marked seen.)
+    if with(|c| c.open && chat_on(c) && c.unread > 0 && !kit::hidden()) { if with(|c| !c.turns.is_empty()) { catch_up(1); } mark_seen(); }
     render();
 }
 
@@ -658,14 +891,34 @@ pub fn open(report_only: bool) {
         c.rest_at = Some(Instant::now() + Duration::from_secs(1));
         if c.keyboard { c.given = None; }
     });
+    link_clear();
+    with(|c| c.link = Link { opened_ms: crundi_webview::engine::now_ms() as f64, ..Link::default() });
     kit::call(|api| api.post("/api/voice/warm", &json!({})), |_| {});
     // The speaker, opened at the trigger and kept while she is open (5.4 step 8).
     let _ = speaker();
     // With the settings last known, listening starts now; the answer below applies a change (5.4 step 4).
     let early = with(|c| !c.keyboard && settings_let_listen(&c.settings) == Some(true));
     if early { listen(); }
-    kit::call(|api| api.get("/api/voice/settings"), |r| {
+    start();
+    // Keyboard mode: its socket at once (the settings may make it the microphone's).
+    if with(|c| c.keyboard) { keep_socket(); }
+    render();
+}
+
+/// Her settings asked for, and what they allow started (the web's start):
+/// listening, keyboard mode or the reason she is unavailable. The server
+/// not reached: tried again as a lost socket is, and she starts then.
+fn start() {
+    kit::call(|api| api.get("/api/voice/settings"), move |r| {
         if !with(|c| c.open) { return; }
+        if let Err(e) = &r {
+            if lost_on_way(e) {
+                with(|c| { c.link.start_lost = true; c.listen = None; });
+                link_lost();
+                return;
+            }
+        }
+        if with(|c| std::mem::take(&mut c.link.start_lost)) { link_clear(); with(|c| { c.link.down = false; c.link.said = false; }); }
         match r {
             Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) => {
                 let usable = kit::truthy(&v["deepgramKeySet"]) && !kit::truthy(&v["deepgramLimitReached"]);
@@ -687,9 +940,6 @@ pub fn open(report_only: bool) {
         }
         render();
     });
-    // Keyboard mode: its socket at once (the settings may make it the microphone's).
-    if with(|c| c.keyboard) { keep_socket(); }
-    render();
 }
 
 /// What the settings say about listening by microphone: None when not
@@ -736,6 +986,8 @@ pub fn close() {
     // The kid screen is left only with the PIN (cru_kid::exit).
     if crate::cru_kid::on() { return; }
     crate::cru_screen::closed();
+    link_clear();
+    with(|c| c.link = Link::default());
     with(|c| { c.open = false; c.form = Default::default(); c.why = Default::default(); c.how.clear(); c.ptt = false; c.leave_at = None; c.ptt_send_at = None; c.listen = None; c.phase = "ended".into(); c.heard.clear(); c.interim.clear(); c.menu = false; c.confirm = false; c.saying.clear(); c.pending.clear(); c.epoch += 1; c.news.closed(); c.speech_at = None; c.given = None; c.rest_at = None; c.road = None; c.upd_q.clear(); c.upd_id.clear(); c.mid_turn = 0; c.held = None; c.held_at = None; });
     stop_saying();
     // An idle client holds no audio device: the speaker closes (5.4 step 8), the wake worker listens again.
@@ -750,15 +1002,21 @@ fn stop_saying() {
 }
 
 /// The microphone and its socket (the chat voice's), until asleep.
-pub fn listen() {
+pub fn listen() { listen_as(true) }
+
+/// The same, `waking` (Waking until it is ready) or brought back after its
+/// socket was lost (the phase as it was: a blip shows nothing).
+fn listen_as(waking: bool) {
     if kit::get().api.is_none() { return; }
-    let epoch = with(|c| { c.epoch += 1; c.phase = "waking".into(); c.last_voice = Some(Instant::now()); c.epoch });
+    let epoch = with(|c| { c.epoch += 1; if waking || c.phase == "ended" { c.phase = "waking".into(); } c.last_voice = Some(Instant::now()); c.epoch });
     let given = with(|c| c.given.take());
     // Her tone comes once the socket is ready: the speaker is opened now (it closes 2 s after the last sound).
     let _ = speaker().send(voiceio::Out::Warm);
     let l = cru_mic::listen(cru_mic::Listen::Mic, given, move |ev| kit::main_thread(move || on_listen(epoch, ev)), |e| kit::main_thread(move || on_event(e)), move |by| kit::main_thread(move || mic_lost(epoch, by)));
+    let opened = l.is_some();
     with(|c| c.listen = l);
-    render();
+    if opened { link_opened(); }
+    if waking { render(); }
     silence_tick(epoch);
 }
 
@@ -787,12 +1045,15 @@ fn silence_tick(epoch: u64) {
 
 fn on_listen(epoch: u64, ev: voiceio::Ev) {
     if with(|c| c.epoch != epoch) { return; }
+    if matches!(ev, voiceio::Ev::Msg(_)) { link_heard(); }
     // Keyboard mode's socket: no microphone, so no tone, and its end is no fault on screen.
     let mic = with(|c| c.listen.as_ref().is_none_or(|l| l.mic()));
     match ev {
-        voiceio::Ev::Msg(voice::Msg::Ready) if !mic => { open_rest(); tell_next(); return; }
-        voiceio::Ev::Closed if !mic => { with(|c| c.listen = None); return; }
+        voiceio::Ev::Msg(voice::Msg::Ready) if !mic => { link_up(); open_rest(); tell_next(); return; }
+        // (Nothing on screen changes: no redraw, while it is brought back.)
+        voiceio::Ev::Closed => { link_lost(); return; }
         voiceio::Ev::Msg(voice::Msg::Ready) => {
+            link_up();
             with(|c| { if c.phase == "waking" { c.phase = "listen".into(); } c.last_voice = Some(Instant::now()); });
             mark_time("ready");
             tone_out(false);
@@ -823,7 +1084,6 @@ fn on_listen(epoch: u64, ev: voiceio::Ev) {
             if l > 0.08 { c.last_voice = Some(Instant::now()); }
             if l >= c.peak || c.peak_at.is_none_or(|a| a.elapsed() > Duration::from_millis(2500)) { c.peak = l; c.peak_at = Some(Instant::now()); }
         }); return; }
-        voiceio::Ev::Closed => with(|c| { c.listen = None; if c.phase != "ended" { c.phase = "offline".into(); } }),
         voiceio::Ev::NoMic => { with(|c| { c.listen = None; c.keyboard = true; c.phase = "listen".into(); c.notice = "The microphone is not allowed here, so it is keyboard mode. Allow the microphone for this site to talk.".into(); }); keep_socket(); tell_next(); }
     }
     render();
@@ -1116,37 +1376,20 @@ pub fn load_chat() { mark_seen(); history(None); }
 
 pub fn history(before: Option<u64>) {
     let path = format!("/api/voice/history?limit=40{}", before.map(|b| format!("&before={b}")).unwrap_or_default());
-    let asked = crundi_webview::engine::now_ms() as f64;
     kit::call(move |api| api.get(&path), move |r| {
         with(|c| c.older_busy = false);
-        if let Ok(v) = r {
-            let raw = v.get("turns").and_then(|t| t.as_array()).cloned().unwrap_or_default();
-            let turns = expand_turns(raw.clone());
-            with(|c| { c.more = kit::truthy(&v["more"]); if before.is_some() { let mut t = turns; t.extend(std::mem::take(&mut c.turns)); c.turns = t; } else { c.turns = with_live(turns, &raw, std::mem::take(&mut c.turns), asked); } });
-            render();
+        match r {
+            Ok(v) if v.get("ok").and_then(|o| o.as_bool()) != Some(false) => {
+                let raw = v.get("turns").and_then(|t| t.as_array()).cloned().unwrap_or_default();
+                with(|c| c.more = kit::truthy(&v["more"]));
+                // The page before: in front. The last turns: put in, each message once (cru_link::merge).
+                if before.is_some() { let turns = expand_turns(raw); with(|c| { let mut t = turns; t.extend(std::mem::take(&mut c.turns)); c.turns = t; }); } else { take_turns(raw); }
+                render();
+            }
+            // Its socket back reads it again (catch_up).
+            _ => if before.is_none() { with(|c| c.link.miss = true); },
         }
     });
-}
-
-/// The history loaded, and what came while it loaded (the web's loadChat):
-/// the messages shown here since it was asked for stay after it, unless the
-/// history has them now (in its last three turns: his words, a line said,
-/// the answer). What was shown before it was asked for is in it.
-pub fn with_live(mut turns: Vec<Value>, raw: &[Value], had: Vec<Value>, asked: f64) -> Vec<Value> {
-    let last = &raw[raw.len().saturating_sub(3)..];
-    let trim = |v: &Value, k: &str| kit::s(v, k).trim().to_string();
-    let recent: Vec<String> = last.iter().map(|m| trim(m, "said")).collect();
-    let said3: Vec<String> = last.iter().flat_map(|m| {
-        let ups: Vec<String> = m.get("updates").and_then(|u| u.as_array()).map(|u| u.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| kit::s(x, "speak")).trim().to_string()).collect()).unwrap_or_default();
-        ups.into_iter().chain([trim(m, "speak"), trim(m, "show")]).filter(|x| !x.is_empty())
-    }).collect();
-    let empty = |m: &Value| trim(m, "speak").is_empty() && trim(m, "show").is_empty() && m.get("media").and_then(|x| x.as_array()).is_none_or(|x| x.is_empty());
-    turns.extend(had.into_iter().filter(|m| {
-        kit::truthy(&m["live"]) && kit::n(m, "at") >= asked
-            && !(empty(m) && recent.contains(&trim(m, "said")))
-            && !(trim(m, "said").is_empty() && said3.contains(&trim(m, "speak")))
-    }));
-    turns
 }
 
 /// A turn with lines said during it (say_now): his words, each line, then
@@ -1183,6 +1426,13 @@ pub fn report(v: &Value) {
     let mut item = cru_news::Item::from(v);
     item.media = media_of(v.get("media"));
     if item.say.is_empty() && item.show.is_empty() && item.media.is_empty() { return; }
+    // Open and asleep (her microphone let go, not typing): not told now, nor said later. It is read and shown
+    // when she wakes (catch_up), and at once where the conversation shows (docked, the chat view), as on the web.
+    if with(|c| c.open && link_kind(c).is_empty() && !c.link.start_lost && c.unavailable.is_empty()) && !crate::cru_kid::on() {
+        with(|c| c.link.miss = true);
+        if with(|c| chat_on(c)) && !kit::hidden() { catch_up(1); mark_seen(); }
+        return;
+    }
     let s = news_now();
     let outs = with(|c| c.news.arrive(item, &s));
     for o in outs { act(o); }
@@ -1419,7 +1669,7 @@ pub fn when(at_ms: f64) -> String {
 }
 
 /// Earlier messages (the chat view's top).
-pub fn older() { let at = with(|c| c.turns.first().map(|t| kit::n(t, "at") as u64)); history(at); }
+pub fn older() { let at = with(|c| c.turns.first().map(|t| if t.get("srv").is_some_and(|x| x.is_number()) { kit::n(t, "srv") } else { kit::n(t, "at") } as u64)); history(at); }
 /// The chat's top reached (C11): older ones asked for, once at a time (history's answer frees it), while there are more.
 pub fn older_on_top() {
     if with(|c| !c.open || !c.more || std::mem::replace(&mut c.older_busy, true)) { return; }
@@ -1459,7 +1709,7 @@ pub fn props() -> Value {
     let spend = spend_line();
     with(|c| json!({
         "open": c.open, "phase": c.phase, "heard": c.heard, "interim": c.interim, "reply": c.reply, "notice": c.notice, "keyboard": c.keyboard, "turns": c.turns.len(),
-        "unavailable": c.unavailable, "listening": mic_on(c), "micHolder": voiceio::mic::holder().map(|w| format!("{w:?}").to_lowercase()), "speakersOpen": voiceio::speakers_open(), "lost": c.lost, "requestId": c.req.as_ref().filter(|r| !r.done).map(|r| kit::s(&r.body, "requestId")), "updAcks": c.upd_acks.iter().map(|(i, h)| json!([i, h])).collect::<Vec<_>>(), "held": c.held.is_some(), "roads": c.roads, "socket": c.listen.as_ref().map(|l| if l.mic() { "mic" } else { "keyboard" }), "newsWaiting": c.news.waiting(), "reportOnly": c.news.report_only(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
+        "unavailable": c.unavailable, "listening": mic_on(c), "micHolder": voiceio::mic::holder().map(|w| format!("{w:?}").to_lowercase()), "speakersOpen": voiceio::speakers_open(), "lost": c.lost, "requestId": c.req.as_ref().filter(|r| !r.done).map(|r| kit::s(&r.body, "requestId")), "updAcks": c.upd_acks.iter().map(|(i, h)| json!([i, h])).collect::<Vec<_>>(), "held": c.held.is_some(), "roads": c.roads, "socket": c.listen.as_ref().map(|l| if l.mic() { "mic" } else { "keyboard" }), "link": { "tries": c.link.n, "down": c.link.down, "said": c.link.said, "miss": c.link.miss, "up": c.link.up_at.is_some(), "startLost": c.link.start_lost, "reads": c.link.reads }, "serverGone": c.server_gone, "newsWaiting": c.news.waiting(), "reportOnly": c.news.report_only(), "chatView": c.chat_view, "menu": c.menu, "confirm": c.confirm, "voiceOff": c.voice_off,
         "how": c.how, "ptt": c.ptt, "tone": tone(&c.phase, un), "word": status_word(&c.phase, un), "spend": spend, "attachments": c.att.len(), "refs": c.att.iter().filter(|a| !a.r#ref.is_empty()).map(|a| a.r#ref.clone()).collect::<Vec<_>>(), "page": page_id(), "ui": c.ui, "lastAck": c.last_ack, "pending": c.pending, "queued": queued(c), "hearing": hearing(c), "canCancel": can_cancel(c),
     }))
 }
@@ -1784,28 +2034,36 @@ mod tests {
         assert_eq!(t[2]["speak"], "done");
     }
 
-    /// The history answering late (loadChat): what was shown meanwhile stays
-    /// after it, unless the history has it now; what is not live goes.
+    /// Closed, asleep, or with the server known gone she makes no tries; the
+    /// first loss says nothing, a failed try says Offline; the count starts
+    /// again only after 10 s up.
     #[test]
-    fn the_history_keeps_what_came_while_it_loaded() {
-        let raw = vec![json!({ "at": 1, "said": "old", "speak": "old answer" })];
-        let had = vec![
-            json!({ "at": 0, "said": "older, from the last opening" }),
-            json!({ "at": 1, "said": "old", "live": true }),
-            json!({ "at": 2, "said": "what is running", "live": true }),
-            json!({ "at": 3, "speak": "Looking now.", "live": true }),
-        ];
-        // Asked for at 2: what came before is in it, what came since stays after it.
-        let t = with_live(expand_turns(raw.clone()), &raw, had.clone(), 2.);
-        assert_eq!(t.iter().map(|m| kit::s(m, "said") + &kit::s(m, "speak")).collect::<Vec<_>>(), ["oldold answer", "what is running", "Looking now."]);
-        // The turn is in the history now: his words, its line and its answer are not kept twice.
-        let raw = vec![json!({ "at": 2, "said": "what is running", "speak": "Two things." })];
-        let mut had2 = had.clone();
-        had2.push(json!({ "at": 4, "speak": "Two things.", "live": true }));
-        let t = with_live(expand_turns(raw.clone()), &raw, had2, 2.);
-        assert_eq!(t.iter().map(|m| kit::s(m, "said") + &kit::s(m, "speak")).collect::<Vec<_>>(), ["what is runningTwo things.", "Looking now."]);
-        let raw = vec![json!({ "at": 2, "said": "what is running", "speak": "Two things.", "updates": ["Looking now."] })];
-        let t = with_live(expand_turns(raw.clone()), &raw, had, 2.);
-        assert_eq!(t.len(), 3, "{t:?}");
+    fn the_socket_comes_back_by_itself() {
+        let tries = || with(|c| c.link.n);
+        with(|c| *c = Cru::default());
+        link_lost();
+        assert_eq!(tries(), 0, "closed: nothing");
+        with(|c| { c.open = true; c.phase = "ended".into(); });
+        link_lost();
+        assert!(with(|c| !c.link.down && c.link.miss && !c.link.said) && tries() == 0, "asleep: no try, not Offline, read on waking");
+        with(|c| { c.keyboard = true; c.server_gone = true; });
+        link_lost();
+        assert_eq!(tries(), 0, "the server gone: no try");
+        with(|c| { c.server_gone = false; c.link = Link::default(); });
+        link_lost();
+        assert!(tries() == 1 && !with(|c| c.link.said), "the first try is at once, and says nothing");
+        assert!(with(|c| c.link.timer != 0), "one timer");
+        link_lost();
+        assert!(tries() == 2 && with(|c| c.link.said), "it failed: Offline");
+        // Up only a moment: the next loss goes on from where it was.
+        with(|c| c.link.up_at = Some(Instant::now()));
+        link_lost();
+        assert_eq!(tries(), 3);
+        with(|c| c.link.up_at = Instant::now().checked_sub(Duration::from_secs(11)));
+        link_lost();
+        assert_eq!(tries(), 1, "up 10 s: the first step again");
+        link_clear();
+        with(|c| *c = Cru::default());
     }
+
 }

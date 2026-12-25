@@ -928,6 +928,17 @@ pub struct TermInput {
     _subs: Vec<Subscription>,
 }
 
+/// Files copied in the system's file manager (Windows' CF_HDROP): their
+/// paths, a space between; None when the clipboard has words of its own
+/// (those are pasted as they are). Only its own words count as text: gpui's
+/// `ClipboardItem::text()` falls back to the paths run together, nothing
+/// between them.
+pub fn pasted_paths(item: &ClipboardItem) -> Option<String> {
+    if item.entries().iter().any(|e| matches!(e, ClipboardEntry::String(s) if !s.text().is_empty())) { return None; }
+    let paths: Vec<String> = item.entries().iter().filter_map(|e| if let ClipboardEntry::ExternalPaths(p) = e { Some(p.paths().iter().map(|x| x.to_string_lossy().to_string()).collect::<Vec<_>>()) } else { None }).flatten().collect();
+    (!paths.is_empty()).then(|| paths.join(" "))
+}
+
 impl TermInput {
     fn new(state: Entity<TermState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ctrl = newline_ctrl();
@@ -1038,16 +1049,15 @@ impl TermInput {
     /// copied file's path goes in; anything else is the ordinary paste.
     fn paste_handler(cx: &mut Context<Self>) -> impl Fn(&ClipboardItem, &mut Window, &mut App) -> bool + 'static {
         let me = cx.entity().downgrade();
-        move |item, window, cx| {
-            let Some(t) = me.upgrade() else { return false };
-            if t.read(cx).state.read(cx).project.is_empty() { return false; }
-            if let Some(img) = clip_image(item) { t.update(cx, |t, cx| t.upload("image.png".into(), img, cx)); return true; }
-            if item.text().is_none_or(|x| x.is_empty()) {
-                let paths: Vec<String> = item.entries().iter().filter_map(|e| if let ClipboardEntry::ExternalPaths(p) = e { Some(p.paths().iter().map(|x| x.to_string_lossy().to_string()).collect::<Vec<_>>()) } else { None }).flatten().collect();
-                if !paths.is_empty() { t.update(cx, |t, cx| t.insert(&paths.join(" "), window, cx)); return true; }
-            }
-            false
-        }
+        move |item, window, cx| me.upgrade().is_some_and(|t| Self::paste_item(&t, item, window, cx))
+    }
+
+    /// What the box's paste does with a clipboard item; false: the ordinary paste.
+    pub fn paste_item(t: &Entity<Self>, item: &ClipboardItem, window: &mut Window, cx: &mut App) -> bool {
+        if t.read(cx).state.read(cx).project.is_empty() { return false; }
+        if let Some(img) = clip_image(item) { t.update(cx, |t, cx| t.upload("image.png".into(), img, cx)); return true; }
+        if let Some(line) = pasted_paths(item) { t.update(cx, |t, cx| t.insert(&line, window, cx)); return true; }
+        false
     }
 
     /// An upload to /api/attachments/upload in the project (the strip shows
@@ -1416,6 +1426,12 @@ pub fn act(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Optio
             let b = match std::fs::read(s(1)) { Ok(b) => b, Err(e) => return Some(json!({ "ok": false, "error": e.to_string() })) };
             if name == "term-paste-image" { st.update(cx, |x, cx| x.paste_image(b, cx)); } else { input.update(cx, |x, cx| x.upload("image.png".into(), b, cx)); }
         }
+        // Files copied in the system's file manager, pasted in the box (Ctrl+V): the clipboard as Windows gives it.
+        "term-input-paste-files" => {
+            let paths: Vec<std::path::PathBuf> = a.iter().skip(1).filter(|x| !x.is_empty()).map(Into::into).collect();
+            let item = ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(paths.into()))] };
+            if !TermInput::paste_item(&input, &item, window, cx) { return Some(json!({ "ok": false, "error": "not taken" })); }
+        }
         // Files from the system dropped on the terminal ("upload" first: as from another machine).
         "term-drop-files" => {
             let v: Vec<String> = a.iter().skip(1).filter(|x| !x.is_empty()).cloned().collect();
@@ -1481,12 +1497,26 @@ pub fn props(cx: &App) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{join_output, key_text, palette, resolve, rgb3, selection_text, split_runs, tool_bytes, with_path, TermState};
+    use super::{join_output, key_text, palette, pasted_paths, resolve, rgb3, selection_text, split_runs, tool_bytes, with_path, TermState};
     use crate::vt;
     use crundi_core::live::Event;
     use gpui::{AppContext as _, Hsla};
     use serde_json::json;
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn copied_files_paste_as_their_paths_a_space_between() {
+        use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths};
+        let files = |v: &[&str]| ClipboardEntry::ExternalPaths(ExternalPaths(v.iter().map(Into::into).collect()));
+        let two = ClipboardItem { entries: vec![files(&["/tmp/a/shot.png", "/tmp/a/notes one.txt"])] };
+        assert_eq!(pasted_paths(&two).as_deref(), Some("/tmp/a/shot.png /tmp/a/notes one.txt"));
+        // gpui's own text() runs them together: the reason the box does not use it.
+        assert_eq!(two.text().as_deref(), Some("/tmp/a/shot.png/tmp/a/notes one.txt"));
+        // Words of its own: pasted as they are.
+        let words = ClipboardItem { entries: vec![ClipboardEntry::String(gpui::ClipboardString::new("ls -la".into())), files(&["/tmp/x"])] };
+        assert_eq!(pasted_paths(&words), None);
+        assert_eq!(pasted_paths(&ClipboardItem::new_string(String::new())), None);
+    }
 
     #[test]
     fn a_frames_output_is_joined() {
