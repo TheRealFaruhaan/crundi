@@ -15,7 +15,7 @@
 //     --list    the parts and their scripts, nothing taken
 //
 // A script that fails is said in the index and the run goes on; the index is written after each part and when the
-// run is stopped, so what was taken is never lost. Each script and each web run takes the build lock for
+// run is stopped, so what was taken is never lost. Each part (its script and its web rows) takes the build lock for
 // itself (flock -o: a build or another suite waits for it, and it for them), so pictures never run in somebody's build.
 import { spawn, execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -73,17 +73,23 @@ let saidBy = {}; try { saidBy = JSON.parse(readFileSync(SAID, 'utf8')); } catch 
 for (const p of [...parts.map((x) => x.name), ...(webOnly ? ['web-only'] : [])]) saidBy[p] = [];
 const say = (part, text) => (saidBy[part] ||= []).push(text);
 
-// ─── Running a step: under the build lock, with a time limit, its output kept ───
+// ─── Running a step (its part holds the build lock): with a time limit, its output kept ───
 const LOGS = join(OUT, 'logs'); mkdirSync(LOGS, { recursive: true });
 function run(label, cmd, argv, env = {}, minutes = 25) {
   return new Promise((ok) => {
     const log = join(LOGS, `${label}.log`);
-    const c = spawn('flock', ['-o', LOCK, cmd, ...argv], { cwd: join(ROOT, 'native-v2'), env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn(cmd, argv, { cwd: join(ROOT, 'native-v2'), env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.stderr.on('data', (d) => { text += d; });
     const t = setTimeout(() => { text += `\n(stopped after ${minutes} minutes)\n`; c.kill('SIGTERM'); }, minutes * 60_000);
     c.on('exit', (code) => { clearTimeout(t); writeFileSync(log, text); ok({ code, text }); });
   });
+}
+/** `fn` with the build lock held: a part's native and web halves back to back, nobody's build or suite between them. */
+async function locked(fn) {
+  const h = spawn('flock', ['-o', LOCK, 'sh', '-c', 'echo held; read x'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  await new Promise((ok, no) => { h.stdout.once('data', ok); h.once('exit', () => no(new Error('the build lock was not taken'))); });
+  try { return await fn(); } finally { h.stdin.end(); }
 }
 // (Its output to a file: the server it leaves running would hold a pipe open.)
 const server = (cmd) => { const fd = openSync(join(LOGS, `server-${cmd}.log`), 'w'); try { execFileSync(process.execPath, [join(HERE, 'tools', 'shots-server.mjs'), cmd, String(PORT)], { cwd: join(ROOT, 'native-v2'), stdio: ['ignore', fd, fd] }); } finally { closeSync(fd); } };
@@ -144,9 +150,12 @@ try {
     console.log(`${p.name} …`);
     // The pictures of a part taken again replace its old ones.
     for (const [f, m] of Object.entries(meta)) if (m.part === p.name) { rmSync(join(OUT, f), { force: true }); delete meta[f]; }
-    if (p.webFirst) { const rows = [...ROWS.keys()].filter((n) => p.webFirst.some((g) => (g.endsWith('*') ? n.startsWith(g.slice(0, -1)) : n === g))); await web(p.name, rows); rows.forEach((n) => taken.add(n)); }
-    const names = await native(p);
-    if (!p.webFirst) await web(p.name, names);
+    const names = await locked(async () => {
+      if (p.webFirst) { const rows = [...ROWS.keys()].filter((n) => p.webFirst.some((g) => (g.endsWith('*') ? n.startsWith(g.slice(0, -1)) : n === g))); await web(p.name, rows); rows.forEach((n) => taken.add(n)); }
+      const got = await native(p);
+      if (!p.webFirst) await web(p.name, got);
+      return got;
+    });
     for (const n of names) taken.add(sized(n)[0]);
     console.log(`  ${names.length} native`);
     writeIndex(); // (each part's, so a run that is stopped keeps what it took)
@@ -157,7 +166,8 @@ try {
     for (const f of Object.keys(meta)) taken.add(sized(f.replace(/-(native|web)\.png$/, ''))[0]);
     const rest = [...ROWS.keys()].filter((n) => !taken.has(n));
     console.log(`web only: ${rest.length} rows …`);
-    await web('web-only', rest);
+    // (In turns of 60, the lock let go between them.)
+    for (let i = 0; i < rest.length; i += 60) await locked(() => web('web-only', rest.slice(i, i + 60)));
     writeIndex();
   }
 } finally { down(); }
