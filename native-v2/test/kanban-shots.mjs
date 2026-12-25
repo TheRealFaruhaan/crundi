@@ -89,9 +89,13 @@ const pick = async (id) => { await ui('menu-pick', id); await sleep(300); };
 const act = (...a) => ui('kanban-act', ...a);
 const escape = async () => { await key('Escape'); await sleep(200); };
 const wide = (w) => async () => {
-  const gw = (await state()).grid?.w || 1100, s = (100 * w) / (gw - 7);
-  await ui('wb-layout', JSON.stringify({ root: { t: 'split', _id: 1, dir: 'row', sizes: [s, 100 - s], kids: [{ t: 'leaf', _id: 2, key: 'panel:kanban' }, { t: 'leaf', _id: 3, key: null }] }, next_id: 4 }));
-  await sleep(1200);
+  const gw = (await state()).grid?.w || 1100;
+  const lay = async (s) => { await ui('wb-layout', JSON.stringify({ root: { t: 'split', _id: 1, dir: 'row', sizes: [s, 100 - s], kids: [{ t: 'leaf', _id: 2, key: 'panel:kanban' }, { t: 'leaf', _id: 3, key: null }] }, next_id: 4 })); await sleep(1200); };
+  let s = (100 * w) / (gw - 7);
+  await lay(s);
+  // The panel as wide inside as the web's (its head's width): the client's gaps and edges are taken off once, measured.
+  const hw = (await state()).headProps?.['panel:kanban']?.rect?.w;
+  if (hw && Math.abs(hw - w) >= 1) { s += (100 * (w - hw)) / (gw - 7); await lay(s); }
 };
 
 // [name, how, { small, scene, tab, undo, size }]: as shots-states-4a.mjs's rows.

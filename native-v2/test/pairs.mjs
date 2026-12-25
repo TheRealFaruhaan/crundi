@@ -98,6 +98,9 @@ const down = () => { if (up) { try { server('down'); } catch { /* gone */ } up =
 // Each half from the seed as it was made: what a script does on the server (a setting, a chat, a layout, a scene it
 // leaves) must not show in the next one's pictures.
 const fresh = () => { down(); server('up'); up = true; };
+// The front every script and row is given: the session's (the last delivery's seed starts the outermost front, which
+// knows every delivery's scenes; port + 1 knows the first delivery's only).
+const front = () => JSON.parse(readFileSync(`/tmp/crundi-devtest-${PORT}/session.json`, 'utf8')).front;
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { down(); try { writeIndex(); } catch { /* stopped before the run began */ } process.exit(130); });
 
 const sizeOf = (file) => { const b = readFileSync(file); return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`; };
@@ -117,7 +120,7 @@ async function web(part, given) {
   for (const n of names) { const [row, size] = sized(n); if (!ROWS.has(row)) continue; (bySize[size] ||= new Set()).add(row); }
   const tmp = join(OUT, `.web-${part}`); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
   for (const [size, rows] of Object.entries(bySize)) {
-    const r = await run(`${part}-web-${size}`, process.execPath, [join(HERE, 'tools', 'web-shots.mjs'), `http://127.0.0.1:${PORT + 1}`, size, ...rows, '--out', tmp]);
+    const r = await run(`${part}-web-${size}`, process.execPath, [join(HERE, 'tools', 'web-shots.mjs'), front(), size, ...rows, '--out', tmp]);
     for (const m of r.text.matchAll(/^FAIL\s+(\S+): (.*)$/gm)) say(part, `${m[1]}: the web's row failed: ${m[2].slice(0, 160)}`);
     for (const m of r.text.matchAll(/^ok\s+(\S+)\s+\(the page threw: (.*)\)$/gm)) say(part, `${m[1]}: taken, but the page threw: ${m[2].slice(0, 160)}`);
     if (r.code && !/^(ok|FAIL) /m.test(r.text)) say(part, `${part}: web-shots at ${size} did not run (logs/${part}-web-${size}.log)`);
@@ -128,7 +131,7 @@ async function web(part, given) {
 
 async function native(p) {
   const tmp = join(OUT, `.native-${p.name}`); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
-  const target = p.session ? `/tmp/crundi-devtest-${PORT}/session.json` : `http://127.0.0.1:${PORT + 1}`;
+  const target = p.session ? `/tmp/crundi-devtest-${PORT}/session.json` : front();
   const r = await run(p.name, 'dbus-run-session', ['--', process.execPath, join(HERE, p.script), target],
     { PAIRS_DIR: tmp, CRUNDI_TEST_PORT: String(PORT + 6), NATIVE_BIN: BIN, SMALL: '1' });
   if (r.code) say(p.name, `${p.name}: test/${p.script} ended with ${r.code}: ${(r.text.trim().split('\n').filter((l) => /fail|error|never|timed out|stopped/i.test(l)).pop() || r.text.trim().split('\n').pop() || '').slice(0, 200)} (logs/${p.name}.log)`);
