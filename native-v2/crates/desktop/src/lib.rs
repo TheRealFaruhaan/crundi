@@ -377,8 +377,11 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
         while rx.try_recv().is_ok() {}
         let handle = WINDOW.with(|w| w.get());
         let shown = handle.is_some_and(|h| cx.update_window(h, |_, window, cx| pump(window, cx)).is_ok());
-        // No window (closed to hide it): the tray's picks with the App alone.
-        if !shown { cx.update(windowless); }
+        web::pump_task_ran(handle.is_some(), shown);
+        // No window (closed to hide it), or one that could not be reached:
+        // the browser host's messages are still taken (never left waiting
+        // on the window), the tray's picks with the App alone.
+        if !shown { cx.update(|cx| { web::pump(); windowless(cx) }); }
         // At most one pump a frame, however fast the host sends.
         cx.background_executor().timer(FRAME).await;
     }).detach();

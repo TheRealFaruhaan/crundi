@@ -110,15 +110,17 @@ static SLOTS: Mutex<Option<SlotSets>> = Mutex::new(None);
 /// The window the check runs in, and the GPU it draws with (the last one known).
 static GPU: Mutex<Option<(AnyWindowHandle, GpuIdentity)>> = Mutex::new(None);
 
-type Waker = Box<dyn Fn() + Send + Sync>;
-static WAKER: std::sync::OnceLock<Waker> = std::sync::OnceLock::new();
+static WAKER: crate::hops::Waker = crate::hops::Waker::new();
 
 /// Who takes the frames on the UI thread (desktop page_wake.rs: once, at
 /// start, before any page): called from the reader thread, cheap, never
-/// blocking.
-pub fn set_waker(f: impl Fn() + Send + Sync + 'static) { let _ = WAKER.set(Box::new(f)); }
+/// blocking. A wake that came before it is given as it is set.
+pub fn set_waker(f: impl Fn() + Send + Sync + 'static) { WAKER.set(f); }
 
-fn wake() { if let Some(w) = WAKER.get() { w(); } }
+fn wake() { WAKER.wake(); }
+
+/// The frames' waker (hops.rs counts its calls).
+pub(crate) fn waker() -> &'static crate::hops::Waker { &WAKER }
 
 /// A window is open (desktop's init_window): the GPU it draws with is the
 /// one the host follows (3.5), and the check runs in it. None from its

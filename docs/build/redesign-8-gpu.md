@@ -382,6 +382,52 @@ One script, `tools/measure-pages.mjs`, not in any suite, run by PC builder 1 on 
 
 **The Windows VM again (25 Dec, Android developer 2, round 13): not a count fault.** One start with CI's build of 2fbe0ad9 (`screens/redesign-8/windows/`): every step works but the drawer's page. It is drawn, its title in the tab, yet the client's own state for the tab stays as at its start for the 90 s: no title, still loading, 0 frames counted, 0 taken by the page texture, 0 imports, nothing lost or refused, the host up. The log has "[browser] view 1 hidden (no frames until shown)" and never "shown", and no line for a frame with no owner. In the GPU mode the host writes the page into the shared texture itself, so the window shows it whenever it draws; the title, the load's end, the frames and the view's "shown" all come through the client's pump, which did not run for them. So on Windows the host's messages for the drawer tab are not taken in: their wake (`webview::wake`, the desktop area's pump task in desktop `lib.rs`, GPUI's Windows dispatcher) is where to look, the native client developer's files this round. Not mended here: nothing points at a line, and those files are not mine this round.
 
+**The Windows drawer fault traced (25 Dec, Android developer 2, round 14): no single line proven. Every weak hop is closed and counted, and the next start says which hop it is.** One host message, followed to the tab:
+
+1. **The host.** CEF's callbacks (`views.rs`) put each message on a channel; one writer thread writes the link (`host.rs`). On Windows the link is two anonymous pipes (browser-link `proc.rs`): the host's stdin carries the commands, its stdout the events. Each side reads one pipe and writes the other, on separate handles, and the host writes nothing else to its stdout. So a pending read cannot hold up a write, either way. The slot copies wait 100 ms at most (`slots/win.rs` `finish`), and nothing in the host waits for the app.
+2. **The reader thread** (webview `client.rs` `reader`). It handles the frames' messages itself, with short locks only, so it never blocks. The rest go to the inbox, then to `webview::wake`. `client::pump` used to drop, silently, a message for a view with no owner. Owners are set before the Open is sent, so that happens only for a view the app has closed.
+3. **The wake.** `set_waker` was a `OnceLock`, and a wake made before it was set was lost. The desktop area sets it at init, before any host starts, and its channel keeps the wakes, so that was not this fault.
+4. **The pump task** (desktop `lib.rs`). It waits for the channel or the next deadline, then a frame's rest (a background timer: a thread-pool timer on Windows). When `update_window` failed (the window borrowed at that moment, or the handle of a window that is gone), the task ran `windowless`, which never calls `webview::pump`. Then every host message waits, including the panel's "shown".
+5. **GPUI's Windows dispatcher** (`vendor/gpui-windows` `dispatcher.rs`, `platform.rs`). One posted message wakes each batch of main-thread tasks (`wake_posted`). `run_foreground_task` drains them with a 10 ms budget and posts again. The queue picks by weighted chance, so no priority starves. None of this is tied to the window drawing, and it reads sound. One weakness, not changed (vendored GPUI): a `PostMessageW` that fails leaves `wake_posted` set, and the tasks then wait for the next message that runs them. It would show here as no pumps.
+6. **The pages' own waker** (desktop `page_wake.rs`). It has its own channel, which keeps its wakes.
+
+**Compared with the widget pages.** A widget page (`frame: true`) is made at once, in CEF's own profile. A drawer page waits for its network's profile (`ready`), but "client", this tab's network, is always ready. From there on both take the same path: reader, inbox, pump, owner.
+
+**What does not fit: the picture and the log.** When the drawer's page view takes the panel, `set_shown` logs "shown" at once, and the tab strip is copied in the same `DrawerView::pump`. So a drawer drawn with the page's title while the log never says "shown" is not this process's drawer state as the driver read it. Two more facts point the same way:
+- Round 13's taskbar shows two running Crundi buttons from the sign-in onwards, one of them before the check's console.
+- The Quit step looked only for `crundi-v2` and `crundi-browser-host` processes.
+
+The picture may be another program's window, or another window of this one.
+
+**Changed (all small):**
+- `hops.rs` (new): a waker that keeps a wake made before it is set and gives it when it is set, now used by both wakers.
+- The pump task takes the host's messages even when its window cannot be reached. It counts that and logs the first time.
+- A message for a view no one owns is counted, and logged once per view when the app never closed that view. A closed view's late messages are counted apart, as `late`.
+- A count at each hop, in the driver's `browserHost.link`:
+  - the host's messages made and written, and its longest single write (`Stats`: `events`, `written`, `writeMs`, defaulted fields);
+  - the messages read and queued;
+  - the wakes, and those made before the waker was set;
+  - the pump task's runs: in its window, with no window, or with its window unreached;
+  - the pumps, the messages taken, and those dropped;
+  - per view: what was read and taken, the last of each, and when the first came.
+- Log lines, one per view, for the host's first page message sent, the first message read, and the first taken.
+
+**What the next start tells.** `tools/win-check.mjs` now records a timeline of every hop, every 5 s for the 90 s, then reads the tab again after the picture. Through the eye, in the desktop session, it also lists every visible window with its process, at the sign-in and at the drawer, and every Crundi-like process in any session. So one start shows where the tab's messages stop, if they stop:
+- `host.events` above `host.written`: the host's pipe;
+- `host.written` above `read`: the link;
+- `queued` above `link.pumps`/`taken`: the wake or the pump;
+- `task.unreached`: the window.
+
+It also shows whose window the picture is.
+
+On Linux, on this tree:
+- `test -p crundi-webview`: 20 passed, the three new ones among them.
+- `desktop.mjs ONLY=drawer,browsers,host` (CPU mode, the default): 134 passed, 1 failed. The failure is host's "the pin redraws the page, no bar" (the address bar redrew once). Round 13's whole desktop run failed it the same way before this change.
+- `host` alone: 50 of 50.
+- `drawer,host` with `CRUNDI_BROWSER_GPU=1` on lavapipe: 111 passed, the same one failed. In that run the pages fell back to the CPU path, so no shared textures were tried.
+
+The hop log lines came in order for every view (host sent, read, taken), with nothing dropped.
+
 ## 8. Done when
 
 1. The probe's result is in this file, with go or no-go.

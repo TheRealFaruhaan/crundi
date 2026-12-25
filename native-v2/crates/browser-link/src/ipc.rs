@@ -175,11 +175,15 @@ pub enum Ev {
     /// views not sent, bytes copied into segments, GPU frames (through
     /// slots or read back), slots made, frames that found no slot free,
     /// frames a resize scaled (dropped), the longest time in CEF's callback
-    /// (ms), and the GPU path's mode, why, and last error.
+    /// (ms), and the GPU path's mode, why, and last error. Then the link's
+    /// own counts (webview hops.rs): messages the host made (`events`, not
+    /// counting these), written to the link (`written`), and the longest
+    /// single write (ms: a write the app's side never reads stays there).
     Stats {
         sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64,
         #[serde(default)] slots: u64, #[serde(default)] no_free: u64, #[serde(default)] scaled: u64, #[serde(default)] longest_ms: f64,
         mode: String, #[serde(default)] why: String, error: String,
+        #[serde(default)] events: u64, #[serde(default)] written: u64, #[serde(default)] write_ms: u64,
     },
 }
 

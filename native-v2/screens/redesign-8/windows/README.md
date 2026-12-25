@@ -37,3 +37,17 @@ come through the client's pump, which on Windows did not run for them. So
 the frame count of round 11 is not a count fault: the host's messages for
 the drawer tab are not taken in on Windows (their wake: `webview::wake`, the
 desktop area's pump task, GPUI's Windows dispatcher).
+
+Round 14 (Android developer 2) read this again. When the drawer's page view
+takes a panel, it logs "shown" at once, and the tab strip is copied in the
+same pump. So the picture's drawer (the title, the load ended) is not the
+state the driver read just before, and it is not the state the log shows.
+The picture may be another window: the taskbar shows two running Crundi
+buttons from the sign-in on (1-sign-in), and the Quit step listed only
+`crundi-v2` and `crundi-browser-host`. The next start's report adds:
+- every visible window with its process, at the sign-in and at the drawer;
+- every Crundi-like process, in any session;
+- a 5 s timeline of each hop of the host's messages to the tab;
+- the tab read again after the picture.
+
+The hops are explained in redesign-8-gpu.md, round 14.
