@@ -141,7 +141,8 @@ impl DiffPane {
     fn took(&mut self, f: DiffFile, cx: &mut Context<Self>) {
         self.error = None;
         if let Some(v) = &self.view { return v.update(cx, |v, cx| v.fresh(f, cx)); }
-        let acts = if self.target.fixed() { &[][..] } else { Act::offered(&self.target.of, self.store.read(cx).older()) };
+        // (Nothing of a diff is staged or thrown away from here by a collaborator: the web's `actions`.)
+        let acts = if self.target.fixed() || self.store.read(cx).collab { &[][..] } else { Act::offered(&self.target.of, self.store.read(cx).older()) };
         let (whole, compact) = (self.whole, self.form.compact);
         let v = cx.new(|cx| DiffView::new(f, acts, whole, compact, cx));
         self.subs = vec![cx.subscribe(&v, |p: &mut DiffPane, _, e: &Says, cx| p.said(e.clone(), cx))];

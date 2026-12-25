@@ -16,13 +16,14 @@ import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
 import { virtualOnly } from './virtual.mjs';
+import { grabAt } from './tools/xwin.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
 if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/settings-cru-shots.mjs <front> [name …]'); process.exit(2); }
 virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
-const DIR = process.env.SHOTS_OUT || fileURLToPath(new URL('../screens/redesign-8/cloud/AJ/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || process.env.SHOTS_OUT || fileURLToPath(new URL('../screens/redesign-8/cloud/AJ/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-crushots-'));
@@ -48,7 +49,7 @@ async function picture(file) {
   await ui('toasts-clear');
   await sleep(500);
   const w = (await state()).window;
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${grabAt(w)}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
 }
 
@@ -60,7 +61,8 @@ const to = (words) => async () => {
   let last = null;
   for (let i = 0; i < 60; i++) {
     const f = await ui('find', words);
-    const gap = f?.ok ? f.y - 108 : 400;
+    // (Where the web's rows leave a part's title: its head at the page's top, 14 pixels down; measured on both.)
+    const gap = f?.ok ? f.y - 91 : 400;
     if (Math.abs(gap) < 3 || (last !== null && f?.ok && f.y === last)) break;
     last = f?.ok ? f.y : null;
     await d.send({ cmd: 'mouse', kind: 'wheel', x: 860, y: 500, dy: -Math.max(-400, Math.min(400, gap)) });
@@ -92,6 +94,8 @@ const STATES = [
   ['settings-pin-lock-menu', '4b-plain', 'pin', () => press('Lock now')],
   ['settings-pin-locked', '4b-locked', 'pin'],
   ['settings-pin-auto', '4b-auto-lock', 'pin'],
+  // SMALL=1: the one the web takes at 1024x700 too (shots-states-4b.mjs marks it small).
+  ...(process.env.SMALL ? [['settings-pin-auto-1024', '4b-auto-lock', 'pin', null, [1024, 700]]] : []),
   ['settings-skills', '4b-plain', 'skills'],
   ['settings-skill', '4b-plain', 'skills', chain(() => set('skill', 'release-notes'), wait(700))],
   ['settings-skill-file', '4b-plain', 'skills', chain(() => set('skill', 'release-notes'), wait(700), () => set('file', 'SKILL.md'), wait(700))],

@@ -9,24 +9,27 @@
 //   CRUNDI_TEST_PORT=4790 dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" node native-v2/test/settings-shots.mjs http://127.0.0.1:4788 [name …]
 //   node native-v2/test/tools/shots-server.mjs down 4784
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, createWriteStream } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, createWriteStream, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
 import { virtualOnly } from './virtual.mjs';
+import { grabAt } from './tools/xwin.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
 if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/settings-shots.mjs <front> [name …]'); process.exit(2); }
 virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
-const DIR = process.env.SHOTS_OUT || fileURLToPath(new URL('../screens/redesign-8/cloud/AI/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || process.env.SHOTS_OUT || fileURLToPath(new URL('../screens/redesign-8/cloud/AI/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-setshots-'));
 process.on('exit', () => { try { rmSync(configDir, { recursive: true, force: true }); } catch { /* gone */ } });
+// This PC's work folder as the web's row has it (invented: never this machine's home).
+writeFileSync(join(configDir, 'worker.json'), JSON.stringify({ workDir: '/home/sam/crundi-work' }), { mode: 0o600 });
 const log = createWriteStream(join(tmpdir(), 'crundi-v2-settings-shots.log'), { flags: 'a' });
 const env = { ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt') };
 delete env.WAYLAND_DISPLAY;
@@ -48,13 +51,15 @@ async function picture(file) {
   await ui('toasts-clear');
   await sleep(500);
   const w = (await state()).window;
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${grabAt(w)}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
 }
 
 // [name, scene, page, how, [width, height]]
 const STATES = [
   ['settings-server', '4b-plain', 'server'],
+  // SMALL=1: the one the web takes at 1024x700 too (shots-states-4b.mjs marks it small).
+  ...(process.env.SMALL ? [['settings-server-1024', '4b-plain', 'server', null, [1024, 700]]] : []),
   ['settings-narrow', '4b-plain', '', null, [700, 900]],
   ['settings-narrow-page', '4b-plain', 'server', null, [700, 900]],
   ['settings-update', '4b-update', 'server'],

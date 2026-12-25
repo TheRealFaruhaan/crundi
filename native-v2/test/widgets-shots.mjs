@@ -20,13 +20,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
+import { grabAt } from './tools/xwin.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
 if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/widgets-shots.mjs <front> [name …]'); process.exit(2); }
 if (!process.env.DISPLAY || process.env.DISPLAY === ':0') { console.error('Run under xvfb-run.'); process.exit(2); }
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
-const DIR = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/redesign-8/3/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/redesign-8/3/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-wshots-'));
@@ -60,7 +61,7 @@ async function picture(name) {
   await ui('toasts-clear');
   await sleep(400);
   const w = (await state()).window;
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${name}-native.png`)]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${grabAt(w)}`, '-frames:v', '1', join(DIR, `${name}-native.png`)]);
   console.log(`ok    ${name}-native.png (${w.w}x${w.h})`);
 }
 const scene = (s) => fetch(`${FRONT}/__shots`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scene: s }) });

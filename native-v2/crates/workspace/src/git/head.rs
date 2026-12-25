@@ -1,7 +1,8 @@
 //! Git's bar (G2; the web's `barHtml`, `viewsHtml`, `noteHtml`): the
 //! repository and the branch, Fetch, Pull and Push with what waits on each
 //! side, Stashes, Changes or Graph, and "…". Narrow: Pull, Push and "…" as
-//! icons, and the two views across a row of their own.
+//! icons, and the two views across a row of their own. A collaborator's: her
+//! branch as words, Changes or History; narrow, her Push and Ask to merge.
 
 use super::{
     acts::{plural, Do, Now, What},
@@ -33,6 +34,14 @@ impl Git {
         // Detached: the words give way, never the hash.
         let h = &r.head;
         let words = if h.detached { format!("No branch, at {}", h.short) } else if h.branch.is_empty() { if h.unborn { "main".into() } else { "…".into() } } else { h.branch.clone() };
+        if self.store.read(cx).collab {
+            // Hers is the one branch: its name, nothing to switch (.gt-branch--still).
+            let tip = if h.detached { words.clone() } else if h.branch.is_empty() { "HEAD".to_string() } else { h.branch.clone() };
+            out.push(w::tip(div().id("git-branch").flex().items_center().gap(T::S_2).px(T::S_1).min_w_0().max_w(S::BRANCH_MAX).text_size(T::TX_META).font_weight(T::W_500).text_color(T::t1())
+                .child(w::ico(if h.detached { Ico::GitCommit } else { Ico::GitBranch }, T::IC).flex_none().text_color(T::t3()))
+                .child(div().min_w_0().truncate().child(words.clone())).child(w::find::mark(words)), tip).flex_shrink(1.).into_any_element());
+            return out;
+        }
         let b = button("git-branch", Face { icon: Some(if h.detached { Ico::GitCommit } else { Ico::GitBranch }), faint: true, words: words.into(), chevron: true, max: (!h.detached).then_some(S::BRANCH_MAX), ..Default::default() }, w::Kind::Default).tooltip("Switch branch")
             .when(h.detached, |b| b.border_color(T::warn().opacity(0.35)))
             .on_click(cx.listener(|g, _, window, cx| g.branches(window, cx)));
@@ -58,6 +67,18 @@ impl Git {
         let me = cx.weak_entity();
         let act = |d: Do| { let me = me.clone(); move |_: &ClickEvent, window: &mut Window, cx: &mut App| { let _ = me.update(cx, |g, cx| { let r = g.repo.clone(); g.act(&r, d.clone(), Default::default(), window, cx) }); } };
         let more = spot(&self.spots.more, w::icon_button("git-more", IconName::Ellipsis, "More").on_click(cx.listener(|g, _, window, cx| g.more(window.last_input_was_keyboard(), cx))));
+        if n.collab {
+            // Hers: no fetch, pull, stashes or "…"; Changes or History. Push and Ask to merge are in the top bar,
+            // and here too on a narrow screen (the web's barHtml).
+            if !wide {
+                return bar.child(div().flex_1())
+                    .child(button("git-collab-push", Face { icon: Some(Ico::ArrowUp), words: "Push".into(), ..Default::default() }, w::Kind::Ghost).tooltip("Push your branch")
+                        .on_click(|_, _, cx| crundi_shell::projects::collab_push(cx, |_| {})))
+                    .child(button("git-collab-merge", Face { icon: Some(Ico::GitMerge), words: "Ask to merge".into(), ..Default::default() }, w::Kind::Default).tooltip("Ask the owner to merge")
+                        .on_click(|_, window, cx| crundi_shell::projects::collab_ask_merge(window, cx, |_| {}, |_| {})));
+            }
+            return bar.child(div().flex_1().min_w_0()).child(self.view_tabs(files, cx));
+        }
         if !wide {
             let ib = |id: &'static str, i, k: usize, tip: String| w::disabled(w::icon_count(id, i, k, if sync || sw.is_empty() { tip } else { sw.clone() }, false), !sync);
             return bar.child(div().flex_1()).when(!r.head.unborn, |d| d.child(ib("git-pull", IconName::ArrowDown, r.behind as usize, pull).on_click(act(Do::Pull { how: "" }))).child(ib("git-push", IconName::ArrowUp, r.ahead as usize, push).on_click(act(Do::Push(Default::default()))))).child(more);
@@ -74,21 +95,28 @@ impl Git {
             .child(div().flex_1().min_w_0())
             .when_some(stashes, |d, k| d.child(spot(&self.spots.stashes, button("git-stashes", Face { icon: Some(Ico::Archive), words: "Stashes".into(), n: k as usize, ..Default::default() }, w::Kind::Ghost)
                 .on_click(cx.listener(|g, _, window, cx| { let (r, at) = (g.repo.clone(), g.spots.stashes.get()); g.act(&r, Do::Stashes, at, window, cx) })))))
-            .child({
-                let me = cx.weak_entity();
-                let tab = |l: &'static str, k: usize| w::SegTab { label: l.into(), count: if k > 0 { k.to_string().into() } else { "".into() }, ..Default::default() };
-                w::seg_tabs("git-view", vec![tab("Changes", files), tab("Graph", 0)], (self.mode == Mode::Graph) as usize, move |i, window, cx| { let _ = me.update(cx, |g, cx| g.set_mode(if i == 1 { Mode::Graph } else { Mode::Changes }, window, cx)); })
-            })
+            .child(self.view_tabs(files, cx))
             .child(more)
     }
 
-    /// Narrow: Changes and Graph across a row.
+    /// The second view's name: a collaborator's is her branch's History, the owner's the Graph.
+    fn graph_word(&self, cx: &App) -> &'static str { if self.store.read(cx).collab { "History" } else { "Graph" } }
+
+    /// Changes or Graph (History), in the wide bar.
+    fn view_tabs(&self, files: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let me = cx.weak_entity();
+        let tab = |l: &'static str, k: usize| w::SegTab { label: l.into(), count: if k > 0 { k.to_string().into() } else { "".into() }, ..Default::default() };
+        w::seg_tabs("git-view", vec![tab("Changes", files), tab(self.graph_word(cx), 0)], (self.mode == Mode::Graph) as usize, move |i, window, cx| { let _ = me.update(cx, |g, cx| g.set_mode(if i == 1 { Mode::Graph } else { Mode::Changes }, window, cx)); })
+    }
+
+    /// Narrow: Changes and Graph (History) across a row.
     pub(super) fn views(&self, cx: &mut Context<Self>) -> Div {
         let files = self.store.read(cx).repo(&self.repo).map_or(0, |r| r.counts.files);
+        let second = self.graph_word(cx);
         let item = |id: &'static str, l: &'static str, n: u64, m: Mode, cx: &mut Context<Self>| w::seg::look(div().id(id), self.mode == m).flex_1().cursor_pointer().tab_index(0).role(Role::Tab).aria_label(l).focus_visible(|s| s.border_1().border_color(T::accent()))
             .child(w::find::mark(l)).child(l).when(n > 0, |d| d.child(div().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(n.to_string()))).on_click(cx.listener(move |g, _, window, cx| g.set_mode(m, window, cx)));
         div().flex_none().w_full().p(T::S_2).border_b_1().border_color(T::line())
-            .child(w::seg::track().w_full().child(item("git-view-changes", "Changes", files as u64, Mode::Changes, cx)).child(item("git-view-graph", "Graph", 0, Mode::Graph, cx)))
+            .child(w::seg::track().w_full().child(item("git-view-changes", "Changes", files as u64, Mode::Changes, cx)).child(item("git-view-graph", second, 0, Mode::Graph, cx)))
     }
 
     /// What is to be known of the repository: under the bar.

@@ -18,12 +18,13 @@ import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
 import { virtualOnly } from './virtual.mjs';
+import { grabAt } from './tools/xwin.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
 if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE_BIN=… node test/git-shots.mjs <front> [name …]'); process.exit(2); }
 virtualOnly();
-const DIR = process.env.SHOTS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/U/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || process.env.SHOTS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/U/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
 
@@ -53,7 +54,7 @@ async function picture(file) {
   await ui('toasts-clear');
   await sleep(350);
   const w = (await state()).window;
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${grabAt(w)}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
 }
 
@@ -68,6 +69,17 @@ async function tab(project) {
 }
 const file = async (f, staged = '0') => { await act('open', f, staged); await until(`the diff of ${f}`, (g) => (g.diff?.file === f && g.diff.view?.ready) || (g.conflict?.file === f && !g.conflict.reading)); await sleep(500); };
 const SERVER = () => file('src/server.js');
+const key = (text) => d.send({ cmd: 'key', text, mods: [] });
+/** The graph on show, its rows read. */
+const GRAPH = async () => { await act('show', 'graph'); await until('the graph', (g) => g.graph?.graph?.rows > 5 || g.graph?.graph?.rows?.length > 5); await sleep(900); };
+/** A commit of the graph by its message (its rows are painted: no words to find), opened or its menu. */
+const inGraph = (subject, menu) => async () => {
+  await GRAPH();
+  const g = (await git()).graph || {}, i = (g.first || []).findIndex((r) => r.subject === subject);
+  if (i < 0) { console.log(`(not found: ${subject})`); return; }
+  await (menu ? act('show', 'menu', String(i + (g.work != null ? 1 : 0))) : act('show', 'commit', g.first[i].hash.slice(0, 7)));
+  await sleep(menu ? 500 : 1200);
+};
 async function panel(project, w = 420) {
   await open(project);
   await ui('tab', 'workbench');
@@ -90,6 +102,15 @@ const STATES = [
   ['history', T, async () => { await SERVER(); await act('tool', 'history', 'src/server.js'); await until('the history', (g) => g.tool?.diff?.view?.ready); await sleep(400); }],
   ['blame', T, async () => { await SERVER(); await act('tool', 'blame', 'src/server.js'); await until('the blame', (g) => g.tool?.data); await sleep(400); }],
   ['merge-side', T, async () => { await act('show', 'graph'); await until('the graph', (g) => JSON.stringify(g.graph || '').includes('8227363') || g.graph?.graph?.rows > 5 || g.graph?.graph?.rows?.length > 5); await act('show', 'commit', '8227363'); await sleep(1200); await act('show', 'against', '1'); await sleep(800); await press('src/part3.js'); await sleep(1200); }],
+  // The web's graph, branch and stash rows (shots-states-4a.mjs) that leave the repositories as they are and that the
+  // driver reaches (a branch's or tag's own menu is pressed on the painted graph: none).
+  ['graph', T, GRAPH, null, true],
+  ['commit', T, inGraph('Dev: README')],
+  ['merge-commit', T, inGraph("Merge branch 'main' into dev")],
+  ['menu-commit', T, inGraph('Dev: README', true)],
+  ['branches', T, async () => { await press('dev'); await sleep(900); }],
+  ['branch-new', T, async () => { await press('dev'); await sleep(900); await key('fix/basket'); await sleep(500); }],
+  ['stashes', T, async () => { await press('Stashes'); await sleep(900); }],
   ['under-way', 'clash', null],
   ['conflict-choose', 'clash', () => file('src/clock.js'), null, true],
   ['conflict-edit', 'clash', async () => { await file('src/clock.js'); await act('conflict', 'edit'); await sleep(500); await act('conflict', 'edit'); }],
@@ -107,7 +128,8 @@ const STATES = [
 
 // What the server can do is asked once, at sign in: a state of an older server wants a client of its own.
 const first = STATES.find((s) => only.length === 1 && s[0] === only[0])?.[3];
-if (first) await scene(first);
+// (A fresh server starts on its base scene: these are of delivery 4a's.)
+await scene(first || '4a');
 await d.send({ cmd: 'resize', w: 1440, h: 900 });
 await ui('check-server', FRONT);
 await until('the login step', (_, s) => s.signinStep === 'Login');

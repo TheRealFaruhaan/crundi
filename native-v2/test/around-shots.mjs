@@ -27,7 +27,7 @@ if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE
 virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
 const SCREENS = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/', import.meta.url));
-const DIR = join(SCREENS, 'redesign-8', '1');
+const DIR = process.env.PAIRS_DIR || join(SCREENS, 'redesign-8', '1');
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-around-shots-'));

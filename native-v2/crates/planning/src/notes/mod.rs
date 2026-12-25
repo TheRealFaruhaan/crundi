@@ -53,7 +53,7 @@ use {blocks::*, keys::*, lines::*, list::*, menus::*, page::*, select::*, store:
 use crate::util;
 use crundi_core::{api::{Api, ApiError}, live::Event};
 use crundi_shell::Stores;
-use crundi_theme::IconName;
+use crundi_theme::{Ico, IconName};
 use crundi_widgets as w;
 use doc::{Block, Mark, Run};
 use gpui::*;
@@ -91,14 +91,23 @@ pub fn init(cx: &mut App) {
         close: None,
         zoom: Some(Rc::new(|_, d, cx| set_font(d, cx))),
     });
-    // A pane's head: the way back to its pages while one is open; the text size is all notes'.
+    // A pane's head (the web's headHtmlNotes): the way back to its pages while one is open, then the text size,
+    // all notes', as three buttons: smaller, back to the usual, larger.
     crundi_workbench::register_head(cx, "panel:notes", crundi_workbench::KindHead::new().icon(IconName::FileText)
         .extra(|key, cx| {
+            use crundi_workbench::HeadButton as B;
             let open = rd(cx, |s| idx(s, key).is_some_and(|i| s.places[i].page.is_some()));
-            crundi_workbench::HeadExtra { buttons: if open { vec![crundi_workbench::HeadButton::icon("notes-pages", IconName::Files, "Pages: open another page here")] } else { vec![] }, ..Default::default() }
+            let mut buttons = if open { vec![B::icon("notes-pages", IconName::Files, "Pages: open another page here")] } else { vec![] };
+            buttons.extend([B::ico("notes-font-less", Ico::ZoomOut, "Smaller text (all notes)"), B::icon("notes-font-reset", IconName::RotateCcw, "Reset text size"), B::ico("notes-font-more", Ico::ZoomIn, "Larger text (all notes)")]);
+            crundi_workbench::HeadExtra { buttons, ..Default::default() }
         })
-        .on_action(|pid, what, _, cx| if what == "notes-pages" { switch_to_picker(&pid.key, cx); })
-        .size(|_, cx| Some(crundi_workbench::TextSize { now: rd(cx, |s| s.font), base: FONT_BASE, lo: FONT_LO, hi: FONT_HI })));
+        .on_action(|pid, what, _, cx| match what {
+            "notes-pages" => switch_to_picker(&pid.key, cx),
+            "notes-font-less" => set_font(-1, cx),
+            "notes-font-reset" => set_font(0, cx),
+            "notes-font-more" => set_font(1, cx),
+            _ => {}
+        }));
     // The editor's keys come before the text box's own.
     cx.intercept_keystrokes(|e, window, cx| {
         let name = place_view::key_name(&e.keystroke);

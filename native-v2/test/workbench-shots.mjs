@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
 import { virtualOnly } from './virtual.mjs';
+import { grabAt } from './tools/xwin.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
@@ -25,7 +26,7 @@ if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE
 virtualOnly();
 // (What the seed made and how to sign in.)
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
-const DIR = fileURLToPath(new URL('../screens/redesign-8/1/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || fileURLToPath(new URL('../screens/redesign-8/1/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-wbshots-'));
@@ -54,7 +55,7 @@ async function picture(file) {
   await sleep(400);
   const st = await state(), w = st.window;
   if (process.env.SHOTS_DEBUG) console.log(file, JSON.stringify({ fit: st.topFit, tg: st.tgBadge, conn: st.conn?.word }));
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${grabAt(w)}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
 }
 

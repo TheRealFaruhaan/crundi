@@ -291,6 +291,8 @@ impl GraphView {
 
     fn row_menu(this: &Entity<Self>, i: usize, place: w::Placement, keyboard: bool, cx: &mut App) {
         let v = this.read(cx);
+        // A collaborator's history has no menus: nothing of the owner's is done to a commit from it.
+        if v.store.read(cx).collab { return; }
         let Some(r) = v.shown.at(i).cloned() else { return };
         let items = menus::commit(&r, "", &v.now(cx));
         Self::menu(this, items, r.subject.clone(), place, keyboard, cx);
@@ -298,6 +300,7 @@ impl GraphView {
     /// The menu of a mark: of its branch, remote branch or tag; HEAD on no branch has its commit's.
     fn mark_menu(this: &Entity<Self>, i: usize, m: &RefMark, place: w::Placement, cx: &mut App) {
         let v = this.read(cx);
+        if v.store.read(cx).collab { return; }
         let n = v.now(cx);
         let hash = v.shown.at(i).map(|r| r.hash.clone()).unwrap_or_default();
         let items = match lanes::mark_on(m) {
@@ -361,7 +364,8 @@ impl GraphView {
             .on_click(cx.listener(move |v, e: &ClickEvent, window, cx| {
                 window.focus(&v.focus, cx);
                 let hash = v.shown.at(i).map(|r| r.hash.clone());
-                match hash { Some(h) if { let m = e.modifiers(); m.control || m.platform } => { v.key = Some(i); v.pick(&h, cx) } _ => v.open_row(i, cx) }
+                // (A collaborator picks nothing to cherry-pick.)
+                match hash { Some(h) if { let m = e.modifiers(); (m.control || m.platform) && !v.store.read(cx).collab } => { v.key = Some(i); v.pick(&h, cx) } _ => v.open_row(i, cx) }
             }))
             .on_mouse_down(MouseButton::Right, { let me = me.clone(); move |e, _, cx| { cx.stop_propagation(); let (me, at) = (me.clone(), e.position); cx.defer(move |cx| Self::row_menu(&me, i, w::Placement::At(at), false, cx)); } })
             .child(el);
@@ -449,7 +453,7 @@ impl Render for GraphView {
         crundi_core::driver::rendered("git-graph");
         let g = self.store.read(cx).graph(&self.repo).cloned();
         let n = self.now(cx);
-        let root = div().id("git-graph").flex().flex_col().size_full().min_w_0().text_color(T::t1()).when(!self.store.read(cx).caps.is_some_and(|c| !c.graph), |d| d.child(self.bar(g.as_ref(), window, cx)))
+        let root = div().id("git-graph").flex().flex_col().size_full().min_w_0().text_color(T::t1()).when({ let s = self.store.read(cx); !s.collab && s.caps.is_none_or(|c| c.graph) }, |d| d.child(self.bar(g.as_ref(), window, cx)))
             .children(self.note(&n, cx));
         let Some(g) = g else { return root };
         let rows = self.shown.len();

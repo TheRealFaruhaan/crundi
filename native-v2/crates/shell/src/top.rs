@@ -328,7 +328,7 @@ impl Render for TopChips {
 /// stacks the pair, step 6 turns a stale sample's "last known" into the
 /// dot. What each step gives back is measured on still copies of the other
 /// forms, drawn hidden beside it.
-pub struct MetersLeaf { stores: Stores, m: crate::usage::Meters, fold: crundi_core::fit::TopFold, open: bool, _subs: Vec<Subscription> }
+pub struct MetersLeaf { stores: Stores, m: crate::usage::Meters, access: serde_json::Value, fold: crundi_core::fit::TopFold, open: bool, _subs: Vec<Subscription> }
 
 impl MetersLeaf {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
@@ -337,12 +337,45 @@ impl MetersLeaf {
         let subs = vec![
             cx.observe(&stores.usage, |this: &mut Self, u, cx| { let m = u.read(cx).meters.clone(); if m != this.m { this.m = m; cx.notify(); } }),
             cx.observe(&fit, |this: &mut Self, f, cx| { let n = f.read(cx).fold(); if n != this.fold { this.fold = n; cx.notify(); } }),
+            // A collaborator's own access (her meter in place of the account's).
+            cx.observe(&stores.projects, |this: &mut Self, p, cx| { let a = access_of(p.read(cx)); if a != this.access { this.access = a; cx.notify(); } }),
             // The history open or closed: the pair's open look.
             cx.observe(&hist, |this: &mut Self, h, cx| { let o = crate::usage_dlg::is_open(&h, cx); if o != this.open { this.open = o; cx.notify(); } }),
         ];
         let m = stores.usage.read(cx).meters.clone();
-        MetersLeaf { stores, m, fold: Default::default(), open: false, _subs: subs }
+        let access = access_of(stores.projects.read(cx));
+        MetersLeaf { stores, m, access, fold: Default::default(), open: false, _subs: subs }
     }
+}
+
+/// A collaborator's access as the state gives it; null for the owner.
+fn access_of(p: &crate::Projects) -> serde_json::Value { if p.collaborator() { p.collab.clone() } else { serde_json::Value::Null } }
+
+/// A count of tokens as the web writes it (fmtTok): 950, 12k, 1.2M.
+fn tokens(n: f64) -> String {
+    if n >= 1e6 { format!("{}M", (n / 1e5).round() / 10.) } else if n >= 1e3 { format!("{}k", (n / 1e3).round()) } else { format!("{}", n.round()) }
+}
+
+/// A collaborator's one meter, "Access" (the web's renderCollabBar): its tick is how much of her access window has
+/// gone, its fill how much of her token limit is spent (empty with none); the reset is the time left. With the
+/// sentence of its tooltip.
+pub fn access_meter(c: &serde_json::Value, now: i64) -> (crundi_core::pace::Pace, bool, String) {
+    use crundi_core::pace::{pace, to_ms, PaceIn};
+    let mut invs: Vec<&serde_json::Value> = c["invitations"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    invs.sort_by_key(|i| to_ms(&i["expiresAt"]).unwrap_or(0));
+    let inv = invs.first().copied().unwrap_or(&serde_json::Value::Null);
+    let end = to_ms(&inv["expiresAt"]).filter(|e| *e > 0).or_else(|| to_ms(&c["expiresAt"])).unwrap_or(0);
+    let start = to_ms(&inv["createdAt"]).unwrap_or(0);
+    let (used, limit) = (c["usage"]["used"].as_f64().unwrap_or(0.), c["usage"]["limit"].as_f64().unwrap_or(0.));
+    let has = limit > 0.;
+    let up = if has { (used / limit * 100.).round().min(100.) } else { 0. };
+    let mut m = pace(PaceIn { used: up, resets_at: (end > 0).then_some(end), window_ms: if start > 0 && end > start { end - start } else { 0 }, segments: 7, now });
+    if !m.reset.is_empty() { m.reset.push_str(" left"); }
+    let gone = m.gone.filter(|_| m.known).map(|g| g.round() as i64);
+    let ends = crundi_core::day::date_text(&chrono::Local, end, now, crundi_core::day::DateOpts { today: true, ..Default::default() });
+    let first = if end > 0 { format!("Access: {}ends {ends}", gone.map_or(String::new(), |g| format!("{g}% of your time used, "))) } else { "Access".into() };
+    let second = if has { format!("Tokens: {} of {} ({up}%)", tokens(used), tokens(limit)) } else { "No token limit".into() };
+    (m, !has, format!("{first}. {second}"))
 }
 
 /// A model without its pace word and reset (step 2).
@@ -367,10 +400,17 @@ impl Render for MetersLeaf {
         let f = self.fold;
         let form = if f.stale_words { 6 } else if f.stacked { 3 } else if f.pace_word { 2 } else { 0 };
         let stores = self.stores.clone();
-        let shown = meters_form("usage-meters", &self.m, form, self.open);
-        // A collaborator's one "Access" meter is the server's to draw; the owner's opens the history.
-        let shown = div().id("meters-btn").relative().flex_none().child(shown).child(w::find::label_mark(self.m.label.clone()))
-            .tooltip(w::tooltip(self.m.title.clone()))
+        // A collaborator's is her one "Access" meter (the same place, folding as the pair does: no time left, then
+        // stacked); the owner's pair opens the history.
+        let access = collab.then(|| access_meter(&self.access, (crundi_core::time::now_secs() * 1000.0) as i64));
+        let m = self.m.clone();
+        let form_of = move |id: &'static str, form: u8, open: bool| match &access {
+            Some((a, empty, _)) => match form { 0 => w::pace_meter("Access", a, *empty, true), 2 => w::pace_meter("Access", &bare(a), *empty, false), _ => w::pace_meter_compact("Access", &bare(a), *empty) }.id(id).into_any_element(),
+            None => meters_form(id, &m, form, open),
+        };
+        let (label, title) = match collab { true => { let t = access_meter(&self.access, (crundi_core::time::now_secs() * 1000.0) as i64).2; (t.clone(), t) } false => (self.m.label.clone(), self.m.title.clone()) };
+        let shown = div().id(if collab { "access-meter" } else { "meters-btn" }).relative().flex_none().child(form_of("usage-meters", form, self.open)).child(w::find::label_mark(label))
+            .tooltip(w::tooltip(title))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!collab, |d| d.on_click(move |_, window, cx| { registry::run_action(&stores, "open-usage", window, cx); }));
         // What steps 2, 3 and 6 give back: the other forms, drawn hidden, measured.
@@ -380,10 +420,10 @@ impl Render for MetersLeaf {
         let (w2, w3) = (widths.clone(), widths.clone());
         // (items_start: a column stretches its children to the widest, and every copy would measure the same.)
         let hidden = div().absolute().top_0().left_0().invisible().flex().flex_col().items_start()
-            .child(probe_w(0, meters_form("m-f0", &self.m, 0, false), widths.clone()))
-            .child(probe_w(1, meters_form("m-f2", &self.m, 2, false), widths.clone()))
-            .child(probe_w(2, meters_form("m-f3", &self.m, 3, false), widths.clone()))
-            .child(probe_w(3, meters_form("m-f6", &self.m, 6, false), widths.clone()))
+            .child(probe_w(0, form_of("m-f0", 0, false), widths.clone()))
+            .child(probe_w(1, form_of("m-f2", 2, false), widths.clone()))
+            .child(probe_w(2, form_of("m-f3", 3, false), widths.clone()))
+            .child(probe_w(3, form_of("m-f6", 6, false), widths.clone()))
             .child(canvas(move |_, _, cx| {
                 let a = w2.get();
                 let has = !a.iter().all(|x| *x == 0.);
@@ -401,7 +441,6 @@ impl Render for MetersLeaf {
 /// Telegram's badge and a collaborator's Push and Ask to merge. (Cru's mark
 /// and the approvals button sit beside it, each a leaf of its own.)
 pub struct TopRight {
-    stores: Stores,
     /// The Telegram bot: configured, connected, its @name (copied from Usage when it changed).
     tg: Option<(bool, bool, String)>,
     collab: bool,
@@ -422,43 +461,22 @@ impl TopRight {
             // The fold's step 5 hides the pill.
             cx.observe(&fit, |this: &mut Self, f, cx| { let t = f.read(cx).fold().telegram; if t != this.tg_folded { this.tg_folded = t; cx.notify(); } }),
         ];
-        TopRight { stores, tg: None, collab: false, pushing: false, merging: false, tg_folded: false, _subs: subs }
+        TopRight { tg: None, collab: false, pushing: false, merging: false, tg_folded: false, _subs: subs }
     }
 
     /// Push your branch (collabPush).
     fn push(&mut self, cx: &mut Context<Self>) {
-        let project = self.stores.projects.read(cx).open.clone();
         self.pushing = true;
         cx.notify();
         let me = cx.entity().downgrade();
-        crate::call(cx, move |api| api.post("/api/collab/push", &json!({ "project": project })), move |r, cx| {
-            let _ = me.update(cx, |t, cx| { t.pushing = false; cx.notify(); });
-            match r {
-                Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => crate::toast(cx, format!("Pushed {}", v.get("branch").and_then(|b| b.as_str()).unwrap_or("")), w::Toast::Success),
-                Ok(v) => crate::toast(cx, v.get("error").and_then(|e| e.as_str()).unwrap_or("Push failed").to_string(), w::Toast::Error),
-                Err(e) => crate::toast(cx, if e.is_empty() { "Push failed".to_string() } else { e }, w::Toast::Error),
-            }
-        });
+        crate::projects::collab_push(cx, move |cx| { let _ = me.update(cx, |t, cx| { t.pushing = false; cx.notify(); }); });
     }
 
     /// Ask the owner to merge your branch (collabAskMerge).
     fn ask_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let me = cx.entity().downgrade();
-        let stores = self.stores.clone();
-        w::ask(window, cx, w::Ask { title: "Anything the owner should know before merging?".into(), prompt: Some(String::new()), ..Default::default() }, move |msg, _, cx| {
-            let Some(msg) = msg else { return };   // cancelled, as opposed to deliberately blank
-            let project = stores.projects.read(cx).open.clone();
-            let _ = me.update(cx, |t, cx| { t.merging = true; cx.notify(); });
-            let me = me.clone();
-            crate::call(cx, move |api| api.post("/api/collab/request", &json!({ "kind": "merge", "project": project, "message": msg })), move |r, cx| {
-                let _ = me.update(cx, |t, cx| { t.merging = false; cx.notify(); });
-                match r {
-                    Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => crate::toast(cx, "Sent to the owner", w::Toast::Success),
-                    Ok(v) => crate::toast(cx, v.get("error").and_then(|e| e.as_str()).unwrap_or("Could not send that").to_string(), w::Toast::Error),
-                    Err(_) => crate::toast(cx, "Could not send that", w::Toast::Error),
-                }
-            });
-        });
+        let (me, me2) = (cx.entity().downgrade(), cx.entity().downgrade());
+        crate::projects::collab_ask_merge(window, cx, move |cx| { let _ = me.update(cx, |t, cx| { t.merging = true; cx.notify(); }); },
+            move |cx| { let _ = me2.update(cx, |t, cx| { t.merging = false; cx.notify(); }); });
     }
 }
 
@@ -577,7 +595,26 @@ impl Render for WinButtons {
 
 #[cfg(test)]
 mod tests {
-    use super::{flash_line, step_widths, TopFit};
+    use super::{access_meter, flash_line, step_widths, TopFit};
+
+    #[test]
+    fn a_collaborators_access_meter() {
+        const H: i64 = 3_600_000;
+        let now = 1_766_000_000_000;
+        // A week's access, a day of it gone, no token limit: the tick at a seventh, the track empty, the time left.
+        let c = serde_json::json!({ "expiresAt": now + 6 * 24 * H, "invitations": [{ "createdAt": now - 24 * H, "expiresAt": now + 6 * 24 * H }], "usage": { "used": 0, "limit": 0 } });
+        let (m, empty, sentence) = access_meter(&c, now);
+        assert!(empty && m.known && m.reset == "6d 0h left", "{:?}", m.reset);
+        assert_eq!(m.gone.map(|g| g.round()), Some(14.));
+        assert!(sentence.starts_with("Access: 14% of your time used, ends ") && sentence.ends_with(". No token limit"), "{sentence}");
+        // A limit, a third spent; the soonest of two invitations counts.
+        let c = serde_json::json!({ "invitations": [{ "createdAt": now - H, "expiresAt": now + 9 * H }, { "createdAt": now - H, "expiresAt": now + 99 * H }], "usage": { "used": 40_000, "limit": 120_000 } });
+        let (m, empty, sentence) = access_meter(&c, now);
+        assert!(!empty && m.used == 33. && m.reset.ends_with(" left"));
+        assert!(sentence.ends_with("Tokens: 40k of 120k (33%)"), "{sentence}");
+        // Nothing known of it: the meter alone, its words "Access".
+        assert_eq!(access_meter(&serde_json::Value::Null, now).2, "Access. No token limit");
+    }
 
     #[test]
     fn a_messages_first_line() {

@@ -2,6 +2,7 @@
 //! web's src/design-system/git.css (the rule is named), never by eye. What is
 //! drawn on the graph's lanes comes from the core (`Geometry`).
 
+use crundi_theme::T;
 use gpui::{px, Pixels};
 
 /// From this width of its own on, a screen is wide (the web's WIDE_AT).
@@ -53,7 +54,8 @@ pub const SUB: Pixels = px(40.);
 pub const FILE: Pixels = px(28.);
 
 // ── The popovers (`.gt-pop`, `.gt-bi`, `.gt-st`) ──
-pub const POP: Pixels = px(420.);
+/// `.ds-pop`'s widest (its lists fill it).
+pub const POP: Pixels = T::POP_MAX_W;
 /// `.ds-pop`'s padding, and a row's corner (`.gt-bi`).
 pub const POP_PAD: Pixels = px(6.);
 pub const POP_LIST: Pixels = px(420.);

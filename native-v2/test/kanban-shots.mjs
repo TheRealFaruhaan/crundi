@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
 import { virtualOnly } from './virtual.mjs';
+import { grabAt } from './tools/xwin.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
@@ -25,7 +26,7 @@ if (!FRONT || !PORT || !BIN) { console.error('usage: CRUNDI_TEST_PORT=… NATIVE
 virtualOnly();
 // (What the seed made and how to sign in.)
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
-const DIR = process.env.SHOTS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/S/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || process.env.SHOTS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/S/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-kanshots-'));
@@ -55,7 +56,7 @@ async function picture(file) {
   await ui('toasts-clear');
   await sleep(400);
   const w = (await state()).window;
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${grabAt(w)}`, '-frames:v', '1', join(DIR, `${file}.png`)]);
   console.log(`ok    ${file}.png (${w.w}x${w.h})`);
 }
 
@@ -92,9 +93,13 @@ const pick = async (id) => { await ui('menu-pick', id); await sleep(300); };
 const act = (...a) => ui('kanban-act', ...a);
 const escape = async () => { await key('Escape'); await sleep(200); };
 const wide = (w) => async () => {
-  const gw = (await state()).grid?.w || 1100, s = (100 * w) / (gw - 7);
-  await ui('wb-layout', JSON.stringify({ root: { t: 'split', _id: 1, dir: 'row', sizes: [s, 100 - s], kids: [{ t: 'leaf', _id: 2, key: 'panel:kanban' }, { t: 'leaf', _id: 3, key: null }] }, next_id: 4 }));
-  await sleep(1200);
+  const gw = (await state()).grid?.w || 1100;
+  const lay = async (s) => { await ui('wb-layout', JSON.stringify({ root: { t: 'split', _id: 1, dir: 'row', sizes: [s, 100 - s], kids: [{ t: 'leaf', _id: 2, key: 'panel:kanban' }, { t: 'leaf', _id: 3, key: null }] }, next_id: 4 })); await sleep(1200); };
+  let s = (100 * w) / (gw - 7);
+  await lay(s);
+  // The panel as wide inside as the web's (its head's width): the client's gaps and edges are taken off once, measured.
+  const hw = (await state()).headProps?.['panel:kanban']?.rect?.w;
+  if (hw && Math.abs(hw - w) >= 1) { s += (100 * (w - hw)) / (gw - 7); await lay(s); }
 };
 
 // [name, how, { small, scene, tab, undo, size }]: as shots-states-4a.mjs's rows.

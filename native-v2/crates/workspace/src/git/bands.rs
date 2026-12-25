@@ -109,6 +109,11 @@ impl Bands {
         let sub = match left { 0 => w::words("Every conflict is resolved"), n => w::mono(n.to_string()).text(if n == 1 { " file still conflicts" } else { " files still conflict" }) };
         let off = left > 0 || cf.is_some_and(|c| c.can_continue == Some(false));
         let skip = d.can_skip;
+        if s.collab {
+            // Hers to ask for, not to do: the owner continues or aborts (the web's doingBandHtml).
+            return Some(w::foot_band("git-band-doing", icon, title).tone("warn").narrow(narrow).words(sub)
+                .action(div().text_size(T::TX_META).text_color(T::t2()).whitespace_nowrap().child("Ask the owner to finish it")).into_any_element());
+        }
         let go = w::disabled(w::small_button("git-continue", "Continue", None, w::Kind::Primary), off).on_click(cx.listener(|_, _, _, cx| cx.emit(Say::Continue)));
         Some(w::foot_band("git-band-doing", icon, title).tone("warn").narrow(narrow).words(sub)
             .action(danger_ghost("git-abort", "Abort…", None).on_click(cx.listener(|_, _, _, cx| cx.emit(Say::Act("abort")))))

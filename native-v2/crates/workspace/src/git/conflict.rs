@@ -316,7 +316,8 @@ impl ConflictPane {
         w::code_row(i, Rc::new(line), self.look(), &self.area).side(side).into_any_element()
     }
     fn card_head(&self) -> Div { div().w_full().h(if self.narrow { S::BAR } else { S::SUB }).flex().flex_none().items_center().gap(T::S_2).pl(T::S_3).pr(T::S_2).text_size(T::TX_META).text_color(T::t3()) }
-    fn named(t: String) -> Div { div().min_w_0().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(t) }
+    /// A side's name and what it is give way together where the head is short (the web's .gt-cf__h b and span).
+    fn named(t: String) -> Div { div().flex_initial().min_w_0().truncate().text_size(T::TX).font_weight(T::W_500).text_color(T::t1()).child(t) }
     fn chooser(&self, id: &'static str, c: usize, k: Pick, d: &Conflict, kind: w::Kind, cx: &mut Context<Self>) -> AnyElement {
         let label = if k.sides().len() == 1 { format!("Use {}", d.pick_label(k)) } else { d.pick_label(k) };
         w::disabled(w::small_button((id, c), label, None, kind), self.busy).on_click(cx.listener(move |p, _, _, cx| p.pick(c, Some(k), cx))).into_any_element()
@@ -324,7 +325,7 @@ impl ConflictPane {
     fn side_head(&self, c: usize, s: Side, d: &Conflict, cx: &mut Context<Self>) -> Div {
         let n = d.name(s);
         let (id, k) = if s == Side::A { ("conflict-a", Pick::A) } else { ("conflict-b", Pick::B) };
-        self.card_head().child(square(s)).child(Self::named(n.label.clone())).child(div().flex_1().min_w_0().truncate().child(n.sub.clone())).child(self.chooser(id, c, k, d, w::Kind::Default, cx))
+        self.card_head().child(square(s)).child(Self::named(n.label.clone())).child(div().flex_initial().min_w_0().truncate().child(n.sub.clone())).child(w::bar_space()).child(self.chooser(id, c, k, d, w::Kind::Default, cx))
     }
     fn item(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let (Some(r), Some(d)) = (self.rows.get(i).copied(), self.data.clone()) else { return div().into_any_element() };

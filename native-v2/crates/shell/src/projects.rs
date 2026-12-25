@@ -71,6 +71,8 @@ pub struct Projects {
     raw: Vec<Value>,
     /// Who is signed in: "owner" or "collaborator" (the state's role).
     pub role: String,
+    /// A collaborator's own access as the state gives it (`collab`: invitations, expiresAt, usage); null for the owner.
+    pub collab: Value,
     /// "multi" (projects added by hand: they can be removed) or "single"
     /// (GET /api/projects/config).
     pub mode: String,
@@ -166,6 +168,8 @@ impl Projects {
         }
         if let Some(v) = st.get("factoryRuns").and_then(|x| x.as_array()) { if *v != self.factory_runs { self.factory_runs = v.clone(); changed = true; } }
         if let Some(r) = st.get("role").and_then(|x| x.as_str()) { if r != self.role { self.role = r.to_string(); cx.notify(); } }
+        let c = st.get("collab").cloned().unwrap_or(Value::Null);
+        if c != self.collab { self.collab = c; cx.notify(); }
         if changed { self.rederive(cx); }
     }
 
@@ -246,6 +250,40 @@ pub(crate) fn sniff(b: &[u8]) -> Option<ImageFormat> {
     let head = String::from_utf8_lossy(&b[..b.len().min(512)]).to_ascii_lowercase();
     if head.contains("<svg") { return Some(ImageFormat::Svg); }
     None
+}
+
+/// A collaborator pushes her branch (the web's collabPush; the top bar's Push, and Git's on a narrow screen):
+/// what the server said is a toast; `done` once it answered.
+pub fn collab_push(cx: &mut App, done: impl FnOnce(&mut App) + 'static) {
+    let project = crate::stores(cx).projects.read(cx).open.clone();
+    crate::call(cx, move |api| api.post("/api/collab/push", &serde_json::json!({ "project": project })), move |r, cx| {
+        done(cx);
+        match r {
+            Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => crate::toast(cx, format!("Pushed {}", v.get("branch").and_then(|b| b.as_str()).unwrap_or("")), crundi_widgets::Toast::Success),
+            Ok(v) => crate::toast(cx, v.get("error").and_then(|e| e.as_str()).unwrap_or("Push failed").to_string(), crundi_widgets::Toast::Error),
+            Err(e) => crate::toast(cx, if e.is_empty() { "Push failed".to_string() } else { e }, crundi_widgets::Toast::Error),
+        }
+    });
+}
+
+/// A collaborator asks the owner to merge her branch (collabAskMerge): what the owner should know first, then sent;
+/// `started` once she said it (not when she cancelled), `done` once the server answered.
+pub fn collab_ask_merge(window: &mut Window, cx: &mut App, started: impl FnOnce(&mut App) + 'static, done: impl FnOnce(&mut App) + 'static) {
+    let once = std::cell::Cell::new(Some((started, done)));
+    crundi_widgets::ask(window, cx, crundi_widgets::Ask { title: "Anything the owner should know before merging?".into(), prompt: Some(String::new()), ..Default::default() }, move |msg, _, cx| {
+        let Some(msg) = msg else { return };   // cancelled, as opposed to deliberately blank
+        let Some((started, done)) = once.take() else { return };
+        let project = crate::stores(cx).projects.read(cx).open.clone();
+        started(cx);
+        crate::call(cx, move |api| api.post("/api/collab/request", &serde_json::json!({ "kind": "merge", "project": project, "message": msg })), move |r, cx| {
+            done(cx);
+            match r {
+                Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => crate::toast(cx, "Sent to the owner", crundi_widgets::Toast::Success),
+                Ok(v) => crate::toast(cx, v.get("error").and_then(|e| e.as_str()).unwrap_or("Could not send that").to_string(), crundi_widgets::Toast::Error),
+                Err(_) => crate::toast(cx, "Could not send that", crundi_widgets::Toast::Error),
+            }
+        });
+    });
 }
 
 #[cfg(test)]

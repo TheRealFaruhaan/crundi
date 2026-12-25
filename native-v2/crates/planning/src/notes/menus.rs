@@ -149,13 +149,38 @@ pub(super) fn block_menu(key: &str, id: &str, at: w::Placement, keyboard: bool, 
 /// workbench shows that chat, and nothing is sent.
 fn send_block(key: &str, id: &str, chat: &str, window: &mut Window, cx: &mut App) {
     let Some((_, _, md)) = drag_what(key, id, cx) else { return };
+    send_md(md, chat, window, cx);
+}
+
+/// The selected blocks as Markdown into a chat's message box, the chat chosen
+/// from a menu under the selection bar's send button (the web's .nt-selbar).
+pub(super) fn send_sel(key: &str, at: w::Placement, keyboard: bool, cx: &mut App) {
+    match sel_send_rows(key, cx) {
+        Err(why) => util::toast(cx, why, w::Toast::Info),
+        Ok((md, rows)) => w::open_menu(cx, at, rows, w::MenuOpts { keyboard, ..Default::default() }, move |what, window, cx| if let Some(chat) = what.strip_prefix("chat:") { send_md(md.clone(), chat, window, cx); }),
+    }
+}
+
+/// The selection's Markdown and the chats to send it to, or why there is nothing to choose.
+pub(super) fn sel_send_rows(key: &str, cx: &mut App) -> Result<(String, Vec<w::MenuRow>), &'static str> {
+    use w::MenuRow as M;
+    let md = doc::to_markdown(&selected(key, cx));
+    if md.trim().is_empty() { return Err("Nothing to send: it is empty"); }
+    let p = rd(cx, |s| if key.is_empty() { s.tab.project.clone() } else { idx(s, key).map(|i| s.places[i].project.clone()).unwrap_or_default() });
+    let list = chats(&p, cx);
+    if list.is_empty() { return Err("This project has no chat open"); }
+    Ok((md, [M::title("Send to a chat"), M::note("It goes into the chat's message box, to send from there.")].into_iter()
+        .chain(list.into_iter().map(|(id, name, parked)| { let r = M::item(format!("chat:{id}"), name).icon(I::MessageSquare); if parked { w::cannot(r, "Resume this pane first") } else { r } })).collect()))
+}
+
+fn send_md(md: String, chat: &str, window: &mut Window, cx: &mut App) {
     let pane = format!("live:{chat}");
     crate::place(cx, &pane);
     let stores = crundi_shell::stores(cx);
     stores.nav.update(cx, |n, cx| n.show_tab("workbench", cx));
     if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| w.focus_key(&pane, cx)); }
     // (A chat that was not on the workbench is made by its first frame there.)
-    window.on_next_frame(move |window, cx| if !crundi_chat::send_to_chat(&md, None, window, cx) { copy(&md, cx); toast_error(cx, "That chat is not here. The block was copied instead."); });
+    window.on_next_frame(move |window, cx| if !crundi_chat::send_to_chat(&md, None, window, cx) { copy(&md, cx); toast_error(cx, "That chat is not here. It was copied instead."); });
 }
 
 /// What can be done with the page on show, from its bar.

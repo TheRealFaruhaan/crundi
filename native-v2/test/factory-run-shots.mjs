@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { totpNow } from '../../src/auth-password.js';
 import { driver, sleep } from './lib.mjs';
 import { virtualOnly } from './virtual.mjs';
+import { grabAt } from './tools/xwin.mjs';
 
 const [FRONT, ...only] = process.argv.slice(2);
 const PORT = Number(process.env.CRUNDI_TEST_PORT || 0), BIN = process.env.NATIVE_BIN;
@@ -24,7 +25,7 @@ virtualOnly();
 const seed = (await (await fetch(`${FRONT}/__shots`)).json()).session;
 // (The runs the seed made: shots-4a.json beside the server's own session file.)
 const RUNS = JSON.parse(readFileSync(join(tmpdir(), `crundi-devtest-${Number(new URL(FRONT).port) - 4}`, 'shots-4a.json'), 'utf8'));
-const DIR = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/AD/', import.meta.url));
+const DIR = process.env.PAIRS_DIR || process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/redesign-8/cloud/AD/', import.meta.url));
 mkdirSync(DIR, { recursive: true });
 
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-adshots-'));
@@ -51,7 +52,7 @@ async function picture(name) {
   await ui('toasts-clear');
   await sleep(300);
   const w = (await state()).window;
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${w.x},${w.y}`, '-frames:v', '1', join(DIR, `${name}.png`)]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w.w}x${w.h}`, '-i', `${process.env.DISPLAY}+${grabAt(w)}`, '-frames:v', '1', join(DIR, `${name}.png`)]);
   console.log(`ok    ${name}.png (${w.w}x${w.h})`);
 }
 

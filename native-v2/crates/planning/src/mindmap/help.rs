@@ -186,10 +186,11 @@ fn picture(p: &'static Pic) -> Div {
 impl Render for Sheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         rendered("mindmap-help");
-        let mut body = div().flex().flex_col().gap(T::S_4).px(T::S_5).py(T::S_1);
+        // (The web's dialog body keeps 12 between its groups, and a group after another 16 more.)
+        let mut body = div().flex().flex_col().gap(T::S_3).px(T::S_5).py(T::S_1);
         let mut i = 0;
-        for g in TABLE {
-            let mut group = div().flex().flex_col().gap(T::S_05).child(w::field_label(g.name).mb(T::S_2));
+        for (gi, g) in TABLE.iter().enumerate() {
+            let mut group = div().flex().flex_col().gap(T::S_05).when(gi > 0, |d| d.mt(T::S_4)).child(w::field_label(g.name).mb(T::S_2));
             for r in g.rows {
                 let (n, open) = (i, self.open.contains(&i));
                 i += 1;
