@@ -185,8 +185,18 @@ static CLICKS: Mutex<Vec<To>> = Mutex::new(Vec::new());
 /// The clicks heard since the last pump.
 pub fn pump() { let all = std::mem::take(&mut *CLICKS.lock().unwrap()); for to in all { go(to); } }
 
-/// A click: the window to the front, then where the notification leads.
+/// A click: the window to the front, then where the notification leads. A
+/// chat in a window of its own: that window raised, the main one left as it
+/// is (windows spec 3.10).
 fn go(to: To) {
+    if let To::Chat(c) = &to {
+        let c = c.clone();
+        return kit::on_app_only(move |cx| {
+            let key = format!("live:{c}");
+            let own = crundi_workbench::window::all(cx).into_iter().find(|(id, _)| id.key == key).map(|(id, _)| id);
+            match own { Some(id) => { crundi_workbench::window::raise(cx, &id.project, &id.key); } None => { kit::raise(); crate::go_to_chat(&c); } }
+        });
+    }
     kit::raise();
     match to {
         To::Front => {}

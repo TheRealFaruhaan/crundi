@@ -56,7 +56,7 @@ fn listen(e: &Entity<NoteState>, cx: &mut App) {
             let Some(body) = crundi_core::outdated::get() else { continue };
             let pair = crundi_core::outdated::versions(&body, &crate::lifecycle::version());
             let first = weak.update(cx, |s, cx| { let first = s.outdated.is_none(); s.outdated = Some(pair); cx.notify(); first }).unwrap_or(false);
-            if first { let _ = weak.update(cx, |s, cx| look(s, cx)); }
+            if first { let _ = weak.update(cx, |s, cx| look(s, cx)); let _ = cx.update(crate::gate::moved); }
         }
     }).detach();
     // One already seen before the hook was set.

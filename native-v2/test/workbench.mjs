@@ -76,10 +76,11 @@ await snap('chat-head-wide');
   // The web's folds for a chat: size, Pin and Full under 591, the kind under 531, the word under 496, Secrets under 439.
   const want = { size: w < 591, controls: w < 591, kind: w < 531, word: w < 496, secrets: w < 439 };
   t.check(`a chat ${Math.round(w)} wide folds as the web`, Object.entries(want).every(([k, v]) => hp.folds[k] === v), { w, folds: hp.folds });
-  const tail = ['split-right', 'split-down', 'move-left', 'move-right', 'rename'];
+  // (Open in its own window: the PC's, before Rename; DS › Panels in their own window.)
+  const tail = ['split-right', 'split-down', 'move-left', 'move-right', 'own-window', 'rename'];
   // (The chat's own rows follow, as the web's chatOwnRows: Scheduled messages after phase 2's items, then Put away.)
   const panel = ids.filter((i) => !/^(own|top):/.test(i));
-  t.check('…its panel rows end with the web\'s in order: Split right, Split down, Move left, Move right, Rename', JSON.stringify(panel.slice(-5)) === JSON.stringify(tail) && (!want.controls || (ids.includes('pin') && ids.includes('full'))), ids);
+  t.check('…its panel rows end with the web\'s in order: Split right, Split down, Move left, Move right, (Open in its own window,) Rename', JSON.stringify(panel.slice(-6)) === JSON.stringify(tail) && (!want.controls || (ids.includes('pin') && ids.includes('full'))), ids);
   t.check('…then the chat\'s own rows: Scheduled messages among them, Put away last', hp.more.some((r) => r.label === 'Scheduled messages') && hp.more[hp.more.length - 1].label === 'Put away', hp.more.map((r) => r.label));
 }
 

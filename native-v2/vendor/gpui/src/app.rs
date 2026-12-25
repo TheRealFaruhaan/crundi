@@ -987,6 +987,9 @@ pub struct App {
     pub(crate) text_rendering_mode: Rc<Cell<TextRenderingMode>>,
 
     pub(crate) window_update_stack: Vec<WindowId>,
+    /// crundi patch (k): the window a deferred callback was deferred in,
+    /// while it runs (`crundi_window_now` outside any window's update).
+    crundi_deferred_in: Option<WindowId>,
     pub(crate) mode: GpuiMode,
     pub(crate) cursor_hide_mode: CursorHideMode,
     pub(crate) reduce_motion: bool,
@@ -1059,6 +1062,7 @@ impl App {
                 new_entity_observers: SubscriberSet::new(),
                 windows: SlotMap::with_key(),
                 window_update_stack: Vec::new(),
+                crundi_deferred_in: None,
                 window_handles: FxHashMap::default(),
                 focus_handles: Arc::new(RwLock::new(FocusMap::default())),
                 keymap: Rc::new(RefCell::new(Keymap::default())),
@@ -2179,8 +2183,8 @@ impl App {
                         self.apply_notify_global_observers_effect(global_type);
                     }
 
-                    Effect::Defer { callback } => {
-                        self.apply_defer_effect(callback);
+                    Effect::Defer { callback, window } => {
+                        self.apply_defer_effect(callback, window);
                     }
                     Effect::EntityCreated {
                         entity,
@@ -2317,8 +2321,12 @@ impl App {
             .retain(&type_id, |observer| observer(self));
     }
 
-    fn apply_defer_effect(&mut self, callback: Box<dyn FnOnce(&mut Self) + 'static>) {
+    fn apply_defer_effect(&mut self, callback: Box<dyn FnOnce(&mut Self) + 'static>, window: Option<WindowId>) {
+        // crundi patch (k): it runs as of the window it was deferred in, while that is open.
+        let window = window.filter(|id| self.windows.contains_key(*id));
+        let was = std::mem::replace(&mut self.crundi_deferred_in, window);
         callback(self);
+        self.crundi_deferred_in = was;
     }
 
     fn apply_entity_created_effect(
@@ -2374,7 +2382,7 @@ impl App {
     /// a task's that runs in a window), innermost first; None outside any.
     /// The client's layers (menus, dialogs, toasts) go to it.
     pub fn crundi_window_now(&self) -> Option<WindowId> {
-        self.window_update_stack.last().copied()
+        self.window_update_stack.last().copied().or(self.crundi_deferred_in) // (k): a deferred callback's
     }
 
     /// crundi patch (j): whether `window` is where a view's window listeners
@@ -2528,8 +2536,10 @@ impl App {
     /// Schedules the given function to be run at the end of the current effect cycle, allowing entities
     /// that are currently on the stack to be returned to the app.
     pub fn defer(&mut self, f: impl FnOnce(&mut App) + 'static) {
+        let window = self.crundi_window_now(); // crundi patch (k)
         self.push_effect(Effect::Defer {
             callback: Box::new(f),
+            window,
         });
     }
 
@@ -3528,6 +3538,7 @@ pub(crate) enum Effect {
     },
     Defer {
         callback: Box<dyn FnOnce(&mut App) + 'static>,
+        window: Option<WindowId>, // crundi patch (k)
     },
     EntityCreated {
         entity: AnyEntity,

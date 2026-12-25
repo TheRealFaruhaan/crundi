@@ -25,6 +25,8 @@ pub const ENGAGED: Duration = Duration::from_secs(600);
 pub struct Presence {
     /// The window has the focus.
     focused: bool,
+    /// A panel window of ours has it (windows spec 3.10): its window and project.
+    panel: Option<(WindowId, String)>,
     /// The socket is up.
     online: bool,
     project: String,
@@ -40,7 +42,7 @@ pub struct Presence {
 impl Global for Presence {}
 
 impl Default for Presence {
-    fn default() -> Self { Presence { focused: false, online: false, project: String::new(), last_input: Instant::now(), sent: None, beat_gen: 0, beating: false, away: None } }
+    fn default() -> Self { Presence { focused: false, panel: None, online: false, project: String::new(), last_input: Instant::now(), sent: None, beat_gen: 0, beating: false, away: None } }
 }
 
 /// The message for these facts (the web's).
@@ -52,8 +54,11 @@ fn state(cx: &mut App) -> &mut Presence { cx.default_global::<Presence>() }
 
 fn active(cx: &App) -> bool {
     let Some(p) = cx.try_global::<Presence>() else { return false };
-    p.focused && !p.away.as_ref().is_some_and(|f| f(cx))
+    (p.focused || p.panel.is_some()) && !p.away.as_ref().is_some_and(|f| f(cx))
 }
+
+/// The project of the window with the focus: a panel window's, else the main one's.
+fn shown(p: &Presence) -> String { p.panel.as_ref().map(|(_, pr)| pr.clone()).unwrap_or_else(|| p.project.clone()) }
 
 /// Report what is true now; `force` sends it even when nothing changed (a new
 /// socket, the heartbeat). What it would send, for the tests.
@@ -61,11 +66,11 @@ pub fn report(force: bool, cx: &mut App) -> Option<Value> {
     let act = active(cx);
     let p = state(cx);
     if !p.online { p.sent = None; return None; }
-    let now = (act, p.project.clone());
+    let now = (act, shown(p));
     if !force && p.sent.as_ref() == Some(&now) { return None; }
     let engaged = act && p.last_input.elapsed() < ENGAGED;
+    let msg = message(act, engaged, &now.1);
     p.sent = Some(now);
-    let msg = message(act, engaged, &p.project);
     crate::ws_send(cx, &msg);
     beat(act, cx);
     Some(msg)
@@ -97,6 +102,17 @@ pub fn note_input(cx: &mut App) { if cx.has_global::<Presence>() { cx.global_mut
 pub fn set_focused(on: bool, cx: &mut App) {
     if state(cx).focused == on { return; }
     state(cx).focused = on;
+    if on { note_input(cx); }
+    report(false, cx);
+}
+
+/// A panel window gained or lost the focus (any of our windows counts, with
+/// its own project).
+pub fn set_panel_focused(id: WindowId, project: &str, on: bool, cx: &mut App) {
+    let p = state(cx);
+    let was = p.panel.clone();
+    if on { p.panel = Some((id, project.to_string())); } else if p.panel.as_ref().is_some_and(|(w, _)| *w == id) { p.panel = None; }
+    if p.panel == was { return; }
     if on { note_input(cx); }
     report(false, cx);
 }

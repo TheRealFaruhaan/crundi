@@ -101,7 +101,9 @@ pub fn props(cx: &App) -> serde_json::Value {
     let w = f32::from(T::MENU_MIN_W);
     let shown = items(crundi_shell::collaborator(cx));
     let n = shown.len() as f32;
-    let mut items: Vec<serde_json::Value> = shown.iter().enumerate().map(|(i, (id, label, _, _))| serde_json::json!({ "id": id, "label": label, "x": x + 7., "y": first + i as f32 * row, "w": w - 12., "h": row })).collect();
+    let project = crundi_shell::project(cx);
+    let mut items: Vec<serde_json::Value> = shown.iter().enumerate().map(|(i, (id, label, _, _))| serde_json::json!({ "id": id, "label": label, "x": x + 7., "y": first + i as f32 * row, "w": w - 12., "h": row,
+        "value": if crate::window::window_of(cx, &project, &format!("panel:{id}")).is_some() { "In its own window" } else { "" } })).collect();
     let sep = sep_h();
     items.push(serde_json::json!({ "id": "fit", "label": "Share the width out again", "x": x + 7., "y": first + n * row + sep, "w": w - 12., "h": row }));
     items.push(serde_json::json!({ "id": "layout", "label": "Layout", "x": x + 7., "y": first + (n + 1.) * row + sep, "w": w - 12., "h": row }));
@@ -137,8 +139,12 @@ impl Render for AddMenu {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let shown = items(crundi_shell::collaborator(cx));
         let n = shown.len();
+        let project = crundi_shell::project(cx);
         for (id, label, icon, tip) in shown {
+            // A panel in a window of its own says so; choosing it raises that window (3.4).
+            let out = crate::window::window_of(cx, &project, &format!("panel:{id}")).is_some();
             let it = w::menu_item(SharedString::from(format!("add-{id}")), icon, label, false, false)
+                .when(out, |d| d.child(div().flex_none().text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child("In its own window")))
                 .on_hover(cx.listener(|this, h: &bool, _, cx| if *h { this.sub(false, cx) }))
                 .on_click(cx.listener(move |this, _, window, cx| this.pick(id, window, cx)));
             m = m.child(if tip.is_empty() { it } else { it.tooltip(w::tooltip(tip)) });

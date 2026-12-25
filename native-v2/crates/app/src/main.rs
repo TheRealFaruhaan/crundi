@@ -91,6 +91,9 @@ fn main() {
             serve_driver(&stores, cx);
             return;
         }
+        // A panel's window of its own (the workbench's window.rs): the main
+        // window's identity and icon, so the desktop groups them.
+        crundi_workbench::window::set_base(cx, || WindowOptions { app_id: Some(crundi_shell::lifecycle::window_class(on_wayland()).into()), icon: app_icon(), ..Default::default() });
         let handle = open_main(&stores, bounds, cx);
         // In front with the keys, as Electron's mainWindow.show() and focus().
         let _ = handle.update(cx, |_, window, _| window.activate_window());
@@ -140,10 +143,7 @@ fn start_size(driven: bool) -> Size<Pixels> {
 /// the Shell over the shared stores, the desktop area's views.
 fn open_main(stores: &crundi_shell::Stores, bounds: Bounds<Pixels>, cx: &mut App) -> WindowHandle<Root> {
     // Frameless, as the PC client: the top bar draws the window's buttons and moves it.
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    let wayland = gpui::guess_compositor() == "Wayland";
-    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-    let wayland = false;
+    let wayland = on_wayland();
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(T::WINDOW_MIN_W, T::WINDOW_MIN_H)),
@@ -164,6 +164,14 @@ fn open_main(stores: &crundi_shell::Stores, bounds: Bounds<Pixels>, cx: &mut App
         crundi_desktop::init_window(&shell, window, cx);
         cx.new(|cx| Root::new(shell, window, cx))
     }).expect("window")
+}
+
+/// Running on Wayland (the window's identity is the .desktop id there).
+fn on_wayland() -> bool {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    { gpui::guess_compositor() == "Wayland" }
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    { false }
 }
 
 /// The gallery's window (debug builds, CRUNDI_GALLERY): the controls over

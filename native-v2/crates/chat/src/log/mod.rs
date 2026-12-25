@@ -724,7 +724,7 @@ pub(crate) fn open_link(l: &Link, cx: &mut App) {
             // the window that has the keys, else the first.
             cx.defer(|cx| {
                 let stores = crundi_shell::stores(cx);
-                let Some(h) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { log::warn!("open-path: no window"); return };
+                let Some(h) = crundi_widgets::win::here(cx) else { log::warn!("open-path: no window"); return };
                 if h.update(cx, |_, window, cx| { crundi_shell::run_action(&stores, "open-path", window, cx); }).is_err() { log::warn!("open-path: the window is gone"); }
             });
         }

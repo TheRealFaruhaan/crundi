@@ -145,7 +145,7 @@ pub fn choose(project: &str, term: bool, cx: &mut App, done: impl Fn(Choice, &mu
         if list.is_empty() && error.is_empty() {
             let c = Choice { mode: "new", resume_id: String::new() };
             let d = p.update(cx, |p, cx| { p.last = Some(c.clone()); cx.notify(); p.dlg.take() });
-            if shown { if let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) { let _ = win.update(cx, |_, window, cx| w::close_dialog(window, cx)); } }
+            if shown { if let Some(win) = crundi_widgets::win::here(cx) { let _ = win.update(cx, |_, window, cx| w::close_dialog(window, cx)); } }
             if let Some(d) = d { (d.done)(c, cx); }
             return;
         }
@@ -159,7 +159,7 @@ pub fn choose(project: &str, term: bool, cx: &mut App, done: impl Fn(Choice, &mu
 fn show(cx: &mut App) {
     let p = picker(cx);
     p.update(cx, |p, _| { p.shown = true; p.scroll.set_offset(point(px(0.), px(0.))); });
-    let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+    let Some(win) = crundi_widgets::win::here(cx) else { return };
     let _ = win.update(cx, |_, window, cx| {
         let fh = p.read(cx).focus.clone();
         let pc = p.clone();

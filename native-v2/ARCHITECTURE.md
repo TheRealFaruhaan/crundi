@@ -436,10 +436,15 @@ inside theirs.
   frame (cut away, not drawn) and every render draws it, so a margin is as
   small as the moves it covers; a view's content clips itself to its own
   box (a pane body does), so the grid's wide margin records no more than
-  each pane's own box. A view that rendered while a cached view inside it
-  was skipped (wholly outside the real clip) records only what it showed
-  (PATCH.md (e)): a Kanban pane whose columns were out of view renders as
-  it comes in, rather than replaying without them.
+  each pane's own box. Under a wide clip a cached view is skipped only
+  wholly outside what is recorded (the clip and its margin): one out of
+  view but in the margin is recorded too, so it comes into view replayed
+  (F213). A skipped view leaves its parent whole (nothing of it would have
+  been recorded). A view that rendered while a cached view inside it was
+  drawn cut to what was shown records only what it showed (PATCH.md (e)):
+  it renders as that part comes in, rather than replaying without it; what
+  a clip inside it cuts (a pane's body clipping its log) stays cut as they
+  move together, so that does not count.
 - **The mosaic is laid out once per change** (`Workbench::laid`): the
   leaves' and gutters' rectangles are kept until the mosaic, the project
   or the area changes; the Workbench's render places them.
@@ -544,7 +549,7 @@ inside theirs.
 | `crates/theme` (`crundi-theme`) | The design system's tokens (`T`), registered as gpui-component's theme; Geist and Geist Mono; Crundi's icons (`Ico`, generated from the web's ICON_PATHS) |
 | `crates/widgets` (`crundi-widgets`) | Every control once, from tokens (ported from native-gpui) |
 | `crates/shell` (`crundi-shell`) | The stores' handles (`Stores`), `Session`, `Projects`, `Usage`, the live hub, the area registry; the window's views: Shell, TopBar, Sidebar, ProjectBar, TabBody, SignIn, the drawer's place |
-| `crates/workbench` (`crundi-workbench`) | The pane host: the mosaic's layout, pane kinds, PaneHead, PaneBody, gutters, moving panes, "+" menu |
+| `crates/workbench` (`crundi-workbench`) | The pane host: the mosaic's layout, pane kinds, PaneHead, PaneBody, gutters, moving panes, "+" menu; a panel in a window of its own (`window.rs`: out and back, what is remembered, the gate, the keys' table) |
 | `crates/chat` (`crundi-chat`) | `Chats`, `ChatStore`, ChatPane, LogView (virtualised), Composer, the streaming path |
 | `crates/app` (`crundi-app`) | The binary (`crundi-v2`): makes the stores, inits the areas, opens the window, the test driver (never redraws the whole window) |
 | `crates/browser-link`, `crates/browser-host` | The browser host process and its link (ported from native-gpui; the only CEF) |

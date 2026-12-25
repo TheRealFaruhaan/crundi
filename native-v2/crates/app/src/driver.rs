@@ -42,21 +42,24 @@ pub fn window_for(r: &Request, cx: &App) -> Result<Option<AnyWindowHandle>, Stri
     cx.windows().into_iter().find(|w| window_name(w.window_id(), cx) == want).map(Some).ok_or_else(|| format!("no window \"{want}\""))
 }
 
-/// A window's name in the driver: "main", or its id (a panel window's
-/// "<project>/<key>" once W-B has them).
+/// A window's name in the driver: "main", a panel window's
+/// "<project>/<key>", else its id.
 fn window_name(id: WindowId, cx: &App) -> String {
-    if crundi_shell::main_window(cx).is_some_and(|m| m.window_id() == id) { "main".into() } else { id.as_u64().to_string() }
+    if crundi_shell::main_window(cx).is_some_and(|m| m.window_id() == id) { return "main".into(); }
+    match crundi_workbench::window::name_of(cx, id) { Some(p) => format!("{}/{}", p.project, p.key), None => id.as_u64().to_string() }
 }
 
 /// Every window of ours, the main one first (windows spec 3.10): its name,
-/// whether it is the main one, its project and panel (W-B's panel windows;
-/// null here), its title, bounds, whether it is active and visible, and how
-/// many frames it has drawn (`draws`: a still window's stands still).
+/// whether it is the main one, its project and panel (a panel window's;
+/// null for the main one), its title, bounds, whether it is active and
+/// visible, and how many frames it has drawn (`draws`: a still window's
+/// stands still).
 fn windows(window: &mut Window, cx: &mut App) -> Value {
     let here = window.window_handle().window_id();
     let info = |w: &Window, name: String, main: bool| {
         let b = w.bounds();
-        json!({ "id": name, "main": main, "project": null, "panel": null, "title": null,
+        let (project, panel) = name.split_once('/').map_or((Value::Null, Value::Null), |(p, k)| (json!(p), json!(k)));
+        json!({ "id": name, "main": main, "project": project, "panel": panel, "title": null, "maximized": w.is_maximized(),
             "bounds": { "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
             "active": w.is_window_active(), "visible": w.is_visible(), "draws": w.crundi_frames() })
     };
@@ -69,6 +72,11 @@ fn windows(window: &mut Window, cx: &mut App) -> Value {
         let name = window_name(h.window_id(), cx);
         let main = name == "main";
         if let Ok(v) = cx.update_window(h, |_, w, _| info(w, name, main)) { all.push(v); }
+    }
+    // A panel window's title, "<panel>, <project>", as the system was told it.
+    let pws = crundi_workbench::window::props(cx);
+    for v in all.iter_mut() {
+        if let Some(p) = pws["open"].as_array().and_then(|o| o.iter().find(|p| p["name"] == v["id"])) { v["title"] = p["title"].clone(); }
     }
     all.sort_by_key(|v| !v["main"].as_bool().unwrap_or(false));
     Value::Array(all)

@@ -16,8 +16,16 @@
 //! `refresh`, which notifies only on a change), its frame (set from outside
 //! by its host, `set_frame`, which notifies only on a change), its own menu
 //! state, "Sure?" and rename box. What it does goes through `host_act` to
-//! its host (`Host`): the workbench today, a window of its own later
-//! (`redesign-8-windows.md` 1); no other line of it names the workbench.
+//! its host (`Host`): the workbench, or a window of its own (window.rs,
+//! `redesign-8-windows.md` 3.3); no other line of it names the workbench.
+//!
+//! In a window of its own the header is the window's title bar: the
+//! project's name where the kind stands (the kind in the icon's tooltip), no
+//! pin and no Full screen, the window's own buttons after "…" (× puts the
+//! panel back, nothing asked); its empty part moves the window (a double
+//! click maximises), its icon is dragged over the workbench to put it back
+//! there ("Let go over the workbench" while it is). "…" there: what folded,
+//! Back to the workbench, Rename, the kind's rows, Close panel last.
 
 use crate::extra::{self, HeadExtra, KindHead, TextSize};
 use crundi_core::head as rules;
@@ -58,17 +66,24 @@ pub fn secrets_open(cx: &mut App, key: &str, on: bool) {
 pub struct HeadInfo { pub title: String, pub long: String, pub state: String }
 
 /// What the host decides about a head: the panel's width (its folds), full
-/// screen, pinned, focused, and whether it can move left or right.
+/// screen, pinned, focused, whether it can move left or right, and whether
+/// it is a window of its own (its edge is then the window's).
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub struct Frame { pub w: f32, pub full: bool, pub pinned: bool, pub focused: bool, pub can_left: bool, pub can_right: bool }
+pub struct Frame { pub w: f32, pub full: bool, pub pinned: bool, pub focused: bool, pub can_left: bool, pub can_right: bool, pub window: bool }
 
-/// Where a panel is hosted: the workbench, or (later) a window of its own.
+/// Where a panel is hosted: the workbench, or a window of its own.
 #[derive(Clone)]
-pub enum Host { Workbench(WeakEntity<crate::Workbench>), Window }
+pub enum Host { Workbench(WeakEntity<crate::Workbench>), Window(WeakEntity<crate::window::PanelWindow>) }
 
-/// What a header asks its host to do.
+/// What a header asks its host to do. `Back`: a panel window's ×, its
+/// "Back to the workbench".
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum HeadAct { Focus, Press(Point<Pixels>), Close, Pin, Full, SplitRight, SplitDown, MoveLeft, MoveRight, Maximize, TextSize(i8), OwnWindow }
+pub enum HeadAct { Focus, Press(Point<Pixels>), Close, Pin, Full, SplitRight, SplitDown, MoveLeft, MoveRight, Maximize, TextSize(i8), OwnWindow, Back }
+
+/// What a panel window tells its header: the project's name (drawn where
+/// the kind stands) and whether its icon is being dragged back.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct WinHead { pub project: String, pub dragging: bool, pub online: bool }
 
 /// What folds at a panel's width (the web's container queries on `.ds-ph`).
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -158,26 +173,20 @@ pub struct MoreRow { pub id: String, pub label: String, pub value: String, pub o
 
 /// The rows of a header's "…" in the web's one order: what folded (the
 /// kind's word, the plan, Secrets, the kind's buttons, Text size, Pin,
-/// Full screen), then Split right, Split down, Move left, Move right, (the
-/// place of "Open in its own window"), Rename, the kind's own rows.
+/// Full screen), then Split right, Split down, Move left, Move right, Open
+/// in its own window, Rename, the kind's own rows.
 #[cfg(test)]
 pub fn menu_rows(fo: Folds, f: Frame, kind: Option<&str>, plan: Option<(&str, bool)>, secrets: Option<usize>, buttons: &[(String, String)], size: Option<String>, rename: bool, own: usize) -> Vec<MoreRow> {
-    menu_rows_top(0, fo, f, kind, plan, secrets, buttons, size, rename, own)
+    menu_rows_top(0, fo, f, kind, plan, secrets, buttons, size, rename, own, true)
 }
 
 /// The same with `top` of the kind's rows first (a chat's session row), a
 /// line under them: their ids "top:<i>".
 #[allow(clippy::too_many_arguments)]
-pub fn menu_rows_top(top: usize, fo: Folds, f: Frame, kind: Option<&str>, plan: Option<(&str, bool)>, secrets: Option<usize>, buttons: &[(String, String)], size: Option<String>, rename: bool, own: usize) -> Vec<MoreRow> {
-    let r = |id: &str, label: &str| MoreRow { id: id.into(), label: label.into(), value: String::new(), off: false, sep: false, desc: String::new() };
-    let mut rows: Vec<MoreRow> = (0..top).map(|i| r(&format!("top:{i}"), "")).collect();
-    let tops = rows.len();
-    // (The kind's word, folded, is not listed: the web's "…" leaves it out.)
-    let _ = kind;
-    if fo.tools { if let Some((st, read)) = plan { rows.push(if read { r("fold-plan", "Show the plan") } else { MoreRow { off: true, ..r("info-plan", if st == "planning" { "Planning" } else { "Plan" }) } }); } }
-    if fo.secrets { if let Some(n) = secrets { rows.push(MoreRow { value: if n > 0 { n.to_string() } else { String::new() }, ..r("fold-secrets", "Secrets for this chat") }); } }
-    if fo.tools { for (a, label) in buttons { rows.push(r(&format!("fold-btn:{a}"), label)); } }
-    if fo.size { if let Some(v) = size { rows.push(MoreRow { value: v, ..r("fold-size", "Text size") }); } }
+pub fn menu_rows_top(top: usize, fo: Folds, f: Frame, kind: Option<&str>, plan: Option<(&str, bool)>, secrets: Option<usize>, buttons: &[(String, String)], size: Option<String>, rename: bool, own: usize, out: bool) -> Vec<MoreRow> {
+    let r = row;
+    let mut rows = folded_rows(top, fo, kind, plan, secrets, buttons, size);
+    let tops = top;
     if fo.controls {
         rows.push(r("pin", "Pin size and position"));
         rows.push(r("full", if f.full { "Leave full screen" } else { "Full screen" }));
@@ -190,9 +199,44 @@ pub fn menu_rows_top(top: usize, fo: Folds, f: Frame, kind: Option<&str>, plan: 
     rows.push(if f.can_left { r("move-left", "Move left") } else { MoreRow { off: true, desc: "Nothing to its left".into(), ..r("move-left", "Move left") } });
     rows.push(if f.can_right { r("move-right", "Move right") } else { MoreRow { off: true, desc: "Nothing to its right".into(), ..r("move-right", "Move right") } });
     if first > 0 { rows[first].sep = true; }
-    // (The place of "Open in its own window": not shown yet.)
+    // Every kind but a new panel's launcher can go out (redesign-8-windows 3.4).
+    if out { rows.push(r("own-window", "Open in its own window")); }
     if rename { rows.push(MoreRow { sep: true, ..r("rename", "Rename") }); }
     for i in 0..own { rows.push(MoreRow { sep: i == 0, ..r(&format!("own:{i}"), "") }); }
+    rows
+}
+
+fn row(id: &str, label: &str) -> MoreRow { MoreRow { id: id.into(), label: label.into(), value: String::new(), off: false, sep: false, desc: String::new() } }
+
+/// The kind's top rows and what folded (the plan, Secrets, the kind's
+/// buttons, Text size), as both hosts list them first.
+fn folded_rows(top: usize, fo: Folds, kind: Option<&str>, plan: Option<(&str, bool)>, secrets: Option<usize>, buttons: &[(String, String)], size: Option<String>) -> Vec<MoreRow> {
+    let r = row;
+    let mut rows: Vec<MoreRow> = (0..top).map(|i| r(&format!("top:{i}"), "")).collect();
+    // (The kind's word, folded, is not listed: the web's "…" leaves it out.)
+    let _ = kind;
+    if fo.tools { if let Some((st, read)) = plan { rows.push(if read { r("fold-plan", "Show the plan") } else { MoreRow { off: true, ..r("info-plan", if st == "planning" { "Planning" } else { "Plan" }) } }); } }
+    if fo.secrets { if let Some(n) = secrets { rows.push(MoreRow { value: if n > 0 { n.to_string() } else { String::new() }, ..r("fold-secrets", "Secrets for this chat") }); } }
+    if fo.tools { for (a, label) in buttons { rows.push(r(&format!("fold-btn:{a}"), label)); } }
+    if fo.size { if let Some(v) = size { rows.push(MoreRow { value: v, ..r("fold-size", "Text size") }); } }
+    rows
+}
+
+/// A panel window's "…" (DS › Panels in their own window): what folded,
+/// Back to the workbench, Rename, the kind's own rows, and last Close panel
+/// ("Sure?" in its row, as the workbench's × asks it, when `armed`). No
+/// splits, no moves, no pin and no Full screen.
+#[allow(clippy::too_many_arguments)]
+pub fn menu_rows_window(top: usize, fo: Folds, plan: Option<(&str, bool)>, secrets: Option<usize>, buttons: &[(String, String)], size: Option<String>, rename: bool, own: usize, armed: bool) -> Vec<MoreRow> {
+    let r = row;
+    let mut rows = folded_rows(top, fo, None, plan, secrets, buttons, size);
+    if top > 0 && rows.len() > top { rows[top].sep = true; }
+    let first = rows.len();
+    rows.push(r("back", "Back to the workbench"));
+    if first > 0 { rows[first].sep = true; }
+    if rename { rows.push(r("rename", "Rename")); }
+    for i in 0..own { rows.push(MoreRow { sep: i == 0, ..r(&format!("own:{i}"), "") }); }
+    rows.push(MoreRow { sep: true, ..r("close-panel", if armed { "Sure?" } else { "Close panel" }) });
     rows
 }
 
@@ -226,6 +270,13 @@ pub struct PaneHead {
     renamed: Option<(String, String)>,
     /// The header's box as last laid out (its menus open under its right end).
     bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// In a window of its own: what the window tells it, a press on the
+    /// empty part (it moves the window once it moves), and "Close panel"
+    /// armed in "…" (and the arming's number, its 3 s timer).
+    win: Option<WinHead>,
+    win_press: Option<Point<Pixels>>,
+    close_armed: bool,
+    close_gen: u64,
     _subs: Vec<Subscription>,
 }
 
@@ -266,8 +317,30 @@ impl PaneHead {
             if sp.0.get(&this.key).is_some_and(|s| Rc::ptr_eq(&s.head, &this.bounds)) { sp.0.remove(&this.key); }
         }).detach();
         PaneHead { key, chat, zoom, info, kind, projects, host, frame: Frame::default(), last: None, more_open: false, size_open: false, more_at: w::Anchor::default(), armed: false, arm_gen: 0,
-            renaming: None, renamed: None, bounds: Rc::default(), _subs: subs }
+            renaming: None, renamed: None, bounds: Rc::default(), win: None, win_press: None, close_armed: false, close_gen: 0, _subs: subs }
     }
+
+    /// Its host changed (out to a window of its own, or back): the old host
+    /// let go of it first.
+    pub(crate) fn set_host(&mut self, host: Host, cx: &mut Context<Self>) {
+        if matches!(host, Host::Workbench(_)) { self.win = None; }
+        self.host = host;
+        self.armed = false;
+        self.close_armed = false;
+        self.win_press = None;
+        cx.notify();
+    }
+
+    /// What its window tells it (redrawn only on a change).
+    pub(crate) fn set_win(&mut self, w: WinHead, cx: &mut Context<Self>) {
+        if self.win.as_ref() != Some(&w) { self.win = Some(w); cx.notify(); }
+    }
+
+    /// In a window of its own.
+    fn windowed(&self) -> bool { matches!(self.host, Host::Window(_)) }
+
+    /// The title as it shows now (a rename just made, else the kind's).
+    pub(crate) fn title_now(&self, cx: &App) -> String { let t = (self.info)(cx).title; self.shown_title(&t).to_string() }
 
     /// The host sets the frame; the head redraws only when it changed.
     pub(crate) fn set_frame(&mut self, f: Frame, cx: &mut Context<Self>) {
@@ -327,7 +400,9 @@ impl PaneHead {
         let size = (self.zoom && e.parked.is_none()).then(|| self.size_of(cx).map(|s| format!("{} px", s.now)).unwrap_or_default());
         let own = self.kind.as_ref().and_then(|k| k.more.clone()).map(|f| f(&self.key, cx)).unwrap_or_default();
         let top = self.kind.as_ref().and_then(|k| k.more_top.clone()).map(|f| f(&self.key, cx)).unwrap_or_default();
-        (menu_rows_top(top.len(), fo, self.frame, kind.as_deref(), plan, e.secrets, &buttons, size, rename_path(&self.key).is_some(), own.len()), own, top)
+        let rename = rename_path(&self.key).is_some();
+        if self.windowed() { return (menu_rows_window(top.len(), fo, plan, e.secrets, &buttons, size, rename, own.len(), self.close_armed), own, top); }
+        (menu_rows_top(top.len(), fo, self.frame, kind.as_deref(), plan, e.secrets, &buttons, size, rename, own.len(), !self.key.starts_with("pend:")), own, top)
     }
 
     /// The kind's word: a parked chat's why (the web's parkedHeadWord), else its kind.
@@ -346,8 +421,10 @@ impl PaneHead {
         let word = if e.parked.is_some() { "" } else { word };
         let b = self.bounds.get();
         serde_json::json!({
-            "kind": if fo.kind { None } else { kind },
-            "state": if self.chat { Some(if fo.word { "" } else { word }) } else { None },
+            // (In a window of its own the project's name stands there.)
+            "kind": if fo.kind { None } else if let Some(w) = self.win.as_ref().filter(|_| self.windowed()) { Some(w.project.clone()) } else { kind },
+            // (The server lost, in a window of its own: the word drawn, S7.)
+            "state": if self.win.as_ref().is_some_and(|w| !w.online && self.windowed()) { Some("Reconnecting") } else if self.chat { Some(if fo.word { "" } else { word }) } else { None },
             "tags": e.tags.iter().filter(|t| plan_of(t).is_some()).map(|t| t.text.to_string()).collect::<Vec<_>>(),
             "secrets": e.secrets, "secretsOpen": cx.try_global::<Spots>().and_then(|sp| sp.0.get(&self.key)).is_some_and(|s| s.open.get()), "buttons": self.buttons(&e).iter().map(|b| b.action).collect::<Vec<_>>(),
             "kindIcon": self.kind.as_ref().and_then(|k| k.icon).is_some(),
@@ -361,6 +438,7 @@ impl PaneHead {
                 serde_json::json!({ "id": r.id, "label": label, "value": r.value, "off": r.off, "desc": r.desc }) }).collect::<Vec<_>>(),
             "mark": self.renaming.is_none() && (self.renamed.is_some() || named_by_person(self.projects.read(cx), &self.key)),
             "menu": self.more_open, "sizeMenu": self.size_open, "armed": self.armed, "renaming": self.renaming.is_some(),
+            "window": self.win.as_ref().map(|w| serde_json::json!({ "project": w.project, "dragging": w.dragging, "online": w.online, "closeArmed": self.close_armed })),
             "rect": { "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
         })
     }
@@ -373,15 +451,14 @@ impl PaneHead {
     pub(crate) fn host_act(&self, act: HeadAct, window: &mut Window, cx: &mut App) {
         match &self.host {
             Host::Workbench(wb) => { if let Some(wb) = wb.upgrade() { let key = self.key.clone(); wb.update(cx, |wb, cx| wb.head_act(&key, act, window, cx)); } }
-            // A panel in a window of its own: not yet (redesign-8-windows.md).
-            Host::Window => {}
+            Host::Window(pw) => { if let Some(pw) = pw.upgrade() { pw.update(cx, |pw, cx| pw.head_act(act, window, cx)); } }
         }
     }
 
     /// The host's own state: the last press became a drag (its title's click
     /// is then no rename).
     fn dragged(&self, cx: &App) -> bool {
-        match &self.host { Host::Workbench(wb) => wb.upgrade().is_some_and(|wb| wb.read(cx).dragged()), Host::Window => false }
+        match &self.host { Host::Workbench(wb) => wb.upgrade().is_some_and(|wb| wb.read(cx).dragged()), Host::Window(pw) => pw.upgrade().is_some_and(|pw| pw.read(cx).dragged()) }
     }
 
     /// A tag's, a button's or Secrets' action: the kind's.
@@ -392,6 +469,8 @@ impl PaneHead {
     /// Close: a chat's or a terminal's asks once ("Sure?" for 3 s), other
     /// kinds' go at once.
     pub(crate) fn press_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A panel window's ×: back to the workbench, nothing stopped, nothing asked.
+        if self.windowed() { return self.host_act(HeadAct::Back, window, cx); }
         if !self.chat || self.armed {
             if self.armed { self.armed = false; cx.notify(); }
             return self.host_act(HeadAct::Close, window, cx);
@@ -402,6 +481,25 @@ impl PaneHead {
         cx.spawn(async move |this: WeakEntity<PaneHead>, cx: &mut AsyncApp| {
             cx.background_executor().timer(Duration::from_millis(3000)).await;
             let _ = this.update(cx, |h, cx| if h.armed && h.arm_gen == g { h.armed = false; cx.notify(); });
+        }).detach();
+        cx.notify();
+    }
+
+    /// "Close panel" in a panel window's "…": a chat's or a terminal's asks
+    /// "Sure?" in its row first (for 3 s, the menu staying open), as the
+    /// workbench's ×; other kinds' close at once.
+    fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.chat || self.close_armed {
+            self.close_armed = false;
+            cx.notify();
+            return self.host_act(HeadAct::Close, window, cx);
+        }
+        self.close_armed = true;
+        self.close_gen += 1;
+        let g = self.close_gen;
+        cx.spawn(async move |this: WeakEntity<PaneHead>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_millis(3000)).await;
+            let _ = this.update(cx, |h, cx| if h.close_armed && h.close_gen == g { h.close_armed = false; cx.notify(); });
         }).detach();
         cx.notify();
     }
@@ -429,6 +527,9 @@ impl PaneHead {
                 .or_else(|| r.id.strip_prefix("top:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| top.get(i)));
             let base = match kinds {
                 Some(o) => o.clone(),
+                None if r.id == "back" => MenuRow::item(r.id.clone(), r.label.clone()).ico(crundi_theme::Ico::Undo),
+                // Close panel in `bad`; its first press keeps the menu, now "Sure?".
+                None if r.id == "close-panel" => { let m = MenuRow::item(r.id.clone(), r.label.clone()).icon(IconName::X).danger().armed(self.close_armed); if self.chat && !self.close_armed { m.keep() } else { m } }
                 None => MenuRow::item(r.id.clone(), r.label.clone()).icon(row_icon(&r.id, self.frame)).value(r.value.clone()).desc(r.desc.clone()).off(r.off),
             };
             // Pin is a switch item, as the web's.
@@ -482,6 +583,8 @@ impl PaneHead {
             "move-left" => self.host_act(HeadAct::MoveLeft, window, cx),
             "move-right" => self.host_act(HeadAct::MoveRight, window, cx),
             "own-window" => self.host_act(HeadAct::OwnWindow, window, cx),
+            "back" => self.host_act(HeadAct::Back, window, cx),
+            "close-panel" => self.close_panel(window, cx),
             "rename" => self.start_rename(window, cx),
             _ => if let Some(a) = id.strip_prefix("fold-btn:") { let a = a.to_string(); self.run(&a, window, cx); },
         }
@@ -557,7 +660,7 @@ fn row_icon(id: &str, f: Frame) -> IconName {
     match id {
         "split-right" => IconName::Columns2, "split-down" => IconName::Rows2,
         "move-left" => IconName::ChevronLeft, "move-right" => IconName::ChevronRight,
-        "rename" => IconName::Pencil, "pin" => IconName::Pin,
+        "rename" => IconName::Pencil, "pin" => IconName::Pin, "own-window" => IconName::ExternalLink,
         "full" => { let _ = f; IconName::Maximize }
         "fold-secrets" => IconName::Key, "fold-size" => IconName::Type, "fold-plan" => IconName::List,
         "info-plan" => IconName::Info,
@@ -579,12 +682,22 @@ impl Render for PaneHead {
         let shown = self.shown_title(&info.title).to_string();
         let (title, _) = rules::title_shown(&shown, if self.renamed.is_some() { "" } else { &info.long }, f.w);
         let icon = self.kind.as_ref().and_then(|k| k.icon).unwrap_or_else(|| icon_by_key(&self.key));
+        let win = self.win.clone().filter(|_| self.windowed());
+        // In a window of its own, while its icon is dragged back: what letting go does.
+        let title = if win.as_ref().is_some_and(|w| w.dragging) { "Let go over the workbench".to_string() } else { title.to_string() };
         let mut head = w::panel_head(id.clone(), icon, title).width(px(f.w)).fold(fo.kind, fo.controls)
-            .full(f.full).armed(self.armed).pinned(f.pinned).more_open(self.more_open).more_at(self.more_at.clone())
-            .icon_tip("Drag to move").on_icon_down(|_, _, _| {});
+            .full(f.full).armed(self.armed).pinned(f.pinned).more_open(self.more_open).more_at(self.more_at.clone());
+        head = match &win {
+            // The icon takes the panel back (W1): its press goes to the window.
+            Some(_) => head.icon_tip(match self.kind_of(&e) { Some(k) => format!("{k}. Drag over the workbench to put it back"), None => "Drag over the workbench to put it back".into() })
+                .on_icon_down(cx.listener(|this, e: &MouseDownEvent, window, cx| { cx.stop_propagation(); if this.renaming.is_none() { this.host_act(HeadAct::Press(e.position), window, cx); } }))
+                .window(|_, window, _| window.minimize_window(), |_, window, _| crundi_shell::winctl::toggle_maximize(window)),
+            None => head.icon_tip("Drag to move").on_icon_down(|_, _, _| {}),
+        };
         // Its own icon at 15, in the words' colour (else the kind's).
         if let Some(n) = e.icon.as_deref().filter(|n| crundi_theme::Ico::from_name(n).is_some()) { head = head.icon_el(w::chat_icon(n, "", 15)); }
-        if let Some(k) = self.kind_of(&e) { head = head.kind(k); }
+        // The project's name where the kind stands, in a window of its own.
+        match &win { Some(w) => { head = head.kind(w.project.clone()); } None => if let Some(k) = self.kind_of(&e) { head = head.kind(k); } }
         if e.parked.is_some() { head = head.close_tip("Close this pane for good"); }
         // The PC it runs on: its chip opens Bring changes back.
         if let Some(pc) = e.pc.clone() {
@@ -608,6 +721,8 @@ impl Render for PaneHead {
             if let Some((_, words)) = e.waiting.as_ref().filter(|_| info.state != "exited") { head = head.state_tip(words.clone()); }
             else if info.state == "working" { if let Some(ms) = working_since(self.projects.read(cx), &self.key) { head = head.since(ms); } }
         }
+        // The server lost, in a window of its own (S7): the last content stays, a grey dot and the word say so.
+        if win.as_ref().is_some_and(|w| !w.online) { head = head.state("idle", "Reconnecting").live(false); }
         // The pane's own parts: in the title's place, before the tools.
         if let Some(p) = self.kind.as_ref().and_then(|k| k.parts.clone()) {
             let (title, tool) = p(f.w, cx);
@@ -682,13 +797,25 @@ impl Render for PaneHead {
         let bounds = self.bounds.clone();
         let full = f.full;
         // The header's box: a press on its empty part (or the icon) picks the
-        // panel up once it moves; a double click maximises it.
+        // panel up once it moves; a double click maximises it. In a window of
+        // its own the empty part is the title bar: it moves the window once it
+        // moves 4 (as the top bar), a double click maximises the window.
+        let windowed = win.is_some();
         let el = div().id(id).relative().size_full().bg(if full { T::bg0() } else { T::bg1() })
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 if this.renaming.is_some() { return; }
-                if e.click_count == 2 { return this.host_act(HeadAct::Maximize, window, cx); }
+                if e.click_count == 2 { this.win_press = None; return this.host_act(HeadAct::Maximize, window, cx); }
+                if windowed { this.win_press = Some(e.position); return; }
                 this.host_act(if full { HeadAct::Focus } else { HeadAct::Press(e.position) }, window, cx);
             }))
+            .when(windowed, |d| d
+                .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, _| {
+                    let Some(from) = this.win_press else { return };
+                    if e.pressed_button != Some(MouseButton::Left) { this.win_press = None; return; }
+                    let d = e.position - from;
+                    if f32::from(d.x).abs() + f32::from(d.y).abs() >= 4. { this.win_press = None; crundi_shell::winctl::start_move(window); }
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.win_press = None)))
             .child(head)
             .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().inset_0());
         let _ = window;
@@ -733,10 +860,10 @@ mod tests {
         let f = Frame { w: 900., can_left: false, can_right: true, ..Default::default() };
         // Wide: nothing folded; Split, Move, Rename, the kind's rows.
         let r = menu_rows(folds(true, 900.), f, Some("Chat"), None, Some(2), &[], Some("13 px".into()), true, 2);
-        assert_eq!(ids(r.clone()), ["split-right", "split-down", "move-left", "move-right", "rename", "own:0", "own:1"]);
+        assert_eq!(ids(r.clone()), ["split-right", "split-down", "move-left", "move-right", "own-window", "rename", "own:0", "own:1"]);
         assert!(r[2].off && !r[3].off, "nothing to its left");
         assert_eq!((r[2].desc.as_str(), r[3].desc.as_str()), ("Nothing to its left", ""), "the reason under it, as the web's");
-        assert!(r[4].sep && r[5].sep && !r[6].sep);
+        assert!(!r[4].sep && r[5].sep && r[6].sep && !r[7].sep);
         // A chat under 591: Text size, Pin and Full first.
         let r = menu_rows(folds(true, 580.), f, Some("Chat"), None, Some(2), &[], Some("13 px".into()), true, 0);
         assert_eq!(ids(r.clone())[..4], ["fold-size", "pin", "full", "split-right"]);
@@ -747,6 +874,24 @@ mod tests {
         assert_eq!(r[1].value, "3");
         // A panel: no rename, no size.
         let r = menu_rows(folds(false, 700.), f, None, None, None, &[], None, false, 0);
+        assert_eq!(ids(r), ["split-right", "split-down", "move-left", "move-right", "own-window"]);
+        // A new panel's launcher cannot go out.
+        let r = super::menu_rows_top(0, folds(false, 700.), f, None, None, None, &[], None, false, 0, false);
         assert_eq!(ids(r), ["split-right", "split-down", "move-left", "move-right"]);
+    }
+
+    #[test]
+    fn a_panel_windows_more_rows() {
+        let ids = |r: Vec<super::MoreRow>| r.into_iter().map(|r| r.id).collect::<Vec<_>>();
+        // Wide: Back, Rename, the kind's rows, Close panel last; no splits, moves, pin or full.
+        let r = super::menu_rows_window(0, folds(true, 900.), None, Some(1), &[], Some("13 px".into()), true, 2, false);
+        assert_eq!(ids(r.clone()), ["back", "rename", "own:0", "own:1", "close-panel"]);
+        assert!(r[2].sep && !r[3].sep && r[4].sep);
+        assert_eq!(r[4].label, "Close panel");
+        // Narrow: what folded first (Text size, not Pin or Full), then Back; armed, "Sure?".
+        let r = super::menu_rows_window(1, folds(true, 340.), None, Some(0), &[("help".into(), "Shortcuts".into())], Some(String::new()), false, 0, true);
+        assert_eq!(ids(r.clone()), ["top:0", "fold-secrets", "fold-btn:help", "fold-size", "back", "close-panel"]);
+        assert!(r[1].sep && r[4].sep);
+        assert_eq!(r.last().unwrap().label, "Sure?");
     }
 }

@@ -225,7 +225,7 @@ pub fn drop_it(cx: &mut App) {
 }
 
 fn in_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
-    let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+    let Some(win) = crundi_widgets::win::here(cx) else { return };
     let _ = win.update(cx, move |_, window, cx| f(window, cx));
 }
 

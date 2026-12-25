@@ -11,6 +11,11 @@
 //! tool but "…" and Close goes (the panel lists them in its "…" menu:
 //! `folds` says which). The frame (`panel_frame`): a `line` edge, radius 12,
 //! `bg1`; focused `line_2`; full screen no edge, square, on `bg0`.
+//!
+//! In a window of its own (`window`, DS › Panels in their own window) the
+//! header is the window's title bar: no pin and no Full screen; after "…"
+//! the window's minimise, maximise and close from the top bar's set
+//! (`win_button`), 4 after the tools.
 
 use crate::{icon_button, icon_toggle, ico_button, looks::{self, Kind}};
 use crundi_theme::{Ico, IconName, T};
@@ -36,6 +41,7 @@ pub fn panel_head(id: impl Into<ElementId>, icon: IconName, title: impl Into<Sha
         full: false, armed: false, pinned: false, title_focus: None, title_ring: false, on_title: None, on_more: None, on_pin: None,
         on_full: None, on_close: None, on_icon_down: None, more_open: false, more_at: None,
         title_el: None, fold: None, since: None, live: false, icon_tip: None, icon_el: None, chip: None, state_tip: None, close_tip: None,
+        window: None,
     }
 }
 
@@ -72,6 +78,8 @@ pub struct PanelHead {
     chip: Option<AnyElement>,
     state_tip: Option<SharedString>,
     close_tip: Option<SharedString>,
+    /// In a window of its own: minimise's and maximise's presses.
+    window: Option<(Click, Click)>,
 }
 
 impl PanelHead {
@@ -129,6 +137,11 @@ impl PanelHead {
     pub fn on_pin(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self { self.on_pin = Some(Rc::new(f)); self }
     pub fn on_full(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self { self.on_full = Some(Rc::new(f)); self }
     pub fn on_close(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self { self.on_close = Some(Rc::new(f)); self }
+    /// In a window of its own: the window's minimise and maximise (close is
+    /// `on_close`), no pin and no Full screen.
+    pub fn window(mut self, on_min: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, on_max: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.window = Some((Rc::new(on_min), Rc::new(on_max))); self
+    }
     /// A press on the icon (the drag handle: "Drag to move").
     pub fn on_icon_down(mut self, f: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> Self { self.on_icon_down = Some(Rc::new(f)); self }
 }
@@ -176,6 +189,17 @@ impl RenderOnce for PanelHead {
                 .tooltip("Close: press again to close")
         } else { icon_button(sub(&id, "close"), IconName::X, self.close_tip.clone().unwrap_or_else(|| "Close".into())) };
         let close = with(close, &self.on_close);
+        // A window's own buttons, as the top bar's.
+        let win = self.window.clone().map(|(min, max)| {
+            let b = |part: &'static str, icon: Ico, tip: &'static str, close: bool, f: Option<Click>| crate::win_button(sub(&id, part), icon, tip, close)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .when_some(f, |d, f| d.on_click(move |e, w, cx| f(e, w, cx)));
+            crate::win_row()
+                .child(b("win-min", Ico::Minus, "Minimize", false, Some(min)))
+                .child(b("win-max", Ico::Square, "Maximize", false, Some(max)))
+                .child(b("win-close", Ico::X, "Back to the workbench", true, self.on_close.clone()))
+        });
+        let windowed = win.is_some();
         div().relative().flex().flex_none().items_center().gap(T::S_2).h(T::PH_H).min_w_0().pl(T::S_3).pr(T::S_1)
             .border_b_1().border_color(T::line()).text_color(T::t1())
             .child(icon)
@@ -194,8 +218,9 @@ impl RenderOnce for PanelHead {
             .child(div().flex().flex_none().items_center().gap(T::S_05)
                 .when(!tools_gone, |d| d.children(self.tools))
                 .child(more)
-                .when(!controls_gone, |d| d.child(pin).child(full))
-                .when(!self.full, |d| d.child(close)))
+                .when(!controls_gone && !windowed, |d| d.child(pin).child(full))
+                .when(!self.full && !windowed, |d| d.child(close))
+                .children(win))
             .children(measure)
     }
 }

@@ -50,6 +50,21 @@ if [ -n "$HITS" ]; then
 fi
 echo "check: no window refresh in native-v2"
 
+# One window is never taken for granted (docs/build/redesign-8-windows.md 9):
+# no "the first window" or "the active one, else the first" outside
+# shell/src/lib.rs and widgets/src/win.rs (the only window before the main one is named). Use the event's window, crundi_widgets::win::here (the
+# window being updated, else the main one), crundi_shell::main_window or
+# crundi_workbench::window::window_of. The files listed are their owners'
+# to change (W-C's leftovers, named in the windows doc); none is added.
+OLD_FIRST='crates/operations/src/panels.rs|crates/operations/src/skills/common.rs|crates/operations/src/services/kit.rs|crates/planning/src/util.rs|crates/workspace/src/media/go.rs|crates/desktop/src/inbox/store.rs'
+FIRST=$(grep -rnE '(windows\(\)\s*\.\s*first\(\)|windows\(\)\s*\.\s*into_iter\(\)\s*\.\s*next\(\)|active_window\(\)\s*\.\s*or)' crates --include='*.rs' | grep -vE '^[^:]+:[0-9]+:\s*//' | grep -vE "^(crates/shell/src/lib.rs|crates/widgets/src/win.rs|$OLD_FIRST):" || true)
+if [ -n "$FIRST" ]; then
+  echo "native-v2: no first or active window taken for granted (windows doc 9; use the event's window or crundi_widgets::win::here):" >&2
+  echo "$FIRST" >&2
+  exit 1
+fi
+echo "check: no window taken for granted in native-v2"
+
 # No merge-conflict markers in native-v2/ or .github/ (F33: a sync once
 # committed them into 5 files unnoticed). A file is flagged when a line starts
 # with "<<<<<<< " or ">>>>>>> " (or is exactly the marker); a lone "======="

@@ -10,9 +10,10 @@
 //!
 //! A panel is made by `make_panel` from its key and told where it is hosted
 //! (`Host`); its header asks its host for everything it does (`HeadAct`,
-//! `Workbench::head_act`), so a panel can later live in a window of its own
-//! (`redesign-8-windows.md` 1). The layout leaves out the panels held
-//! elsewhere (`out`, none today: `Mosaic::layout_without`).
+//! `Workbench::head_act`), so a panel can live in a window of its own
+//! (window.rs, `redesign-8-windows.md` 3.3). The layout leaves out the
+//! panels held there (`out`, by project: `Mosaic::layout_without`): their
+//! leaves stay in the saved layout, so back they take the same place.
 //!
 //! A pane kind registers once (`register_kind`): its key prefix ("live:"
 //! for a chat), how its body and head are made, what A- / A+ and × do.
@@ -39,6 +40,7 @@ pub mod launcher;
 // Parked panes (10; P2e) and Bring changes back (9.7; P1d).
 pub mod parked;
 pub mod pull;
+pub mod window;
 
 pub use add_menu::{set_open as set_add_menu, toggle as toggle_add_menu};
 pub use extra::{head_anchor, head_end, name_it, name_offered, on_icon_picker, open_icon_picker, register_head, take_head_anchor, ExtraFn, HeadAction, PanelAction, HeadButton, HeadCount, HeadExtra, HeadPc, HeadTag, KindHead, MoreFn, SizeFn, TextSize, WatchFn};
@@ -100,15 +102,16 @@ fn kind_of(cx: &App, key: &str) -> Option<PaneKind> {
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct PanelId { pub project: String, pub key: String }
 
-/// Where a panel shows: nowhere, in the workbench, or in a window of its
-/// own (not yet: never Window today).
+/// Where a panel shows: nowhere, in the workbench, or in a window of its own.
 #[derive(Clone, Copy, Debug)]
 pub enum Place { None, Workbench, Window(AnyWindowHandle) }
 
-/// Where the panel `key` of `project` shows.
+/// Where the panel `key` of `project` shows (3.10: "is it open", "put it in
+/// front" and "is it seen" all ask this).
 pub fn place_of(cx: &App, project: &str, key: &str) -> Place {
+    if let Some(h) = window::window_of(cx, project, key) { return Place::Window(h); }
     let here = match workbench(cx) {
-        Some(w) => { let w = w.read(cx); w.layouts.get(project).map(|m| m.leaf_of(key).is_some() && !w.out.contains(key)) }
+        Some(w) => { let w = w.read(cx); w.layouts.get(project).map(|m| m.leaf_of(key).is_some() && !w.is_out(project, key)) }
         None => None,
     };
     let here = here.unwrap_or_else(|| store::load().layouts.get(project).and_then(|v| serde_json::from_value::<Mosaic>(v.clone()).ok()).is_some_and(|m| m.leaf_of(key).is_some()));
@@ -157,7 +160,9 @@ impl Render for PanelFrame {
         // The frame without its clip: the head and the body clip themselves
         // (see PaneBody), so the box moving with the grid's scroll leaves
         // their cached views' clip as it was (F213).
-        w::panel_frame(f.focused && !f.full, f.full).size_full().map(|mut d| { d.style().overflow.x = Some(Overflow::Visible); d.style().overflow.y = Some(Overflow::Visible); d })
+        // In a window of its own the window's edge is its edge (Root draws it).
+        let frame = if f.window { div().flex().flex_col().min_w_0().min_h_0().overflow_hidden().bg(T::bg1()) } else { w::panel_frame(f.focused && !f.full, f.full) };
+        frame.size_full().map(|mut d| { d.style().overflow.x = Some(Overflow::Visible); d.style().overflow.y = Some(Overflow::Visible); d })
             .child(self.head.clone().cached(StyleRefinement::default().w_full().h(T::PH_H).flex_none()))
             .child(body)
     }
@@ -219,18 +224,25 @@ struct Drag { src: u32, target: u32, x: f32, y: f32, dx: f32, dy: f32 }
 /// on a header's strip as wide as the pane (a view of its own, cached). It
 /// places itself (a deferred draw at the pointer), so a move that lights no
 /// other leaf redraws the card alone (F105).
-struct Ghost { title: SharedString, at: (f32, f32), w: f32 }
+/// With the pointer outside the window (`out`) it stays at the edge and
+/// reads "Let go to open in its own window" (3.4).
+struct Ghost { title: SharedString, at: (f32, f32), w: f32, out: bool }
 impl Render for Ghost {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("drag-card");
-        let card = div().w(px(self.w)).h(T::PH_H).flex().items_center().px(T::SP_10).rounded(T::R_CARD).border_1().border_color(T::accent()).bg(T::bg_tertiary()).opacity(0.92)
+        let vp = window.viewport_size();
+        let text = if self.out { SharedString::from("Let go to open in its own window") } else { self.title.clone() };
+        let cw = if self.out { self.w.min(f32::from(vp.width)) } else { self.w };
+        let card = div().w(px(cw)).h(T::PH_H).flex().items_center().px(T::SP_10).rounded(T::R_CARD).border_1().border_color(T::accent()).bg(T::bg_tertiary()).opacity(0.92)
             .shadow_lg().text_size(T::TEXT_12).font_weight(T::W_SEMIBOLD).text_color(T::text())
-            .child(div().truncate().child(self.title.clone()));
+            .child(div().truncate().child(text));
         // A window-sized frame at the window's corner, the card placed in it:
         // near an edge the card keeps the pane's offset and runs off the
-        // window, as the web's copy of the pane does (no flip, F213).
-        let vp = window.viewport_size();
-        let frame = div().relative().w(vp.width).h(vp.height).child(card.absolute().left(px(self.at.0)).top(px(self.at.1)));
+        // window, as the web's copy of the pane does (no flip, F213); with
+        // the pointer outside, the card is held inside the edge.
+        let (mut x, mut y) = self.at;
+        if self.out { x = x.clamp(0., (f32::from(vp.width) - cw).max(0.)); y = y.clamp(0., (f32::from(vp.height) - f32::from(T::PH_H)).max(0.)); }
+        let frame = div().relative().w(vp.width).h(vp.height).child(card.absolute().left(px(x)).top(px(y)));
         div().size_0().child(deferred(anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(frame)).with_priority(2))
     }
 }
@@ -240,9 +252,9 @@ pub struct Workbench {
     project: String,
     layouts: HashMap<String, Mosaic>,
     panes: HashMap<PanelId, Entity<PanelFrame>>,
-    /// The panels held elsewhere (a window of their own): left out of the
-    /// layout. None today.
-    out: HashSet<String>,
+    /// The panels held elsewhere (a window of their own), by project: left
+    /// out of the layout, their leaves kept.
+    out: HashMap<String, HashSet<String>>,
     /// The full-screen cover's focus (Esc leaves it).
     full_focus: FocusHandle,
     /// The workbench's size (measured each frame; a change re-lays it out).
@@ -283,6 +295,8 @@ pub struct Workbench {
     revealed: Option<u32>,
     /// The window it is drawn in (what it says goes there).
     window: Option<AnyWindowHandle>,
+    /// Where a drag's card was let go (window px), while it is dropped.
+    out_at: Option<Point<Pixels>>,
     /// Each project's place (session.json's `wb_place`, read once): written when it changes.
     places: HashMap<String, store::WbPlace>,
 }
@@ -295,8 +309,8 @@ impl Workbench {
     pub fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
         cx.set_global(Handle(cx.entity().downgrade()));
         let project = stores.projects.read(cx).open.clone();
-        Workbench { stores, project, layouts: HashMap::new(), panes: HashMap::new(), out: HashSet::new(), full_focus: cx.focus_handle(), area: (0., 0.), focused: 0, full: None, gutter: None, scroll: ScrollHandle::new(), seeded: None, pend: 0, protect: HashMap::new(), chip_leaf: None,
-            origin: Rc::new(Cell::new((0., 0.))), press: None, drag: None, moved: false, ghost: None, edge: None, laid: None, sf: 1., revealed: None, window: None, places: store::load().wb_place }
+        Workbench { stores, project, layouts: HashMap::new(), panes: HashMap::new(), out: HashMap::new(), full_focus: cx.focus_handle(), area: (0., 0.), focused: 0, full: None, gutter: None, scroll: ScrollHandle::new(), seeded: None, pend: 0, protect: HashMap::new(), chip_leaf: None,
+            origin: Rc::new(Cell::new((0., 0.))), press: None, drag: None, moved: false, ghost: None, edge: None, laid: None, sf: 1., revealed: None, window: None, out_at: None, places: store::load().wb_place }
     }
 
     /// The open project's mosaic (loaded from the saved layouts the first
@@ -318,7 +332,7 @@ impl Workbench {
     fn laid(&mut self) -> Rc<Laid> {
         if let Some(l) = self.laid.as_ref().filter(|l| l.project == self.project && l.area == self.area) { return l.clone(); }
         let (aw, ah) = self.area;
-        let out = self.out.clone();
+        let out = self.out_here();
         let m = self.mosaic_ro();
         let gw = m.content_width_without(aw, &out);
         let (leaves, gutters) = m.layout_without(gw, ah, &out);
@@ -420,7 +434,12 @@ impl Workbench {
         let protect: Vec<String> = self.protect.keys().cloned().collect();
         let before = self.mosaic().keys();
         self.mosaic().retain(|k| keep(k) || k.starts_with("pend:") || protect.iter().any(|p| p == k));
-        if self.mosaic().keys() != before { self.changed(cx); }
+        if self.mosaic().keys() != before {
+            // A panel in a window of its own that went (its chat ended): its window closes.
+            let gone: Vec<String> = self.out_here().into_iter().filter(|k| self.mosaic_ro().leaf_of(k).is_none()).collect();
+            for k in gone { let id = self.id_of(&k); drop(window::give_back(&id, cx)); if let Some(s) = self.out.get_mut(&id.project) { s.remove(&k); } }
+            self.changed(cx);
+        }
     }
 
     /// A workbench with no panes gets a launcher (the web's placeholder
@@ -444,7 +463,13 @@ impl Workbench {
     pub fn keys_in(&self, project: &str) -> Vec<String> { self.layouts.get(project).map(|m| m.keys()).unwrap_or_default() }
 
     /// The panels laid out here.
-    pub fn keys_here(&mut self) -> Vec<String> { let out = self.out.clone(); self.mosaic_ro().keys_here(&out) }
+    pub fn keys_here(&mut self) -> Vec<String> { let out = self.out_here(); self.mosaic_ro().keys_here(&out) }
+
+    /// The open project's panels in a window of their own.
+    fn out_here(&self) -> HashSet<String> { self.out.get(&self.project).cloned().unwrap_or_default() }
+
+    /// Panel `key` of `project` is in a window of its own.
+    pub fn is_out(&self, project: &str, key: &str) -> bool { self.out.get(project).is_some_and(|s| s.contains(key)) }
 
     /// The jump list's Panels (the web's shlJumpItems): each panel laid out
     /// here, its title as its header draws it, its kind as the header says
@@ -452,13 +477,16 @@ impl Workbench {
     /// or "Panel").
     fn jump_items(&self, cx: &App) -> Vec<crundi_core::jump::Item> {
         let Some(m) = self.layouts.get(&self.project) else { return vec![] };
-        m.keys_here(&self.out).into_iter().map(|k| {
+        let out = self.out_here();
+        // (Those in a window of their own too: their meta says so, choosing raises it.)
+        m.keys().into_iter().map(|k| {
             let head = self.head_of(&k, cx);
             let title = head.as_ref().and_then(|h| h.read(cx).drawn_title()).filter(|t| !t.is_empty()).unwrap_or_else(|| {
                 if k.starts_with("live:") { "Chat".into() } else if k.starts_with("term:") { "Terminal".into() } else if k.starts_with("pend:") { "New panel".into() }
                 else { add_menu::ITEMS.iter().find(|i| k.strip_prefix("panel:").is_some_and(|r| r.split(':').next() == Some(i.0))).map(|i| i.1.to_string()).unwrap_or_else(|| "Panel".into()) }
             });
-            let kind = if k.starts_with("live:") { "Chat".to_string() } else if k.starts_with("term:") { "Terminal".into() } else if k.starts_with("pend:") { String::new() }
+            let kind = if out.contains(&k) { "In its own window".to_string() }
+                else if k.starts_with("live:") { "Chat".to_string() } else if k.starts_with("term:") { "Terminal".into() } else if k.starts_with("pend:") { String::new() }
                 else { head.and_then(|h| h.read(cx).kind_shown(cx)).unwrap_or_else(|| "Panel".into()) };
             crundi_core::jump::panel(&k, &title, &kind)
         }).collect()
@@ -473,7 +501,7 @@ impl Workbench {
     /// The laid-out leaves (the grid's own coordinates).
     fn leaves(&mut self) -> Vec<LeafRect> {
         let (w, h) = self.area;
-        let out = self.out.clone();
+        let out = self.out_here();
         let m = self.mosaic_ro();
         let gw = m.content_width_without(w.max(1.), &out);
         m.layout_without(gw, h.max(1.), &out).0
@@ -570,7 +598,7 @@ impl Workbench {
             HeadAct::SplitRight => self.split(leaf, false, cx),
             HeadAct::SplitDown => self.split(leaf, true, cx),
             HeadAct::MoveLeft | HeadAct::MoveRight => {
-                let out = self.out.clone();
+                let out = self.out_here();
                 match self.mosaic().move_by(key, if act == HeadAct::MoveLeft { -1 } else { 1 }, &out) {
                     Moved::Yes => { if let Some(l) = self.mosaic_ro().leaf_of(key) { self.focused = l; } self.changed(cx); }
                     Moved::Pinned => w::toast(window, cx, "A pinned pane stays where it is. Unpin it to move it.", w::Toast::Info),
@@ -579,8 +607,15 @@ impl Workbench {
             }
             HeadAct::Maximize => self.pane_maximize(leaf, cx),
             HeadAct::TextSize(d) => self.pane_zoom(leaf, d as i32, cx),
-            // A panel in a window of its own: not yet.
-            HeadAct::OwnWindow => {}
+            // The row "Open in its own window": the panel's size, by the workbench.
+            HeadAct::OwnWindow => {
+                let l = self.leaves().into_iter().find(|l| l.id == leaf);
+                let (w, h) = l.as_ref().map_or((600., 400.), |l| (l.w, l.h));
+                let at = l.map(|l| { let (x, y, _, _) = self.window_rect(&l); point(px(x), px(y)) });
+                self.go_out(key, (w, h), at, window, cx);
+            }
+            // (A panel window's: not the workbench's.)
+            HeadAct::Back => {}
         }
     }
 
@@ -604,7 +639,7 @@ impl Workbench {
     /// back at its start; if it still scrolls sideways, an error says why
     /// (in the window it was asked in).
     pub fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let out = self.out.clone();
+        let out = self.out_here();
         self.mosaic().fit_without(&out);
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.changed(cx);
@@ -667,7 +702,7 @@ impl Workbench {
         leaves.into_iter().find(|l| { let (lx, ly, lw, lh) = self.window_rect(l); x >= lx && x < lx + lw && y >= ly && y < ly + lh })
     }
 
-    fn drag_move(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+    fn drag_move(&mut self, x: f32, y: f32, vp: Size<Pixels>, cx: &mut Context<Self>) {
         if self.drag.is_none() {
             let Some(p) = self.press else { return };
             if (x - p.x).abs() <= 6. && (y - p.y).abs() <= 6. { return; }
@@ -675,14 +710,16 @@ impl Workbench {
             let (lx, ly, _, _) = self.window_rect(&l);
             let title = l.key.as_ref().and_then(|k| self.head_of(k, cx)).and_then(|h| h.read(cx).drawn_title()).unwrap_or_default();
             let (dx, dy) = (p.x - lx, p.y - ly);
-            self.ghost = Some(cx.new(|_| Ghost { title: title.into(), at: (x - dx, y - dy), w: l.w }));
+            self.ghost = Some(cx.new(|_| Ghost { title: title.into(), at: (x - dx, y - dy), w: l.w, out: false }));
             self.drag = Some(Drag { src: p.leaf, target: 0, x, y, dx, dy });
             self.moved = true;
             cx.notify();
         }
         if let Some(d) = self.drag.as_mut() { d.x = x; d.y = y; }
         if let (Some(d), Some(g)) = (self.drag, self.ghost.clone()) {
-            g.update(cx, |g, cx| { let at = (d.x - d.dx, d.y - d.dy); if g.at != at { g.at = at; cx.notify(); } });
+            // Outside the window: a window of its own on letting go (not a launcher's).
+            let out = (x < 0. || y < 0. || x >= f32::from(vp.width) || y >= f32::from(vp.height)) && self.key_of(d.src).is_some_and(|k| !k.starts_with("pend:"));
+            g.update(cx, |g, cx| { let at = (d.x - d.dx, d.y - d.dy); if g.at != at || g.out != out { g.at = at; g.out = out; cx.notify(); } });
         }
         self.retarget(cx);
         self.edge_ramp(cx);
@@ -746,13 +783,16 @@ impl Workbench {
         self.edge = None;
         let Some(d) = self.drag.take() else { return };
         self.ghost = None;
+        // (Where the card was: a window of its own opens there, where the system lets it.)
+        self.out_at = Some(point(px(x - d.dx), px(y - d.dy)));
         if let Some(key) = self.key_of(d.src) { self.drop_at(&key, point(px(x), px(y)), window, cx); } else { cx.notify(); }
+        self.out_at = None;
     }
 
     /// A panel let go at a window point: on a leaf it swaps or moves there;
     /// elsewhere in the window nothing; outside the window
-    /// `Dropped::Outside` with its size (nothing yet: a window of its own
-    /// comes later). The pointer is never held to the window.
+    /// `Dropped::Outside` with its size, and it opens in a window of its own
+    /// (not a launcher). The pointer is never held to the window.
     pub fn drop_at(&mut self, key: &str, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Dropped {
         let Some(src) = self.mosaic_ro().leaf_of(key) else { return Dropped::Nothing };
         let vp = window.viewport_size();
@@ -767,13 +807,159 @@ impl Workbench {
         };
         match &r {
             Dropped::Pinned => { w::toast(window, cx, "This pane is pinned. Unpin it to move it.", w::Toast::Info); cx.notify(); }
-            Dropped::Nothing | Dropped::Outside(..) => cx.notify(),
+            Dropped::Outside(w, h) => {
+                let (w, h) = (*w as f32, *h as f32);
+                let at = self.out_at.unwrap_or(at);
+                self.go_out(key, (w, h), Some(at), window, cx);
+            }
+            Dropped::Nothing => cx.notify(),
             _ => { if let Some(t) = target { self.focused = t; } self.changed(cx); }
         }
         r
     }
 
     fn id_of(&self, key: &str) -> PanelId { PanelId { project: self.project.clone(), key: key.to_string() } }
+
+    // ─── Panels in a window of their own (window.rs) ───
+
+    /// A project's mosaic (the open one's or another's, loaded the first time).
+    fn mosaic_for(&mut self, project: &str) -> &mut Mosaic {
+        if project == self.project { self.laid = None; }
+        self.layouts.entry(project.to_string()).or_insert_with(|| store::load().layouts.get(project).and_then(|v| serde_json::from_value::<Mosaic>(v.clone()).ok()).unwrap_or_default())
+    }
+
+    fn save_project(&mut self, project: &str) {
+        if let Some(v) = self.layouts.get(project).and_then(|m| serde_json::to_value(m).ok()) { let p = project.to_string(); store::update(|s| { s.layouts.insert(p, v); }); }
+    }
+
+    /// Panel `key` of the open project out to a window of its own: `size`
+    /// the panel's, `at` its corner in this window (the dashed outline's,
+    /// or the leaf's). Its leaf stays in the layout, laid out without it.
+    /// One that is out already is raised.
+    pub(crate) fn go_out(&mut self, key: &str, size_px: (f32, f32), at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        if key.starts_with("pend:") || self.project.is_empty() { return; }
+        let id = self.id_of(key);
+        if window::raise(cx, &id.project, key) { return; }
+        let frame = match self.panes.remove(&id) {
+            Some(f) => f,
+            None => { let host = Host::Workbench(cx.entity().downgrade()); let Some(f) = make_panel(&id, &self.stores, host, window, cx) else { return }; f }
+        };
+        self.out.entry(id.project.clone()).or_default().insert(key.to_string());
+        if self.full.as_deref() == Some(key) { self.full = None; self.note_full(); }
+        self.press = None;
+        self.laid = None;
+        // The focus goes to a panel still laid out.
+        if let Some(l) = self.leaves().into_iter().find(|l| l.key.is_some()) { self.focused = l.id; self.note_focus(); }
+        cx.notify();
+        // Where the system lets it be placed: the outline's corner on the screen.
+        let origin = window.bounds().origin;
+        let at = at.map(|p| origin + p - point(px(window::INSET), px(window::INSET)));
+        let sz = size(px(size_px.0 + 2. * window::INSET), px(size_px.1 + 2. * window::INSET));
+        cx.defer(move |cx| window::open(id, frame, sz, at, true, false, cx));
+    }
+
+    /// A panel back from its window (which let go of it first): its own
+    /// place, or where a new panel goes if that is gone; let go over this
+    /// workbench at `at` (this window's px), the leaf there, by the rules of
+    /// a move here (a pinned leaf says so; the panel takes its own place).
+    pub(crate) fn take_back(&mut self, id: PanelId, frame: Entity<PanelFrame>, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+        // (The leaf hit, in the layout as it was seen: without the panel.)
+        let target = if id.project == self.project { at.and_then(|p| self.leaf_at(f32::from(p.x), f32::from(p.y))) } else { None };
+        if let Some(s) = self.out.get_mut(&id.project) { s.remove(&id.key); }
+        self.laid = None;
+        let host = Host::Workbench(cx.entity().downgrade());
+        frame.update(cx, |f, cx| f.head().update(cx, |h, cx| h.set_host(host, cx)));
+        self.panes.insert(id.clone(), frame);
+        if self.mosaic_for(&id.project).leaf_of(&id.key).is_none() {
+            if id.project == self.project { self.place(&id.key, cx); } else { self.mosaic_for(&id.project).place(&id.key); }
+        }
+        if let (Some(t), Some(src)) = (target, self.mosaic_for(&id.project).leaf_of(&id.key)) {
+            // (A pinned leaf takes nothing: it says so, and the panel stays in its own place.)
+            if t.id != src && t.pinned {
+                crundi_shell::toast(cx, "A pinned pane stays where it is. Unpin it to move it.", w::Toast::Info);
+            } else if t.id != src {
+                match self.mosaic().drop_on(src, t.id) {
+                    Dropped::Pinned => crundi_shell::toast(cx, "This pane is pinned. Unpin it to move it.", w::Toast::Info),
+                    Dropped::Nothing | Dropped::Outside(..) => {}
+                    _ => self.focused = t.id,
+                }
+            }
+        }
+        if id.project == self.project { if let Some(l) = self.mosaic_ro().leaf_of(&id.key) { self.focused = l; self.revealed = None; self.note_focus(); } }
+        self.save_project(&id.project.clone());
+        cx.notify();
+    }
+
+    /// Wayland's dock: the main window's first pointer after a panel was
+    /// let go outside its own window (`window::take_dock`), at `at`.
+    fn dock(&mut self, id: PanelId, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let b = self.grid_bounds();
+        let Some(frame) = window::give_back(&id, cx) else { return };
+        // Over the grid: there; elsewhere in the main window: its own place.
+        let at = b.contains(&at).then_some(at);
+        self.take_back(id, frame, at, cx);
+    }
+
+    /// "Close panel" in a panel window: the kind closes it as × does here
+    /// (a chat's server first); then its window goes and its leaf with it.
+    pub(crate) fn close_out(&mut self, id: PanelId, cx: &mut Context<Self>) {
+        let close = kind_of(cx, &id.key).and_then(|k| k.close);
+        let me = cx.entity().downgrade();
+        let key = id.key.clone();
+        let done = move |cx: &mut App| { let _ = me.update(cx, |w, cx| w.drop_out(&id, cx)); };
+        match close {
+            None => cx.defer(done),
+            Some(close) => close(&key, cx, Box::new(move |ok, cx| if ok { cx.defer(done); })),
+        }
+    }
+
+    /// Panel `id` is gone (closed, or its chat ended): its window closes, its leaf goes.
+    fn drop_out(&mut self, id: &PanelId, cx: &mut Context<Self>) {
+        drop(window::give_back(id, cx));
+        if let Some(s) = self.out.get_mut(&id.project) { s.remove(&id.key); }
+        let m = self.mosaic_for(&id.project);
+        if let Some(l) = m.leaf_of(&id.key) { m.close(l); }
+        self.save_project(&id.project.clone());
+        window::changed(cx);
+        cx.notify();
+    }
+
+    /// A remembered panel window opened again (window::restore): its frame
+    /// out of the map (or made), its leaf left out of the layout.
+    fn restore_out(&mut self, id: &PanelId, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<PanelFrame>> {
+        let frame = match self.panes.remove(id) {
+            Some(f) => f,
+            None => { let host = Host::Workbench(cx.entity().downgrade()); make_panel(id, &self.stores, host, window, cx)? }
+        };
+        // (Its leaf gone meanwhile: it gets one where a new panel goes, for its way back.)
+        if self.mosaic_for(&id.project).leaf_of(&id.key).is_none() { self.mosaic_for(&id.project).place(&id.key); self.save_project(&id.project.clone()); }
+        self.out.entry(id.project.clone()).or_default().insert(id.key.clone());
+        if self.full.as_deref() == Some(id.key.as_str()) && id.project == self.project { self.full = None; }
+        self.laid = None;
+        cx.notify();
+        Some(frame)
+    }
+
+    /// Signed out with panel `id` in a window (S5): its leaf stays, its view goes.
+    pub(crate) fn forget_out(&mut self, id: &PanelId, cx: &mut Context<Self>) {
+        if let Some(s) = self.out.get_mut(&id.project) { s.remove(&id.key); }
+        self.laid = None;
+        cx.notify();
+    }
+
+    /// A launcher's pane becomes what it launched, in the launcher's own
+    /// project (the open one's workbench, or another kept project's layout).
+    pub fn replace_in(&mut self, project: &str, old: &str, new: &str, cx: &mut Context<Self>) {
+        if project.is_empty() || project == self.project { return self.replace(old, new, cx); }
+        self.protect.insert(new.to_string(), Instant::now());
+        let m = self.mosaic_for(project);
+        match m.leaf_of(old) {
+            Some(l) => { if let Some(o) = m.leaf_of(new) { if o != l { m.close(o); } } let l = m.leaf_of(old).unwrap_or(l); m.assign(l, Some(new.to_string())); }
+            None => { m.place(new); }
+        }
+        self.save_project(project);
+        cx.notify();
+    }
 
     /// A panel, made the first time it is laid out (in a handler: the layout
     /// pass that found it, before its frame is drawn).
@@ -787,14 +973,17 @@ impl Workbench {
         self.panes.get(&id).cloned()
     }
 
-    fn head_of(&self, key: &str, cx: &App) -> Option<Entity<PaneHead>> { self.panes.get(&self.id_of(key)).map(|p| p.read(cx).head.clone()) }
+    fn head_of(&self, key: &str, cx: &App) -> Option<Entity<PaneHead>> {
+        self.panes.get(&self.id_of(key)).map(|p| p.read(cx).head.clone())
+            .or_else(|| self.is_out(&self.project, key).then(|| window::frame_of(cx, key)).flatten().map(|f| f.read(cx).head.clone()))
+    }
 
     /// What the host decides about a panel's header.
     fn frame_for(&mut self, leaf: u32, key: &str, pinned: bool, w: f32, full: bool) -> Frame {
-        let out = self.out.clone();
+        let out = self.out_here();
         let m = self.mosaic_ro();
         let (can_left, can_right) = (m.can_move(key, -1, &out), m.can_move(key, 1, &out));
-        Frame { w, full, pinned, focused: self.focused == leaf, can_left, can_right }
+        Frame { w, full, pinned, focused: self.focused == leaf, can_left, can_right, window: false }
     }
 
     fn pointer_move(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
@@ -902,6 +1091,8 @@ pub fn add_pane(kind: &str, window: &mut Window, cx: &mut App) {
     }
     if kind != "notes" && kind != "widget" {
         let key = format!("panel:{kind}");
+        // In a window of its own: raised, never opened twice (3.4).
+        if window::raise(cx, &stores.projects.read(cx).open.clone(), &key) { return; }
         if wb.is_some_and(|wb| wb.update(cx, |w, _| w.keys().contains(&key))) {
             let label = add_menu::ITEMS.iter().find(|i| i.0 == kind).map(|i| i.1).unwrap_or(kind);
             return w::toast(window, cx, format!("{label} is already in the workbench"), w::Toast::Info);
@@ -941,17 +1132,29 @@ impl Render for Workbench {
             // check of two fields while nothing is pressed).
             move |_, _, window, _| {
                 let m = me2.clone();
-                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| if phase == DispatchPhase::Bubble {
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| if phase == DispatchPhase::Bubble {
                     let Some(m) = m.upgrade() else { return };
+                    // A panel let go outside its own window on Wayland: the
+                    // first pointer here is where it was let go (3.4, W1).
+                    if window::dock_waiting(cx) { if let Some(id) = window::take_dock(cx) { let at = e.position; m.update(cx, |this, cx| this.dock(id, at, cx)); } }
                     if m.read(cx).press.is_none() { return; }
                     if e.pressed_button != Some(MouseButton::Left) { m.update(cx, |this, cx| { this.press = None; if this.drag.take().is_some() { this.ghost = None; cx.notify(); } }); return; }
-                    m.update(cx, |this, cx| this.drag_move(f32::from(e.position.x), f32::from(e.position.y), cx));
+                    let vp = window.viewport_size();
+                    m.update(cx, |this, cx| this.drag_move(f32::from(e.position.x), f32::from(e.position.y), vp, cx));
                 });
                 let m = me2.clone();
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
                     let Some(m) = m.upgrade() else { return };
                     if m.read(cx).press.is_none() { return; }
                     m.update(cx, |this, cx| this.drag_end(f32::from(e.position.x), f32::from(e.position.y), window, cx));
+                });
+                // Esc ends a drag (3.4): the pane stays where it was.
+                let m = me2.clone();
+                window.on_key_event(move |e: &KeyDownEvent, phase, _, cx| if phase == DispatchPhase::Capture && e.keystroke.key == "escape" {
+                    let Some(m) = m.upgrade() else { return };
+                    if m.read(cx).drag.is_none() { return; }
+                    cx.stop_propagation();
+                    m.update(cx, |this, cx| { this.press = None; this.edge = None; this.drag = None; this.ghost = None; cx.notify(); });
                 });
             },
         ).absolute().size_full();
@@ -1074,6 +1277,42 @@ impl Render for Workbench {
     }
 }
 
+/// The person's panel windows opened again, once the projects are known
+/// (window::restore does it once per sign-in): each still there, its kind
+/// registered, its chat or terminal still running.
+fn restore_windows(cx: &mut App) {
+    let Some(st) = crundi_shell::try_stores(cx) else { return };
+    // (After the lock's state is known: a client started locked opens none, S4.)
+    if !st.session.read(cx).signed_in() || st.projects.read(cx).list.is_empty() || !crundi_shell::gate::lock_known(cx) { return; }
+    let (Some(wb), Some(main)) = (workbench(cx), crundi_shell::main_window(cx)) else { return };
+    let p = st.projects.read(cx);
+    let projects: Vec<String> = p.list.iter().map(|x| x.alias.clone()).collect();
+    let running: HashSet<String> = p.terminals.iter().filter_map(|t| t.get("id").and_then(|i| i.as_str()).map(String::from)).collect();
+    let kinds: Vec<&'static str> = cx.try_global::<Kinds>().map(|k| k.0.iter().map(|k| k.prefix).collect()).unwrap_or_default();
+    let exists = move |e: &crundi_core::panel_windows::Entry| {
+        if !projects.contains(&e.project) || e.key.starts_with("pend:") || !kinds.iter().any(|p| e.key.starts_with(p)) { return false; }
+        match e.key.strip_prefix("live:").or_else(|| e.key.strip_prefix("term:")) { Some(id) => running.contains(id), None => true }
+    };
+    window::restore(exists, move |id, cx| main.update(cx, |_, window, cx| wb.update(cx, |w, cx| w.restore_out(id, window, cx))).ok().flatten(), cx);
+}
+
+/// A project removed, or access to it taken away (3.6, S8): its panel
+/// windows close, and the main window says why.
+fn projects_gone(cx: &mut App) {
+    let Some(st) = crundi_shell::try_stores(cx) else { return };
+    let p = st.projects.read(cx);
+    if p.list.is_empty() { return; }
+    let collab = p.collaborator();
+    let gone: Vec<(PanelId, String)> = window::all(cx).into_iter().filter(|(id, _)| !p.list.iter().any(|x| x.alias == id.project)).map(|(id, _)| (id, String::new())).collect();
+    for (id, _) in gone {
+        let title = window::frame_of(cx, &id.key).map(|f| f.read(cx).head.read(cx).title_now(cx)).unwrap_or_else(|| "A panel".into());
+        drop(window::give_back(&id, cx));
+        if let Some(w) = workbench(cx) { w.update(cx, |w, cx| w.forget_out(&id, cx)); }
+        let why = if collab { format!("{title} closed: you no longer have access to {}.", id.project) } else { format!("{title} closed: {} is no longer there.", id.project) };
+        crundi_shell::toast(cx, why, w::Toast::Info);
+    }
+}
+
 /// T7: a scroll that goes sideways (more across than down; Shift and the
 /// wheel, as a browser).
 pub fn sideways(e: &ScrollEvent, window: &Window) -> bool {
@@ -1086,6 +1325,22 @@ pub fn sideways(e: &ScrollEvent, window: &Window) -> bool {
 pub fn init(cx: &mut App) {
     // A project let go: its panels' views go (its layout and place stay, in session.json).
     crundi_shell::keep::on_release(cx, |p, cx| if let Some(w) = workbench(cx) { w.update(cx, |w, _| w.panes.retain(|k, _| k.project != p)); });
+    // Panel windows (window.rs): the gate closes and opens them (3.8); the
+    // session's change moves the shell's part of it; sign-in opens the
+    // person's again (3.5); a project gone closes its own (3.6).
+    // (The restore deferred: the gate moves in the desktop's pump, inside
+    // the main window's update, and the restore makes frames in it.)
+    crundi_shell::gate::on_change(cx, |cx| { window::sync_gate(cx); cx.defer(restore_windows); });
+    // At quitting the list is written as it stands (3.5).
+    cx.on_app_quit(|cx| { window::save_now(cx); async {} }).detach();
+    if let Some(st) = crundi_shell::try_stores(cx) {
+        cx.observe(&st.session, |se, cx| {
+            if !se.read(cx).signed_in() { window::signed_out(cx); crundi_shell::gate::forget_known(cx); }
+            window::sync_gate(cx);
+            restore_windows(cx);
+        }).detach();
+        cx.observe(&st.projects, |_, cx| { projects_gone(cx); restore_windows(cx); }).detach();
+    }
     // A new pane's launcher (F18): the workbench's own kind.
     register_kind(cx, PaneKind {
         prefix: "pend:",
@@ -1107,9 +1362,11 @@ pub fn init(cx: &mut App) {
         .tab("workbench", |stores, window, cx| {
             let w = cx.new(|cx| Workbench::new(stores.clone(), cx));
             // The kinds' areas place their panes now that there is a workbench
-            // (the chats the state listed before it was made).
+            // (the chats the state listed before it was made), and the
+            // remembered panel windows open (3.5: the sign-in, the projects
+            // and the lock's state may all have come before it).
             let (s, h) = (stores.clone(), window.window_handle());
-            cx.defer(move |cx| { let _ = h.update(cx, |_, window, cx| { crundi_shell::run_action(&s, "workbench-ready", window, cx); parked::sync(&s, cx); }); });
+            cx.defer(move |cx| { let _ = h.update(cx, |_, window, cx| { crundi_shell::run_action(&s, "workbench-ready", window, cx); parked::sync(&s, cx); }); restore_windows(cx); });
             w.into()
         })
         // The project bar's "+" (F77).
@@ -1121,6 +1378,9 @@ pub fn init(cx: &mut App) {
             let Some(w) = workbench(cx) else { return false };
             stores.nav.update(cx, |n, cx| n.show_tab("workbench", cx));
             let k = key.clone();
+            // In a window of its own: that window comes forward (3.4).
+            let project = w.read(cx).project.clone();
+            if window::raise(cx, &project, &k) { return true; }
             w.update(cx, |w, cx| { if w.full.as_deref().is_some_and(|f| f != k) { w.full = None; } if let Some(l) = w.mosaic_ro().leaf_of(&k) { w.focus_pane(l, cx); } });
             true
         })
@@ -1155,6 +1415,8 @@ pub fn init(cx: &mut App) {
             let w = workbench(cx)?;
             let leaf_of = |w: &Entity<Workbench>, key: &str, cx: &mut App| -> Option<u32> { if let Ok(n) = key.parse::<u32>() { return Some(n); } w.update(cx, |w, _| w.mosaic().leaf_of(key)) };
             let head_at = |w: &Entity<Workbench>, key: &str, cx: &mut App| -> Option<Entity<PaneHead>> {
+                // (By its key: a panel in a window of its own is laid out nowhere here.)
+                if key.parse::<u32>().is_err() { return w.read(cx).head_of(key, cx); }
                 let l = leaf_of(w, key, cx)?;
                 w.update(cx, |w, cx| w.key_of(l).and_then(|k| w.head_of(&k, cx)))
             };
@@ -1174,6 +1436,22 @@ pub fn init(cx: &mut App) {
                 "pane-rename" => { let h = head_at(&w, &s(0), cx)?; let t = s(1); h.update(cx, |h, cx| h.rename_to(&t, cx)); }
                 "pane-menu" => { let h = head_at(&w, &s(0), cx)?; if s(1) != "false" { h.update(cx, |h, cx| h.open_more(window, cx)); } else { w::menu_close(window, cx); } }
                 "leaf-chip" => { let l: u32 = s(0).parse().ok()?; let k = s(1); Workbench::chip(&w, l, &k, window, cx); }
+                // Panel windows (window.rs): out by the row, out by a drag let
+                // go outside the window, back as let go over the workbench at
+                // (x, y) of the main window (the icon's drag, W1).
+                "pane-out" => { let h = head_at(&w, &s(0), cx)?; h.update(cx, |h, cx| h.host_act(HeadAct::OwnWindow, window, cx)); }
+                "pane-drop-out" => { let k = s(0); w.update(cx, |w, cx| w.drop_at(&k, point(px(-40.), px(-40.)), window, cx)); }
+                "win-dock" => {
+                    let (k, x, y) = (s(0), s(1).parse::<f32>().ok()?, s(2).parse::<f32>().ok()?);
+                    let id = w.read(cx).id_of(&k);
+                    w.update(cx, |w, cx| { if let Some(f) = window::give_back(&id, cx) { w.take_back(id, f, Some(point(px(x), px(y))), cx); } });
+                }
+                // The window's own buttons, as pressed.
+                "win-max" | "win-min" => {
+                    let h = window::window_of(cx, &w.read(cx).project.clone(), &s(0))?;
+                    let max = name == "win-max";
+                    let _ = h.update(cx, |_, win, _| if max { crundi_shell::winctl::toggle_maximize(win) } else { win.minimize_window() });
+                }
                 // The open project's layout as given (a saved Mosaic's JSON):
                 // the picture pairs lay the workbench out as the web's.
                 "wb-layout" => { let m: Mosaic = serde_json::from_str(&s(0)).ok()?; w.update(cx, |w, cx| { w.full = None; *w.mosaic() = m; w.changed(cx); }); }
@@ -1187,8 +1465,14 @@ pub fn init(cx: &mut App) {
             let (launchers, pull) = (launcher::props(cx), pull::props(cx));
             let Some(w) = workbench(cx) else { return serde_json::json!({ "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull }) };
             let (keys, focused, heads, head_props, leaves, full, drag, grid) = w.update(cx, |w, cx| {
-                let heads: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter_map(|(k, p)| p.read(cx).head.read(cx).drawn_title().map(|t| (k.key.clone(), t.into()))).collect();
-                let props: serde_json::Map<String, serde_json::Value> = w.panes.iter().map(|(k, p)| (k.key.clone(), p.read(cx).head.read(cx).props(cx))).collect();
+                let mut heads: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter_map(|(k, p)| p.read(cx).head.read(cx).drawn_title().map(|t| (k.key.clone(), t.into()))).collect();
+                let mut props: serde_json::Map<String, serde_json::Value> = w.panes.iter().map(|(k, p)| (k.key.clone(), p.read(cx).head.read(cx).props(cx))).collect();
+                // (The open project's panels in a window of their own: their heads there.)
+                for k in w.out_here() {
+                    let Some(h) = w.head_of(&k, cx) else { continue };
+                    if let Some(t) = h.read(cx).drawn_title() { heads.insert(k.clone(), t.into()); }
+                    props.insert(k, h.read(cx).props(cx));
+                }
                 let rects = w.leaves();
                 let leaves: Vec<serde_json::Value> = rects.iter().map(|l| {
                     let (x, y, lw, lh) = w.window_rect(l);
@@ -1203,9 +1487,11 @@ pub fn init(cx: &mut App) {
                 // Each panel's frame by its key (the same ids after a switch
                 // and back: the project's panels kept as they stood, P2d).
                 let ids: serde_json::Map<String, serde_json::Value> = w.panes.iter().filter(|(k, _)| k.project == w.project).map(|(k, p)| (k.key.clone(), p.entity_id().as_u64().into())).collect();
-                (w.keys_here(), w.focused_key(), heads, props, leaves, w.full.clone(), drag, (grid, ids))
+                let out: Vec<String> = { let mut v: Vec<String> = w.out_here().into_iter().collect(); v.sort(); v };
+                (w.keys_here(), w.focused_key(), heads, props, leaves, w.full.clone(), drag, (grid, ids, out))
             });
-            let (grid, pane_ids) = grid;
+            let (grid, pane_ids, out) = grid;
+            let ghost = w.read(cx).ghost.as_ref().map(|g| { let g = g.read(cx); serde_json::json!({ "out": g.out, "title": g.title.to_string() }) });
             // "heads": each pane head's title as it last drew it (F29);
             // "headProps": its tags, buttons, lock, "…" menu and rename box;
             // "leaves": every leaf (empty ones too), its pane, its ×'s
@@ -1216,7 +1502,11 @@ pub fn init(cx: &mut App) {
             // its most, and the edge ramp running (F181); "launchers": each
             // launcher's Runs on, busy button and words; "pull": Bring changes
             // back's dialog.
-            serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull, "paneIds": pane_ids })
+            // "out": the open project's panels in a window of their own;
+            // "panelWindows": every panel window (window::props); "ghost":
+            // the drag's card, and whether it reads "Let go to open in its own window".
+            serde_json::json!({ "panes": keys, "focusedPane": focused, "heads": heads, "headProps": head_props, "leaves": leaves, "full": full, "drag": drag, "grid": grid, "addMenu": add, "launchLast": last, "launchers": launchers, "pull": pull, "paneIds": pane_ids,
+                "out": out, "panelWindows": window::props(cx), "ghost": ghost })
         }));
     // Parked terminals (P2e): after this area, before the terminals' own.
     parked::init(cx);

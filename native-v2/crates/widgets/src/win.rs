@@ -73,6 +73,11 @@ pub fn window_of(slot: Slot, cx: &App) -> Option<AnyWindowHandle> {
     cx.windows().into_iter().find(|w| w.window_id() == id).or_else(|| known(id))
 }
 
+/// The window a call with only `cx` acts in (windows spec 3.10): the one
+/// being updated now (an event's, a frame's, a task's in it), else the main
+/// one; never "the first" or "the active" one.
+pub fn here(cx: &App) -> Option<AnyWindowHandle> { window_of(slot_now(cx), cx) }
+
 /// One kind of layer, by slot.
 struct Sets<T: 'static>(HashMap<Slot, Entity<T>>);
 impl<T: 'static> Global for Sets<T> {}

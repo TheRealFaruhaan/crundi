@@ -656,7 +656,7 @@ pub fn before_leaving(cx: &mut App, title: &str, ok: &str, then: impl Fn(&mut Ap
             if let Some(f) = leaving(cx).opener.clone() { f(cx); }
             let (then, title, ok) = (then.clone(), title.clone(), ok.clone());
             cx.defer(move |cx| {
-                let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+                let Some(h) = crundi_widgets::win::here(cx) else { return };
                 let _ = cx.update_window(h, |_, window, cx| {
                     crundi_widgets::ask_buttons(window, cx, &title, &words, &[&ok, "Stay"], 0, 1, move |i, _, cx| {
                         if i != 0 { return; }

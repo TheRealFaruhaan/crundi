@@ -126,6 +126,14 @@ pub fn register_overlay(cx: &mut App, v: AnyView) { cx.default_global::<Overlays
 pub struct TopOverlays(pub Vec<AnyView>);
 impl Global for TopOverlays {}
 pub fn register_top_overlay(cx: &mut App, v: AnyView) { cx.default_global::<TopOverlays>().0.push(v); }
+/// Layers a panel window of its own draws over its own layers too (windows
+/// spec 3.10: Cru's ring and flash where the panel is). Each draws nothing
+/// in a window it has nothing for.
+#[derive(Default)]
+pub struct WindowOverlays(pub Vec<AnyView>);
+impl Global for WindowOverlays {}
+pub fn register_window_overlay(cx: &mut App, v: AnyView) { cx.default_global::<WindowOverlays>().0.push(v); }
+pub fn window_overlays(cx: &App) -> Vec<AnyView> { cx.try_global::<WindowOverlays>().map(|o| o.0.clone()).unwrap_or_default() }
 
 /// What Cru's mark in the top bar shows (Desktop sets it, `set_cru_mark`):
 /// Cru live (listening, thinking, talking) and its unread reports. An

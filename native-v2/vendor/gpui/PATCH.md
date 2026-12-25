@@ -342,14 +342,21 @@ margin, f)`). Inside one:
 - **The reveal check** ((b)) tests what comes into view against where the
   last scene is whole, which is the wider mask (as moved since), and what
   is shown is the real clip: a move that brings into view only what was in
-  the wider mask is replayed. A view wholly outside the real clip (not the
-  wider mask) is skipped, as in (b). The real clip and the number of wide
-  clips open are part of a cached view's key.
-- **A skipped child.** A cached view wholly outside the real clip is
-  skipped ((b)): nothing of it is recorded. So a view that rendered while a
-  cached view inside it was skipped, or was drawn holding less than its
-  bounds, is whole only where it was shown (`Window::rec_spoiled`,
-  `note_recorded`): moving it so that child comes into view renders it.
+  the wider mask is replayed. A view is skipped, as in (b), only wholly
+  outside the wider mask: one outside the real clip but in the margin is
+  recorded too (drawn cut), so coming into view it is replayed.
+- **A child drawn cut.** A cached view skipped wholly outside its mask
+  records nothing that would have been recorded, so the view around it
+  stays whole. A cached view drawn while only part of it was shown (its
+  scene holds less than its own mask lets through of its bounds) leaves
+  the view around it whole only where it was shown (`Window::rec_spoiled`,
+  `note_recorded`): moving that one so the missing part comes into view
+  renders it. What a clip inside the view around it cuts away (a pane's
+  body clipping its log, the log its messages) is not missing: it stays
+  cut as the two move together (F213: a chat entering across the grid's
+  left edge rendered on 15 of 16 frames, its body counted as holding
+  less than its bounds because the log inside it scrolls). The real clip
+  and the number of wide clips open are part of a cached view's key.
 - **A clip that turns wide or plain** (the grid's, while a pane is moved)
   changes the key of every cached view in it. A view in the same place
   that lies, all it drew, inside what was shown before and is shown now
@@ -574,3 +581,31 @@ then drawn only in window 2 gets focus and blur once and from 2 only,
 activation and visibility from 2 only; a view never drawn hears the
 window it was made in; with window 1 closed the moved view still hears 2;
 a view only read by window 2's render stays with window 1.
+
+## (k) A deferred callback runs as of the window it was deferred in
+
+`App::defer` (and so `Context::defer`) keeps `crundi_window_now()` as it
+was when deferred, and the callback sees it while it runs, unless that
+window has closed meanwhile. A panel's header opens its "…" menu in a
+`defer` (the menu reads the header, which is being updated); upstream it ran
+outside any window, so the menu went to the main window though the header
+was in a panel window of its own (spec 3.4, the layers of a panel window are
+its own). A `window.update` inside the callback still wins (the stack is
+read first). Lines marked `crundi patch (k)` in `src/app.rs` (a field,
+`defer`, `apply_defer_effect`, `Effect::Defer`'s `window`, one `or` in
+`crundi_window_now`). Platform-independent.
+
+Test in `crates/shell/tests/gpui_patch.rs`: deferred in window 1 and in
+window 2, each callback (and one deferred again from it) sees its own;
+deferred outside any window, none; its window closed before it runs, none.
+
+## (l) A highlight can carry a font family
+
+`HighlightStyle::font_family: Option<&'static str>` (a `&'static str`, so
+the style stays `Copy` and every `..Default::default()` literal upstream
+and in gpui-component still builds); `TextStyle::highlight` takes it as the
+runs' family, `HighlightStyle::highlight` keeps the later one, `Hash`
+includes it, a style made from a `TextStyle` has none. Notes' inline code
+is in the code font with it (`planning/src/notes/rich.rs`), as on the web.
+Lines marked `crundi patch (l)` in `src/style.rs`. Platform-independent.
+Test in `crates/shell/tests/gpui_patch.rs`.
