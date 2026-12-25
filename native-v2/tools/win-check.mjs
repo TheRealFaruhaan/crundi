@@ -68,20 +68,14 @@ function writeVmFiles() {
   // The eye: what a person's hands and eyes do, in the desktop session. "screen <file>" takes the
   // whole screen; "keys <file>" brings the client's window to the front and types the text in the
   // file as real key presses (SendKeys: Windows' own input queue, not the driver's).
-  writeFileSync(join(NOTES, 'eye.ps1'), [
-    'param($what, $arg)',
-    'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
-    `$d = '${DIR}'`,
-    'try {',
-    '  if ($what -eq "screen") {',
-    '    $b = [System.Windows.Forms.SystemInformation]::VirtualScreen',
-    '    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
-    '    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)',
-    '    $bmp.Save("$d\\out\\$arg", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()',
-    '  } elseif ($what -eq "windows") {',
-    // (Round 14: every visible top-level window in the desktop session, with its process: which one the picture shows.)
-    '    Add-Type -TypeDefinition @"',
-    'using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;',
+  // Round 15: the windows by handle (wins.cs, loaded only by the modes that need it): "windows <file>"
+  // lists every visible top-level window with its process; "shot <file> <hwnd>" pictures one window by
+  // its handle (PrintWindow: its own content, whatever covers it); "click <x> <y>" and "drag <x1> <y1>
+  // <x2> <y2>" are real mouse input (Windows' own queue), screen pixels; "type <file>" types into
+  // whatever has the keys.
+  writeFileSync(join(NOTES, 'wins.cs'), [
+    'using System; using System.Text; using System.Threading; using System.Drawing; using System.Drawing.Imaging;',
+    'using System.Runtime.InteropServices; using System.Collections.Generic;',
     'public static class Wins {',
     '  public delegate bool P(IntPtr h, IntPtr l);',
     '  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);',
@@ -90,15 +84,73 @@ function writeVmFiles() {
     '  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);',
     '  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);',
     '  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);',
+    '  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();',
+    '  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);',
+    '  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);',
+    '  [DllImport("user32.dll")] static extern void mouse_event(uint f, int dx, int dy, uint d, UIntPtr e);',
+    '  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);',
     '  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }',
     '  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);',
-    '  public static List<string> All() { var r = new List<string>(); EnumWindows((h, l) => { if (IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) { var s = new StringBuilder(256); GetWindowText(h, s, 256); uint p; GetWindowThreadProcessId(h, out p); R w; GetWindowRect(h, out w); r.Add(p + " " + h.ToInt64().ToString("x") + " ex=" + GetWindowLong(h, -20).ToString("x") + " " + w.L + "," + w.T + "," + w.Rt + "," + w.B + " \\"" + s + "\\""); } return true; }, IntPtr.Zero); return r; }',
+    '  public static List<string> All() {',
+    '    var r = new List<string>(); IntPtr fg = GetForegroundWindow(); string q = ((char)34).ToString();',
+    '    EnumWindows((h, l) => {',
+    '      if (IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) {',
+    '        var s = new StringBuilder(256); GetWindowText(h, s, 256); uint p; GetWindowThreadProcessId(h, out p); R w; GetWindowRect(h, out w);',
+    '        r.Add(p + " " + h.ToInt64().ToString("x") + " ex=" + GetWindowLong(h, -20).ToString("x") + " " + w.L + "," + w.T + "," + w.Rt + "," + w.B + (h == fg ? " front " : " - ") + q + s.ToString() + q);',
+    '      }',
+    '      return true;',
+    '    }, IntPtr.Zero);',
+    '    return r;',
+    '  }',
+    '  public static string Shot(long hv, string path) {',
+    '    IntPtr h = new IntPtr(hv); R w;',
+    '    if (!GetWindowRect(h, out w)) return "no such window";',
+    '    int wd = w.Rt - w.L, ht = w.B - w.T;',
+    '    if (wd <= 0 || ht <= 0) return "an empty window";',
+    '    bool ok;',
+    '    using (Bitmap bmp = new Bitmap(wd, ht)) {',
+    '      using (Graphics g = Graphics.FromImage(bmp)) { IntPtr dc = g.GetHdc(); ok = PrintWindow(h, dc, 2); g.ReleaseHdc(dc); }',
+    '      if (ok) bmp.Save(path, ImageFormat.Png);',
+    '    }',
+    '    return ok ? "ok " + wd + "x" + ht : "PrintWindow failed";',
+    '  }',
+    '  static void To(int x, int y) {',
+    '    SetCursorPos(x, y);',
+    '    int sw = Math.Max(2, GetSystemMetrics(0)), sh = Math.Max(2, GetSystemMetrics(1));',
+    '    mouse_event(0x8001, (x * 65535) / (sw - 1), (y * 65535) / (sh - 1), 0, UIntPtr.Zero);',
+    '  }',
+    '  public static void Click(int x, int y) { To(x, y); Thread.Sleep(150); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }',
+    '  public static void Drag(int x1, int y1, int x2, int y2) {',
+    '    To(x1, y1); Thread.Sleep(200); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(250);',
+    '    for (int i = 1; i <= 25; i++) { To(x1 + (x2 - x1) * i / 25, y1 + (y2 - y1) * i / 25); Thread.Sleep(30); }',
+    '    Thread.Sleep(300); mouse_event(4, 0, 0, 0, UIntPtr.Zero);',
+    '  }',
     '}',
-    '"@',
-    '    $names = @{}; Get-Process | ForEach-Object { $names[[uint32]$_.Id] = $_.ProcessName }',
-    '    [Wins]::All() | ForEach-Object { $id = [uint32]($_.Split(" ")[0]); "$($names[$id]) $_" } | Out-File -Encoding utf8 "$d\\out\\$arg"',
+    '',
+  ].join('\r\n'));
+  writeFileSync(join(NOTES, 'eye.ps1'), [
+    'param($what, $arg, $arg2, $arg3, $arg4)',
+    'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
+    `$d = '${DIR}'`,
+    'try {',
+    '  if ($what -eq "screen") {',
+    '    $b = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+    '    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
+    '    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)',
+    '    $bmp.Save("$d\\out\\$arg", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()',
+    '  } elseif ($what -in "windows","shot","click","drag") {',
+    '    Add-Type -Path "$d\\wins.cs" -ReferencedAssemblies System.Drawing',
+    '    if ($what -eq "windows") {',
+    '      $info = @{}; Get-Process | ForEach-Object { $info[[uint32]$_.Id] = "$($_.ProcessName)|$($_.Path)" }',
+    '      [Wins]::All() | ForEach-Object { $id = [uint32]($_.Split(" ")[0]); "$_ <$($info[$id])>" } | Out-File -Encoding utf8 "$d\\out\\$arg"',
+    '    } elseif ($what -eq "shot") { [Wins]::Shot([Convert]::ToInt64($arg2, 16), "$d\\out\\$arg") | Out-File -Encoding ascii "$d\\eye-note.txt"',
+    '    } elseif ($what -eq "click") { [Wins]::Click([int]$arg, [int]$arg2)',
+    '    } else { [Wins]::Drag([int]$arg, [int]$arg2, [int]$arg3, [int]$arg4) }',
+    '  } elseif ($what -eq "type") {',
+    '    [System.Windows.Forms.SendKeys]::SendWait([IO.File]::ReadAllText("$d\\$arg"))',
     '  } elseif ($what -eq "keys") {',
-    '    $p = Get-Process crundi-v2 -ErrorAction Stop | Select-Object -First 1',
+    // (Our own client by its path, never another Crundi there.)
+    '    $p = Get-Process crundi-v2 -ErrorAction Stop | Where-Object { $_.Path -like "$d\\app\\*" } | Select-Object -First 1',
     '    $sh = New-Object -ComObject WScript.Shell; $front = $sh.AppActivate($p.Id); Start-Sleep -Milliseconds 400',
     '    $text = [IO.File]::ReadAllText("$d\\$arg")',
     '    [System.Windows.Forms.SendKeys]::SendWait($text)',
@@ -218,19 +270,66 @@ async function until(test, ms = 20000) {
   while (Date.now() < end) { try { last = await state(); if (test(last)) return last; } catch { /* not yet */ } await sleep(250); }
   return null;
 }
+// ─── Our own windows (round 15): by process id and path, never another Crundi there ───
+let OUR_PID = 0;
+/** Our client's process id: crundi-v2 started from our folder (any other Crundi in the VM is the owner's: only told apart). */
+function ourPid() {
+  if (LOCAL || OUR_PID) return OUR_PID;
+  const r = ps(`(Get-Process crundi-v2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '${win('app')}\\*' } | Select-Object -First 1).Id; exit 0`, { ok: true }).trim();
+  OUR_PID = Number(r) || 0;
+  return OUR_PID;
+}
+/** Every visible top-level window of the desktop session (the eye): pid, handle, rect, in front, title, process; ours marked. */
+async function vmWindows(file) {
+  if (LOCAL) return { list: [], eye: 'local' };
+  const e = await eye('windows', file);
+  const raw = ps(`if (Test-Path '${win('out')}\\${file}') { Get-Content -Encoding utf8 '${win('out')}\\${file}' }; exit 0`, { ok: true });
+  const pid = ourPid();
+  const list = raw.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = l.match(/^(\d+) ([0-9a-f]+) ex=(\S+) (-?\d+),(-?\d+),(-?\d+),(-?\d+) (front|-) "(.*)" <([^|]*)\|(.*)>$/);
+    if (!m) return { raw: l };
+    const [, p, hwnd, ex, l0, t0, r0, b0, front, title, name, path] = m;
+    return { pid: Number(p), hwnd, ex, l: +l0, t: +t0, r: +r0, b: +b0, front: front === 'front', title, name, path, ours: Number(p) === pid };
+  });
+  return { list, eye: e };
+}
+const rectOf = (w) => `${w.l},${w.t} ${w.r - w.l}x${w.b - w.t}`;
+/** The windows in words: ours, and every other Crundi-like one (the owner's, left alone). */
+function windowsWords({ list, eye: e }) {
+  const ours = list.filter((w) => w.ours).map((w) => `${w.hwnd} "${w.title}" ${rectOf(w)}${w.front ? ' in front' : ''}`);
+  const crundi = list.filter((w) => !w.ours && /crundi/i.test(`${w.name} ${w.path} ${w.title}`)).map((w) => `pid ${w.pid} ${w.name} ${w.path || '(path not readable)'} ${w.hwnd} "${w.title}" ${rectOf(w)}${w.front ? ' in front' : ''}`);
+  const front = list.find((w) => w.front);
+  return `our pid ${OUR_PID}: ${ours.join('; ') || 'no window'}; other Crundi windows: ${crundi.join('; ') || 'none'}; in front: ${front ? `${front.ours ? 'ours' : `pid ${front.pid} ${front.name}`} "${front.title}"` : 'none'} (eye: ${e})`;
+}
+/** Our main window (the largest of ours) or the one whose title matches. */
+const ourWindow = (list, title) => list.filter((w) => w.ours && (!title || title.test(w.title))).sort((a, b) => (b.r - b.l) * (b.b - b.t) - (a.r - a.l) * (a.b - a.t))[0];
+/** One window by its handle (PrintWindow), and the whole screen beside it for the context. */
+async function shotOf(w, name) {
+  if (!w) return `no window of ours for ${name}`;
+  const e = await eye('shot', `${name}.png ${w.hwnd}`);
+  const note = ps(`if (Test-Path '${win('eye-note.txt')}') { Get-Content '${win('eye-note.txt')}' }; exit 0`, { ok: true }).trim();
+  return `${name}: ${note || e} (window ${w.hwnd})`;
+}
 async function picture(name) {
   await sleep(500);
-  if (!LOCAL) return `screen: ${await eye('screen', `${name}.png`)}`;
-  const r = await d.send({ cmd: 'snapshot', path: join(OUT, `${name}.png`) });
-  return r?.ok ? 'picture' : `no picture (${r?.error})`;
+  if (LOCAL) { const r = await d.send({ cmd: 'snapshot', path: join(OUT, `${name}.png`) }); return r?.ok ? 'picture' : `no picture (${r?.error})`; }
+  // Our own main window by its handle, then the whole screen as it looked (<name>-screen.png).
+  const ws = await vmWindows(`windows-${name}.txt`);
+  const own = await shotOf(ourWindow(ws.list), name);
+  const screen = await eye('screen', `${name}-screen.png`);
+  return `${own}; screen: ${screen}`;
 }
-/** The desktop session's visible windows (the eye) and the Crundi-like processes of any session (ssh). */
+/** Real mouse input in the desktop session, in screen pixels. */
+// (Never below 0: a leading "-" on powershell -File's line reads as a parameter's name.)
+const px = (v) => Math.max(0, Math.round(v));
+const click = (x, y) => eye('click', `${px(x)} ${px(y)}`);
+const drag = (x1, y1, x2, y2) => eye('drag', `${px(x1)} ${px(y1)} ${px(x2)} ${px(y2)}`);
+/** The desktop session's windows and the Crundi-like processes of any session (ssh). */
 async function screenWindows(file) {
   if (LOCAL) return 'local';
-  const e = await eye('windows', file);
-  const list = ps(`if (Test-Path '${win('out')}\\${file}') { (Get-Content '${win('out')}\\${file}') -join ' | ' }; exit 0`, { ok: true }).trim();
+  const ws = await vmWindows(file);
   const procs = ps('(Get-Process | Where-Object { $_.ProcessName -match \'crundi\' -or ($_.Path -and $_.Path -match \'crundi\') } | ForEach-Object { $_.ProcessName + \':\' + $_.Id + \':session \' + $_.SessionId + \':\' + $_.Path }) -join \' | \'; exit 0', { ok: true }).trim();
-  return `windows (eye: ${e}) ${list || 'none'}; processes ${procs || 'none'}`;
+  return `windows: ${windowsWords(ws)}; processes ${procs || 'none'}`;
 }
 async function step(name, f) {
   say('…', name);
@@ -257,7 +356,7 @@ async function main() {
     writeVmFiles();
     say('copying the build');
     execFileSync('tar', ['-cf', join(NOTES, 'build.tar'), '-C', BUILD, '.']);
-    scp([join(NOTES, 'build.tar'), join(NOTES, 'run.cmd'), join(NOTES, 'eye.ps1'), `${VM}:crundi-wincheck/`]);
+    scp([join(NOTES, 'build.tar'), join(NOTES, 'run.cmd'), join(NOTES, 'eye.ps1'), join(NOTES, 'wins.cs'), `${VM}:crundi-wincheck/`]);
     rmSync(join(NOTES, 'build.tar'), { force: true });
     ps(`tar -xf '${win('build.tar')}' -C '${win('app')}'; Remove-Item '${win('build.tar')}'`);
     say('copied:', ps(`(Get-ChildItem -Recurse '${win('app')}' | Measure-Object -Sum Length).Sum`).trim(), 'bytes');
@@ -351,10 +450,18 @@ async function main() {
     const timeline = [];
     const t0 = Date.now();
     let lastSample = 0;
-    s = await until((x) => {
-      if (Date.now() - lastSample >= 5000 && timeline.length < 20) { lastSample = Date.now(); const t = tabOf(x)[0] || {}; timeline.push({ s: Math.round((Date.now() - t0) / 1000), title: t.title, loading: t.loading, frames: t.frames, drawn: t.drawn, hops: hops(x) }); }
-      return D(x).drawer?.tabs?.some((t) => /A page from the PC/.test(t.title) && t.frames > 0);
+    const sample = (x) => { if (Date.now() - lastSample >= 5000 && timeline.length < 40) { lastSample = Date.now(); const t = tabOf(x)[0] || {}; timeline.push({ s: Math.round((Date.now() - t0) / 1000), host: D(x).browserHost?.state, title: t.title, loading: t.loading, frames: t.frames, drawn: t.drawn, hops: hops(x) }); } };
+    // (Round 15: the browser host's start is timed apart from the page's load. In the VM its
+    // first start took about 75 s (WARP, a build just copied there), so the 90 s for the page
+    // ran out while the page was still coming, and every hop had carried what came.)
+    const hostUp = await until((x) => { sample(x); return D(x).browserHost?.state === 'up'; }, 240000);
+    const upS = Math.round((Date.now() - t0) / 1000);
+    const t1 = Date.now();
+    s = hostUp && await until((x) => {
+      sample(x);
+      return D(x).drawer?.tabs?.some((t) => /A page from the PC/.test(t.title) && t.frames > 0 && t.drawn > 0 && !t.loading);
     }, 90000);
+    const pageS = Math.round((Date.now() - t1) / 1000);
     await sleep(1500);
     const now = await state();
     const h = D(now).browserHost || {};
@@ -366,7 +473,7 @@ async function main() {
     const after = await state().catch(() => null);
     // Every window on the screen and every Crundi-like process (round 13's taskbar had two Crundi buttons).
     const windows = await screenWindows('windows-drawer.txt');
-    return [!!s, `${s ? 'the page is drawn' : 'no frame of the page'}; tabs ${JSON.stringify(tabs)}; after the picture ${JSON.stringify(after && tabOf(after))}; hops now ${JSON.stringify(hops(now))}; after the picture ${JSON.stringify(after && hops(after))}; timeline ${JSON.stringify(timeline)}; windows ${windows}; app side ${JSON.stringify(g.app || {})}; mode ${JSON.stringify(g.mode)}, why ${JSON.stringify(g.why)}, hello ${JSON.stringify(g.hello)}, wanted ${JSON.stringify(g.wanted)}, asked ${JSON.stringify(g.asked)}; host ${JSON.stringify({ state: h.state, starts: h.starts, crashes: h.crashes, error: h.error })}; ${pic}`];
+    return [!!s, `${s ? 'the page is drawn' : 'no frame of the page'}; the browser host ${hostUp ? `up after ${upS} s` : 'not up in 240 s'}${hostUp ? `, the page ${s ? 'drawn' : 'not drawn'} ${pageS} s after that` : ''}; tabs ${JSON.stringify(tabs)}; after the picture ${JSON.stringify(after && tabOf(after))}; hops now ${JSON.stringify(hops(now))}; after the picture ${JSON.stringify(after && hops(after))}; timeline ${JSON.stringify(timeline)}; windows ${windows}; app side ${JSON.stringify(g.app || {})}; mode ${JSON.stringify(g.mode)}, why ${JSON.stringify(g.why)}, hello ${JSON.stringify(g.hello)}, wanted ${JSON.stringify(g.wanted)}, asked ${JSON.stringify(g.asked)}; host ${JSON.stringify({ state: h.state, starts: h.starts, crashes: h.crashes, error: h.error })}; ${pic}`];
   });
   await step('a widget', async () => {
     // (task-progress: the example in the dock, on screen without asking.)
@@ -374,6 +481,146 @@ async function main() {
     const s = await until((s) => (s.areas?.nativeWidgets || []).some((w) => w.id === 'task-progress' && w.state === 'Ready' && w.loaded), 20000);
     const all = (s || await state()).areas?.nativeWidgets || [], w = all.find((w) => w.id === 'task-progress');
     return [!!s, `${w ? JSON.stringify({ state: w.state, loaded: w.loaded, onScreen: w.onScreen }) : `not among ${JSON.stringify(all.map((w) => [w.id, w.state]))} (seeded: ${srv.seeded.slice(0, 200)})`}; ${await picture('9-widget')}`];
+  });
+  await step('a panel in its own window (redesign-8-windows.md 4.2)', async () => {
+    // A chat pane out by its "…" row, pictured by its own handle, a real press and typing in it,
+    // moved by its header, back by ×; out by a drag and back by its icon; the lock with one out;
+    // its draws while idle. Each real press (the eye, Windows' own input) is checked by the driver;
+    // where one did not act, the driver's way is used and said.
+    const seen = [];
+    let ok = true;
+    const no = (why) => { ok = false; seen.push(`FAILS: ${why}`); };
+    const PW = (x) => x.panelWindows || { open: [], hidden: [] };
+    await ui('tab', 'workbench');
+    let s = await state();
+    const key = (s.panes || []).find((k) => k.startsWith('live:'));
+    if (!key) return [false, `no chat pane to take out (panes ${JSON.stringify(s.panes)})`];
+    const out = (x) => PW(x).open.find((w) => w.key === key);
+    const wname = `demo/${key}`;
+    const inWin = (cmd) => d.send({ ...cmd, window: wname });
+    const drv = async () => ((await state()).windows || []).find((w) => w.id === wname);
+    const ourPanel = async (file) => ourWindow((await vmWindows(file)).list, /, Demo$/);
+    // Out by the "…" row.
+    await ui('pane-menu', key);
+    await sleep(400);
+    await ui('menu-pick', 'own-window');
+    s = await until((x) => !!out(x), 10000);
+    if (!s) return [false, 'the row "Open in its own window" opened no window'];
+    seen.push('out by the "…" row');
+    await sleep(800);
+    let w = await ourPanel('windows-panel-out.txt');
+    seen.push(w ? `its window ${w.hwnd} "${w.title}" ${rectOf(w)}` : 'its window not found among ours');
+    if (!w) no('no window of ours titled "<panel>, Demo"');
+    seen.push(await shotOf(w, '12-panel-window'));
+    // A real press in its message box, then real keys.
+    if (w) {
+      // (On its text line, "Message Claude", left of centre: round 15's press at the bottom's
+      // centre fell on the model picker below it.)
+      await click(w.l + 90, w.b - 82);
+      await sleep(400);
+      keysFile('panel-keys.txt', 'typed in its own window');
+      await eye('type', 'panel-keys.txt');
+      let t = false;
+      for (let i = 0; i < 24 && !t; i++) { t = /typed in its own window/.test(((await inWin({ cmd: 'state' }).catch(() => ({}))).state || {}).composer?.text || ''); if (!t) await sleep(250); }
+      seen.push(t ? 'a real press in its box and real keys: the words are there' : 'the real press and keys did not reach its box');
+      if (!t) no('typing in the panel window');
+    }
+    // Moved by its header (real drag on the empty part).
+    if (w) {
+      const a = await drv();
+      await drag(w.l + (w.r - w.l) * 0.55, w.t + 18, w.l + (w.r - w.l) * 0.55 + 160, w.t + 18 + 90);
+      await sleep(600);
+      const b = await drv();
+      const moved = a && b && Math.abs(b.bounds.x - a.bounds.x - 160) <= 24 && Math.abs(b.bounds.y - a.bounds.y - 90) <= 24;
+      seen.push(`moved by its header: ${moved ? 'yes' : 'no'} (${a && JSON.stringify(a.bounds)} -> ${b && JSON.stringify(b.bounds)})`);
+      if (!moved) no('moving it by its header');
+      w = (await ourPanel('windows-panel-moved.txt')) || w;
+      seen.push(await shotOf(w, '13-panel-moved'));
+    }
+    // Back by × (a real press on it).
+    if (w) await click(w.r - 22, w.t + 18);
+    let back = await until((x) => !out(x) && (x.panes || []).includes(key), 6000);
+    if (!back) { await inWin({ cmd: 'ui', name: 'pane-close', args: [key] }); back = await until((x) => !out(x) && (x.panes || []).includes(key), 6000); seen.push(back ? 'back by × only by the driver (the real press did not act)' : 'never back'); if (!back) no('back by ×'); }
+    else seen.push('back by a real press on ×');
+    // Out by a drag of its header outside the main window, back by its icon let go over the workbench.
+    s = await state();
+    const leaf = (s.leaves || []).find((l) => l.key === key);
+    let ws = await vmWindows('windows-before-drag.txt');
+    const main = ourWindow(ws.list);
+    if (leaf && main) {
+      const hx = leaf.x + leaf.w - 220, hy = leaf.y + 20;
+      // The main window fills the VM's screen: no real point lies outside it, so the drag out is the driver's.
+      const full = main.l <= 0 && main.t <= 0 && main.r >= 1270;
+      if (full) {
+        await d.send({ cmd: 'mouse', kind: 'move', x: hx, y: hy });
+        await d.send({ cmd: 'mouse', kind: 'down', x: hx, y: hy });
+        await d.send({ cmd: 'mouse', kind: 'move', x: hx + 20, y: hy + 10, buttons: ['left'] });
+        await d.send({ cmd: 'mouse', kind: 'move', x: -30, y: hy, buttons: ['left'] });
+        await sleep(400);
+        await d.send({ cmd: 'mouse', kind: 'up', x: -30, y: hy });
+      } else await drag(main.l + hx, main.t + hy, main.l - 60, main.t + hy);
+      s = await until((x) => !!out(x), 8000);
+      seen.push(s ? `out by a drag let go outside (${full ? 'the driver\'s pointer: the main window fills the screen' : 'real'})` : 'the drag out opened no window');
+      if (!s) no('out by a drag');
+    } else no(`no leaf or main window for the drag (leaf ${!!leaf}, main ${!!main})`);
+    if (out(await state())) {
+      w = await ourPanel('windows-panel-drag.txt');
+      s = await state();
+      // Over another leaf of the workbench, clear of the panel window.
+      const inside = (x, y) => w && x >= w.l && x <= w.r && y >= w.t && y <= w.b;
+      // (Clear of the panel window if one is; round 15's drag out opened it over the whole screen,
+      // and the icon is let go over the leaf's place on the screen all the same.)
+      const others = (s.leaves || []).map((l) => ({ x: main.l + l.x + l.w / 2, y: main.t + l.y + l.h / 2, key: l.key })).filter((p) => p.key && p.key !== key);
+      const other = others.find((p) => !inside(p.x, p.y)) || others[0];
+      if (other && inside(other.x, other.y)) seen.push(`its window ${rectOf(w)} covers every other leaf: the icon let go over ${other.key} under it`);
+      if (w && other) {
+        await drag(w.l + 22, w.t + 18, other.x, other.y);
+        back = await until((x) => !out(x), 6000);
+        seen.push(back ? `back by its icon dragged over the workbench (real), onto ${other.key}` : 'the icon\'s real drag did not bring it back');
+        if (!back) { await d.send({ cmd: 'ui', name: 'win-dock', args: [key, String(other.x - main.l), String(other.y - main.t)] }); back = await until((x) => !out(x), 6000); seen.push(back ? '…back by the driver\'s dock' : '…never back'); no('back by the icon'); }
+      } else { no(`nothing to let the icon go over (window ${!!w}, another leaf ${!!other})`); await inWin({ cmd: 'ui', name: 'pane-close', args: [key] }); await until((x) => !out(x), 6000); }
+    }
+    // The lock with one out: it goes (Shut), and comes back after the PIN.
+    await ui('pane-out', key);
+    s = await until((x) => !!out(x), 8000);
+    if (s) {
+      await act('tray-pick', 'lock-full');
+      s = await until((x) => D(x).lock?.on && PW(x).open.length === 0, 15000);
+      ws = await vmWindows('windows-locked.txt');
+      const shown = ws.list.filter((x) => x.ours && /, Demo$/.test(x.title));
+      seen.push(s ? `locked: no panel window open (driver), ${shown.length} of ours titled for a panel on the screen` : 'locked: the panel window did not go');
+      if (!s || shown.length) no('the panel window under the lock');
+      seen.push(await picture('14-locked-one-out'));
+      keysFile('pin-keys-2.txt', '2468{ENTER}');
+      await eye('keys', 'pin-keys-2.txt');
+      let u = await until((x) => !D(x).lock?.on, 10000);
+      if (!u) { for (const k of ['2', '4', '6', '8', 'OK']) await act('lock-key', k); u = await until((x) => !D(x).lock?.on, 10000); seen.push('unlocked by the keypad'); }
+      s = u && await until((x) => !!out(x), 15000);
+      seen.push(s ? 'unlocked: it came back' : 'unlocked: it did not come back');
+      if (!s) no('the panel window after the PIN');
+    } else no('out by the row again, for the lock');
+    // An idle panel window draws nothing for 5 s.
+    if (out(await state())) {
+      // (Settled first, as test/windows.mjs does: it has just come back after the PIN and takes its
+      // content in (its chat's messages from the server); read once its draws stopped for 3 s, at most
+      // 30 s, then each second for 5 s, the main window's beside it.)
+      const t1 = Date.now();
+      let a = await drv();
+      for (let prev = a?.draws, since = Date.now(); Date.now() - t1 < 30000;) { await sleep(500); a = await drv(); if (a?.draws !== prev) { prev = a?.draws; since = Date.now(); } else if (Date.now() - since >= 3000) break; }
+      const settled = Math.round((Date.now() - t1) / 100) / 10;
+      const series = [];
+      let b = a;
+      // (With the pump's latest reasons and next deadlines: what wakes it, if anything does.)
+      for (let i = 0; i < 5; i++) { await sleep(1000); const x = await state(), all = x.windows || []; b = all.find((v) => v.id === wname); series.push(`${b?.draws}/${all[0]?.draws} why ${JSON.stringify((D(x).pumpWhy || []).slice(-4))} due ${JSON.stringify(D(x).due)}`); }
+      const still = a && b && a.draws === b.draws;
+      seen.push(`idle for 5 s (settled after ${settled} s): draws ${a?.draws} -> ${b?.draws} (each second, panel/main: ${series.join(' ')})`);
+      if (!still) no('an idle panel window drew');
+      w = await ourPanel('windows-panel-idle.txt');
+      seen.push(await shotOf(w, '15-panel-back-after-lock'));
+      await inWin({ cmd: 'ui', name: 'pane-close', args: [key] });
+      await until((x) => !out(x), 6000);
+    }
+    return [ok, seen.join('; ')];
   });
   await step('the PIN lock on and off', async () => {
     await act('tray-pick', 'lock-full');
