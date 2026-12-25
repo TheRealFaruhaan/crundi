@@ -22,6 +22,8 @@ export async function run(T, t) {
     t.check(`pin: ${name}: still for 3 s, nothing of it is drawn`, more.length === 0, more);
   };
 
+  // The parts before it (passwords, tray) set a PIN for their own checks: this one starts with none.
+  await T.api.http('POST', '/api/voice/kid/pin', { remove: true });
   await T.ui('tab', 'settings');
   await T.ui('ops:settings-open', 'pin');
   let p = await T.until('pin: the page opens alone, with no PIN', (p) => P(p).set === false && P(p).lock === 'Set a PIN first');
