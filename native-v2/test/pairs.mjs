@@ -14,7 +14,8 @@
 //     --port    the server's (default 4600: it takes that to +4; the client's driver is +6)
 //     --list    the parts and their scripts, nothing taken
 //
-// A script that fails is said in the index and the run goes on. Each script and each web run takes the build lock for
+// A script that fails is said in the index and the run goes on; the index is written after each part and when the
+// run is stopped, so what was taken is never lost. Each script and each web run takes the build lock for
 // itself (flock -o: a build or another suite waits for it, and it for them), so pictures never run in somebody's build.
 import { spawn, execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -72,7 +73,7 @@ let saidBy = {}; try { saidBy = JSON.parse(readFileSync(SAID, 'utf8')); } catch 
 for (const p of [...parts.map((x) => x.name), ...(webOnly ? ['web-only'] : [])]) saidBy[p] = [];
 const say = (part, text) => (saidBy[part] ||= []).push(text);
 
-// ─── Running a step: under the shared lock, with a time limit, its output kept ───
+// ─── Running a step: under the build lock, with a time limit, its output kept ───
 const LOGS = join(OUT, 'logs'); mkdirSync(LOGS, { recursive: true });
 function run(label, cmd, argv, env = {}, minutes = 25) {
   return new Promise((ok) => {
@@ -88,7 +89,7 @@ function run(label, cmd, argv, env = {}, minutes = 25) {
 const server = (cmd) => { const fd = openSync(join(LOGS, `server-${cmd}.log`), 'w'); try { execFileSync(process.execPath, [join(HERE, 'tools', 'shots-server.mjs'), cmd, String(PORT)], { cwd: join(ROOT, 'native-v2'), stdio: ['ignore', fd, fd] }); } finally { closeSync(fd); } };
 let up = false;
 const down = () => { if (up) { try { server('down'); } catch { /* gone */ } up = false; } };
-for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { down(); process.exit(130); });
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { down(); try { writeIndex(); } catch { /* stopped before the run began */ } process.exit(130); });
 
 const sizeOf = (file) => { const b = readFileSync(file); return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`; };
 const note = (file, part) => { const st = statSync(join(OUT, file)); meta[file] = { part, size: sizeOf(join(OUT, file)), at: st.mtime.toISOString(), from: file.endsWith('-native.png') ? `client ${from || BIN}` : `web ${tree}` }; };
@@ -148,6 +149,7 @@ try {
     if (!p.webFirst) await web(p.name, names);
     for (const n of names) taken.add(sized(n)[0]);
     console.log(`  ${names.length} native`);
+    writeIndex(); // (each part's, so a run that is stopped keeps what it took)
   }
   if (webOnly) {
     for (const [f, m] of Object.entries(meta)) if (m.part === 'web-only') { rmSync(join(OUT, f), { force: true }); delete meta[f]; }
@@ -156,32 +158,37 @@ try {
     const rest = [...ROWS.keys()].filter((n) => !taken.has(n));
     console.log(`web only: ${rest.length} rows …`);
     await web('web-only', rest);
+    writeIndex();
   }
 } finally { down(); }
 
-// ─── The index ───
-writeFileSync(META, JSON.stringify(meta, null, 1));
-writeFileSync(SAID, JSON.stringify(saidBy, null, 1));
-const said = Object.values(saidBy).flat();
-const pairs = new Map();
-for (const f of Object.keys(meta)) { const m = /^(.*)-(native|web)\.png$/.exec(f); if (m && existsSync(join(OUT, f))) (pairs.get(m[1]) || pairs.set(m[1], {}).get(m[1]))[m[2]] = f; }
-const list = [...pairs.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, h]) => {
-  const row = ROWS.get(sized(name)[0]), n = h.native && meta[h.native], w = h.web && meta[h.web];
-  const missing = !h.native ? 'native' : !h.web ? 'web' : '';
-  return { name, size: (n || w).size, sizes: n && w && n.size !== w.size ? `native ${n.size}, web ${w.size}` : '', of: row ? row.of : '', scene: row ? row.scene : '', how: row ? row.how : `${(n || w).part}: no web row`,
-    native: n ? `${n.at} ${n.from}` : '', web: w ? `${w.at} ${w.from}` : '', missing, h };
-});
-const tsv = ['name\tsize\tdelivery\tscene\tnative taken\tweb taken\tmissing\thow', ...list.map((r) => [r.name, r.sizes || r.size, r.of, r.scene, r.native, r.web, r.missing, r.how].join('\t'))];
-writeFileSync(join(OUT, 'index.tsv'), tsv.join('\n') + '\n');
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const both = list.filter((r) => !r.missing).length, onlyN = list.filter((r) => r.missing === 'web'), onlyW = list.filter((r) => r.missing === 'native');
-writeFileSync(join(OUT, 'index.html'), `<!doctype html><meta charset="utf-8"><title>Picture pairs</title>
-<style>body{font:14px system-ui;margin:16px;background:#f6f6f4}table{border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:6px;vertical-align:top;text-align:left}img{width:560px;border:1px solid #ccc;background:#fff}.miss{color:#b3261e}</style>
-<h1>Picture pairs</h1><p>${list.length} names: ${both} pairs, ${onlyN.length} native only, ${onlyW.length} web only. Last run ${esc(new Date(started).toISOString())} to ${esc(new Date().toISOString())}, parts: ${esc(asked.join(' ') || 'all')}.</p>
-<p>Native: ${esc(from || BIN)}. Web: ${esc(tree)}.</p>
-${said.length ? `<h2>Did not come out</h2><ul>${said.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
-<table><tr><th>name</th><th>native</th><th>web</th></tr>
-${list.map((r) => `<tr id="${esc(r.name)}"><td><b>${esc(r.name)}</b><br>${esc(r.sizes || r.size)}<br>delivery ${esc(r.of || '-')}, scene ${esc(r.scene || '-')}<br><small>${esc(r.how)}</small><br><small>native ${esc(r.native || '-')}<br>web ${esc(r.web || '-')}</small>${r.missing ? `<br><span class="miss">no ${r.missing} half</span>` : ''}</td><td>${r.h.native ? `<a href="${esc(r.h.native)}"><img loading="lazy" src="${esc(r.h.native)}"></a>` : ''}</td><td>${r.h.web ? `<a href="${esc(r.h.web)}"><img loading="lazy" src="${esc(r.h.web)}"></a>` : ''}</td></tr>`).join('\n')}
-</table>`);
-writeFileSync(join(OUT, 'not-out.txt'), said.join('\n') + (said.length ? '\n' : ''));
+// ─── The index: index.json, index.tsv, index.html, not-out.txt ───
+function writeIndex() {
+  writeFileSync(META, JSON.stringify(meta, null, 1));
+  writeFileSync(SAID, JSON.stringify(saidBy, null, 1));
+  const said = Object.values(saidBy).flat();
+  const pairs = new Map();
+  for (const f of Object.keys(meta)) { const m = /^(.*)-(native|web)\.png$/.exec(f); if (m && existsSync(join(OUT, f))) (pairs.get(m[1]) || pairs.set(m[1], {}).get(m[1]))[m[2]] = f; }
+  const list = [...pairs.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, h]) => {
+    const row = ROWS.get(sized(name)[0]), n = h.native && meta[h.native], w = h.web && meta[h.web];
+    const missing = !h.native ? 'native' : !h.web ? 'web' : '';
+    return { name, size: (n || w).size, sizes: n && w && n.size !== w.size ? `native ${n.size}, web ${w.size}` : '', of: row ? row.of : '', scene: row ? row.scene : '', how: row ? row.how : `${(n || w).part}: no web row`,
+      native: n ? `${n.at} ${n.from}` : '', web: w ? `${w.at} ${w.from}` : '', missing, h };
+  });
+  const tsv = ['name\tsize\tdelivery\tscene\tnative taken\tweb taken\tmissing\thow', ...list.map((r) => [r.name, r.sizes || r.size, r.of, r.scene, r.native, r.web, r.missing, r.how].join('\t'))];
+  writeFileSync(join(OUT, 'index.tsv'), tsv.join('\n') + '\n');
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const both = list.filter((r) => !r.missing).length, onlyN = list.filter((r) => r.missing === 'web'), onlyW = list.filter((r) => r.missing === 'native');
+  writeFileSync(join(OUT, 'index.html'), `<!doctype html><meta charset="utf-8"><title>Picture pairs</title>
+  <style>body{font:14px system-ui;margin:16px;background:#f6f6f4}table{border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:6px;vertical-align:top;text-align:left}img{width:560px;border:1px solid #ccc;background:#fff}.miss{color:#b3261e}</style>
+  <h1>Picture pairs</h1><p>${list.length} names: ${both} pairs, ${onlyN.length} native only, ${onlyW.length} web only. Last run ${esc(new Date(started).toISOString())} to ${esc(new Date().toISOString())}, parts: ${esc(asked.join(' ') || 'all')}.</p>
+  <p>Native: ${esc(from || BIN)}. Web: ${esc(tree)}.</p>
+  ${said.length ? `<h2>Did not come out</h2><ul>${said.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+  <table><tr><th>name</th><th>native</th><th>web</th></tr>
+  ${list.map((r) => `<tr id="${esc(r.name)}"><td><b>${esc(r.name)}</b><br>${esc(r.sizes || r.size)}<br>delivery ${esc(r.of || '-')}, scene ${esc(r.scene || '-')}<br><small>${esc(r.how)}</small><br><small>native ${esc(r.native || '-')}<br>web ${esc(r.web || '-')}</small>${r.missing ? `<br><span class="miss">no ${r.missing} half</span>` : ''}</td><td>${r.h.native ? `<a href="${esc(r.h.native)}"><img loading="lazy" src="${esc(r.h.native)}"></a>` : ''}</td><td>${r.h.web ? `<a href="${esc(r.h.web)}"><img loading="lazy" src="${esc(r.h.web)}"></a>` : ''}</td></tr>`).join('\n')}
+  </table>`);
+  writeFileSync(join(OUT, 'not-out.txt'), said.join('\n') + (said.length ? '\n' : ''));
+  return { both, onlyN, onlyW, said };
+}
+const { both, onlyN, onlyW, said } = writeIndex();
 console.log(`${both} pairs, ${onlyN.length} native only, ${onlyW.length} web only, ${said.length} said; ${Math.round((Date.now() - started) / 60000)} minutes. ${join(OUT, 'index.html')}`);
