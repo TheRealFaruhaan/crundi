@@ -146,5 +146,3 @@ pub const BLAME_W: Pixels = px(420.);
 pub const BLAME_W_NARROW: Pixels = px(104.);
 pub const BLAME_WHO: Pixels = px(96.);
 
-/// A small button's sides (`.ds-btn--sm`).
-pub const BTN_PAD: Pixels = px(10.);

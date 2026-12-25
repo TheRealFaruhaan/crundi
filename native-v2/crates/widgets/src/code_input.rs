@@ -1,10 +1,8 @@
-//! The authenticator's 6-digit code box (the web's #login-code): the text
-//! centred, mono. Its InputState takes digits only, at most 6
-//! (`digits_state`, the web's maxlength 6 and pattern [0-9]{6}).
+//! The authenticator's 6-digit code (the web's #login-code): its InputState
+//! takes digits only, at most 6 (`digits_state`, the web's maxlength 6 and
+//! pattern [0-9]{6}).
 
-use crate::{input, Input, InputState};
-use crundi_theme::T;
-use gpui::*;
+use crate::InputState;
 
 /// A code box's state: digits only, six at most.
 pub fn digits_state(state: InputState) -> InputState {

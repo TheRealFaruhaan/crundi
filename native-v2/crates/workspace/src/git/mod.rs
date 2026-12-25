@@ -36,9 +36,7 @@ pub mod windows;
 pub use driver::act;
 
 use crundi_theme::{Ico, T};
-use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::button::Button;
 use screen::{Git, Place};
 pub use screen::{FileView, Want};
 use serde_json::{json, Value};

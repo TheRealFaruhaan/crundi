@@ -3,7 +3,7 @@
 //! `segmented`.
 
 use crundi_theme::{IconName, T};
-use gpui::{prelude::FluentBuilder as _, *};
+use gpui::*;
 use gpui_component::Icon;
 
 /// `options`: each option's icons, in order (e.g. [[CornerDownLeft], [ChevronUp, CornerDownLeft]]).

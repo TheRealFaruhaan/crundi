@@ -3,7 +3,7 @@
 //! by default. Settings › Voice assistant › On this device changes it: the
 //! next key pressed with its modifiers becomes the shortcut (Esc cancels).
 
-use gpui::{App, Global, Keystroke};
+use gpui::Keystroke;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -33,5 +33,3 @@ pub const AWAY_W: Pixels = px(200.);
 /// A card row's icon stands in 18 (`.ds-card__ric`), and a card that warns has its edge at 35% (`.ds-card--warn`).
 pub const CARD_ICON: Pixels = px(18.);
 pub const WARN_EDGE: f32 = 0.35;
-/// A small button's sides (`.ds-btn--sm`: 10).
-pub const BTN_PAD: Pixels = px(10.);

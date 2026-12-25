@@ -12,7 +12,6 @@ use super::rendered;
 use crundi_theme::{Ico, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
-use gpui_component::button::Button;
 use std::collections::HashMap;
 
 /// What it shows, compared before it is drawn again.

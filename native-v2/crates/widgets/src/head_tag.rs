@@ -1,12 +1,5 @@
-//! A pane head's tags and its state badge (the web's .term-kind-tag "chat",
-//! .term-plan-tag, .term-collab-tag, .term-factory-tag and
-//! .term-agent-badge), and a head button sized to its label (the secrets
-//! line of a narrow head's "…" menu). Added by Workbench (AREAS.md, "A new
-//! control").
-
-use crate::{head_button, HeadContent, HeadLook};
-use crundi_theme::{IconName, T};
-use gpui::{prelude::FluentBuilder as _, *};
+//! A pane head's tag looks (the web's .term-kind-tag "chat", .term-plan-tag,
+//! .term-collab-tag, .term-factory-tag), which the workbench head names.
 
 /// kind ("chat": accent text, the border colour), the plan pill's states
 /// (planning sky, proposed yellow, executing green, rejected muted),

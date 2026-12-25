@@ -1,7 +1,7 @@
 //! The small pieces every section of a PC's page is made of.
 
 use super::sizes;
-use crundi_theme::{Ico, IconName, T};
+use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::*;
 use gpui_component::button::Button;
