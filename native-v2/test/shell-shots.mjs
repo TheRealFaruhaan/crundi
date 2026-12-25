@@ -108,10 +108,10 @@ await ui('usage-clock', 'off');
 await ui('select-project', 'harbour');
 await until('Harbour open', (s) => s.project === 'harbour');
 await ui('tab', TAB);
-// The Workbench as the web's rows have it (shots-kit.mjs's LAYOUT: the chat 44%, the terminal over Git).
+// The Workbench as the web's rows have it (shots-kit.mjs's LAYOUT: the chat 44 to the column's 50, the terminal over Git).
 if (TAB === 'workbench') {
   const leaf = (_id, key) => ({ t: 'leaf', _id, key });
-  const root = { t: 'split', _id: 5, dir: 'row', sizes: [44, 56], kids: [leaf(1, `live:${seed.chat}`), { t: 'split', _id: 4, dir: 'col', sizes: [50, 50], kids: [leaf(2, `term:${seed.terminal}`), leaf(3, 'panel:git')] }] };
+  const root = { t: 'split', _id: 5, dir: 'row', sizes: [4400 / 94, 5000 / 94], kids: [leaf(1, `live:${seed.chat}`), { t: 'split', _id: 4, dir: 'col', sizes: [50, 50], kids: [leaf(2, `term:${seed.terminal}`), leaf(3, 'panel:git')] }] };
   await ui('wb-layout', JSON.stringify({ root, next_id: 6 }));
 }
 await sleep(1500);

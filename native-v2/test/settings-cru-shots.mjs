@@ -61,7 +61,8 @@ const to = (words) => async () => {
   let last = null;
   for (let i = 0; i < 60; i++) {
     const f = await ui('find', words);
-    const gap = f?.ok ? f.y - 108 : 400;
+    // (Where the web's rows leave a part's title: its head at the page's top, 14 pixels down; measured on both.)
+    const gap = f?.ok ? f.y - 91 : 400;
     if (Math.abs(gap) < 3 || (last !== null && f?.ok && f.y === last)) break;
     last = f?.ok ? f.y : null;
     await d.send({ cmd: 'mouse', kind: 'wheel', x: 860, y: 500, dy: -Math.max(-400, Math.min(400, gap)) });
@@ -93,6 +94,8 @@ const STATES = [
   ['settings-pin-lock-menu', '4b-plain', 'pin', () => press('Lock now')],
   ['settings-pin-locked', '4b-locked', 'pin'],
   ['settings-pin-auto', '4b-auto-lock', 'pin'],
+  // SMALL=1: the one the web takes at 1024x700 too (shots-states-4b.mjs marks it small).
+  ...(process.env.SMALL ? [['settings-pin-auto-1024', '4b-auto-lock', 'pin', null, [1024, 700]]] : []),
   ['settings-skills', '4b-plain', 'skills'],
   ['settings-skill', '4b-plain', 'skills', chain(() => set('skill', 'release-notes'), wait(700))],
   ['settings-skill-file', '4b-plain', 'skills', chain(() => set('skill', 'release-notes'), wait(700), () => set('file', 'SKILL.md'), wait(700))],

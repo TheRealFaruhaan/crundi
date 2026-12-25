@@ -116,8 +116,16 @@ async function web(part, given) {
   // A row marked for the smaller window is taken there too, whether or not the native script took it so.
   const names = new Set(given);
   for (const n of given) { const [row, size] = sized(n); if (size === '1440x900' && ROWS.get(row)?.small) names.add(row + '-1024'); }
-  const bySize = {};
-  for (const n of names) { const [row, size] = sized(n); if (!ROWS.has(row)) continue; (bySize[size] ||= new Set()).add(row); }
+  // A native half of another size than its name says (a row "at 700 wide": inbox-narrow) has its web half at that size.
+  const bySize = {}, to = new Map();
+  for (const n of names) {
+    let [row, size] = sized(n);
+    if (!ROWS.has(row)) continue;
+    const own = meta[`${n}-native.png`]?.size;
+    if (own && own !== size) size = own;
+    (bySize[size] ||= new Set()).add(row);
+    to.set(size === '1440x900' ? `${row}-web.png` : `${row}-${size.split('x')[0]}-web.png`, `${n}-web.png`);
+  }
   const tmp = join(OUT, `.web-${part}`); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
   for (const [size, rows] of Object.entries(bySize)) {
     const r = await run(`${part}-web-${size}`, process.execPath, [join(HERE, 'tools', 'web-shots.mjs'), front(), size, ...rows, '--out', tmp]);
@@ -125,7 +133,7 @@ async function web(part, given) {
     for (const m of r.text.matchAll(/^ok\s+(\S+)\s+\(the page threw: (.*)\)$/gm)) say(part, `${m[1]}: taken, but the page threw: ${m[2].slice(0, 160)}`);
     if (r.code && !/^(ok|FAIL) /m.test(r.text)) say(part, `${part}: web-shots at ${size} did not run (logs/${part}-web-${size}.log)`);
   }
-  for (const f of readdirSync(tmp)) if (f.endsWith('-web.png')) { renameSync(join(tmp, f), join(OUT, f)); note(f, part); }
+  for (const f of readdirSync(tmp)) if (f.endsWith('-web.png')) { const g = to.get(f) || f; renameSync(join(tmp, f), join(OUT, g)); note(g, part); }
   rmSync(tmp, { recursive: true, force: true });
 }
 
@@ -134,7 +142,7 @@ async function native(p) {
   const target = p.session ? `/tmp/crundi-devtest-${PORT}/session.json` : front();
   const r = await run(p.name, 'dbus-run-session', ['--', process.execPath, join(HERE, p.script), target],
     { PAIRS_DIR: tmp, CRUNDI_TEST_PORT: String(PORT + 6), NATIVE_BIN: BIN, SMALL: '1' });
-  if (r.code) say(p.name, `${p.name}: test/${p.script} ended with ${r.code}: ${(r.text.trim().split('\n').filter((l) => /fail|error|never|timed out|stopped/i.test(l)).pop() || r.text.trim().split('\n').pop() || '').slice(0, 200)} (logs/${p.name}.log)`);
+  if (r.code) say(p.name, `${p.name}: test/${p.script} ended with ${r.code}: ${(r.text.trim().split('\n').filter((l) => !/dbus-daemon|xdg-desktop-portal|fusermount/.test(l) && /^\(not seen|fail|error|never|timed out|stopped/i.test(l)).pop() || r.text.trim().split('\n').pop() || '').slice(0, 200)} (logs/${p.name}.log)`);
   const names = [];
   for (const f of readdirSync(tmp)) {
     if (!f.endsWith('-native.png')) continue;
