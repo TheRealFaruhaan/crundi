@@ -22,6 +22,9 @@ const fx = (...a) => T.act('factories-act', ...a);
 const fe = (...a) => T.act('factories-edit', ...a);
 // The open confirm or prompt (the widgets' ask layer): the driver's "dialog".
 const DLG = (p) => p.dialog || F(p)?.dialog;
+// The runs listed before this part started (a part before left them): its own are the others.
+let pre = new Set();
+const own = (p) => (F(p)?.runs?.items || []).filter((r) => !pre.has(r.id));
 const answer = (ok, v = '') => T.ui('dialog-answer', ok ? 'true' : 'false', v);
 
 export async function run(T_, t) {
@@ -29,7 +32,11 @@ export async function run(T_, t) {
   const projDir = `/tmp/crundi-devtest-${new URL(T.SERVER).port}/proj`;
   // ── The Library: no factories of our own yet, the templates ──
   await T.ui('tab', 'factories');
+  // From the library, whatever a part before left open (the tab keeps where it was, as the web's).
+  if (F(await T.state())?.sub) await fx('sub-back');
   const lib = await T.until('the library loads with the templates', (p) => F(p)?.view === 'library' && !F(p).library.loading && F(p).library.empty && F(p).library.templates.length >= 3);
+  // What it holds instead (the failure's line is cut short), and the part ends here.
+  if (!lib) { const p = await T.state(); console.log('  factories as it is:', JSON.stringify({ tab: p?.tab, view: F(p || {})?.view, sub: F(p || {})?.sub, library: F(p || {})?.library })?.slice(0, 3000)); return; }
   t.check('the templates name their team', F(lib)?.library.templates.every((x) => x.team.length > 0), F(lib)?.library.templates);
   await sleep(300); await T.snap('planning', 'factories-library-empty');
   // (The pan's or the load's last frames land first: F105/F122.)
@@ -56,9 +63,11 @@ export async function run(T_, t) {
   const two = await T.until('Back saves it: both are in the library', (p) => F(p).sub === '' && F(p).library.factories.length === 2);
   await sleep(300); await T.snap('planning', 'factories-library');
 
-  // Runs: none yet.
+  // Runs: none of its own yet.
   await fx('view', 'runs');
-  await T.until('No runs yet', (p) => F(p).view === 'runs' && !F(p).runs.loading && F(p).runs.items.length === 0);
+  // (Runs a part before left, kanban's trigger run, stay listed: this part counts its own.)
+  const listed = await T.until('Runs read', (p) => F(p).view === 'runs' && !F(p).runs.loading);
+  pre = new Set((F(listed || {})?.runs?.items || []).map((r) => r.id));
 
   // ── Start a factory: the change request ──
   writeFileSync(`${projDir}/not-committed.txt`, 'x');
@@ -95,7 +104,7 @@ export async function run(T_, t) {
   // The list while the run goes on: the project's form says so and opens it.
   await fx('sub-back');
   const on = await T.until('one at a time: the form names the run that is going, with Open it', (p) => F(p).sub === '' && D(p).column.goEnabled === false && D(p).column.info.some((x) => /already running here/.test(x.text)) && D(p).column.info.some((x) => x.kind === 'open' && x.id === rid), 20000);
-  t.check('…and Recent runs has it, by its own line', F(on)?.runs.items.length === 1 && F(on).runs.items[0].line.length > 0 && /^Today \d\d:\d\d/.test(F(on).runs.items[0].meta), F(on)?.runs);
+  t.check('…and Recent runs has it, by its own line', on && own(on).length === 1 && own(on)[0].line.length > 0 && /^Today \d\d:\d\d/.test(own(on)[0].meta), F(on || {})?.runs);
   await sleep(300); await T.snap('planning', 'factories-list-live');
   // (The run's start is a new message: its line in the project name's place ends on its own 3.5 s later.)
   await T.until('…the top bar\'s flash of the run\'s message has ended', (p) => !p.nameFlash, 8000);
@@ -123,7 +132,7 @@ export async function run(T_, t) {
 
   // Runs lists the stopped run; Cleanup its worktree.
   await fx('view', 'runs');
-  await T.until('Runs lists the run, stopped', (p) => F(p).runs.items.length === 1 && F(p).runs.items[0].chip === 'Stopped' && /^Today \d\d:\d\d · \d/.test(F(p).runs.items[0].meta));
+  await T.until('Runs lists the run, stopped', (p) => own(p).length === 1 && own(p)[0].chip === 'Stopped' && /^Today \d\d:\d\d · \d/.test(own(p)[0].meta));
   await theTriggers(t, pair);
   await fx('view', 'cleanup');
   const cl = await T.until('Cleanup lists the stopped run\'s worktree', (p) => F(p).view === 'cleanup' && !F(p).cleanup.loading && F(p).cleanup.items.length >= 1, 20000);
@@ -231,12 +240,12 @@ async function theTriggers(t, pair) {
   await fx('list-trigger', F(await T.props()).triggers.items.find((x) => x.name === 'Monday mornings').id);
   await T.until('the time\'s trigger again', (p) => D(p).trigger.open && !D(p).trigger.loading && D(p).trigger.at === '07:30' && D(p).trigger.days.join() === '1' && D(p).trigger.crTitle === 'Prices of {{date}}');
   await fx('tr-run');
-  const ran = await T.until('Run now starts one, by its own row', (p) => F(p).runs.items.length === 2 && F(p).runs.items[0].task.startsWith('Prices of '), 30000);
+  const ran = await T.until('Run now starts one, by its own row', (p) => own(p).length === 2 && own(p)[0].task.startsWith('Prices of '), 30000);
   await T.until('…and What it did has it', (p) => D(p).trigger.open && D(p).trigger.history >= 1, 10000);
   await T.key('Escape');
   await T.until('…and Escape closes it', (p) => !D(p).trigger.open && !DLG(p));
-  await T.api.http('POST', '/api/factory-runs', { action: 'stop', id: F(ran)?.runs.items[0].id });
-  await T.until('stopped from elsewhere: its row follows', (p) => F(p).runs.items[0].chip === 'Stopped', 20000);
+  await T.api.http('POST', '/api/factory-runs', { action: 'stop', id: own(ran || {})[0]?.id });
+  await T.until('stopped from elsewhere: its row follows', (p) => own(p)[0]?.chip === 'Stopped', 20000);
 
   // Export: the open editor's words are in the file.
   const out = `/tmp/crundi-export-${process.pid}.json`;

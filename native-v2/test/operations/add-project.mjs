@@ -1,7 +1,8 @@
 // 8ae9afae: Add Project by a real press of Add and a real Enter in a field,
 // in the server's multi mode and then its single mode (the server started
 // again with PROJECTS_DIR): the client stays up and the project is created
-// every time. (The dialog read itself while it was being updated: every Add
+// every time; the fields are typed into (Tab to the next), as a person does.
+// (The dialog read itself while it was being updated: every Add
 // Project, by click or Enter, single or multi, crashed the client. The driver's
 // extras-add-submit calls add() from outside the dialog, so the operations
 // suite never saw it.)
@@ -27,8 +28,17 @@ const listed = async (alias) => ((await T.api.http('GET', '/api/projects')).body
 async function addOne(what, fields, how) {
   await act('extras-add-open');
   const st = await T.until(`${what}: the dialog opens`, (s) => add(s), 5000);
-  for (const [k, v] of Object.entries(fields)) await act('extras-add-set', k, v);
-  await t.sleep(300);
+  // Typed into the shared form as a person does: the first field has the
+  // focus, Tab goes to the next (alias, path, name; single mode: name).
+  const want = { alias: fields.alias, path: fields.path, name: fields.dname ?? fields.name };
+  const form = await T.until(`${what}: the shared form, its fields`, (s) => s.dialog?.title === 'Add project' && s.dialog?.fields?.length, 5000);
+  const names = (form?.dialog?.fields || []).map((f) => f.name);
+  for (let i = 0; i < names.length; i++) {
+    if (want[names[i]]) await T.key(want[names[i]]);
+    if (i < names.length - 1) await T.key('Tab');
+  }
+  const typed = await T.until(`${what}: the fields hold what was typed`, (s) => (s.dialog?.fields || []).every((f) => f.value === (want[f.name] || '')), 5000);
+  if (!typed) return st;
   if (how === 'click') {
     const b = await T.ui('find', 'Add');
     t.check(`${what}: the Add button is on screen`, b?.ok, b);
@@ -41,7 +51,7 @@ async function addOne(what, fields, how) {
 
 async function created(what, alias, confirm) {
   if (confirm) {
-    await T.until(`${what}: a missing path asks to create it`, (s) => s.dialog?.message === 'Path does not exist. Create empty folder?', 5000);
+    await T.until(`${what}: a missing folder asks "Make this folder?"`, (s) => s.dialog?.title === 'Make this folder?' && s.dialog?.ok === 'Make it', 5000);
     await T.ui('dialog-answer', 'true');
   }
   await T.until(`${what}: the dialog closes`, (s) => !add(s), 15000);

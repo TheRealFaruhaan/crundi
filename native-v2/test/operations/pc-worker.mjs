@@ -1,6 +1,6 @@
 // dabc39062f926805: the worker's part of Settings › This PC shows, by the
 // driver and by a real press on the page's row in the list: the switch, its
-// status, the work folder and Save; another page takes it away, the client
+// status, the work folder (its form has Save); another page takes it away, the client
 // stays up, and the open page draws no frames while idle. A test client with
 // its own config folder (lib.mjs) and the test server: never the owner's
 // client or worker.
@@ -30,7 +30,17 @@ await T.until('This PC is on show', on('device'));
 let up = false;
 for (let i = 0; i < 25 && !up; i++) { up = await shows(); if (!up) await t.sleep(200); }
 t.check('its switch shows: Use this PC as a worker', up);
-t.check('its work folder and Save show', (await T.ui('find', 'Save'))?.ok === true);
+// The work folder is a row (its folder as its value); a press on it opens
+// its form, where Save is (the web's DS().form), and Esc leaves it.
+const dirRow = await T.ui('find', 'Work folder');
+t.check('its work folder shows', dirRow?.ok === true, dirRow);
+if (dirRow?.ok) {
+  await T.mouse('click', dirRow.x + dirRow.w / 2, dirRow.y + dirRow.h / 2);
+  const f = await T.until('a press on it opens its form, Save its action', (s) => s.dialog?.title === 'Work folder' && s.dialog?.form && s.dialog?.ok === 'Save', 5000);
+  t.check('…its folder in the field', f && typeof f.dialog.fields?.[0]?.value === 'string' && f.dialog.fields[0].value.length > 0, f?.dialog?.fields);
+  await T.key('Escape');
+  await T.until('Esc closes the form', (s) => !s.dialog, 5000);
+}
 t.check('the client is still up', !T.exited);
 await T.settle(500, 6000);
 const still = T.frames.mark();

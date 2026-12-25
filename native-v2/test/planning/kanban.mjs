@@ -449,6 +449,8 @@ async function runLine(t) {
     await T.until('a press on it opens that run in Factories', (q) => q.tab === 'factories' && JSON.stringify(PA(q).factories?.viewer ?? '').includes(run.id), 20000);
     await t.sleep(400);
     await T.snap('planning', 'kanban-run-opened');
+    // Factories back on its library, as it was found (the tab keeps where it was, and the run goes below).
+    await T.act('factories-act', 'sub-back');
     await post('/api/factory-runs', { action: 'stop', id: run.id });
   }
   await post('/api/factory-triggers', { action: 'delete', id: trig.id });
