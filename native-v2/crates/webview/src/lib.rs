@@ -29,6 +29,8 @@
 pub mod clip;
 mod client;
 pub mod engine;
+mod hops;
+pub use hops::pump_task_ran;
 pub mod frames;
 #[cfg(target_os = "macos")]
 mod mach;
@@ -113,16 +115,19 @@ pub fn later_id(after: Duration, f: impl FnOnce() + 'static) -> u64 {
 /// A timer from `later_id` that has not run yet goes.
 pub fn cancel(id: u64) { TIMERS.with(|t| t.borrow_mut().retain(|x| x.1 != id)); }
 
-type Waker = Box<dyn Fn() + Send + Sync>;
-static WAKER: std::sync::OnceLock<Waker> = std::sync::OnceLock::new();
+static WAKER: hops::Waker = hops::Waker::new();
 
 /// Who wakes the main thread to pump (once, at start): called from any
 /// thread when there is something for the pump (the host's events and
 /// frames, a deferred call, a new timer). It must be cheap and never block.
-pub fn set_waker(f: impl Fn() + Send + Sync + 'static) { let _ = WAKER.set(Box::new(f)); }
+/// A wake asked for before it is set is given as it is set (hops.rs).
+pub fn set_waker(f: impl Fn() + Send + Sync + 'static) { WAKER.set(f); }
 
 /// Ask for a pump soon (any thread).
-pub fn wake() { if let Some(w) = WAKER.get() { w(); } }
+pub fn wake() { WAKER.wake(); }
+
+/// The pump's waker (hops.rs counts its calls).
+pub(crate) fn waker() -> &'static hops::Waker { &WAKER }
 
 /// When the pump must run next with nothing else waking it: the soonest
 /// timer, the browser host's idle stop or its stop's deadline, a panel's
@@ -160,6 +165,10 @@ pub fn pump() {
     engine::sync_hidden();
 }
 
+/// The tests that pump take turns (the inbox is the process's).
+#[cfg(test)]
+pub(crate) static PUMP_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The browser host's state for the test driver (props "browserHost").
 pub fn host_props() -> serde_json::Value { client::props() }
 
@@ -180,6 +189,7 @@ mod tests {
     /// it falls due, and runs at the pump after that (not before).
     #[test]
     fn a_timer_wakes_the_pump_and_says_when_it_is_due() {
+        let _one = super::PUMP_TEST.lock().unwrap_or_else(|e| e.into_inner());
         set_waker(|| { WOKEN.fetch_add(1, Ordering::SeqCst); });
         // No browser host, no panel, no timer: nothing falls due.
         assert_eq!(next_due(), None);

@@ -78,6 +78,25 @@ function writeVmFiles() {
     '    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
     '    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)',
     '    $bmp.Save("$d\\out\\$arg", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()',
+    '  } elseif ($what -eq "windows") {',
+    // (Round 14: every visible top-level window in the desktop session, with its process: which one the picture shows.)
+    '    Add-Type -TypeDefinition @"',
+    'using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;',
+    'public static class Wins {',
+    '  public delegate bool P(IntPtr h, IntPtr l);',
+    '  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);',
+    '  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);',
+    '  [DllImport("user32.dll")] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);',
+    '  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);',
+    '  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);',
+    '  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);',
+    '  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }',
+    '  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);',
+    '  public static List<string> All() { var r = new List<string>(); EnumWindows((h, l) => { if (IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) { var s = new StringBuilder(256); GetWindowText(h, s, 256); uint p; GetWindowThreadProcessId(h, out p); R w; GetWindowRect(h, out w); r.Add(p + " " + h.ToInt64().ToString("x") + " ex=" + GetWindowLong(h, -20).ToString("x") + " " + w.L + "," + w.T + "," + w.Rt + "," + w.B + " \\"" + s + "\\""); } return true; }, IntPtr.Zero); return r; }',
+    '}',
+    '"@',
+    '    $names = @{}; Get-Process | ForEach-Object { $names[[uint32]$_.Id] = $_.ProcessName }',
+    '    [Wins]::All() | ForEach-Object { $id = [uint32]($_.Split(" ")[0]); "$($names[$id]) $_" } | Out-File -Encoding utf8 "$d\\out\\$arg"',
     '  } elseif ($what -eq "keys") {',
     '    $p = Get-Process crundi-v2 -ErrorAction Stop | Select-Object -First 1',
     '    $sh = New-Object -ComObject WScript.Shell; $front = $sh.AppActivate($p.Id); Start-Sleep -Milliseconds 400',
@@ -205,6 +224,14 @@ async function picture(name) {
   const r = await d.send({ cmd: 'snapshot', path: join(OUT, `${name}.png`) });
   return r?.ok ? 'picture' : `no picture (${r?.error})`;
 }
+/** The desktop session's visible windows (the eye) and the Crundi-like processes of any session (ssh). */
+async function screenWindows(file) {
+  if (LOCAL) return 'local';
+  const e = await eye('windows', file);
+  const list = ps(`if (Test-Path '${win('out')}\\${file}') { (Get-Content '${win('out')}\\${file}') -join ' | ' }; exit 0`, { ok: true }).trim();
+  const procs = ps('(Get-Process | Where-Object { $_.ProcessName -match \'crundi\' -or ($_.Path -and $_.Path -match \'crundi\') } | ForEach-Object { $_.ProcessName + \':\' + $_.Id + \':session \' + $_.SessionId + \':\' + $_.Path }) -join \' | \'; exit 0', { ok: true }).trim();
+  return `windows (eye: ${e}) ${list || 'none'}; processes ${procs || 'none'}`;
+}
 async function step(name, f) {
   say('…', name);
   let ok = false, seen = '';
@@ -241,7 +268,7 @@ async function main() {
 
   await step('the app starts and shows the sign-in page', async () => {
     const s = await until((s) => !s.signedIn && s.signinStep, 30000);
-    return [!!s, `${s ? `step ${s.signinStep}` : 'no sign-in state'}; ${await picture('1-sign-in')}`];
+    return [!!s, `${s ? `step ${s.signinStep}` : 'no sign-in state'}; ${await picture('1-sign-in')}; ${await screenWindows('windows-start.txt')}`];
   });
   await step('it signs in to the stub server', async () => {
     await ui('check-server', url);
@@ -314,14 +341,32 @@ async function main() {
     let s = await until((s) => D(s).drawer?.open && D(s).drawer?.tabs?.length >= 1, 15000);
     if (!s) return [false, 'the drawer did not open'];
     await act('go', `http://127.0.0.1:${PAGE}/`);
-    s = await until((s) => D(s).drawer?.tabs?.some((t) => /A page from the PC/.test(t.title) && t.frames > 0), 90000);
+    // (Round 14: each hop of the host's messages to the tab, sampled every 5 s while it waits,
+    // so one start tells where they stop: webview hops.rs, the host's Stats.)
+    const tabOf = (x) => (D(x).drawer?.tabs || []).map((t) => ({ title: t.title, panel: t.panel, view: t.view, frames: t.frames, drawn: t.drawn, loading: t.loading, paused: t.paused }));
+    const hops = (x) => {
+      const h = D(x).browserHost || {}, l = h.link || {}, hs = h.host || {};
+      return { pumps: D(x).pumps, why: (D(x).pumpWhy || []).slice(-3), host: { events: hs.events, written: hs.written, writeMs: hs.writeMs, sent: hs.sent, hidden: hs.hidden, gpu: hs.gpu }, read: l.read, queued: l.queued, wakes: l.wakes, wakesEarly: l.wakesEarly, waker: l.waker, task: l.task, linkPumps: l.pumps, taken: l.taken, dropped: l.dropped, views: l.views, nowMs: l.nowMs };
+    };
+    const timeline = [];
+    const t0 = Date.now();
+    let lastSample = 0;
+    s = await until((x) => {
+      if (Date.now() - lastSample >= 5000 && timeline.length < 20) { lastSample = Date.now(); const t = tabOf(x)[0] || {}; timeline.push({ s: Math.round((Date.now() - t0) / 1000), title: t.title, loading: t.loading, frames: t.frames, drawn: t.drawn, hops: hops(x) }); }
+      return D(x).drawer?.tabs?.some((t) => /A page from the PC/.test(t.title) && t.frames > 0);
+    }, 90000);
     await sleep(1500);
     const now = await state();
     const h = D(now).browserHost || {};
     const g = h.gpu || {};
     // (The tab as the driver sees it: its panel's count of frames, and its page texture's, either path.)
-    const tabs = (D(now).drawer?.tabs || []).map((t) => ({ title: t.title, panel: t.panel, view: t.view, frames: t.frames, drawn: t.drawn, loading: t.loading, paused: t.paused }));
-    return [!!s, `${s ? 'the page is drawn' : 'no frame of the page'}; tabs ${JSON.stringify(tabs)}; app side ${JSON.stringify(g.app || {})}; mode ${JSON.stringify(g.mode)}, why ${JSON.stringify(g.why)}, hello ${JSON.stringify(g.hello)}, wanted ${JSON.stringify(g.wanted)}, asked ${JSON.stringify(g.asked)}; host ${JSON.stringify({ state: h.state, starts: h.starts, crashes: h.crashes, error: h.error })}; ${await picture('8-drawer')}`];
+    const tabs = tabOf(now);
+    const pic = await picture('8-drawer');
+    // Read again after the picture (round 13: the picture showed the title the state just before did not).
+    const after = await state().catch(() => null);
+    // Every window on the screen and every Crundi-like process (round 13's taskbar had two Crundi buttons).
+    const windows = await screenWindows('windows-drawer.txt');
+    return [!!s, `${s ? 'the page is drawn' : 'no frame of the page'}; tabs ${JSON.stringify(tabs)}; after the picture ${JSON.stringify(after && tabOf(after))}; hops now ${JSON.stringify(hops(now))}; after the picture ${JSON.stringify(after && hops(after))}; timeline ${JSON.stringify(timeline)}; windows ${windows}; app side ${JSON.stringify(g.app || {})}; mode ${JSON.stringify(g.mode)}, why ${JSON.stringify(g.why)}, hello ${JSON.stringify(g.hello)}, wanted ${JSON.stringify(g.wanted)}, asked ${JSON.stringify(g.asked)}; host ${JSON.stringify({ state: h.state, starts: h.starts, crashes: h.crashes, error: h.error })}; ${pic}`];
   });
   await step('a widget', async () => {
     // (task-progress: the example in the dock, on screen without asking.)

@@ -202,6 +202,7 @@ pub fn send_running(cmd: Cmd) {
 /// Close a view (its segment goes on both sides).
 pub fn close_view(id: u64) {
     if with(|c| c.owners.remove(&id).is_some()) { send(Cmd::Close { id }); }
+    crate::hops::closed(id);
     crate::page::forget(id);
 }
 
@@ -342,7 +343,7 @@ fn spawn() -> bool {
             let ms = if once > 0 { Some(once) } else { std::env::var("CRUNDI_TEST_HOST_START_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) };
             if let Some(ms) = ms { std::thread::sleep(Duration::from_millis(ms)); }
         }
-        let push = |m: In| { INBOX.lock().unwrap().push(m); crate::wake(); };
+        let push = |m: In| { INBOX.lock().unwrap().push(m); crate::hops::queued(); crate::wake(); };
         let sp = match crate::proc::spawn_host() { Ok(s) => s, Err(e) => return push(In::NotStarted(epoch, e.to_string())) };
         // (macOS: the slots' ports are taken from this process only, known before Hello goes.)
         #[cfg(target_os = "macos")]
@@ -378,13 +379,16 @@ fn reader(epoch: u32, recv: &mut ipc::RecvFn, out: mpsc::Sender<Vec<u8>>) {
     let mut fds: VecDeque<Fd> = VecDeque::new();
     // Each view's segment, with its epoch (the host's count of segments for it).
     let mut maps: HashMap<u64, (u32, Arc<Segment>)> = HashMap::new();
-    let push = |m: In| { INBOX.lock().unwrap().push(m); crate::wake(); };
+    let push = |m: In| { INBOX.lock().unwrap().push(m); crate::hops::queued(); crate::wake(); };
     let release = |id: u64, epoch: u32, slot: u32| { let _ = out.send(ipc::encode(&Cmd::Release { id, epoch, slot })); };
     'read: loop {
         let n = match recv(&mut buf, &mut fds) { Ok(0) | Err(_) => break, Ok(n) => n };
         d.push(&buf[..n]);
         while let Some(m) = d.next::<Ev>() {
             let ev = match m { Ok(e) => e, Err(e) => { eprintln!("[browser] a bad message from the host: {e}"); break 'read; } };
+            // (hops.rs: frames' messages counted, the rest named per view.)
+            if matches!(ev, Ev::Shm { .. } | Ev::Paint { .. } | Ev::Probe { .. } | Ev::Slot { .. } | Ev::Unslot { .. } | Ev::Frame { .. } | Ev::Stats { .. }) { crate::hops::read(None, None); }
+            else { crate::hops::read(ev_id(&ev), Some(crate::hops::kind(&ev))); }
             match ev {
                 Ev::Shm { id, cap, name, epoch: seg_epoch } => {
                     #[cfg(target_os = "linux")]
@@ -473,6 +477,7 @@ pub fn waiting() -> Vec<String> {
 
 pub fn pump() {
     let all = std::mem::take(&mut *INBOX.lock().unwrap());
+    crate::hops::pumped();
     for m in all {
         let cur = with(|c| c.epoch);
         match m {
@@ -490,9 +495,9 @@ pub fn pump() {
                 with(|c| { c.available = false; c.last_error = e; });
                 gone();
             }
-            In::Ev(_, Ev::Stats { sent, unchanged, hidden, copied, gpu, slots, no_free, scaled, longest_ms, mode, why, error }) => {
+            In::Ev(_, Ev::Stats { sent, unchanged, hidden, copied, gpu, slots, no_free, scaled, longest_ms, mode, why, error, events, written, write_ms }) => {
                 if !error.is_empty() && with(|c| c.stats.get("error").and_then(|e| e.as_str()) != Some(error.as_str())) { eprintln!("[browser] frames: {error}"); }
-                with(|c| c.stats = json!({ "sent": sent, "unchanged": unchanged, "hidden": hidden, "copied": copied, "gpu": gpu, "slots": slots, "noFree": no_free, "scaled": scaled, "longestMs": longest_ms, "mode": mode, "why": why, "error": error }));
+                with(|c| c.stats = json!({ "sent": sent, "unchanged": unchanged, "hidden": hidden, "copied": copied, "gpu": gpu, "slots": slots, "noFree": no_free, "scaled": scaled, "longestMs": longest_ms, "mode": mode, "why": why, "error": error, "events": events, "written": written, "writeMs": write_ms }));
             }
             In::Ev(_, Ev::Mode { mode, why }) => {
                 eprintln!("[browser] pages: {mode} ({why})");
@@ -504,10 +509,11 @@ pub fn pump() {
             In::Ev(_, Ev::Failed { why }) => { eprintln!("[browser] {why}"); with(|c| { c.last_error = why; c.available = false; }); }
             In::Ev(_, ev) => {
                 let Some(id) = ev_id(&ev) else { continue };
+                let kind = crate::hops::kind(&ev);
                 match owner(id) {
-                    Some(Owner::Panel(i)) => crate::engine::on_event(i, id, ev),
-                    Some(Owner::Frame(k)) => crate::frames::on_event(&k, id, ev),
-                    None => {}
+                    Some(Owner::Panel(i)) => { crate::hops::taken(id, kind, &|| format!("panel {i}")); crate::engine::on_event(i, id, ev) }
+                    Some(Owner::Frame(k)) => { crate::hops::taken(id, kind, &|| format!("frame {k}")); crate::frames::on_event(&k, id, ev) }
+                    None => crate::hops::dropped(id, kind),
                 }
             }
             In::Gone(_) => gone(),
@@ -666,6 +672,8 @@ pub fn props() -> Value {
         // copied into segments, GPU frames); the GPU path's mode.
         "frames": FRAMES.load(Ordering::Relaxed),
         "host": c.stats,
+        // Each hop of the host's messages to their views (hops.rs).
+        "link": crate::hops::props(),
         // The GPU path (3.6): what was asked, what Hello said, the running
         // host's mode and why, whether it is off for the rest of the run,
         // and the app's side (page.rs).
@@ -690,8 +698,44 @@ pub fn libcef_mapped() -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::idle_for;
+    use super::{idle_for, with, In, Owner, INBOX};
+    use crate::ipc::Ev;
     use std::time::Duration;
+
+    /// Round 14 (the Windows drawer fault): the host's messages for a drawer
+    /// panel no view has shown yet (so hidden in the host), read while no
+    /// pump ran, are all taken at the next pump, in order, whatever the
+    /// window does; one for a view no one owns is counted as dropped and
+    /// handed to no one.
+    #[test]
+    fn messages_for_a_hidden_panel_are_taken_at_the_next_pump() {
+        let _one = crate::PUMP_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let id = 9001;
+        let i = crate::engine::with(|st| { let mut p = crate::engine::Panel::default(); p.browser = Some(id); p.loading = true; st.panels.push(p); st.panels.len() - 1 });
+        with(|c| { c.owners.insert(id, Owner::Panel(i)); });
+        let link = with(|c| c.epoch);
+        // As the reader puts them (hops.rs counts each).
+        for e in [
+            Ev::Loading { id, loading: true, back: false, fwd: false },
+            Ev::Title { id, title: "A page from the PC".into() },
+            Ev::Loading { id, loading: false, back: true, fwd: false },
+            Ev::Title { id: 9002, title: "no one's".into() },
+        ] { INBOX.lock().unwrap().push(In::Ev(link, e)); crate::hops::queued(); }
+        assert!(!crate::engine::is_shown(i), "no view has shown it");
+        crate::pump();
+        let (title, loading, back) = crate::engine::with(|st| { let p = &st.panels[i]; (p.title.clone(), p.loading, p.can_back) });
+        assert_eq!((title.as_str(), loading, back), ("A page from the PC", false, true));
+        assert!(INBOX.lock().unwrap().is_empty(), "every message taken");
+        let p = crate::hops::props();
+        assert_eq!((p["views"]["9001"]["taken"].as_u64(), p["views"]["9001"]["lastTaken"].as_str()), (Some(3), Some("Loading")));
+        assert_eq!((p["views"]["9002"]["dropped"].as_u64(), p["views"]["9002"]["taken"].as_u64()), (Some(1), Some(0)));
+        // A view the app closed: its late message is not a fault.
+        super::close_view(9002);
+        INBOX.lock().unwrap().push(In::Ev(link, Ev::Closed { id: 9002 }));
+        crate::pump();
+        let p = crate::hops::props();
+        assert_eq!((p["views"]["9002"]["dropped"].as_u64(), p["views"]["9002"]["late"].as_u64()), (Some(1), Some(1)));
+    }
 
     #[test]
     fn the_idle_end_is_never_shorter_than_the_widget_grace() {

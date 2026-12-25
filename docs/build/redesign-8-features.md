@@ -126,7 +126,16 @@ marked **Fixed**.
   view hidden after 500 ms and never marked shown). Not a count fault: the
   wake of the client's pump on Windows (`webview::wake`, the desktop area's
   pump task, GPUI's Windows dispatcher), the native client developer's files
-  this round.
+  this round. Round 14 (Android developer 2) traced it hop by hop
+  (redesign-8-gpu.md) and proved no single line. It closed the weak hops: a
+  wake before the waker is kept, the pump task takes the host's messages when
+  its window cannot be reached, and a message for an unowned view is counted
+  and logged. Each hop is now counted for the driver (`browserHost.link`).
+  Two things in round 13's evidence do not fit this process's state: the
+  picture showed the title while the log never said "shown", and two running
+  Crundi taskbar buttons were there from the sign-in. So the check now also
+  lists the screen's windows and processes. The next VM start (CI's build of
+  this round) tells which hop it is, or that the picture was another window.
 - **`workbench.mjs`'s F213 check failing on 2fbe0ad9** (round 13, twice, on
   the suite's own layout): "during an edge scroll the chat entering across
   the grid's edge is moved, not drawn" (its log, composer and pane body drawn

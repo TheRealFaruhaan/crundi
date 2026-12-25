@@ -15,9 +15,19 @@
 
 use crate::views;
 use crate::ipc::{self, Cmd, Ev, Fd};
-use std::{collections::VecDeque, sync::{mpsc, Mutex, OnceLock}, time::{Duration, Instant}};
+use std::{collections::VecDeque, sync::{atomic::{AtomicU64, Ordering}, mpsc, Mutex, OnceLock}, time::{Duration, Instant}};
 
-static OUT: OnceLock<Mutex<mpsc::Sender<(Vec<u8>, Option<Fd>)>>> = OnceLock::new();
+static OUT: OnceLock<Mutex<mpsc::Sender<(Vec<u8>, Option<Fd>, bool)>>> = OnceLock::new();
+/// The link's counts (webview hops.rs): messages made (not the counters'
+/// own), written, and the longest single write in ms.
+static EVENTS: AtomicU64 = AtomicU64::new(0);
+static WRITTEN: AtomicU64 = AtomicU64::new(0);
+static WRITE_MS: AtomicU64 = AtomicU64::new(0);
+/// The views whose first page message has been logged.
+static FIRST: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+/// (messages made, written, the longest write in ms) for `Stats`.
+pub(crate) fn link_counts() -> (u64, u64, u64) { (EVENTS.load(Ordering::Relaxed), WRITTEN.load(Ordering::Relaxed), WRITE_MS.load(Ordering::Relaxed)) }
 
 /// What wakes the loop: a command from the app, or CEF asking for its work.
 enum In { Cmd(Cmd), Pump }
@@ -88,7 +98,14 @@ pub(crate) fn emit(ev: &Ev) { emit_fd(ev, None) }
 
 /// An event with an fd passed alongside (Linux: a frame segment's memfd).
 pub(crate) fn emit_fd(ev: &Ev, fd: Option<Fd>) {
-    if let Some(o) = OUT.get() { let _ = o.lock().unwrap().send((ipc::encode(ev), fd)); }
+    let counted = !matches!(ev, Ev::Stats { .. });
+    if counted { EVENTS.fetch_add(1, Ordering::Relaxed); }
+    // A view's first page message, once (webview hops.rs logs where it is read and taken).
+    if let Ev::Loading { id, .. } | Ev::Title { id, .. } | Ev::Address { id, .. } | Ev::LoadEnd { id, .. } | Ev::LoadError { id, .. } = ev {
+        let first = { let mut f = FIRST.lock().unwrap(); let n = !f.contains(id); if n { f.push(*id); if f.len() > 64 { f.remove(0); } } n };
+        if first { eprintln!("[browser host] view {id}: its first page message sent ({})", match ev { Ev::Loading { .. } => "Loading", Ev::Title { .. } => "Title", Ev::Address { .. } => "Address", Ev::LoadEnd { .. } => "LoadEnd", _ => "LoadError" }); }
+    }
+    if let Some(o) = OUT.get() { let _ = o.lock().unwrap().send((ipc::encode(ev), fd, counted)); }
 }
 
 /// The host's main: never returns.
@@ -98,10 +115,15 @@ pub fn run() -> ! {
         Ok(l) => l,
         Err(e) => { eprintln!("[browser host] no link to the app: {e}"); std::process::exit(1) }
     };
-    let (otx, orx) = mpsc::channel::<(Vec<u8>, Option<Fd>)>();
+    let (otx, orx) = mpsc::channel::<(Vec<u8>, Option<Fd>, bool)>();
     let _ = OUT.set(Mutex::new(otx));
     std::thread::spawn(move || {
-        for (b, fd) in orx { if send(&b, fd).is_err() { std::process::exit(0); } }
+        for (b, fd, counted) in orx {
+            let t0 = Instant::now();
+            if send(&b, fd).is_err() { std::process::exit(0); }
+            if counted { WRITTEN.fetch_add(1, Ordering::Relaxed); }
+            WRITE_MS.fetch_max(t0.elapsed().as_millis() as u64, Ordering::Relaxed);
+        }
     });
     let (ctx, crx) = mpsc::channel::<In>();
     let _ = WAKE.set(Mutex::new(ctx.clone()));

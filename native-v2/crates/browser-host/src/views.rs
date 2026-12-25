@@ -54,7 +54,7 @@ struct HView {
 
 /// The host's frame counters (`Ev::Stats`).
 #[derive(Default, Clone, PartialEq)]
-struct Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, slots: u64, no_free: u64, scaled: u64, longest_ms: f64, error: String }
+struct Stats { sent: u64, unchanged: u64, hidden: u64, copied: u64, gpu: u64, slots: u64, no_free: u64, scaled: u64, longest_ms: f64, error: String, events: u64, written: u64, write_ms: u64 }
 
 thread_local! {
     static VIEWS: RefCell<HashMap<u64, HView>> = RefCell::new(HashMap::new());
@@ -90,10 +90,15 @@ fn gpu_error(id: u64, e: String) {
 
 /// The counters to the app when they moved.
 pub fn send_stats() {
-    let now = STATS.with(|s| { let mut s = s.borrow_mut(); if s.0 == s.1 { None } else { s.1 = s.0.clone(); Some(s.0.clone()) } });
+    let (events, written, write_ms) = crate::host::link_counts();
+    let now = STATS.with(|s| {
+        let mut s = s.borrow_mut();
+        (s.0.events, s.0.written, s.0.write_ms) = (events, written, write_ms);
+        if s.0 == s.1 { None } else { s.1 = s.0.clone(); Some(s.0.clone()) }
+    });
     if let Some(s) = now {
         let (mode, why) = crate::slots::words();
-        emit(&Ev::Stats { sent: s.sent, unchanged: s.unchanged, hidden: s.hidden, copied: s.copied, gpu: s.gpu, slots: s.slots, no_free: s.no_free, scaled: s.scaled, longest_ms: s.longest_ms, mode, why, error: s.error });
+        emit(&Ev::Stats { sent: s.sent, unchanged: s.unchanged, hidden: s.hidden, copied: s.copied, gpu: s.gpu, slots: s.slots, no_free: s.no_free, scaled: s.scaled, longest_ms: s.longest_ms, mode, why, error: s.error, events: s.events, written: s.written, write_ms: s.write_ms });
     }
 }
 
