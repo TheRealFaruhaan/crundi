@@ -27,10 +27,10 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features =
 gpui-component = { version = "=0.10.0", features = ["syntect"] }
 gpui-kit-assets = "=0.10.0"
 # The browser (off-screen): only in crates/browser-host, started lazily.
-cef = "=156.4.0"
+cef = "=156.7.0"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tungstenite = { version = "0.27", features = ["rustls-tls-webpki-roots"] }
 ureq = "3"
 gethostname = "1"
@@ -51,6 +51,7 @@ png = "0.17"
 crundi-core = { path = "crates/core" }
 crundi-theme = { path = "crates/theme" }
 crundi-widgets = { path = "crates/widgets" }
+crundi-native-widgets = { path = "crates/native-widgets" }
 crundi-browser-link = { path = "crates/browser-link" }
 crundi-shell = { path = "crates/shell" }
 crundi-workbench = { path = "crates/workbench" }
@@ -61,12 +62,21 @@ crundi-operations = { path = "crates/operations" }
 # The desktop area (the browser bridge, the drawer, the PC extras).
 crundi-webview = { path = "crates/webview" }
 crundi-desktop = { path = "crates/desktop" }
+# The areas' screen tests (a dev-dependency only).
+crundi-testkit = { path = "crates/testkit", features = ["test-support"] }
 
 # GPUI 0.3.12 with two cache fixes (vendor/gpui/PATCH.md, the owner's call
 # of 21 Nov): delete this table (and vendor/gpui) to go back to the
 # published crate once upstream has the equivalent.
 [patch.crates-io]
 gpui = { package = "gpui-pre", path = "vendor/gpui" }
+# The Windows window and renderer with one fix, its vsync that waited for
+# input (vendor/gpui-windows/PATCH.md, card 69a19e4d).
+gpui-pre-windows = { path = "vendor/gpui-windows" }
+# Linux's and macOS's renderers, for the page texture (vendor/gpui/PATCH.md (h),
+# redesign-8-gpu.md section 2): as published, then patched like gpui-windows.
+gpui-pre-wgpu = { path = "vendor/gpui-wgpu" }
+gpui-pre-apple = { path = "vendor/gpui-apple" }
 
 # Line numbers only in dev builds, so the shared build folder stays small and
 # links are quick. Release builds are unaffected.

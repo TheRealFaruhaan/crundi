@@ -1,9 +1,11 @@
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-// Kanban and the card dialog (run by test/planning.mjs), ported from
-// native-gpui/test/planning/kanban.mjs, with v2's checks: a column's list
-// draws only the cards on screen, a scroll redraws that column alone, the
-// idle board draws no frames.
+// Kanban and its task form (run by test/planning.mjs): the web's board
+// (docs/build/redesign-7a.md, 3.1) with v2's checks: a column's list draws
+// only the cards on screen, a scroll redraws that column alone, the idle
+// board draws no frames and no view of it. With the stand-in Claude
+// (tools/stub-server.sh) a card starts a run, and its line opens it.
 
 let T;
 const PA = (p) => p.planningArea ?? {};
@@ -18,23 +20,27 @@ const col = (p, st) => K(p)?.columns?.find((c) => c.status === st && !c.other);
 const cardBy = (p, title) => K(p)?.columns?.flatMap((c) => c.cards.map((x) => ({ ...x, status: c.status }))).find((x) => x.title === title);
 const kpost = (body) => T.api.http('POST', '/api/kanban', { project: 'demo', ...body });
 const renders = (p, v) => p.renders?.[v] ?? 0;
+const ids = (p) => menu(p)?.items?.map((i) => i.id).join();
+const CARD_MENU = 'add-subtask,attach,brainstorm,edit,move,delete';
+/** Through the X server: what the driver has no name for (the Menu key, a right press). */
+const x11 = (...a) => { try { execFileSync('xdotool', a.map(String), { stdio: 'ignore' }); return true; } catch { return false; } };
 
 export async function run(T_, t) {
   T = T_;
   // ── The empty board ──
   await T.ui('tab', 'kanban');
   await T.until('the board loads with four columns', (p) => K(p)?.state === 'ok' && K(p).columns.length === 4
-    && K(p).columns.map((c) => c.label).join() === 'Backlog,To Do,In Progress,Done');
+    && K(p).columns.map((c) => c.label).join() === 'Backlog,To do,In progress,Done');
   await t.sleep(400);
   await T.snap('planning', 'kanban-empty');
 
-  // The toolbar's + Add task: the card dialog with its Column choice.
+  // The toolbar's Add task: one form (title, column, description).
   await T.act('kanban-act', 'add-task');
-  await T.until('Add task asks for a title and a column', (p) => A(p)?.title === 'Add task' && A(p).label === 'Task title'
-    && A(p).choices.join() === 'backlog,todo,in_progress,done' && A(p).ok === 'Add task' && modal(p));
+  await T.until('Add task asks for a title, a column and a description', (p) => A(p)?.title === 'Add task' && A(p).description === ''
+    && A(p).choices.join() === 'backlog,todo,in_progress,done' && A(p).choiceLabels.join() === 'Backlog,To do,In progress,Done' && A(p).ok === 'Add task' && modal(p));
   await T.snap('planning', 'kanban-add-task');
-  await T.act('ask-answer', 'true', 'Write the plan', 'in_progress');
-  await T.until('the task lands in In Progress', (p) => cardBy(p, 'Write the plan')?.status === 'in_progress');
+  await T.act('ask-answer', 'true', 'Write the plan', 'in_progress', 'All of it');
+  await T.until('the task lands in In progress, with its description', (p) => cardBy(p, 'Write the plan')?.desc === 'All of it' && cardBy(p, 'Write the plan').status === 'in_progress');
   await T.act('kanban-act', 'add-task');
   await T.until('the column picked last is remembered', (p) => A(p)?.choice === 'in_progress');
   await T.act('ask-answer', 'false');
@@ -62,21 +68,44 @@ export async function run(T_, t) {
   await T.act('kanban-toggle', c1.id, c1.todos[0].id, 'true');
   await T.until('ticking counts it done', (p) => cardBy(p, 'First card').done === 1);
 
-  // The card's menu: its actions row.
+  // The card's menu: what its row of buttons was.
   await T.act('kanban-act', 'card-menu', c1.id);
-  await T.until('the menu opens the actions', (p) => cardBy(p, 'First card').menuOpen);
+  await T.until('the card\'s "…" opens its menu', (p) => ids(p) === CARD_MENU && menu(p).title === 'First card' && K(p).menu?.task === c1.id);
   await t.sleep(300);
-  await T.snap('planning', 'kanban-board');
+  await T.snap('planning', 'kanban-card-menu');
+  // (A live update: the menu stays, and follows its card.)
+  await kpost({ action: 'updateTask', taskId: c1.id, description: 'Said elsewhere' });
+  await T.until('a change from elsewhere leaves the menu open', (p) => cardBy(p, 'First card').desc === 'Said elsewhere' && ids(p) === CARD_MENU);
+  await T.until('…under its button, where the card now has it', (p) => { const b = K(p).boxes.controls.find((c) => c.id === c1.id && c.control === 'menu'); return b && Math.abs(menu(p).y - b.y) < b.h + 8; });
+  await pick('move');
+  // A submenu beside the menu (the web's sub), the menu staying open; Esc closes the submenu alone, then the menu.
+  await T.until('Move to: the columns beside the menu, the card\'s own ticked', (p) => ids(p) === CARD_MENU && menu(p)?.side?.items.filter((i) => i.id.startsWith('to:')).map((i) => i.label + (i.on ? '*' : '')).join() === 'Backlog*,To do,In progress,Done');
+  await T.key('Escape');
+  await T.until('Esc closes the submenu alone', (p) => menu(p) && !menu(p).side && ids(p) === CARD_MENU);
+  await T.key('Escape');
+  await T.until('Esc closes the menu', (p) => !menu(p) && !K(p).menu);
+  await kpost({ action: 'updateTask', taskId: c1.id, description: '' });
+  await T.until('as it was', (p) => cardBy(p, 'First card').desc === '');
 
-  // The subtask's "…": the shared menu (Attach media, Rename, Delete).
+  // The subtask's "…": the shared menu (Mark done, Attach media, Rename, Delete).
   await T.act('kanban-todo-menu', c1.id, c1.todos[1].id, '700', '300');
-  await T.until('the subtask menu', (p) => menu(p)?.items?.map((i) => i.id).join() === 'media,rename,delete' && menu(p).items[2].danger);
+  await T.until('the subtask menu', (p) => ids(p) === 'done,media,rename,delete' && menu(p).items[0].label === 'Mark done' && menu(p).items[3].danger);
   await t.sleep(300); // the menu's frame on screen before the snap (F45)
   await T.snap('planning', 'kanban-subtask-menu');
+  await pick('done');
+  await T.until('Mark done ticks it', (p) => cardBy(p, 'First card').done === 2);
+  await T.act('kanban-todo-menu', c1.id, c1.todos[1].id, '700', '300');
+  await T.until('…and then it says Mark not done', (p) => menu(p)?.items[0].label === 'Mark not done');
+  await pick('done');
+  await T.until('which unticks it', (p) => cardBy(p, 'First card').done === 1);
+  await T.act('kanban-todo-menu', c1.id, c1.todos[1].id, '700', '300');
+  await T.until('the menu once more', (p) => !!menu(p));
   await pick('rename');
-  // (The web's askText, the card dialog Add task and Edit task use.)
-  await T.until('Rename asks', (p) => A(p)?.title === 'Edit subtask' && A(p).label === 'Subtask' && A(p).value === 'Step two' && A(p).ok === 'OK' && !A(p).choices.length);
-  await T.act('ask-answer', 'true', 'Step 2');
+  await T.until('Rename asks', (p) => dialog(p)?.title === 'Rename subtask' && JSON.stringify(dialog(p)).includes('Step two'));
+  await t.sleep(200);
+  await T.key('a', ['Control']);
+  await T.key('Step 2');
+  await T.key('Return');
   await T.until('the subtask is renamed', (p) => cardBy(p, 'First card').todos[1].text === 'Step 2');
   // The subtask's Attach media: the web's openMediaModal, its media alone, uploads linked to it (F44).
   const MM = (p) => PA(p).mediaModal;
@@ -86,7 +115,7 @@ export async function run(T_, t) {
   await T.act('kanban-todo-menu', c1.id, c1.todos[1].id, '700', '300');
   await T.until('the menu again', (p) => !!menu(p));
   await pick('media');
-  await T.until('Subtask media opens: attached here, nothing yet', (p) => MM(p)?.title === 'Subtask media' && MM(p).attachedHere && MM(p).loaded && MM(p).cards.length === 0 && /No media here yet/.test(MM(p).empty));
+  await T.until('Subtask media opens: attached here, nothing yet', (p) => MM(p)?.title === 'Subtask media' && MM(p).attachedHere && MM(p).loaded && MM(p).cards.length === 0 && MM(p).empty === 'Nothing attached here yet');
   await T.ui('workspace:pick-next', png);
   await T.act('media-modal-upload');
   await T.until('Upload links it to the subtask', (p) => MM(p)?.cards.length === 1 && MM(p).cards[0].link?.type === 'todo' && MM(p).cards[0].link.todoId === c1.todos[1].id && p.toast === 'Uploaded 1 file');
@@ -99,12 +128,26 @@ export async function run(T_, t) {
   await T.act('media-modal-close');
   await T.until('Close; the board counts the subtask\'s media', (p) => !MM(p) && cardBy(p, 'First card').todos[1].media === 1);
   await T.act('kanban-act', 'media');
-  await T.until('the toolbar\'s Media: the Kanban\'s, with the chips', (p) => MM(p)?.title === 'Media \u00b7 Kanban' && !MM(p).attachedHere && MM(p).kind === 'kanban' && MM(p).cards.some((c) => c.name === 'step.png'));
-  await T.act('media-modal-close');
-  // The paperclip's strip (.kc-media-pop, the web's placePop): under the
-  // button, right edges together; it blocks nothing; Esc or a press
+  const mk = await T.until('the toolbar\'s Media: the Kanban\'s, with the chips', (p) => MM(p)?.title === 'Media \u00b7 Kanban' && !MM(p).attachedHere && MM(p).kind === 'kanban' && MM(p).cards.some((c) => c.name === 'step.png'));
+  // Jump to source closes the modal from inside the modal's own click (it
+  // updated itself while being updated: 8ae9afae's audit), then the Kanban.
+  await T.act('media-modal-jump', MM(mk).cards.find((c) => c.name === 'step.png').id);
+  await T.until('Jump to source: the modal closes on the Kanban, the client up', (p) => !MM(p) && p.tab === 'kanban' && !T.exited);
+  // The attachments (`.kan-clip`): 56 squares under the paperclip, right
+  // edges together; it blocks nothing; Esc or a press
   // elsewhere closes it; a scroll of the board too.
   {
+    const none = cardBy(await T.props(), 'First card');
+    t.check('no paperclip on a card with nothing attached', none.media === 0 && !K(await T.props()).boxes.controls.some((c) => c.id === none.id && c.control === 'clip'), none);
+    await T.act('kanban-act', 'card-menu', c1.id);
+    await T.until('the card\'s menu', (p) => !!menu(p));
+    await pick('attach');
+    await T.until('Attach media: the task\'s media', (p) => MM(p)?.title === 'Task media' && MM(p).loaded);
+    await T.ui('workspace:pick-next', png);
+    await T.act('media-modal-upload');
+    await T.until('uploaded to the task', (p) => MM(p)?.cards.length === 1 && MM(p).cards[0].link?.type === 'task');
+    await T.act('media-modal-close');
+    await T.until('the card counts it', (p) => !MM(p) && cardBy(p, 'First card').media === 1 && K(p).boxes.controls.some((c) => c.id === c1.id && c.control === 'clip'));
     const fc = cardBy(await T.props(), 'First card');
     const clipBox = (p) => K(p).boxes.controls.find((c) => c.id === fc.id && c.control === 'clip');
     const cb0 = clipBox(await T.props());
@@ -138,22 +181,23 @@ export async function run(T_, t) {
   await pick('delete');
   await T.until('the subtask is deleted', (p) => cardBy(p, 'First card').total === 1);
 
-  // The card dialog: Edit (title and column, Next, then the description).
+  // Edit: the same form, in one step and one post.
+  const edits = async () => (await T.api.http('GET', '/api/kanban?project=demo')).body.board.history.filter((h) => h.action === 'task.update').length;
+  const e0 = await edits();
   await T.act('kanban-act', 'edit-task', c1.id);
-  await T.until('Edit task: title and column', (p) => A(p)?.title === 'Edit task' && A(p).value === 'First card' && A(p).choice === 'backlog' && A(p).ok === 'Next');
-  await T.act('ask-answer', 'true', 'First card, edited', 'todo');
-  await T.until('then the description', (p) => A(p)?.label === 'Description' && A(p).multiline && A(p).ok === 'Save');
-  await T.snap('planning', 'kanban-edit-description');
-  await T.act('ask-answer', 'true', 'What it is about');
-  await T.until('saved and moved to To Do', (p) => { const c = cardBy(p, 'First card, edited'); return c?.status === 'todo' && c.desc === 'What it is about'; });
+  await T.until('Edit task: title, column and description', (p) => A(p)?.title === 'Edit task' && A(p).value === 'First card' && A(p).choice === 'backlog' && A(p).ok === 'Save');
+  await T.snap('planning', 'kanban-edit');
+  await T.act('ask-answer', 'true', 'First card, edited', 'todo', 'What it is about');
+  await T.until('saved and moved to To do', (p) => { const c = cardBy(p, 'First card, edited'); return c?.status === 'todo' && c.desc === 'What it is about'; });
 
-  // The same dialogs with real keys (F232): Enter submits a line, Ctrl+Enter
+  const e1 = await edits();
+  t.check('an edit of all three is one line of History', e1 - e0 === 1, { e0, e1 });
+  // The same form with real keys (F232): Enter submits a line, Ctrl+Enter
   // the description, and nothing panics (the answer is deferred).
   await T.act('kanban-act', 'edit-task', c1.id);
   await T.until('Edit task again, its title selected', (p) => A(p)?.title === 'Edit task' && A(p).value === 'First card, edited');
   await T.key('First card, keyed');
-  await T.key('Return');
-  await T.until('Enter in Edit task goes on to the description', (p) => A(p)?.label === 'Description' && A(p).multiline);
+  await T.key('Tab'); await T.key('Tab'); // the column, the description
   await T.key('a', ['Control']);
   await T.key('Keyed words');
   await T.key('Return', ['Control']);
@@ -162,10 +206,12 @@ export async function run(T_, t) {
   await T.act('kanban-todo-menu', ck.id, ck.todos[0].id, '700', '300');
   await T.until('the subtask menu once more', (p) => !!menu(p));
   await pick('rename');
-  await T.until('Edit subtask, its text selected', (p) => A(p)?.title === 'Edit subtask' && A(p).value === 'Step one');
+  await T.until('Rename subtask, its text there', (p) => dialog(p)?.title === 'Rename subtask' && JSON.stringify(dialog(p)).includes('Step one'));
+  await t.sleep(200);
+  await T.key('a', ['Control']);
   await T.key('Step 1');
   await T.key('Return');
-  await T.until('Enter in Edit subtask renames it', (p) => !A(p) && !modal(p) && cardBy(p, 'First card, keyed').todos[0].text === 'Step 1');
+  await T.until('Enter in Rename subtask renames it', (p) => !dialog(p) && !modal(p) && cardBy(p, 'First card, keyed').todos[0].text === 'Step 1');
   await T.act('kanban-act', 'add-task');
   await T.until('Add task once more', (p) => A(p)?.title === 'Add task');
   await T.key('Keyed task');
@@ -174,7 +220,6 @@ export async function run(T_, t) {
   t.check('the client is still up after the Enters', !!K(await T.props()));
 
   // Drag to move: a real mouse drag from Backlog's card to the Done column.
-  await T.act('kanban-act', 'card-menu', c1.id);
   const second = cardBy(await T.props(), 'Second card');
   const boxes = await T.until('the boxes are measured', (p) => K(p).boxes.cards.some((b) => b.id === second.id) && K(p).boxes.cols.length === 4);
   const sb = K(boxes).boxes.cards.find((b) => b.id === second.id);
@@ -215,8 +260,9 @@ export async function run(T_, t) {
   if (!right) { const p = await T.props(); console.log('  (edge scroll:', JSON.stringify({ held: K(p)?.held, gpuiDrag: K(p)?.gpuiDrag, drag: K(p)?.drag, back0, back: backX(p), card: bc, cols: K(p)?.boxes?.cols }), ')'); }
   t.check('…and the card is still held', !!right && !!K(right).drag, right && K(right).drag);
   if (right) {
-    for (let i = 1; i <= 6; i++) { await T.mouse('move', 1060 - 20 - (1060 - 20 - (back0 - 10)) * i / 6, ey); await t.sleep(30); }
-    await T.until('held at the left edge, it scrolls back', (p) => K(p).drag && Math.abs(backX(p) - back0) < 2);
+    for (let i = 1; i <= 6; i++) { await T.mouse('move', 1060 - 20 - (1060 - 20 - (back0 - 4)) * i / 6, ey); await t.sleep(30); }
+    const left = await T.until('held at the left edge, it scrolls back', (p) => K(p).drag && Math.abs(backX(p) - back0) < 2);
+    if (!left) { const p = await T.props(); console.log('  (left edge:', JSON.stringify({ drag: K(p)?.drag, back0, back: backX(p), at: back0 - 4, cols: K(p)?.boxes?.cols }), ')'); }
   }
   await T.mouse('move', ex, ey);
   await T.mouse('up', ex, ey);
@@ -238,7 +284,7 @@ export async function run(T_, t) {
   await T.act('kanban-act', 'restore-task', srv.id);
   await T.until('Restore brings it back', (p) => K(p).trash === 0);
   await T.act('kanban-act', 'view-history');
-  await T.until('History lists the changes, newest first', (p) => K(p).view === 'history' && K(p).history.length >= 5 && K(p).history[0].ts.includes('/'));
+  await T.until('History lists the changes, newest first', (p) => K(p).view === 'history' && K(p).history.length >= 5 && /\d\d:\d\d$/.test(K(p).history[0].ts));
   await t.sleep(300);
   await T.snap('planning', 'kanban-history');
   await T.act('kanban-act', 'view-board');
@@ -263,9 +309,16 @@ export async function run(T_, t) {
   t.check('a scroll redraws its column alone (no toolbar, no other view)', renders(after, 'kanban-toolbar') === (before['kanban-toolbar'] ?? 0) && renders(after, 'kanban-overlay') === (before['kanban-overlay'] ?? 0), { before, after: after.renders });
   const later = K(after).boxes.cards.filter((b) => b.status === 'backlog').map((b) => b.id);
   t.check('the column scrolled (other cards on screen)', later.length > 0 && later.join() !== K(drawn).boxes.cards.filter((b) => b.status === 'backlog').map((b) => b.id).join());
-  const idle = T.frames.mark();
-  await t.sleep(1500);
-  t.check('the idle board draws no frames', T.frames.since(idle).frames === 0, T.frames.since(idle));
+  await T.settle(500, 6000);
+  const still0 = (await T.props()).renders, idle = T.frames.mark();
+  await t.sleep(3000);
+  const quiet = T.frames.since(idle), still1 = (await T.props()).renders;
+  t.check('the idle board draws no frames', quiet.frames === 0, quiet);
+  t.check('…and none of its views is drawn for 3 s', Object.keys(still1).filter((k) => k.startsWith('kanban')).every((k) => still1[k] === still0[k]), { still0, still1 });
+
+  await layoutList(t);
+  await byKeys(t);
+  await runLine(t);
 
   // F173: a card shown from elsewhere (Cru's show_in_crundi) is centred in its
   // column (scrollIntoView({block:'center'})), and each show does it again.
@@ -273,6 +326,8 @@ export async function run(T_, t) {
     const ids = col(await T.props(), 'backlog').cards.map((c) => c.id);
     const target = ids[Math.floor(ids.length / 2)];
     const centred = (p) => { const c = K(p)?.boxes?.cards?.find((b) => b.id === target); const k = K(p)?.boxes?.cols?.find((b) => b.status === 'backlog'); return c && k && Math.abs((c.y + c.h / 2) - (k.y + k.h / 2)) < 80; };
+    for (let i = 0; i < 60; i++) await T.mouse('wheel', bl.x + bl.w / 2, bl.y + bl.h / 2, { dy: 120 });
+    await t.sleep(300);
     const off = (await T.props());
     t.check('the card to show is off screen first', !K(off).boxes.cards.some((b) => b.id === target), target);
     await T.act('kanban-show', target);
@@ -304,4 +359,103 @@ export async function run(T_, t) {
     await T.until('…the flash over', (p) => !K(p).flash, 6000);
   }
   await T.ui('tab', 'kanban');
+}
+
+/** The List: a folding section a column, rows with their second line, its own menu, a drag to another section. */
+async function layoutList(t) {
+  await T.act('kanban-act', 'layout', '', 'list');
+  const l = await T.until('List: the board as rows', (p) => K(p).shows === 'list' && K(p).boxes.cards.length > 0);
+  t.check('only the rows on screen are drawn', K(l).boxes.cards.length < 40, K(l).boxes.cards.length);
+  await t.sleep(300);
+  await T.snap('planning', 'kanban-list');
+  await T.act('kanban-act', 'fold', '', 'col:backlog');
+  const f = await T.until('a section folds: its rows go', (p) => K(p).folds.includes('col:backlog') && !K(p).boxes.cards.some((b) => b.status === 'backlog') && K(p).boxes.cards.some((b) => b.status === 'done'));
+  const plan = cardBy(f, 'Write the plan'), srv = cardBy(f, 'From the server');
+  t.check('a row\'s second line: the start of its text', plan.sub === 'All of it', plan);
+  t.check('…or its subtasks', /^Subtasks \d\/\d/.test(cardBy(f, 'First card, keyed').sub), cardBy(f, 'First card, keyed'));
+  // A row dragged to another section.
+  const box = (p, id) => K(p).boxes.cards.find((b) => b.id === id);
+  const from = box(f, srv.id), to = box(f, plan.id);
+  t.check('both rows on show', !!from && !!to, { from, to });
+  if (from && to) {
+    const [fx, fy, tx, ty] = [from.x + 80, from.y + from.h / 2, to.x + 80, to.y + 4];
+    await T.mouse('move', fx, fy); await T.mouse('down', fx, fy);
+    for (let i = 1; i <= 8; i++) { await T.mouse('move', fx + (tx - fx) * i / 8, fy + (ty - fy) * i / 8); await t.sleep(30); }
+    await T.until('over another section, the row lands before its first', (p) => K(p).drag?.id === srv.id && K(p).drag.status === 'in_progress' && K(p).drag.before === plan.id);
+    await T.snap('planning', 'kanban-list-drag');
+    await T.mouse('up', tx, ty);
+    await T.until('dropped: it is In progress, before it', (p) => { const c = col(p, 'in_progress').cards.map((x) => x.id); return !K(p).drag && c.indexOf(srv.id) === 0 && c.indexOf(plan.id) === 1; });
+  }
+  // The row's own press opens the form; right click its menu.
+  const at = box(await T.props(), plan.id);
+  await T.mouse('click', at.x + 80, at.y + at.h / 2);
+  await T.until('a press on a row opens Edit task', (p) => A(p)?.title === 'Edit task' && A(p).value === 'Write the plan');
+  await T.act('ask-answer', 'false');
+  await T.until('closed', (p) => !A(p));
+  const win = (await T.props()).window;
+  const m = x11('mousemove', win.x + at.x + 80, win.y + at.y + at.h / 2, 'click', '3') && await T.until('a right click opens its menu', (p) => ids(p) === CARD_MENU);
+  if (m) {
+    await pick('add-subtask');
+    await T.until('Add subtask shows the board for this visit, the row open', (p) => K(p).shows === 'board' && K(p).layout === 'list' && cardBy(p, 'Write the plan').adding);
+    await T.key('Escape');
+    await T.until('Esc closes the line', (p) => !cardBy(p, 'Write the plan').adding);
+  }
+  await T.act('kanban-act', 'fold', '', 'col:backlog');
+  await T.act('kanban-act', 'layout', '', 'board');
+  await T.until('Board again, nothing folded', (p) => K(p).shows === 'board' && K(p).layout === 'board' && !K(p).folds.length);
+}
+
+/** Move to, with the keys alone (the Menu key through the X server: the driver has no name for it). */
+async function byKeys(t) {
+  const p0 = await T.until('the card to move is on show', (p) => K(p).boxes.cards.some((b) => b.id === cardBy(p, 'Write the plan').id));
+  const c = cardBy(p0, 'Write the plan'), b = K(p0).boxes.cards.find((x) => x.id === c.id);
+  await T.mouse('move', b.x + b.w / 2, b.y + 12);
+  await t.sleep(200);
+  await T.mouse('click', b.x + b.w / 2, b.y + 12); // the keys are on the card now
+  await t.sleep(200);
+  if (!x11('key', 'Menu')) { console.log('  (no xdotool: skipped Move to by the keys)'); return; }
+  const o = await T.until('the Menu key opens the card\'s menu, the keys on it', (p) => ids(p) === CARD_MENU && menu(p).ring);
+  if (!o) return;
+  for (let i = 0; i < 6 && menu(await T.props())?.hi !== 'move'; i++) await T.key('Down');
+  await T.key('Return');
+  // (Its rows open beside the menu, the keys in them.)
+  await T.until('Move to opens', (p) => menu(p)?.side?.items.some((i) => i.id === 'to:done') && menu(p).side.ring);
+  for (let i = 0; i < 6 && menu(await T.props())?.side?.hi !== 'to:done'; i++) await T.key('Down');
+  await T.key('Return');
+  await T.until('Enter on Done moves the card there', (p) => cardBy(p, 'Write the plan')?.status === 'done' && !menu(p));
+  await kpost({ action: 'moveTask', taskId: c.id, status: 'in_progress', index: 0 });
+}
+
+/** A run a card started: its line on the card, and the press that opens it (the stand-in Claude only). */
+async function runLine(t) {
+  const post = (path, body) => T.api.http('POST', path, body).then((r) => r.body);
+  const projDir = `/tmp/crundi-devtest-${new URL(T.SERVER).port}/proj`;
+  try { execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: projDir }); execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: projDir }); } catch { /* already a repository */ }
+  const fac = (await post('/api/factories', { action: 'fromTemplate', templateId: 'tpl_pair', name: 'Cards team' }))?.factory;
+  const before = (await T.api.http('GET', '/api/factory-triggers')).body?.triggers || [];
+  const trig = fac && (await post('/api/factory-triggers', { action: 'save', trigger: { name: 'Card to To do', project: 'demo', factoryId: fac.id, kind: 'kanban', kanban: { status: 'todo' }, cr: { title: '{{card.title}}', sections: { goal: 'A goal', done: 'It is done' } } } }))?.trigger;
+  t.check('a trigger for cards that enter To do', !!trig, { fac: fac?.id, before });
+  if (!trig) return;
+  const id = (await kpost({ action: 'addTask', title: 'Start a run', status: 'todo' })).body.task.id;
+  const p = await T.until('the run a card started shows on it', (q) => /^Factory r\d+/.test(`Factory ${cardBy(q, 'Start a run')?.run?.short}`) && K(q).boxes.controls.some((c) => c.id === id && c.control === 'run'), 45000);
+  if (p) {
+    await t.sleep(400);
+    await T.snap('planning', 'kanban-run-line');
+    const line = K(p).boxes.controls.find((c) => c.id === id && c.control === 'run'), run = cardBy(p, 'Start a run').run;
+    await T.mouse('move', line.x + 20, line.y + line.h / 2);
+    await t.sleep(200);
+    const now = K(await T.props()).boxes.controls.find((c) => c.id === id && c.control === 'run');
+    await T.mouse('click', now.x + 20, now.y + now.h / 2);
+    await T.until('a press on it opens that run in Factories', (q) => q.tab === 'factories' && JSON.stringify(PA(q).factories?.viewer ?? '').includes(run.id), 20000);
+    await t.sleep(400);
+    await T.snap('planning', 'kanban-run-opened');
+    // Factories back on its library, as it was found (the tab keeps where it was, and the run goes below).
+    await T.act('factories-act', 'sub-back');
+    await post('/api/factory-runs', { action: 'stop', id: run.id });
+  }
+  await post('/api/factory-triggers', { action: 'delete', id: trig.id });
+  await post('/api/factories', { action: 'delete', id: fac.id });
+  await kpost({ action: 'deleteTask', taskId: id });
+  await T.ui('tab', 'kanban');
+  await T.until('the board again, the card gone', (q) => q.tab === 'kanban' && !cardBy(q, 'Start a run'));
 }

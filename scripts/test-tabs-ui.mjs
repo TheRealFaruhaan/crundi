@@ -229,7 +229,7 @@ const ST_GET = {
   '/api/voice/kid': () => ST_KID(),
   '/api/voice/kid/games': () => ({ ok: true, games: [{ id: 'letters', title: 'Letters', skills: ['letters'], ageRange: '3-4', version: 1, createdBy: 'builtin', enabled: true }], workshop: { runs: [] } }),
   '/api/voice/kid/friend': () => ({ ok: true, text: '' }),
-  '/api/voice/kid/progress': () => ({ ok: true, areas: [{ id: 'l', label: 'Letters', about: 'Knowing letters.', level: 2, trend: 'up', series: [{ mastery: 0.2 }, { mastery: 0.5 }], learning: ['B'], mastered: ['A'] }], playTime: [{ date: '2026-12-20', minutes: 14 }], notes: [] }),
+  '/api/voice/kid/progress': () => ({ ok: true, areas: [{ id: 'l', label: 'Letters', about: 'Knowing letters. ' + LONG_WORDS, level: 2, trend: 'up', series: [{ mastery: 0.2 }, { mastery: 0.5 }], learning: ['B'], mastered: ['A'] }], playTime: [{ date: '2026-12-20', minutes: 14 }], notes: [] }),
   '/api/lock': () => ({ ok: true, on: false, mode: 'full', since: 0, by: '', pinSet: true, auto: { on: false, minutes: 10, mode: 'full' }, autoMinutes: [1, 2, 5, 10], ...ST.lock }),
 };
 const ST_PAGES = ['server', 'config', 'backup', 'chats', 'prompt', 'skills', 'general', 'voice', 'kid', 'notifications', 'signin', 'pin', 'sessions', 'phone', 'device'];
@@ -309,7 +309,7 @@ TABS.push({
       const o = { lines: Math.round(b(d).height / parseFloat(getComputedStyle(d).lineHeight)), wide: b(row).width - b(d).width, high: b(row).height, note: n.textContent, small: getComputedStyle(n).fontSize, line: Math.abs((b(n).top + b(n).bottom) - (b(l).top + b(l).bottom)) < 4, under: b(d).top >= b(l).bottom };`
       + `click(row); await wait(() => $('.ds-crumbs')); await idle(150); o.whole = $('.ds-page').textContent.includes(${JSON.stringify(LONG_WORDS.trim().slice(-300))}); TAB.back(); await wait(() => !$('.ds-crumbs')); if (innerWidth < 760) TAB.back(); await idle(120); return o;`);
     ok(r.lines === 2 && r.wide <= 25 && r.high < 90 && r.note === 'included with Crundi' && r.small === '12px' && r.line && r.under && r.whole, at + 'a skill with 900 characters is two lines over the full row, whole on its page', r);
-    r = await run(`click($('[data-st-page=voice]')); const d = await wait(() => TAB.page === 'voice' && $('.ds-page .ds-set__d--clip.is-more')); await idle(250); const h = d.getBoundingClientRect().height, o = { role: d.getAttribute('role'), was: d.getAttribute('aria-expanded') }; d.focus(); key('Enter'); await idle(60); o.open = d.getBoundingClientRect().height > h * 2 && d.getAttribute('aria-expanded'); click(d); await idle(60); o.shut = d.getBoundingClientRect().height === h; o.plain = $$('.ds-page .ds-set__d--clip:not(.is-more)').filter((n) => n.getAttribute('role')).length; if (innerWidth < 760) TAB.back(); await idle(100); return o;`);
+    r = await run(`click($('[data-st-page=kid]')); const d = await wait(() => TAB.page === 'kid' && $('.ds-page .ds-set__d--clip.is-more')); await idle(250); const h = d.getBoundingClientRect().height, o = { role: d.getAttribute('role'), was: d.getAttribute('aria-expanded') }; d.focus(); key('Enter'); await idle(60); o.open = d.getBoundingClientRect().height > h * 2 && d.getAttribute('aria-expanded'); click(d); await idle(60); o.shut = d.getBoundingClientRect().height === h; o.plain = $$('.ds-page .ds-set__d--clip:not(.is-more)').filter((n) => n.getAttribute('role')).length; if (innerWidth < 760) TAB.back(); await idle(100); return o;`);
     ok(r.role === 'button' && r.was === 'false' && r.open === 'true' && r.shut && r.plain === 0, at + 'where no page is behind it, a press opens the words and folds them', r);
 
     // A skill, one step further in; Back comes out of it before it leaves the page.
@@ -340,6 +340,16 @@ TABS.push({
     r = await run(GO + `await go('voice'); const f = set('Claude API limit').querySelector('input'); put(f, '75'); if (innerWidth >= 760) click($('[data-st-page=chats]')); else TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 1500); const o = { asked: !!d, words: d && d.textContent }; if (d) { click([...d.querySelectorAll('.ds-btn')].find((n) => n.textContent.trim() === 'Stay')); await wait(() => !$('.ds-dlg.is-open')); }
       const k = set('Deepgram key').querySelector('input'); put(k, 'dg-1'); click(btn('Save keys')); await wait(() => !k.value); await idle(200); o.kept = f.isConnected && f.value; o.hint = k.placeholder; click(btn('Save limits')); await idle(250); if (innerWidth >= 760) click($('[data-st-page=chats]')); else TAB.back(); await idle(250); o.free = !$('.ds-dlg.is-open') && TAB.page !== 'voice'; return o;`);
     ok(r.asked && /Leave this page\?.*What you changed here is not saved/.test(r.words || '') && r.kept === '75' && /^Set\./.test(r.hint) && r.free && ST.sent[1] && ST.sent[1][1].monthlyLimitUsd === 75, at + 'a typed limit asks before it is lost, stays when a key is saved, and is done once saved', { r, sent: ST.sent });
+    // An emptied limit is no limit (100000, the most the server takes), shown back as an empty box; a typed 0 stays 0; a billing day is not left empty.
+    ST.sent.length = 0;
+    const voice = { ...ST_VOICE };
+    ST.x['/api/voice/settings'] = (m, b) => (m === 'GET' ? voice : Object.assign(voice, b));
+    r = await run(GO + `await go('voice'); const inp = (l) => set(l).querySelector('input'), o = {}; put(inp('Claude API limit'), ''); put(inp('Deepgram limit'), '0'); o.said = inp('Claude API limit').placeholder; click(btn('Save limits')); await idle(300);
+      const day = inp('Deepgram billing day'), was = day.value; put(day, ''); click(btn('Save limits')); await idle(200); o.err = /Enter a number/.test(set('Deepgram billing day').textContent); put(day, was);
+      put(inp('Deepgram limit'), ''); click(btn('Save limits')); await idle(300); if (innerWidth >= 760) click($('[data-st-page=chats]')); else TAB.back(); await idle(250); await go('voice'); o.back = [inp('Claude API limit').value, inp('Deepgram limit').value, inp('Deepgram limit').placeholder];
+      put(inp('Claude API limit'), '50'); put(inp('Deepgram limit'), '200'); click(btn('Save limits')); await idle(300); if (innerWidth >= 760) click($('[data-st-page=chats]')); else TAB.back(); await idle(250); return o;`);
+    ok(r.said === 'No limit' && r.err && same(r.back, ['', '', 'No limit']) && same(ST.sent.map((x) => [x[1].monthlyLimitUsd, x[1].deepgramLimitUsd]), [[100000, 0], [100000, 100000], [50, 200]]), at + 'an emptied spending limit is no limit, and is shown back as an empty box; a typed 0 stays 0', { r, sent: ST.sent });
+    delete ST.x['/api/voice/settings'];
 
     // What changed elsewhere: a wake-up, and a game made overnight.
     const wk = ST_GET['/api/voice/wakeups'], gm = ST_GET['/api/voice/kid/games'];
@@ -383,6 +393,10 @@ TABS.push({
       await go('backup'); put(set('Passphrase').querySelector('input'), 'long enough'); put(set('Again').querySelector('input'), 'long enough'); click(btn('Save')); await wait(() => set('New passphrase'), 1500); const f = set('New passphrase'); o.pass = f && f.querySelector('input').placeholder; o.empty = f && f.querySelector('input').value === ''; o.sans = f && f.querySelector('input').classList.contains('is-words'); return o;`);
     ok(r.one === 1 && r.two && r.kept === 'Typing' && /^Set\. Leave empty/.test(r.pass || '') && r.empty && r.sans, at + 'the project\'s own prompt follows the project but not over typed words; a saved passphrase is said as set', r);
 
+    // A prompt that is too long is said and refused, never cut without a word.
+    r = await run(GO + `await go('prompt'); const a = $('.ds-page textarea'), n = count('POST /api/settings'), o = {}; put(a, 'x'.repeat(8003)); await idle(50); o.len = a.value.length; o.said = $('.ds-page').textContent; click(btn('Save')); await idle(200); o.sent = count('POST /api/settings') - n; o.toast = JSON.stringify(CTX.said.slice(-1)); put(a, 'Be brief.'); await idle(50); o.after = $('.ds-page').textContent; return o;`);
+    ok(r.len === 8003 && /8003 of 8000, 3 too long/.test(r.said) && r.sent === 0 && /at most 8000 characters/.test(r.toast) && !/too long/.test(r.after), at + 'a system prompt that is too long says so and is not saved, nor cut', { ...r, said: undefined, after: undefined });
+
     // A sign-in test whose page is left before it began: its window closes and nobody waits for it.
     const cfg = ST_GET['/api/auth/config'];
     ST.x['/api/auth/config'] = () => { const d = cfg(); d.oauth.google = { configured: true, verified: false, allowed: 'a@example.com', clientId: 'x', secretSet: true }; return d; };
@@ -392,6 +406,16 @@ TABS.push({
     ok(r.shut && r.asked === 0 && r.page === 'sessions', at + 'a sign-in test left before it began closes its window and does not wait', r);
     await run(`if (innerWidth < 760) TAB.back(); return 1;`);
 
+    // The tickers in full, the lock with its time, and kid mode's card in its page.
+    ST.x['/api/voice/wakeups'] = () => { const d = wk(); Object.assign(d.tickers[0], { lastFiredAt: new Date(ST_AT).toISOString(), fires: 214 }); return d; };
+    ST.lock = { on: true, mode: 'visible', since: Date.parse('2026-12-20T14:02:00') };
+    r = await run(GO + `await go('voice'); const d = set('Heartbeat').querySelector('.ds-set__d'); const o = { whole: d.scrollHeight <= d.clientHeight + 1, t: d.textContent.slice(-60) }; await go('pin'); o.lock = set('PC lock').querySelector('.ds-set__d').textContent; TAB.event('pc-lock', { on: true, mode: 'visible', since: 0 }); o.old = set('PC lock').querySelector('.ds-set__d').textContent; TAB.event('pc-lock', { on: false }); o.off = set('PC lock').querySelector('.ds-set__d').textContent; return o;`);
+    ok(r.whole && /Last woke Cru .*, 214 in all\. Made by Cru\.$/.test(r.t), at + 'a ticker is told in full, when it last woke Cru too', r);
+    ok(/^Locked since 20 Dec.*, 14:02, screen visible$/.test(r.lock) && r.old === 'Locked, screen visible' && r.off === 'Unlocked', at + 'the PC lock says since when, or without a time from the server only that it is locked', r);
+    ST.lock = {}; ST.kid = { on: true, since: Date.parse('2026-12-20T14:02:00') };
+    r = await run(GO + `await go('chats'); await go('kid'); const plain = $('.ds-page').textContent; return { said: $$('.ds-page .ds-alert, .ds-page .kid-card').length, pin: /only the PIN ends it/.test(plain), card: /The card at the top/.test(plain) };`);
+    ok(r.said === 1 && r.pin && !r.card, at + 'kid mode on: its page says so once', r);
+    ST.kid = {}; delete ST.x['/api/voice/wakeups'];
     // A server older than this page: what it lacks is not listed, or says so in plain words.
     ST.old = true;
     r = await run(`CTX.caps = []; document.getElementById('host').textContent = ''; const f = window.fetch; ERRS.length = 0; window.TAB = CrundiSettings.mount(document.getElementById('host'), { apiFetch: (u, i) => f(u, i), toast() {}, role: () => 'owner', caps: () => Promise.resolve([]), project: () => null, newlineKey: { get: () => 'shift', set() {} }, clearSession() {}, whatsNew() {}, chatDefaults: () => Promise.resolve({ ok: false, unsupported: true }), chatDefaultsChanged() {}, pushSubscribe() {}, oauth: {}, voice: {}, kid: { started() {} } });
@@ -403,7 +427,7 @@ TABS.push({
 
 // Over every tab: the kid mode card, the same as a note in Cru's own screen, and the PC lock.
 TABS.push({
-  name: 'Kid and lock', css: ['kid.css', 'cru.css'], scripts: ['crundi-kid.js'],
+  name: 'Kid and lock', css: ['kid.css', 'cru.css', 'shell.css', 'settings.css'], scripts: ['crundi-kid.js', 'crundi-settings.js', 'crundi-settings-store.js'],
   api: (m, p, body) => {
     if (p === '/api/voice/kid/time') return { ok: false, error: 'The kid screen is not answering' };
     if (p === '/api/lock/unlock') return body.pin === '4821' ? { ok: true } : { ok: false, error: 'Wrong PIN' };
@@ -413,7 +437,7 @@ TABS.push({
     window.SENT = []; const post = async (p, b) => { SENT.push([p, b]); return (await fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) })).json(); };
     sessionStorage.clear();
     window.KS = { on: true, since: Date.now() - 12 * 60000 - 4000, extraMinutes: 15, playing: 'Letters', paused: true, asks: [{ title: 'May we watch Alphablocks?' }] };
-    window.K = CrundiKid.frames({ post, openAsk: () => { window.ASKOPEN = true; } }); window.L = CrundiKid.lock({ post, onOpen: () => { L.put(null); window.OPENED = true; } }); K.put(KS);`,
+    window.K = CrundiKid.frames({ post, openAsk: () => { window.ASKOPEN = true; }, host: (() => { const n = document.createElement('div'); n.className = 'ds shl-notices'; n.id = 'notices'; const p = document.createElement('button'); p.id = 'under'; p.textContent = 'A control of the page'; document.getElementById('host').append(n, p); return n; })() }); window.L = CrundiKid.lock({ post, onOpen: () => { L.put(null); window.OPENED = true; } }); K.put(KS);`,
   ready: `$('.kid-card .kid-line')`,
   refresh: `K.put(Object.assign({}, KS))`,
   open: `click($('.kid-card [aria-label^=Fold]'))`, opened: `$('.kid-pill') && !$('.kid-box')`, back: `click($('.kid-pill'))`, closed: `$('.kid-box') && !$('.kid-pill')`,
@@ -425,6 +449,15 @@ TABS.push({
     ok(/^\d\d:\d\d$/.test(r.t.clock) && /^[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+$/.test(r.t.date), at + 'the lock\'s clock is 24 hours, its date the day first', r.t);
     r = await run(`const h = document.createElement('div'); h.id = 'cru'; document.body.appendChild(h); const undo = K.note(h); const o = { n: document.querySelectorAll('.kid-card--note').length, fold: h.querySelectorAll('[aria-label^=Fold]').length, line: h.querySelector('.kid-line').textContent }; K.put(null); o.gone = document.querySelectorAll('.kid-card').length; K.put(KS); o.again = document.querySelectorAll('.kid-card').length; undo(); o.left = document.querySelectorAll('.kid-card').length; K.put(null); o.none = document.querySelectorAll('.kid-card').length; h.remove(); return o;`);
     ok(r.n === 1 && r.fold === 0 && r.gone === 0 && r.again === 2 && r.left === 1 && r.none === 0, at + 'the same note is in Cru\'s screen while it is there, and both go when kid mode ends', r);
+
+    // The notices over the tabs have a place of their own: nothing of the page is under them, and the Settings page that says the same has them instead.
+    r = await run(`K.put(Object.assign({}, KS, { asks: [] })); const box = (n) => n ? n.getBoundingClientRect() : { bottom: 0, height: 0 }, top = () => Math.round(box($('#under')).top); window.DUE = CrundiSettings.backupNotice({ apiFetch: (u, i) => fetch(u, i), toast() {}, host: $('#notices') });
+      DUE.put({ waiting: { slot: 5 } }); await idle(100); const o = { kid: Math.round(box($('.kid-card')).height), due: Math.round(box($('.st-due')).height), kidOver: box($('.kid-card')).bottom > top(), dueOver: box($('.st-due')).bottom > top(), both: box($('.kid-card')).bottom > box($('.st-due')).top, s: sideScroll('') }; return o;`);
+    await shot('notices');
+    Object.assign(r, await run(`const o = {}, box = (n) => n ? n.getBoundingClientRect() : { height: 0 };
+      const n = $('#notices'); n.dataset.page = 'kid'; o.onKid = [!!$('.kid-card'), !!$('.st-due')]; n.dataset.page = 'backup'; o.onBackup = [!!$('.kid-card'), !!$('.st-due')]; delete n.dataset.page; click($('.st-due [aria-label=Close]')); DUE.put({ waiting: { slot: 5 } }); o.closed = !$('.st-due'); K.put(null); o.empty = Math.round(box(document.getElementById('notices')).height); K.put(KS); return o;`));
+    ok(!r.kidOver && !r.dueOver && !r.both && same(r.s, []) && (w < 760 || (r.kid <= 48 && r.due <= 48)) && r.closed && r.empty === 0, at + 'the kid mode card and "A backup is due" stand over the page, never on it, one line where there is room; with neither there is nothing', r);
+    ok(same(r.onKid, [false, true]) && same(r.onBackup, [true, false]), at + 'neither is there while the Settings page that says the same is open', r);
 
     for (const mode of ['full', 'visible']) {
       r = await run(`window.OPENED = false; L.put({ on: true, mode: '${mode}' }); await idle(300); const el = $('#pc-lock'), i = el.querySelector('input'), o = { on: L.isOn(), focus: document.activeElement === i, type: i.type, mode: i.inputMode, pad: el.querySelectorAll('.kid-pad button').length, s: sideScroll('') }; const x = await watched(async () => L.put({ on: true, mode: '${mode}' })); o.still = x.n; put(i, '1111'); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(() => el.querySelector('.kid-err').textContent); o.err = el.querySelector('.kid-err').textContent; o.empty = i.value; return o;`);
@@ -808,6 +841,8 @@ TABS.push({
     r = await run(`const dev = $('.br-bar__dev'), i = $('.br-bar__url input'); const o = { dev: dev.textContent }; click(dev); await idle(300); const it = $$('.ds-menu--select .ds-mi, .ds-sheet--select .ds-sheet__row'); o.n = it.length; it[9].click(); await idle(300); put(i, 'localhost:3000/x'); i.focus(); i.form.requestSubmit(); await wait(() => $$('.br-card').length === 6); o.dev2 = dev.textContent; o.url = i.value; o.post = (await (await fetch('/api/posts')).json()).posts.slice(-2)[0][1]; put(i, 'nowhere.example.com'); i.form.requestSubmit(); await wait(() => $('.ds-toast')); o.said = $('.ds-toast').textContent; return o;`);
     ok(/iPhone 16 Pro 393×852/.test(r.dev || '') && r.n === 16 && /iPad Air/.test(r.dev2 || '') && r.url === 'localhost:3000/x' && r.post && r.post.url === 'http://localhost:3000/x' && r.post.width === 820 && r.post.alias === 'harbour', at + 'Enter opens it at the device chosen; localhost gets http, and the address and the device stay', r);
     ok(/Could not open it: It did not answer/.test(r.said || ''), at + 'one that did not open says why', r);
+    r = await run(`click($('.br-bar__dev')); await idle(300); const it = $$('.ds-menu--select .ds-mi, .ds-sheet--select .ds-sheet__row'), h = it.map((n) => Math.round(n.getBoundingClientRect().height)); key('Escape'); await idle(200); return { h: [...new Set(h)], n: it.length };`);
+    ok(r.n === 16 && r.h.length === 1, at + 'every device in the list is on one line', r);
     r = await run(`const o = {}; const more = () => $$('.br-card [aria-label^="More"]')[0]; const pick = async (n) => { more().click(); await idle(300); const it = $$('.ds-mi, .ds-sheet__row'); o.menu = it.map((x) => x.textContent.trim()); it.find((x) => x.textContent.trim() === n).click(); await idle(300); }; await pick('Go to'); const d = await wait(() => $('.ds-dlg.is-open')); put(d.querySelector('[name=url]'), 'example.com/next'); d.querySelector('[data-ds-dlg=ok]').click(); await wait(() => !$('.ds-dlg')); await idle(300); o.u = $$('.br-card__u')[0].textContent; await pick('Open in the drawer'); o.drawn = DRAWN[0]; await pick('Close'); const q = await wait(() => $('.ds-dlg.is-open')); o.q = q.textContent; await idle(300); q.querySelector('[data-ds-dlg=ok]').click(); await wait(() => $$('.br-card').length === 5); o.left = $$('.br-card').length; return o;`);
     ok(same(r.menu, ['Go to', 'Screenshot', 'Open in the drawer', 'Close']) && r.u === 'https://example.com/next' && same(r.drawn, ['https://example.com/next', 'server']), at + '"…" goes to an address and opens it in the drawer', r);
     ok(/Close this browser\?/.test(r.q || '') && r.left === 5, at + 'Close asks first', r);
@@ -972,6 +1007,17 @@ TABS.push({
 
 // ─── PC builder 2: Notes, Mindmap, Media, Schedule, the Widgets tab's Checks ───
 
+// A function of the web app (src/webapp-html.js), as it is there: the Mindmap's drag is the app's makeDraggable,
+// and a drop on a chat is its wbDropTargetAt, so the test drives the real ones, not a copy that could drift.
+const appFn = (name) => {
+  const src = read('src', 'webapp-html.js'), at = src.indexOf('function ' + name + '(');
+  if (at < 0) throw new Error('webapp-html.js has no function ' + name);
+  let i = src.indexOf('{', at), depth = 0;
+  for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) break; }
+  const body = src.slice(at, i + 1);
+  if (/\\|\$\{|`/.test(body)) throw new Error(name + ' has escapes or a template part: read it from the served page instead');
+  return body;
+};
 // Notes (3.1): app/vendor/crundi-notes.js's tab on the fixture pages; the editor without CodeMirror (its plain code box).
 const NT_AT = Date.UTC(2026, 11, 22, 9, 30);
 const NT = { sent: [], pages: null, save: null, wait: 0, down: false, list: null };   // save: what the next saves answer (a list, used up); wait: ms before a save's answer
@@ -1007,7 +1053,11 @@ TABS.push({
     }
     return undefined;
   },
-  mount: `window.NTF = []; window.TAB = CrundiNotes.mountManager(document.getElementById('host'), { project: 'harbour', apiFetch: (u, i) => fetch(u, i), toast() {}, clientId: 'me', onFont: (d) => NTF.push(d), initialPageId: innerWidth >= 760 ? 'pg1' : null });`,
+  // Send to a chat is the web app's own (notesSendBlock), on two chats, one parked, and a terminal.
+  mount: `window.CHATS = [{ id: 'c1', kind: 'ui', title: 'Release notes' }, { id: 't1', kind: 'pty', title: 'A shell' }, { id: 'c2', kind: 'parked', paneKind: 'ui', title: 'Put away' }]; window.GOT = []; window.SAID = [];
+    window.liveTermsForProject = () => CHATS; window.toast = (m) => SAID.push(m); window.chatViews = new Map([['c1', {}]]); window.goToChat = (id) => { GOT.push(id); return true; }; window.insertRefToTarget = (t, md) => GOT.push([t.kind, t.id, md]);
+    (0, eval)(${JSON.stringify(['notesChats', 'notesSendWhy', 'notesSendBlock'].map(appFn).join('\n'))});
+    window.NTF = []; window.TAB = CrundiNotes.mountManager(document.getElementById('host'), { project: 'harbour', apiFetch: (u, i) => fetch(u, i), toast() {}, clientId: 'me', sendBlock: notesSendBlock, sendWhy: notesSendWhy, onFont: (d) => NTF.push(d), initialPageId: innerWidth >= 760 ? 'pg1' : null });`,
   ready: `$('.nt-pages .ds-lrow') && (innerWidth < 760 || $('.nt-title'))`,
   refresh: `TAB.remoteChange({ action: 'save', id: 'pg2', by: 'someone', version: 9 })`,
   open: `click($$('.nt-pages .ds-lrow').find((n) => /Release plan/.test(n.textContent)))`, opened: `$('.ds-cols.is-open .nt-title') && $('.nt-block')`,
@@ -1032,6 +1082,19 @@ TABS.push({
     ok(r.items && r.items[0] === 'Copy as Markdown' && /Move to trash/.test(r.items[r.items.length - 1]) && r.items.some((t) => /Reset text size/.test(t)), at + 'the page\'s "…": Copy as Markdown, the text size, Move to trash last', r);
     r = await run(`const b = $$('.nt-main .nt-size button'); if (b.length) { click(b[1]); click(b[0]); } return { n: b.length, f: NTF.slice() };`);
     ok(side_ ? r.n === 2 && same(r.f, [1, -1]) : true, at + 'the text size is in the bar', r);
+    // Send to a chat: from a block's menu and the selection's bar, the project's chats; the Markdown goes into the chosen one's box and it opens.
+    const SEND = `const menu = async () => { await wait(() => $('.ds-menu, .ds-sheet')); await idle(300); return $$('.ds-mi, .ds-sheet__row'); }; const named = (l, re) => l.find((n) => re.test(n.textContent.trim())); const gone = () => wait(() => !$('.ds-menu, .ds-sheet'));
+      const grip = (id) => document.querySelector('.nt-block[data-id="' + id + '"] .nt-gutter [aria-label="Block menu"]'); const head = () => { const m = $('.ds-menu, .ds-sheet'); return [m.querySelector('.ds-menu__title, .ds-sheet__title').textContent, m.querySelector('.ds-menu__desc, .ds-sheet__info').textContent]; };`;
+    r = await run(SEND + `const o = {}; click(grip('b2')); let l = await menu(); click(named(l, /^Send to a chat/)); await wait(() => named($$('.ds-mi, .ds-sheet__row'), /^Release notes/)); l = await menu();
+      o.head = head(); o.rows = l.map((n) => [n.textContent.trim(), n.getAttribute('aria-disabled') === 'true']); click(named(l, /^Put away/)); o.off = GOT.length; click(named(l, /^Release notes/)); await gone(); o.got = GOT.splice(0); return o;`);
+    ok(r.head && same(r.head, ['Send to a chat', "It goes into the chat's message box, to send from there."]) && same(r.rows, [['Release notes', false], ['Put awayResume this pane first', true]]) && r.off === 0 && r.got[0] === 'c1' && r.got[1][1] === 'c1' && /^- Web\n {2,4}- Notes tab\n {4,8}- Its trash$/.test(r.got[1][2]), at + 'a block\'s Send to a chat: the project\'s chats, a parked one greyed with why; its Markdown, what is under it too, goes into the chosen one, which opens', r);
+    r = await run(SEND + `const o = {}; $('.nt-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })); await wait(() => $('.nt-selbar.on')); const bar = $('.nt-selbar'); o.bar = [...bar.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || b.textContent.trim());
+      const br = bar.getBoundingClientRect(); o.fits = bar.scrollWidth <= bar.clientWidth && [...bar.children].every((n) => n.getBoundingClientRect().right <= br.right + 0.5); click(bar.querySelector('[aria-label="Send to a chat"]')); const l = await menu(); o.head = head(); await new Promise((d) => setTimeout(d, 0)); return o;`);
+    await shot('send');
+    r.got = await run(SEND + `click(named($$('.ds-mi, .ds-sheet__row'), /^Release notes/)); await gone(); return GOT.splice(0);`);
+    ok(same(r.bar, ['Copy as Markdown', 'Send to a chat', 'Select all', 'Delete the selected blocks', 'Clear the selection (Esc)']) && r.fits && r.head[0] === 'Send to a chat' && r.got[0] === 'c1' && /^# Plan/.test(r.got[1][2]) && /The end\.$/.test(r.got[1][2].trim()), at + 'the selection\'s bar has Send to a chat after Copy, fits, and sends all that is selected', r);
+    r = await run(SEND + `const o = {}, was = CHATS; CHATS = [was[1]]; click($('.nt-selbar [aria-label="Send to a chat"]')); await idle(200); o.menu = !!$('.ds-menu, .ds-sheet'); o.said = SAID.splice(0); click($('.nt-selbar [aria-label^="Clear"]')); click(grip('b10')); const it = named(await menu(), /^Send to a chat/); o.t = it.textContent.trim(); o.off = it.getAttribute('aria-disabled'); key('Escape'); await gone(); CHATS = was; o.got = GOT.length; return o;`);
+    ok(!r.menu && same(r.said, ['This project has no chat open']) && r.t === 'Send to a chatThis project has no chat open' && r.off === 'true' && r.got === 0, at + 'with no chat open it says so, in the menu and from the bar', r);
     // Trash: Restore, and Delete for good asks first.
     r = await run(`if (innerWidth < 760) TAB.back(); await idle(100); click($('.nt-foot .ds-lrow')); await wait(() => $('.nt-trow')); await idle(200); const o = { rows: $$('.nt-trow').length, title: $('.nt-side__t').textContent, words: $('.nt-trow').textContent, at: ($('.nt-trow__at') || {}).textContent, atRight: $('.nt-trow__at') ? Math.round($('.nt-trow__at').getBoundingClientRect().right - $('.nt-trow').getBoundingClientRect().right) : null }; return o;`);
     await shot('trash');
@@ -1081,6 +1144,28 @@ TABS.push({
     const r3 = await run(T + `click($('.nt-warn .ds-alert__act')); await wait(() => $('.nt-title').textContent === 'Theirs', 3000); return { title: $('.nt-title').textContent, state: st() };`);
     const copy = NT.sent.find((b) => b.action === 'create');
     ok(/a copy of yours could not be saved: No room/.test(r.said || '') && / mine$/.test(r.title) && r3.title === 'Theirs' && r3.state === 'Saved' && copy && / mine \(your copy\)$/.test(copy.title), at + 'changed elsewhere: theirs is shown only once yours is a page of its own', { r, r3, sent: NT.sent.map((b) => [b.action, b.title]) });
+    // Deleted for good elsewhere with words not saved: they are a page of their own, on the page open and for one left before.
+    const bye = { ok: false, error: 'Page not found' };
+    NT.save = [1, 2].map(() => ({ ok: false, error: 'The disk is full' })); NT.sent.length = 0;
+    r = await run(T + `await tt(' unsaved'); await wait(() => $('.nt-warn'), 3000); const red = getComputedStyle($('.nt-state')).color; await pick(/Ideas/); return { red, title: $('.nt-title').textContent };`);
+    NT.save = [bye]; const back1 = NT.pages; NT.pages = NT.pages.filter((x) => x.id !== 'pg1');
+    r.after = await run(T + `await TAB.remoteChange({ action: 'purge', id: 'pg1', by: 'x' }); await idle(500); return $('.nt-title').textContent;`);
+    const mine = NT.sent.find((b) => b.action === 'create');
+    ok(mine && / unsaved$/.test(mine.title) && mine.blocks && mine.blocks.length && r.after === 'Ideas', at + 'words not saved of a page deleted for good elsewhere are a page of their own', { r, sent: NT.sent.map((b) => [b.action, b.title]) });
+    NT.pages = back1.concat([{ id: 'cp1', title: 'Mine again', preview: '', updatedAt: new Date(NT_AT).toISOString() }]); NT.sent.length = 0;
+    await run(T + `await TAB.remoteChange({ action: 'restore', id: 'pg1', by: 'x' }); await idle(300); await pick(/Release plan/); return 1;`);
+    NT.save = [bye];
+    r = await run(T + `await tt(' open'); await wait(() => $('.nt-title') && $('.nt-title').textContent === 'Mine again', 4000); return { title: $('.nt-title') && $('.nt-title').textContent, state: st() };`);
+    ok(r.title === 'Mine again' && / open$/.test((NT.sent.find((b) => b.action === 'create') || {}).title || ''), at + 'and the page open on the screen becomes that page', { r, sent: NT.sent.map((b) => [b.action, b.title]) });
+    NT.save = null; NT.pages = back1;
+    await run(T + `await TAB.remoteChange({ action: 'save', id: 'pg2', by: 'x' }); await idle(300); await pick(/Release plan/); return 1;`);
+    // Out of reach: --bad here as in a pane.
+    r = await run(T + `const f = window.fetch; window.fetch = (u, i) => (i && i.method === 'POST' ? Promise.reject(new Error('away')) : f(u, i)); await tt(' off'); await wait(() => /Offline/.test(st()), 3000); const p = document.createElement('i'); p.style.color = 'var(--bad)'; $('.nt-state').appendChild(p); const o = { said: st(), same: getComputedStyle(p).color === getComputedStyle($('.nt-state')).color }; p.remove(); window.fetch = f; await wait(() => st() === 'Saved', 6000); return o;`);
+    ok(r.said === 'Offline, kept here' && r.same, at + '"Offline, kept here" is --bad in the tab too', r);
+    // No pages: said once, in the page's place where there is one beside the list.
+    NT.list = { ok: true, pages: [] };
+    r = await run(`const h = document.createElement('div'); h.style.cssText = 'position:fixed;inset:0;z-index:5'; document.body.appendChild(h); const v = CrundiNotes.mountManager(h, { project: 'empty', apiFetch: (u, i) => fetch(u, i), toast() {} }); await wait(() => /No pages yet/.test(h.textContent)); await idle(200); const seen = [...h.querySelectorAll('.ds-empty')].filter((n) => n.getClientRects().length); const o = { n: seen.length, t: seen[0] && seen[0].textContent }; if (v && v.unmount) v.unmount(); h.remove(); return o;`);
+    ok(r.n === 1 && /^No pages yet.*New page$/.test(r.t), at + 'with no pages it says so once, with New page once', r);
     // The list does not load: the one form, and a server without the route.
     NT.list = { status: 500, ok: false, error: 'The disk is gone' };
     r = await run(`await TAB.remoteChange({ action: 'save', id: 'pg2', by: 'x' }); await idle(300); if (innerWidth < 760) TAB.back(); return { said: ($('.nt-pages .ds-alert') || {}).textContent, rows: $$('.nt-pages .ds-lrow').length };`);
@@ -1119,6 +1204,7 @@ const mmInfo = (n) => {
   if (!l) return null;
   if (l.taskId === 't1') return { kind: 'task', project: 'atlas', taskId: 't1', title: 'Ship the atlas', status: 'done', todosDone: 0, todosTotal: 0 };
   if (l.taskId === 't2' && l.todoId) return { kind: 'todo', taskTitle: 'Harbour lights', text: 'Order the bulbs', done: false };
+  if (l.taskId === 'bin') return { kind: 'task', project: 'atlas', taskId: 'bin', title: 'A sign nobody wants', status: 'todo', deleted: true, todosDone: 0, todosTotal: 0 };
   if (l.taskId === 't2') return { kind: 'task', project: 'harbour', taskId: 't2', title: 'Harbour lights', status: 'todo', todosDone: 0, todosTotal: 1 };
   return { missing: true };
 };
@@ -1128,17 +1214,6 @@ const mmOut = () => MM.list.map((n) => {
   return { ...n, notes: [...n.notes], effectiveProject: e || null, linkedTaskInfo: mmInfo(n) };
 });
 const mmUnder = (id) => { const s = new Set([id]); let grew = true; while (grew) { grew = false; for (const n of MM.list) if (n.parentId && s.has(n.parentId) && !s.has(n.id)) { s.add(n.id); grew = true; } } return s; };
-// A function of the web app (src/webapp-html.js), as it is there: the Mindmap's drag is the app's makeDraggable,
-// and a drop on a chat is its wbDropTargetAt, so the test drives the real ones, not a copy that could drift.
-const appFn = (name) => {
-  const src = read('src', 'webapp-html.js'), at = src.indexOf('function ' + name + '(');
-  if (at < 0) throw new Error('webapp-html.js has no function ' + name);
-  let i = src.indexOf('{', at), depth = 0;
-  for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) break; }
-  const body = src.slice(at, i + 1);
-  if (/\\|\$\{|`/.test(body)) throw new Error(name + ' has escapes or a template part: read it from the served page instead');
-  return body;
-};
 TABS.push({
   name: 'Mindmap', css: ['mindmap.css'], scripts: ['crundi-mindmap.js'],
   wide: '.mm-canvas',                        // the map pans both ways: its canvas is the one scroller meant to
@@ -1149,6 +1224,7 @@ TABS.push({
     if (p === '/api/mindmap' && m === 'POST') {
       MM.sent.push(body);
       if (MM.no) return MM.no;
+      if (MM.slow && body.action === 'updateNode' && body.text === MM.slow) { return new Promise((go) => setTimeout(() => { const x = MM.list.find((n) => n.id === body.id); x.text = body.text; go({ ok: true, node: x }); }, 500)); }
       if (MM.wait && body.action === 'updateNode') { const x = MM.list.find((n) => n.id === body.id); x.text = body.text; return new Promise((go) => setTimeout(() => go({ ok: true, node: x }), MM.wait)); }
       const n = MM.list.find((x) => x.id === body.id);
       if (body.action === 'addNode') { const x = { id: 'new' + (++MM.seq), text: body.text, parentId: body.parentId || null, notes: [], project: null, linkedTask: null, createdAt: MM_AT, updatedAt: MM_AT }; MM.list.push(x); return { ok: true, node: x }; }
@@ -1193,19 +1269,19 @@ TABS.push({
     r = await run(`const f = () => document.querySelector('.mm-node[data-node=r10] .mm-fold'); click(f()); await idle(300); const o = { n: $$('.mm-idea').length, says: f().textContent, label: f().getAttribute('aria-label') }; click(f()); await idle(300); o.back = $$('.mm-idea').length; return o;`);
     ok(r.n === 300 - 28 && r.says === '4' && r.label === 'Show the ideas under it' && r.back === 300, at + 'the fold hides what is under an idea and says how many; again shows them', r);
     // Show finished off: the idea linked to a card in Done goes, with what is under it; "N ideas hidden", Show all.
-    if (slim) r = await run(MENU + `click($('.mm-bar [aria-label=More]')); const a = await pick(/^Show finished/); await idle(300); return { a, n: $$('.mm-idea').length, note: ($('.mm-hid__t') || $('.mm-note__t') || {}).textContent, inBar: !!$('.mm-hid__t') };`);
-    else r = await run(`click($('.mm-fin .ds-switch')); await idle(300); return { a: true, n: $$('.mm-idea').length, note: ($('.mm-hid__t') || $('.mm-note__t') || {}).textContent, inBar: !!$('.mm-hid__t') };`);
+    if (slim) r = await run(MENU + `click($('.mm-bar [aria-label=More]')); const a = await pick(/^Show finished/); await idle(300); return { a, n: $$('.mm-idea').length, note: ($('.mm-hid__t') || $('.mm-note__t') || {}).textContent, inBar: !!$('.mm-hid__t'), twice: !!$('.mm-hid__t') && !!$('.mm-note__t') };`);
+    else r = await run(`click($('.mm-fin .ds-switch')); await idle(300); return { a: true, n: $$('.mm-idea').length, note: ($('.mm-hid__t') || $('.mm-note__t') || {}).textContent, inBar: !!$('.mm-hid__t'), twice: !!$('.mm-hid__t') && !!$('.mm-note__t') };`);
     const fin = r;
     r = await run(`click($('.mm-hid .ds-btn') || $('.mm-note .ds-btn')); await idle(300); return { n: $$('.mm-idea').length, note: !!$('.mm-note') || !!$('.mm-hid') };`);
-    ok(fin.a && fin.n === 300 - 29 && fin.note === '29 ideas hidden' && fin.inBar === (w >= 1000) && r.n === 300 && !r.note, at + 'Show finished off hides the idea on a Done card and its ideas, says how many; Show all brings them back', [fin, r]);
+    ok(fin.a && fin.n === 300 - 29 && fin.note === '29 ideas hidden' && fin.inBar === (w >= 1000) && !fin.twice && r.n === 300 && !r.note, at + 'Show finished off hides the idea on a Done card and its ideas, says how many, once; Show all brings them back', [fin, r]);
     // The project filter: a menu with a tick for each project.
-    r = await run(MENU + `click($('.mm-filter')); await wait(() => $('.ds-menu, .ds-sheet')); await idle(250); const items = $$('.ds-mi, .ds-sheet__row').map((n) => n.textContent.trim() + (n.getAttribute('aria-checked') === 'true' ? '*' : '')); await pick(/^Atlas/); await idle(300); const o = { items, n: $$('.mm-idea').length, label: $('.mm-filter').getAttribute('title') }; click($('.mm-note .ds-btn')); await idle(300); o.back = $$('.mm-idea').length; return o;`);
+    r = await run(MENU + `click($('.mm-filter')); await wait(() => $('.ds-menu, .ds-sheet')); await idle(250); const items = $$('.ds-mi, .ds-sheet__row').map((n) => n.textContent.trim() + (n.getAttribute('aria-checked') === 'true' ? '*' : '')); await pick(/^Atlas/); await idle(300); const o = { items, n: $$('.mm-idea').length, label: $('.mm-filter').getAttribute('title') }; click($('.mm-hid .ds-btn') || $('.mm-note .ds-btn')); await idle(300); o.back = $$('.mm-idea').length; return o;`);
     ok(same(r.items, ['Atlas*', 'Harbour*', 'General*', 'Show all']) && r.n === 300 - 29 && r.label === 'Projects: 2 of 3 projects' && r.back === 300, at + 'projects: a tick for each, General last; one off hides its ideas', r);
     // The details: the text, the link line, notes, the count under it and when edited, the actions.
     r = await run(`TAB.flash('r2', true); await wait(() => $('.mm-side__text')); await idle(300); const box = $('.mm-side') || $('.mm-sheet'); const o = { col: !!$('.mm-side'), w: $('.mm-side') ? Math.round($('.mm-side').getBoundingClientRect().width) : 0, text: $('.mm-side__text').textContent, link: ($('.mm-link__t') || {}).textContent, none: ($('.mm-side__none') || {}).textContent, meta: ($('.mm-side__meta') || {}).textContent, acts: $$('.mm-acts__r').map((n) => n.textContent.trim()), sel: !!$('.mm-node[data-node=r2].is-sel') };
       click($$('.mm-link .ds-btn')[0]); await idle(100); o.opened = window.OPENED; return o;`);
     await shot('details');
-    ok(r.col === !narrow && (narrow || r.w === 320) && r.text === 'Theme 2' && r.link === 'Kanban: atlas · Ship the atlas [Done]' && r.none === 'No notes yet' && r.meta === '4 ideas under it · edited 2 h ago' && r.sel, at + (narrow ? 'the details in a sheet' : 'the details in a 320 column at the right') + ': text, link, notes, how many under it and when edited', r);
+    ok(r.col === !narrow && (narrow || r.w === 320) && r.text === 'Theme 2' && r.link === 'Kanban: Atlas · Ship the atlas [Done]' && r.none === 'No notes yet' && r.meta === '4 ideas under it · edited 2 h ago' && r.sel, at + (narrow ? 'the details in a sheet' : 'the details in a 320 column at the right') + ': text, link, notes, how many under it and when edited', r);
     ok(same(r.acts, ['Edit', 'Add child', 'Unlink', 'Move', 'Fold the ideas under it', 'Delete']) && same(r.opened, ['atlas', 't1']), at + 'its actions as on Android; Open goes to the linked card', r);
     // A collaborator's idea always has their project: only a card is unlinked; else Link / scope (F90).
     r = await run(`window.COLLAB = true; const acts = async (id) => { TAB.flash(id, true); await idle(400); return $$('.mm-acts__r').map((n) => n.textContent.trim()); }; const o = { card: await acts('r2'), top: await acts('r1') }; window.COLLAB = false; o.owner = await acts('r1'); await acts('r2'); return o;`);
@@ -1219,9 +1295,10 @@ TABS.push({
     // Move: up, down, top level, and under another, in a picker; Delete asks, saying how many go with it.
     MM.sent.length = 0;
     r = await run(MENU + `TAB.flash('r5c2', true); await wait(() => $('.mm-side__text')); await idle(250); const n0 = dlgs().length; click($$('.mm-acts__r').find((n) => /^Move$/.test(n.textContent.trim()))); await wait(() => dlgs().length > n0); const d = top(); await idle(300);
-      const o = { title: d.querySelector('.ds-dlg__tt').textContent, rows: [...d.querySelectorAll('.mm-pk__rows .ds-mi')].map((n) => n.textContent.trim()), under: d.querySelectorAll('.ds-tn').length, native: d.querySelectorAll('select').length };
+      const o = { title: d.querySelector('.ds-dlg__tt').textContent, rows: [...d.querySelectorAll('.mm-pk__rows .ds-mi')].map((n) => n.textContent.trim()), under: d.querySelectorAll('.ds-tn').length, native: d.querySelectorAll('select').length, touch: matchMedia('(pointer: coarse)').matches, typing: document.activeElement === d.querySelector('.mm-pk__q input') };
       return o;`);
     await shot('move');
+    ok(r.typing === !r.touch, at + 'Move opens ' + (r.touch ? 'without its search focused on touch, where the keyboard would cover the list' : 'ready to type in its search'), r);
     let r2 = await run(MENU + `const n0 = dlgs().length, d = top(); click([...d.querySelectorAll('.ds-tn')].find((n) => /^Theme 9$/.test(n.textContent.trim()))); await idle(600); return { closed: dlgs().length === n0 - 1 };`);
     ok(r.title === 'Move “Theme 5 · part 2”' && same(r.rows, ['Move up', 'Move down', 'Make it a top-level idea']) && r.under === 300 - 8 && r.native === 0 && r2.closed && MM.sent.some((b) => b.action === 'moveNode' && b.id === 'r5c2' && b.parentId === 'r9'), at + 'Move: up, down, top level, then a tree to put it under (not itself, its own or its parent)', [r, r2, MM.sent]);
     MM.sent.length = 0;
@@ -1235,7 +1312,7 @@ TABS.push({
       put(d.querySelector('.mm-pk__q input'), 'bulb'); await idle(200); o.found = [...d.querySelectorAll('.ds-tn')].map((n) => n.querySelector('.ds-tn__label').textContent);
       click(d.querySelectorAll('.ds-tn')[1]); await wait(() => dlgs().length === n0); await idle(500); o.link = ($('.mm-link__t') || {}).textContent; return o;`);
     await shot('link');
-    ok(r.title === 'Scope to a project — or link a task' && r.scope === 'Scope to “Harbour” (no task)' && same(r.rows, ['Harbour lights', 'Order the bulbs', 'Paint the pier']) && r.native === 0 && r.sel && same(r.found, ['Harbour lights', 'Order the bulbs']), at + 'Link: the project in the shared select, Scope to it, a search and a tree of tasks and subtasks', r);
+    ok(r.title === 'Scope to a project, or link a task' && r.scope === 'Scope to “Harbour” (no task)' && same(r.rows, ['Harbour lights', 'Order the bulbs', 'Paint the pier']) && r.native === 0 && r.sel && same(r.found, ['Harbour lights', 'Order the bulbs']), at + 'Link: the project in the shared select, Scope to it, a search and a tree of tasks and subtasks', r);
     ok(MM.sent.some((b) => b.action === 'linkNode' && b.id === 'r9c3' && b.taskId === 't2' && b.todoId === 'd1'), at + 'picking a subtask links it', MM.sent);
     await run(`TAB.back(); await idle(400); return 1;`);
     // The help: true on touch (the gestures first), every key, pictures that open.
@@ -1314,12 +1391,34 @@ async function mmKept({ run, ok, at, shot }) {
   MM.no = null; MM.sent.length = 0;
   r2 = await run(E + `click($('.mm-unsaved')); await idle(600); return { n: $$('.mm-unsaved').length, has: $$('.mm-idea__t').some((n) => n.textContent === 'Kept idea') };`);
   ok(r.n === 1 && r.words === 'Kept idea' && /The disk is full/.test(r.why || '') && r2.n === 0 && r2.has && MM.sent.filter((b) => b.action === 'addNode').length === 1 && MM.list.some((n) => n.text === 'Kept idea'), at + 'a new idea that is refused stays on the map; pressed, it is saved once', { r, r2, sent: MM.sent });
+  // A card in the trash is no live link: the mark of one that is gone, the words name it, and nothing opens it.
+  MM.list.find((n) => n.id === 'r9').linkedTask = { project: 'atlas', taskId: 'bin' };
+  r = await run(E + `await TAB.load(); await idle(100); const t = node('r9').querySelector('.mm-tag--bad'); const o = { tag: t && t.textContent, title: t && t.title }; TAB.flash('r9', true); await wait(() => $('.mm-side__text')); await idle(250); const l = $('.mm-link'); o.line = l.textContent; o.bad = l.classList.contains('mm-link--bad'); TAB.back(); await idle(300); return o;`);
+  ok(r.tag === 'removed' && r.title === 'Kanban: Atlas · A sign nobody wants [To do, deleted]' && r.line === r.title && r.bad, at + 'a link to a deleted card reads as gone, by its project\u2019s name, and has no Open', r);
+  MM.list.find((n) => n.id === 'r9').linkedTask = null;
+  await run(E + `await TAB.load(); await idle(100); return 1;`);
+  // Two quick edits of one idea: one after the other, the newer words last, and the older ones never come back meanwhile.
+  MM.slow = 'First words'; MM.sent.length = 0;
+  r = await run(E + `put(await editing('r7c1'), 'First words'); key('Enter'); await idle(60); put(await editing('r7c1'), 'Second words'); key('Enter'); await TAB.load(); const mid = words('r7c1'); await idle(900); return { mid, end: words('r7c1') };`);
+  MM.slow = '';
+  ok(r.mid === 'Second words' && r.end === 'Second words' && MM.list.find((n) => n.id === 'r7c1').text === 'Second words' && MM.sent.filter((b) => b.action === 'updateNode').map((b) => b.text).join() === 'First words,Second words', at + 'two quick edits of one idea go one after the other: the newer words stand', { r, sent: MM.sent });
+  // A new idea not saved, and the one above it: a refused deletion brings both back; deleted by someone else, the new one stays, at the nearest above.
+  if (!/^Mindmap at 390/.test(at)) {
+    const CHILD = E + `TAB.flash('r8c1'); await idle(100); $('.mm-canvas').focus(); key('Tab'); await idle(100); put($('.mm-draft textarea'), 'Not saved yet'); key('Enter'); await wait(() => $('.mm-unsaved'), 4000); await idle(200);`;
+    MM.no = bad;
+    r = await run(CHILD + `TAB.flash('r8c1'); $('.mm-canvas').focus(); key('Delete'); await idle(60); key('Delete'); const gone = !node('r8c1'); await idle(700); return { gone, back: !!node('r8c1'), kept: $$('.mm-unsaved').map((n) => n.closest('.mm-idea').querySelector('.mm-idea__t').textContent) };`);
+    ok(r.gone && r.back && same(r.kept, ['Not saved yet']), at + 'a deletion that is refused brings back the new ideas under it that were not saved yet', r);
+    { const s = mmUnder('r8c1'); MM.list = MM.list.filter((x) => !s.has(x.id)); }
+    MM.no = null; MM.sent.length = 0;
+    r = await run(E + `await TAB.load(); await idle(100); const o = { up: !!node('r8c1'), kept: $$('.mm-unsaved').length }; if ($('.mm-unsaved')) click($('.mm-unsaved')); await idle(600); o.left = $$('.mm-unsaved').length; return o;`);
+    ok(!r.up && r.kept === 1 && r.left === 0 && (MM.sent.find((b) => b.action === 'addNode') || {}).parentId === 'r8', at + 'the idea above a new unsaved one deleted elsewhere: the new one stays, under the next above, and can be saved', { r, sent: MM.sent });
+  }
   // The details' form: an event does not wipe it, the arrows select in it, a refusal leaves it as it is.
   MM.no = bad;
   r = await run(E + `TAB.flash('r9c1', true); await wait(() => $('.mm-side__text')); await idle(250); click($$('.mm-acts__r')[0]); await wait(() => $('.mm-side__b textarea')); await idle(100); const ta = $('.mm-side__b textarea'); ta.focus(); put(ta, 'Typed in the form');
     const e = new KeyboardEvent('keydown', { key: 'ArrowLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }); ta.dispatchEvent(e); const o = { taken: e.defaultPrevented }; return o;`);
   MM.list.find((n) => n.id === 'r9c1').notes = ['From someone else'];
-  r2 = await run(E + `await TAB.load(); await idle(100); const o = { wiped: ($('.mm-side__b textarea') || {}).value }; click($$('.mm-side__f .ds-btn, .mm-sheet .ds-dlg__foot > .ds-btn')[1]); await idle(400); o.err = ($('.mm-side__b .ds-dlg__err') || {}).textContent; o.kept = ($('.mm-side__b textarea') || {}).value; return o;`);
+  r2 = await run(E + `await TAB.load(); await idle(100); const o = { wiped: ($('.mm-side__b textarea') || {}).value }; click($$('.mm-side__f .ds-btn, .mm-sheet .ds-dlg__foot > .ds-btn')[1]); await wait(() => $('.mm-side__b .ds-dlg__err'), 4000); o.err = ($('.mm-side__b .ds-dlg__err') || {}).textContent; o.kept = ($('.mm-side__b textarea') || {}).value; return o;`);
   await shot('form-refused');
   ok(!r.taken && r2.wiped === 'Typed in the form' && r2.kept === 'Typed in the form' && /Could not save the idea: The disk is full/.test(r2.err || ''), at + "the details' form keeps its words through an event and a refusal, and Ctrl+Shift+arrows are the box's own", { r, r2 });
   r = await run(E + `TAB.back(); const d = await wait(() => $('.ds-dlg--ask.is-open')); await idle(250); const o = { q: d && d.textContent }; click([...d.querySelectorAll('.ds-btn')].find((n) => /^Leave$/.test(n.textContent.trim()))); await idle(500); o.shut = !$('.mm-side__b'); return o;`);
@@ -1423,12 +1522,18 @@ async function mmDrags({ run, ok, at, mouse }) {
 // Schedule (3.5): app/vendor/crundi-schedule.js's list and its editor page, on four schedules over two projects.
 const SC_AT = new Date(); SC_AT.setHours(7, 5, 0, 0);
 const SC = { sent: [], list: null, no: null, board: null };   // no: what the list answers instead; board: the same for the board
+// A day still to come whenever this runs (a fixed one goes by): two days from now, as the list and the picker say it.
+const SC_ONCE = (() => {
+  const d = new Date(), y = d.getFullYear(); d.setDate(d.getDate() + 2);
+  const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()], full = day + ' ' + d.getFullYear();
+  return { iso: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), full, row: d.getFullYear() === y ? day : full };
+})();
 const scList = () => [
   { id: 's1', name: 'Morning review', project: 'harbour', enabled: true, lastRun: SC_AT.toISOString(), conditions: [{ type: 'usage', metric: '5h', op: 'below', value: 80 }],
     when: { mode: 'recurring', time: '09:00', days: [1, 2, 3, 4, 5] }, action: { kind: 'agent', agent: 'claude', mode: 'normal', model: 'opus', effort: '', session: 'new', prompt: 'Read the overnight logs\nand say what broke' } },
   { id: 's2', name: 'Grafana alerts', project: 'harbour', enabled: false, conditions: [], when: { mode: 'webhook' }, webhook: { auth: 'key', key: 'k123', signatureHeader: 'x-crundi-signature', timestampHeader: '', idempotency: '' },
     action: { kind: 'chat', mode: 'normal', model: '', effort: '', session: 'resume', sessionId: 'a1b2c3d4-0000-4000-8000-000000000000', prompt: 'Look into this alert: {{payload.message}}', cwd: '' } },
-  { id: 's3', name: 'Nightly build', project: 'harbour', enabled: false, conditions: [], when: { mode: 'once', date: '2026-12-24', time: '23:00', days: [] }, action: { kind: 'command', command: 'npm run build' } },
+  { id: 's3', name: 'Nightly build', project: 'harbour', enabled: false, conditions: [], when: { mode: 'once', date: SC_ONCE.iso, time: '23:00', days: [] }, action: { kind: 'command', command: 'npm run build' } },
   { id: 's4', name: 'Restart web', project: 'atlas', enabled: true, conditions: [], when: { mode: 'recurring', time: '03:00', days: [0, 1, 2, 3, 4, 5, 6] }, action: { kind: 'service', serviceKey: 'atlas:web', op: 'toggle' } },
 ];
 TABS.push({
@@ -1438,6 +1543,7 @@ TABS.push({
     if (p === '/api/schedules' && m === 'GET' && SC.no) return SC.no;
     if (p === '/api/kanban' && SC.board) return SC.board;
     if (p === '/api/schedules' && m === 'GET') return { ok: true, schedules: SC.list.filter((x) => !qs.get('project') || x.project === qs.get('project')), services: [{ key: 'harbour:web', name: 'web', alias: 'harbour', status: 'running' }, { key: 'atlas:web', name: 'web', alias: 'atlas', status: 'stopped' }] };
+    if (p === '/api/kanban' && qs.get('project') === 'atlas') return { ok: true, board: { statuses: ['backlog', 'todo', 'in_progress', 'done'], tasks: [{ id: 'a1', title: 'Atlas card', todos: [] }] } };
     if (p === '/api/kanban') return { ok: true, board: { statuses: ['backlog', 'todo', 'in_progress', 'done'], tasks: [{ id: 't1', title: 'Ship 1.23', todos: [{ id: 'd1', text: 'Notes' }] }] } };
     if (p === '/api/schedules' && m === 'POST') {
       SC.sent.push(body);
@@ -1465,7 +1571,7 @@ TABS.push({
     ok(r.rows && /^Morning review.*Every weekday at 09:00, if 5h usage below 80%$/.test(r.rows[0].name) && r.rows[0].sub === 'Agent · opus · Read the overnight logs' && /Ran 07:05/.test(r.rows[0].rt) && /ds-dot--ok/.test(r.rows[0].dot) && r.rows[0].sw === 'true' && !r.rows[0].off,
       at + 'a row: the dot, its name and when with its conditions, what it does and the prompt\'s first line, when it last ran, its switch', r);
     ok(r.rows && /When called$/.test(r.rows[1].name) && r.rows[1].sub === 'Background chat · one ongoing chat · Look into this alert: {{payload.message}}' && r.rows[1].off && /ds-dot--idle/.test(r.rows[1].dot)
-      && /Once, Thu 24 Dec at 23:00$/.test(r.rows[2].name) && r.rows[2].sub === 'Runs npm run build' && !r.rows.some((x) => x.tag),
+      && r.rows[2].name.endsWith('Once, ' + SC_ONCE.row + ' at 23:00') && r.rows[2].sub === 'Runs npm run build' && !r.rows.some((x) => x.tag),
       at + 'the background chat has its line; an off one is grey; once says its day; no project tag for one project', r);
     ok(r.title === phone && r.filter === 'Harbour' && /Add/.test(r.add || ''), at + 'the bar: the project filter and Add' + (phone ? ', and the tab\'s name on the phone' : ''), r);
     r = await run(MENU + `click($('.sch-filter')); const ok1 = await pick(/^All projects$/); await wait(() => $$('.sch-item').length === 4); const o = { ok1, tags: $$('.sch-item .ds-tag').map((n) => n.textContent), sub: $$('.sch-item .ds-lrow__sub')[3].innerText }; click($('.sch-filter')); o.ok2 = await pick(/^Harbour$/); await wait(() => $$('.sch-item').length === 3); o.back = $$('.sch-item').length; return o;`);
@@ -1507,7 +1613,7 @@ TABS.push({
     r = await run(MENU + `click($$('.sch-item .ds-lrow').find((n) => /Nightly/.test(n.textContent))); await wait(() => $('.sch-edit .ds-page__foot')); await idle(200); const o = { date: ($('.sch-edit .ds-field--date .ds-field__v') || {}).textContent, cmd: ($$('.sch-edit .sch-field input').find((n) => n.value === 'npm run build') || {}).value };
       click($('.sch-edit [data-k=addcond]')); o.items = await items(); await pick(/card/); await wait(() => $('.sch-cond')); await idle(300); o.cond = $('.sch-cond').textContent; click($('.sch-cond__x')); await idle(100); o.none = !$('.sch-cond');
       click($$('.sch-edit [aria-label=When] .ds-seg__item')[1]); await idle(100); TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 1500); o.asked = d && d.textContent; await idle(250); click([...d.querySelectorAll('button')].find((n) => /^Leave$/.test(n.textContent.trim()))); await wait(() => !$('.ds-dlg.is-open')); await idle(200); o.left = !$('.sch-edit'); return o;`);
-    ok(r.date === 'Thu 24 Dec 2026' && r.cmd === 'npm run build' && same(r.items, ['5h usage', 'Weekly usage', 'Open terminals', 'A card’s status']) && /Card.*Pick a card.*is.*Backlog/.test(r.cond || '') && r.none, at + 'once shows its day in the shared picker; a condition is a row with Remove', r);
+    ok(r.date === SC_ONCE.full && r.cmd === 'npm run build' && same(r.items, ['5h usage', 'Weekly usage', 'Open terminals', 'A card’s status']) && /Card.*Pick a card.*is.*Backlog/.test(r.cond || '') && r.none, at + 'once shows its day in the shared picker; a condition is a row with Remove', r);
     ok(/Leave this page\?/.test(r.asked || '') && r.left, at + 'Back with something changed asks first, then leaves', r);
     // UAT 7c, F12: what a schedule was set to and is no longer there is shown as that, and Save asks for another.
     const GO = `const openRow = async (re) => { click($$('.sch-item .ds-lrow').find((n) => re.test(n.textContent))); await wait(() => $('.sch-edit .ds-page__foot')); await idle(250); }; const save = async () => { click($('.sch-edit .ds-page__foot .ds-btn--primary')); await idle(250); }; const errs = () => $$('.sch-edit .ds-dlg__err').map((n) => n.textContent); const leaveIt = async () => { TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 600); if (d) { await idle(250); click([...d.querySelectorAll('button')].find((n) => /^Leave$/.test(n.textContent.trim()))); } await wait(() => !$('.sch-edit')); await idle(200); };`;
@@ -1519,6 +1625,12 @@ TABS.push({
     ok(r.sv === 'No longer there' && r.card === 'No longer there' && r.open && same(r.errs, ['This card is no longer there: pick another', 'This service is no longer there: pick another']) && !SC.sent.length, at + 'a deleted service and card are shown as no longer there, and Save asks for another', { r, sent: SC.sent });
     r = await run(GO + MENU + `click($('.sch-edit [data-k=service]')); await pick(/^web$/); await idle(100); click($('.sch-edit [data-k=c0task]')); await pick(/Ship 1\\.23/); await idle(100); await save(); await wait(() => !$('.sch-edit'), 2000); await idle(200); return { open: !!$('.sch-edit') };`);
     ok(!r.open && SC.sent[0] && SC.sent[0].schedule.action.serviceKey === 'harbour:web' && SC.sent[0].schedule.conditions[0].taskId === 't1', at + 'others chosen, it saves them', { r, sent: SC.sent });
+    // Another project: its conditions stay, the card said to be no longer there; the project back, the card is there again.
+    SC.list.push({ id: 'd3', name: 'Follows', project: 'harbour', enabled: true, conditions: [{ type: 'kanban', taskId: 't1', todoId: 'd1', status: 'done' }], when: { mode: 'recurring', time: '09:00', days: [1] }, action: { kind: 'command', command: 'ls' } });
+    r = await run(GO + MENU + `await TAB.load(); await idle(200); await openRow(/Follows/); const v = (k) => ($('.sch-edit [data-k=' + k + '] .ds-field__v') || {}).textContent; const proj = () => $$('.sch-edit .sch-field .ds-field').find((n) => /^(Harbour|Atlas)$/.test((n.querySelector('.ds-field__v') || {}).textContent)); const o = { was: [v('c0task'), v('c0todo')] };
+      click(proj()); await pick(/^Atlas$/); await idle(300); o.other = v('c0task'); await save(); o.errs = errs(); click(proj()); await pick(/^Harbour$/); await idle(300); o.again = [v('c0task'), v('c0todo')]; await leaveIt(); return o;`);
+    ok(same(r.was, ['Ship 1.23', 'Notes']) && r.other === 'No longer there' && same(r.errs, ['This card is no longer there: pick another']) && same(r.again, ['Ship 1.23', 'Notes']), at + 'another project keeps the conditions, the card marked as no longer there', r);
+    SC.list.pop();
     // A time gone by, an emptied number; the board that does not load.
     SC.sent.length = 0; SC.board = { status: 500, ok: false, error: 'No board' };
     r = await run(GO + MENU + `const row = $$('.sch-item').find((n) => /Long past/.test(n.textContent)); const o = { row: row.textContent, dot: row.querySelector('.ds-dot').className }; await openRow(/Long past/); put($('.sch-edit [data-k=c0v]'), ''); await save(); o.errs = errs();
@@ -1744,21 +1856,26 @@ TABS.push({
   name: 'Services', css: ['services.css'], scripts: ['crundi-forward-form.js', 'crundi-services.js'],
   api: (m, p, body, q) => {
     if (globalThis.SV_OLD) return undefined;
+    if (p === '/api/handshake') return globalThis.SV_REPLACE ? { ok: true, server: { capabilities: ['handshake', 'forward-replace'] } } : { ok: true, server: { capabilities: ['handshake'] } };
+    // A collaborator's public address waits for the owner.
+    if (m === 'POST' && p === '/api/forwards' && globalThis.SV_WAIT && body.public) return { ok: false, pendingApproval: true, requestId: 'r2', error: 'Sent to the owner to approve.', status: 202 };
     if (p === '/sv-collab') { globalThis.SV_COLLAB = true; return { ok: true }; }
     if (p === '/sv-flag') { globalThis['SV_' + q.get('k')] = q.get('v') === '1'; return { ok: true }; }
     if (m === 'GET' && /\/logs$/.test(p) && globalThis.SV_LOGFAIL) return { ok: false, error: 'the log is gone', status: 500 };
     if (m === 'GET' && /\/logs$/.test(p) && globalThis.SV_LOG2) return { logs: SV.logs.concat(['GET /again 200 2 ms']) };
-    if (m === 'GET' && p === '/api/services') return { services: SV.services };
-    if (m === 'GET' && p === '/api/forwards') return { ok: true, forwards: SV.forwards, domain: 'harbour.example.com' };
+    if (m === 'GET' && p === '/api/services') return { services: globalThis.SV_WAIT ? SV.services.map((s) => ({ ...s, mine: true })) : SV.services };
+    if (m === 'GET' && p === '/api/forwards') return { ok: true, forwards: globalThis.SV_PRIV ? SV.forwards.map((f) => (f.host === 'web' ? { ...f, public: false } : f)) : SV.forwards, domain: 'harbour.example.com' };
     if (m === 'GET' && p === '/api/forwards/options') return { ok: true, domain: 'harbour.example.com', choices: [{ id: 'subdomain', available: true, suggestedDomain: 'harbour.example.com' }, { id: 'path', available: true }] };
     if (m === 'GET' && /^\/api\/services\/[^/]+\/logs$/.test(p)) return { logs: SV.logs };
     if (m === 'POST' && p === '/api/services' && globalThis.SV_COLLAB) return { ok: false, pendingApproval: true, requestId: 'r1', error: 'Sent to the project owner.', status: 202 };
-    if (m === 'POST' || m === 'DELETE' || m === 'PATCH') return { ok: true, forward: body && body.name ? { url: 'https://' + body.name + '.harbour.example.com' } : undefined };
+    if (globalThis.SV_REFUSE && m === 'POST' && (p === '/api/forwards' ? body.name !== 'web' || body.mode !== 'subdomain' : /\/tunnel$/.test(p))) return { ok: false, error: '"docs" is already in use.', status: 400 };
+    if (m === 'POST' || m === 'DELETE' || m === 'PATCH') return { ok: true, forward: body && body.name ? { host: body.name, url: 'https://' + body.name + '.harbour.example.com' } : undefined };
     return undefined;
   },
   mount: `window.TOASTS = []; window.STATS = ${JSON.stringify(SV.stats)};
-    window.TAB = CrundiServices.mount(document.getElementById('host'), { apiFetch: (u, i) => fetch(u, i), toast: (t, k) => TOASTS.push([t, k || '']), icon: (n) => CrundiDS.ic(n), role: () => window.ROLE || 'owner', project: () => window.PROJ || 'harbour', projects: () => [{ alias: 'harbour', name: 'Harbour' }, { alias: 'atlas', name: 'Atlas' }], changed: () => {} });
-    TAB.show(); TAB.stats(STATS);`,
+    window.SVLIST = ${JSON.stringify(SV.services)}; window.SENT = [];
+    window.REMOUNT = () => { window.TAB = CrundiServices.mount(document.getElementById('host'), { apiFetch: (u, i) => { if (i && i.method && i.method !== 'GET') SENT.push([i.method + ' ' + u, i.body ? JSON.parse(i.body) : null]); return fetch(u, i); }, toast: (t, k) => TOASTS.push([t, k || '']), icon: (n) => CrundiDS.ic(n), role: () => window.ROLE || 'owner', project: () => window.PROJ || 'harbour', projects: () => [{ alias: 'harbour', name: 'Harbour' }, { alias: 'atlas', name: 'Atlas' }], changed: () => {} }); TAB.show(); TAB.stats(STATS); };
+    REMOUNT();`,
   ready: `$('.sv-row .ds-lrow__name') && document.querySelector('.sv-count')`,
   refresh: `(async () => { await TAB.refresh(); TAB.stats(JSON.parse(JSON.stringify(STATS))); })()`,
   open: `if (innerWidth < 760) click($('.sv-open')); await wait(() => $('.sv-page'))`,
@@ -1771,10 +1888,10 @@ TABS.push({
       const press = (t) => { const b = [...dlg().querySelectorAll('button')].find((x) => tx(x) === t); if (!b) throw new Error('no ' + t + ' in ' + [...dlg().querySelectorAll('button')].map(tx)); b.click(); };`;
     let r = await run(H + `if (innerWidth < 760 && $('.sv-cols.is-open')) TAB.back(); await idle(); return { count: tx(document.querySelector('.sv-count')), countShown: !!$('.sv-count'), addW: Math.round($('.sv-bar [data-a="add"]').getBoundingClientRect().width), rows: $$('.sv-row[data-key]').map((n) => [tx(n.querySelector('.ds-lrow__name')), n.querySelector('.ds-dot').className.replace('ds-dot ', ''), tx(n.querySelector('.ds-lrow__sub'))]), cpu: tx(row('api').querySelector('.ds-lrow__rt')), hot: !!row('api').querySelector('.sv-spark--hot path'), cool: !!row('web').querySelector('.sv-spark:not(.sv-spark--hot) path'), seg: $$('.sv-scope .ds-seg__item').map(tx), title: !!$('.sv-bar .ds-bar__t'), fwds: $$('.sv-fwds .sv-row').map((n) => tx(n.querySelector('.ds-lrow__name'))) };`);
     ok(r.count === '2 of 3 running' && same(r.rows, [['web', 'ds-dot--ok', 'npm run dev -- --port 4310'], ['api', 'ds-dot--ok', 'docker compose up'], ['worker', 'ds-dot--bad', 'node worker.js']]) && /91%/.test(r.cpu) && /700 MB/.test(r.cpu) && r.hot && r.cool
-      && same(r.seg, ['harbour', 'All projects']) && r.title === mobile && r.countShown && r.addW > 50 && same(r.fwds, ['grafana']), at + 'the bar counts what runs; each row has its dot, command, CPU and memory with their lines (grey, the hot one --bad); the forwards no service shows', r);
+      && same(r.seg, ['Harbour', 'All projects']) && r.title === mobile && r.countShown && r.addW > 50 && same(r.fwds, ['grafana']), at + 'the bar counts what runs; each row has its dot, command, CPU and memory with their lines (grey, the hot one --bad); the forwards no service shows', r);
     if (w === 1280) {
       r = await run(H + `click($('[data-a="scope"][data-v="all"]')); await idle(); const all = $$('.sv-row[data-key]').map((n) => tx(n.querySelector('.ds-lrow__name'))); click($('[data-a="scope"][data-v="one"]')); await idle(); return { all, count: tx($('.sv-count')) };`);
-      ok(same(r.all, ['webharbour', 'apiharbour', 'workerharbour', 'docsatlas']) && r.count === '2 of 3 running', at + 'All projects shows every project’s, each with its project', r);
+      ok(same(r.all, ['webHarbour', 'apiHarbour', 'workerHarbour', 'docsAtlas']) && r.count === '2 of 3 running', at + 'All projects shows every project’s, each with its project', r);
       await run(H + `click(row('api').querySelector('.sv-open')); await wait(() => tx($('.sv-dbar .ds-crumbs__cur')) === 'api'); await idle(); return 1;`);
       r = await run(H + `return { head: tx($('.sv-head')), figs: $$('.sv-figs .ds-kv__k').map(tx), use: $$('.sv-page .ds-kv__r[title] .ds-kv__v').map(tx), how: tx($('.sv-how .ds-seg__item[aria-checked="true"]')), addr: tx($('.sv-reach a')), ctrs: $$('.sv-page .ds-kv__k.ds-mono').map(tx), log: $('.ds-pre__t') && $('.ds-pre__t').textContent, err: tx($('.ds-pre__e')) };`);
       ok(/^Running, up 15m · Added by Ana$/.test(r.head) && same(r.figs, ['Project', 'Command', 'Folder', 'Port', 'Measured']) && same(r.use, ['91%', '700 MB']) && r.how === 'Tunnel' && r.addr === 'https://quiet-lake-1234.trycloudflare.com'
@@ -1799,6 +1916,33 @@ TABS.push({
         const pub = f.querySelector('input[name="public"]'); const seeded = pub.checked; f.querySelector('[data-ds-dlg=ok]').click(); const q = await wait(() => last() !== f ? last() : null); const t = tx(q.querySelector('.ds-dlg__t')); q.querySelector('[data-ds-dlg=ok]').click(); await wait(() => !$('.ds-dlg.is-open')); await idle(400);
         return { pre, t0, opts, watch, fixed, seeded, why, addr, t, del: sent('DELETE', /\\/api\\/forwards\\/web$/), made: sent('POST', /\\/api\\/forwards$/) };`);
       ok(r.pre === 'web' && r.t0 === 'The address of web' && same(r.opts, ['A name of its own', 'A path here*']) && !r.watch && r.fixed && r.seeded === true && /Small letters/.test(r.why) && /^\/tunnel\/docs\//.test(r.addr) && r.t === 'Publish docs?' && r.del === 1 && r.made === 1, at + 'a path or subdomain is named in the shared add-forward form (its port fixed, Public as the forward there has it), checked, and asked before it goes public', r);
+      // The new address comes before the old one goes: a refused one leaves the old one working (another name, the same name, a tunnel).
+      r = await run(H + `await fetch('/sv-flag?k=REFUSE&v=1'); const o = {}; const since = async (name) => { const n0 = CALLS.length; click($('[data-a="expose"][data-v="path"]')); const f = await wait(() => dlg() && dlg().querySelector('input[name="name"]') && dlg()); put(f.querySelector('input[name="name"]'), name); const pub = f.querySelector('input[name="public"]'); if (pub.checked) pub.click(); f.querySelector('[data-ds-dlg=ok]').click();
+          const err = await wait(() => /already in use/.test(tx(f))); await idle(200); press('Cancel'); await wait(() => !dlg()); return { err: !!err, calls: CALLS.slice(n0).filter((c) => c[0] !== 'GET').map((c) => c[0] + ' ' + c[1].replace(/\\?.*/, '')) }; };
+        o.other = await since('docs'); o.same = await since('web'); const n1 = CALLS.length; click($('[data-a="expose"][data-v="tunnel"]')); await idle(300); o.tunnel = CALLS.slice(n1).filter((c) => c[0] !== 'GET').map((c) => c[0] + ' ' + c[1]);
+        TOASTS.length = 0; await fetch('/sv-flag?k=REFUSE&v=0'); const n2 = CALLS.length; click($('[data-a="expose"][data-v="path"]')); const f = await wait(() => dlg() && dlg().querySelector('input[name="name"]') && dlg()); put(f.querySelector('input[name="name"]'), 'docs'); const pub = f.querySelector('input[name="public"]'); if (pub.checked) pub.click(); f.querySelector('[data-ds-dlg=ok]').click(); await wait(() => !dlg()); await idle(300);
+        o.good = CALLS.slice(n2).filter((c) => c[0] !== 'GET').map((c) => c[0] + ' ' + c[1]); return o;`);
+      ok(r.other && r.other.err && same(r.other.calls, ['POST /api/forwards']) && r.same.err && same(r.same.calls.slice(0, 3), ['DELETE /api/forwards/web', 'POST /api/forwards', 'POST /api/forwards']) && r.tunnel.length === 1 && /tunnel$/.test(r.tunnel[0]) && same(r.good.slice(0, 2), ['POST /api/forwards', 'DELETE /api/forwards/web']), at + 'a new address is made before the old one goes: refused, the old one is never taken away, or is put back when the name is the same', r);
+      // An address of the same name: an older server's old one goes first and is put back while the owner is asked; one
+      // that names forward-replace is asked once, to change it in one step.
+      r = await run(H + `const o = {}; window.ROLE = 'collaborator'; const last = () => { const a = $$('.ds-dlg.is-open'); return a[a.length - 1]; };
+        const ask = async (name, pub, mode) => { SENT.length = 0; click($('[data-a="expose"][data-v="' + mode + '"]')); const f = await wait(() => last() && last().querySelector('input[name="name"]') ? last() : null); put(f.querySelector('input[name="name"]'), name); const c = f.querySelector('input[name="public"]'); if (c.checked !== pub) c.click(); f.querySelector('[data-ds-dlg=ok]').click();
+          if (pub) { const q = await wait(() => last() && last() !== f ? last() : null); q.querySelector('[data-ds-dlg=ok]').click(); } await idle(400); const why = dlg() ? [...f.querySelectorAll('.ds-dlg__err, .ds-alert')].map(tx).join(' ') : ''; if (dlg()) { press('Cancel'); await wait(() => !dlg()); }
+          const got = { why, note: tx($('.sv-left .ds-alert--info')), calls: SENT.slice() }; const x = $('[data-a="note-x"]'); if (x) click(x); await idle(); return got; };
+        await fetch('/sv-flag?k=WAIT&v=1'); await fetch('/sv-flag?k=PRIV&v=1'); await TAB.refresh(); await idle();
+        o.old = await ask('web', true, 'path'); await fetch('/sv-flag?k=PRIV&v=0'); await TAB.refresh(); await idle(); o.oldPublic = await ask('web', true, 'path');
+        await fetch('/sv-flag?k=REPLACE&v=1'); REMOUNT(); await wait(() => row('web')); click(row('web').querySelector('.sv-open')); await wait(() => $('[data-a="expose"][data-v="path"]')); await idle(200);
+        o.wait = await ask('web', true, 'path'); window.ROLE = 'owner'; await fetch('/sv-flag?k=WAIT&v=0'); o.now = await ask('web', false, 'path'); o.other = await ask('docs', false, 'path'); return o;`);
+      const posts = (x) => ((x || {}).calls || []).map((c) => c[0]);
+      ok(same(posts(r.old), ['DELETE /api/forwards/web', 'POST /api/forwards', 'POST /api/forwards']) && /^Sent to the owner to approve\. web stays as it is/.test(r.old.note) && !r.old.why && r.old.calls[2][1].public === false, at + 'an older server: an address of the same name that has to wait for the owner is put back, and the note says so', r);
+      ok(r.oldPublic && !r.oldPublic.calls.length && /would take web down until the owner answers/.test(r.oldPublic.why), at + 'an older server: a public one, which only the owner could put back, is not taken down for a question', r.oldPublic);
+      ok(r.wait && same(posts(r.wait), ['POST /api/forwards']) && r.wait.calls[0][1].replace === true && /^Sent to the owner to approve: a public address needs their OK/.test(r.wait.note), at + 'forward-replace: one request with replace: true, nothing taken down while the owner is asked, and the note stays', r.wait);
+      ok(r.now && same(posts(r.now), ['POST /api/forwards']) && r.now.calls[0][1].replace === true && r.now.calls[0][1].name === 'web', at + 'forward-replace: the owner’s change of the same name is one request', r.now);
+      ok(same(posts(r.other).slice(0, 2), ['POST /api/forwards', 'DELETE /api/forwards/web']) && !('replace' in r.other.calls[0][1]), at + 'forward-replace: another name is made first, then the old one goes, as before', r.other);
+      // Ended right after Start: an error only when it crashed.
+      r = await run(H + `const say = async (status) => { TOASTS.length = 0; await TAB.refresh(); const l = JSON.parse(JSON.stringify(SVLIST)); const s = l.filter((x) => x.name === 'worker')[0]; s.status = 'stopped'; s.startedAt = 1; TAB.state(l); await idle(); click(row('worker').querySelector('[data-a="start"]')); await idle(50); s.startedAt = 2; s.status = status; TAB.state(l); return TOASTS.slice(); };
+        const o = { stopped: await say('stopped'), crashed: await say('crashed') }; TOASTS.length = 0; return o;`);
+      ok(same(r.stopped[0], ['worker has ended. Its log says more.', 'info']) && same(r.crashed[0], ['worker ended with an error. Its log says why.', 'error']), at + 'a service that ends right after Start: an error only when it crashed', r);
       // A forward no service shows: its menu, Remove asks.
       r = await run(H + `click($('.sv-fwds [data-a="fwd-menu"].ds-ib')); await wait(() => items().length); const it = items().map(tx); item('Remove').click(); await wait(dlg); const t = tx(dlg().querySelector('.ds-dlg__t')); press('Remove'); await wait(() => !dlg()); await idle(); return { it, t, del: sent('DELETE', /\\/api\\/forwards\\/grafana$/) };`);
       ok(r.it.some((x) => /^Open/.test(x)) && r.it.some((x) => /^Copy the address/.test(x)) && r.it.some((x) => /^Project/.test(x)) && r.it.some((x) => /^Warn me if it goes down/.test(x)) && r.t === 'Remove grafana?' && r.del === 1, at + 'a loose forward: Open, Copy, its project, a warning when it goes down, and Remove after asking', r);
@@ -1836,6 +1980,7 @@ TABS.push({
     const a = body.action;
     if (a === 'worker-storage-status' || a === 'worker-storage') return WK.storage[body.id] || { ok: false, error: 'No such PC' };
     if (a === 'jobs') return { ok: true, jobs: (WK.jobs && WK.jobs[body.id]) || [] };
+    if (a === 'history') return { ok: true, history: [{ at: '2026-12-23T22:15:09.000Z', type: 'joined', by: 'Ada' }] };
     return { ok: true };
   },
   mount: `Date.now = () => ${WK.now}; window.TAB = CrundiWorkers.mount(document.getElementById('host'), { apiFetch: (u, i) => fetch(u, i), toast: () => {}, icon: (n) => CrundiDS.ic(n), send: () => true, serverUrl: () => 'https://crundi.example', caps: () => Promise.resolve(${JSON.stringify(WK.caps)}) }); TAB.show();`,
@@ -1845,6 +1990,13 @@ TABS.push({
   opened: `$('.wk-page') && $('.wk-store .wk-grp')`,
   back: `TAB.back()`,
   closed: `innerWidth >= 760 || !$('.wk-cols.is-open')`,
+  more: async ({ run, ok, at }) => {
+    // The server's times are UTC: the log and the history are in this place's time (here 5 hours on).
+    const r = await run(`const g = Date.prototype.getHours, d = Date.prototype.getDate; Date.prototype.getHours = function () { return (this.getUTCHours() + 5) % 24; }; Date.prototype.getDate = function () { return new Date(this.getTime() + 5 * 3600000).getUTCDate(); };
+      click($$('.wk-pc').find((n) => /studio/i.test(n.textContent))); await wait(() => $('[data-r=log]')); click($$('.wk-page [data-a=history]')[0]); await wait(() => $('[data-r=hist]')); await TAB.refresh(); await idle(100);
+      const o = { log: $('[data-r=log]').textContent.split('\\n')[0], hist: $('[data-r=hist]').textContent }; Date.prototype.getHours = g; Date.prototype.getDate = d; return o;`);
+    ok(/^16:30:00  Connected to the server$/.test(r.log) && /^2026-12-24 03:15:09  joined \(Ada\)$/.test(r.hist), at + 'the PC\u2019s log and its history are in local time', r);
+  },
 });
 
 // ─── PC builder 1: Homepool (docs/build/redesign-7c.md 3.8) ───
@@ -1918,7 +2070,7 @@ TABS.push({
     window.SAID = []; window.COPIED = []; CrundiDS.copy = (t) => { COPIED.push(t); return Promise.resolve(true); };
     window.DESK = { calls: [], st: { configured: true, enabled: true, state: 'connected', name: 'studio', deviceId: 'dev-1', node: { id: 'n-desk', name: 'Desk PC', network: 'home', networkName: 'Home' }, publicIp: '203.0.113.7', connectedAt: Date.now() - 7200e3, streams: 2, bytesUp: 1e8, bytesDown: 4e8, serverView: { slots: 3, bytesToday: 3e8, connsToday: 80, keys: ['insta-scraper'] }, log: ['14:00 connected', '14:05 slot 1 bound to Desk PC'] } };
     const desk = { status: async () => DESK.st, start: async () => { DESK.calls.push('start'); DESK.st = Object.assign({}, DESK.st, { enabled: true, state: 'connected' }); return { ok: true, status: DESK.st }; }, stop: async () => { DESK.calls.push('stop'); DESK.st = Object.assign({}, DESK.st, { enabled: false, state: 'stopped' }); return { ok: true, status: DESK.st }; }, forget: async () => { DESK.calls.push('forget'); DESK.st = { configured: false, name: 'studio', deviceId: 'dev-1' }; return { ok: true, status: DESK.st }; }, share: async () => ({ ok: true, status: DESK.st }) };
-    window.HPOPTS = { apiFetch: (u, i) => fetch(u, i), toast: (t) => SAID.push(t), icon: (n) => CrundiDS.ic(n), projects: () => [{ alias: 'atlas', name: 'atlas' }, { alias: 'harbour', name: 'harbour' }], desktop: desk, localServer: false };
+    window.HPOPTS = { apiFetch: (u, i) => fetch(u, i), toast: (t) => SAID.push(t), icon: (n) => CrundiDS.ic(n), projects: () => [{ alias: 'atlas', name: 'Atlas shop' }, { alias: 'harbour', name: 'harbour' }], desktop: desk, localServer: false };
     window.TAB = CrundiHomepool.mount(document.getElementById('host'), HPOPTS);
     window.HPOUT = async () => { TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 800); if (d) { click(d.querySelector('.ds-btn--danger')); await wait(() => !$('.ds-dlg.is-open')); } await idle(300); TAB.back(); await idle(200); };
     TAB.show();`,
@@ -1975,6 +2127,10 @@ TABS.push({
     // This PC's switch stops and starts it.
     r = await run(`click($('[data-a=pc-toggle]')); await wait(() => DESK.calls.length === 1); await idle(200); const o = { off: $('[data-a=pc-toggle]').getAttribute('aria-checked'), word: $$('.hp-net')[0].textContent.includes('Stopped') }; click($('[data-a=pc-toggle]')); await wait(() => DESK.calls.length === 2); await idle(200); o.calls = DESK.calls.slice(); o.on = $('[data-a=pc-toggle]').getAttribute('aria-checked'); return o;`);
     ok(r.off === 'false' && r.word && r.on === 'true' && same(r.calls, ['stop', 'start']), at + 'this PC\'s switch stops and starts its node', r);
+    // Shared, and stopped before it has ever connected: its node is known by its device, and goes from the server too.
+    HP.data = { ...HP.data, nodes: HP.data.nodes.map((n) => (n.id === 'n-desk' ? { ...n, deviceId: 'dev-1' } : n)) }; HP.sent.length = 0;
+    r = await run(`const was = DESK.st; DESK.st = { ...was, node: null, state: 'connecting' }; await TAB.refresh(); await idle(200); click($('[data-a=pc-more]')); await wait(() => $('.ds-menu, .ds-sheet')); await idle(250); click($$('.ds-mi, .ds-sheet__row').find((n) => /^Stop sharing/.test(n.textContent.trim()))); const d = await wait(() => $('.ds-dlg.is-open'), 2000); if (d) click(d.querySelector('.ds-btn--danger')); await wait(() => !$('.ds-dlg.is-open')); await idle(200); const o = { forgot: DESK.calls.includes('forget') }; DESK.calls = DESK.calls.filter((c) => c !== 'forget'); DESK.st = was; await TAB.refresh(); await idle(200); return o;`);
+    ok(r.forgot && HP.sent.some((b) => b.action === 'node-remove' && b.id === 'n-desk'), at + 'a PC that stops sharing before it ever connected takes its node off the server', { r, sent: HP.sent });
 
     // Access: every exit state in words, slots and expiry; "…" Edit, Switch off, New secret (software), Revoke.
     r = await run(`click($('[data-tab=access]')); await idle(200); const rows = $$('.hp-key').map((n) => n.textContent); const sub = (i) => $$('.hp-key .ds-lrow__sub')[i].textContent; const o = { rows: rows.length, s: [0, 1, 2, 3].map(sub), dots: $$('.hp-key .ds-dot').map((n) => n.className.replace('ds-dot ds-dot--', '')) };
@@ -1986,7 +2142,7 @@ TABS.push({
     await shot('key');
     r = Object.assign(r, await run(`const o = {}; TAB.back(); await idle(200); click($$('[data-a=key-open]')[1]); await wait(() => $('.hp-khead')); await idle(200); o.p = $('[data-r=keycol]').textContent; o.pc = $$('[data-r=keycol] [data-a=copy]').length; const f = $('[data-r=keycol] [data-a=how-fold]'); o.fold = f && f.getAttribute('aria-expanded'); click(f); await idle(200); o.opened = $$('[data-r=keycol] .ds-kv__k').map((n) => n.textContent).includes('SOCKS5'); o.pc2 = $$('[data-r=keycol] [data-a=copy]').length; TAB.back(); await idle(200); return o;`));
     ok(r.k.includes('SOCKS5') && r.k.includes('Port block') && r.copies >= 5 && same(r.sects, ['How to use it', 'Port block, no login', 'Slots in use']) && r.pre && same(r.s, []), at + 'a software key: its figures, how to use it with Copy, its port block and its slots', r);
-    ok(/Every chat of atlas leaves through it, with the MCP tools homepool_proxy and homepool_fetch/.test(r.p) && r.pc === 0 && r.fold === 'false' && r.opened && r.pc2 >= 3, at + 'a project\'s key says what it is for; its proxy lines are folded under How to use it, and open with Copy', r);
+    ok(/Every chat of Atlas shop leaves through it, with the MCP tools homepool_proxy and homepool_fetch/.test(r.p) && r.pc === 0 && r.fold === 'false' && r.opened && r.pc2 >= 3, at + 'a project\'s key says what it is for; its proxy lines are folded under How to use it, and open with Copy', r);
     // Give access, with an exact expiry from the shared picker; the secret is shown once with Copy the setup.
     r = await run(`click($('[data-a=add]')); await wait(() => $('.ds-menu, .ds-sheet--menu')); await idle(250); click($$('.ds-mi, .ds-sheet__row').find((n) => /Access/.test(n.textContent))); await wait(() => $('.hp-edit .ds-set')); await idle(200);
       const o = { native: document.querySelectorAll('.hp-edit input[type=date], .hp-edit input[type=time], .hp-edit input[type=datetime-local], select').length, never: ($$('.hp-quick [aria-checked=true]')[0] || {}).textContent };
@@ -2018,7 +2174,7 @@ TABS.push({
 // Seven containers (a Compose stack of three, one whose compose file is gone, a paused and a stopped one), images,
 // volumes, networks, four forwards (one orphaned, one to another program), the engine and its disk use. POST /dk-old
 // makes it an older server: no forwards, no disk use, no stats.
-let dkOld = false, dkStat = 0, dkStarted = null, dkLong = 0, dkBad = false;
+let dkOld = false, dkStat = 0, dkStarted = null, dkLong = 0, dkBad = false, dkNoUrl = false;
 const DK_NOW = Math.floor(Date.now() / 1000);
 const dkPort = (pub, priv, type = 'tcp') => ({ ip: pub ? '0.0.0.0' : '', public: pub, private: priv, type });
 const dkCtr = (id, name, image, state, status, o = {}) => ({ id, fullId: id + 'f'.repeat(52), name, image, imageId: 'sha256:' + id, command: o.command || '', created: DK_NOW - 86400 * 3, state, status, health: o.health || '', running: state === 'running', project: o.project || '', service: o.service || '', ports: o.ports || [], networks: o.networks || [], mounts: o.mounts || [] });
@@ -2074,7 +2230,7 @@ TABS.push({
   name: 'Docker', css: ['docker.css'], scripts: ['crundi-forward-form.js', 'crundi-docker.js'],
   api: (m, p, b, q) => {
     if (p === '/dk-old') { dkOld = !!b.on; return { ok: true }; }
-    if (p === '/dk-set') { if ('started' in b) dkStarted = b.started; if ('long' in b) dkLong = b.long; if ('bad' in b) dkBad = b.bad; return { ok: true }; }
+    if (p === '/dk-set') { if ('started' in b) dkStarted = b.started; if ('long' in b) dkLong = b.long; if ('bad' in b) dkBad = b.bad; if ('nourl' in b) dkNoUrl = !!b.nourl; return { ok: true }; }
     if (p === '/api/docker/containers/action' && b && b.action === 'restart') dkStarted = '2026-12-20T10:30:00Z';
     if (p === '/api/docker/images/pull' && dkLong) { DK_JOBS.j3 = 0; return { ok: true, job: 'j3' }; }
     if (p === '/api/docker/job' && q.get('id') === 'j3') {
@@ -2100,14 +2256,14 @@ TABS.push({
     if (p === '/api/docker/system/df') return dkOld ? undefined : { ok: true, disk: DK_DISK };
     if (p === '/api/docker/prune') return { ok: true, removed: 2, reclaimed: 1048576 };
     if (p.startsWith('/api/docker/') && /remove$/.test(p)) return { ok: true, name: 'thing' };
-    if (p === '/api/docker/forwards') return dkOld ? undefined : { ok: true, forwards: DK_FWDS, domain: 'harbour.example.com' };
+    if (p === '/api/docker/forwards') return dkOld ? undefined : { ok: true, forwards: dkNoUrl ? DK_FWDS.map((f) => (f.host === 'vite' ? { ...f, url: '' } : f)) : DK_FWDS, domain: 'harbour.example.com' };
     if (p === '/api/forwards/options') return { ok: true, domain: 'harbour.example.com', choices: [{ id: 'path', available: true }, { id: 'subdomain', available: true, suggestedDomain: 'harbour.example.com' }] };
     if (p === '/api/forwards' && m === 'POST') return { ok: true, forward: { host: b.name, url: 'https://' + b.name + '.harbour.example.com', port: b.port } };
     if (p.startsWith('/api/forwards/')) return { ok: true, forward: DK_FWDS[0] };
     if (p === '/api/projects') return { projects: [{ alias: 'atlas', name: 'atlas' }, { alias: 'harbour', name: 'harbour' }] };
     return undefined;
   },
-  mount: `window.TAB = CrundiDocker.mount(document.getElementById('host'), { apiFetch: (u, i) => fetch(u, i), poll: false, send: () => false }); TAB.show();`,
+  mount: `window.TAB = CrundiDocker.mount(document.getElementById('host'), { projects: () => [{ alias: 'atlas', name: 'Atlas shop' }, { alias: 'harbour', name: 'harbour' }], apiFetch: (u, i) => fetch(u, i), poll: false, send: () => false }); TAB.show();`,
   ready: `$$('.dk-v[data-v=containers] .dk-row').length === 7`,
   refresh: `TAB.refresh()`,
   type: `.dk-logbar input`,
@@ -2115,7 +2271,7 @@ TABS.push({
   opened: `$('.dk-logbar input') && $$('.dk-ln').length > 2`,
   back: `TAB.back()`,
   closed: `!$('.dk-detail') && $('.dk-v[data-v=containers] .dk-row')`,
-  more: async ({ run, ok, at, w, mobile, shot }) => {
+  more: async ({ run, ok, at, w, mobile, shot, mouse }) => {
     // Going to a view: the segment, or the select under 700.
     const GO = `const vis = (n) => n.getClientRects().length > 0;
       const pick = (label) => wait(() => [...document.querySelectorAll('.ds-sheet__row, .ds-mi')].filter(vis).find((n) => n.textContent.trim().indexOf(label) === 0));
@@ -2144,10 +2300,22 @@ TABS.push({
     await shot('system');
     await run(GO + `await go('containers', 'Containers'); return 1;`);
     ok(r.containers === 7 && /7 containers · 3 running · 1 paused · 3 stopped · 64.4% CPU, of one core · 516 MB memory/.test(r.sum) && same(r.dots, ['ok', 'warn', 'ok', 'idle', 'warn', 'idle', 'idle']) && r.subs[1].indexOf('Up 3 hours (unhealthy) · node:22-slim · atlas') === 0 && r.count === '7', at + 'containers: a row each with its dot and its state in words, the counts over them', r);
+    // The hover's fill goes across the whole row, its chips and its "…" too; on the phone's edge-to-edge rows it has no round corners.
+    {
+      const p = await run(`const b = $('.dk-v[data-v=containers] .dk-row').querySelector('.ds-lrow__name').getBoundingClientRect(); return { x: Math.round(b.left + 4), y: Math.round(b.top + b.height / 2) };`);
+      // A server without a mouse says (hover: none): the page's own hover rules are let through, and the pointer is a real one.
+      if (!mobile) { await run(`const open = (l) => { for (const c of l) { if (c.media && c.media.mediaText === '(hover: hover)') c.media.mediaText = 'all'; if (c.cssRules && !c.selectorText) open(c.cssRules); } }; for (const s of document.styleSheets) open(s.cssRules); return 1;`); await mouse({ action: 'move', x: p.x, y: p.y }); }
+      const h = await run(`await idle(300); const rows = $$('.dk-v[data-v=containers] .dk-row'), cs = getComputedStyle(rows[0]), at = (n) => { for (; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; } return ''; };
+        const probe = document.createElement('i'); probe.style.color = 'var(--bg2)'; rows[0].appendChild(probe); const bg2 = getComputedStyle(probe).color; probe.remove();
+        return { bg2, row: cs.backgroundColor, name: at(rows[0].querySelector('.ds-lrow__name')), chips: at(rows[0].querySelector('.dk-row__chips')), more: at(rows[0].querySelector('.dk-row__more')), next: getComputedStyle(rows[1]).backgroundColor, radius: cs.borderTopLeftRadius, line: getComputedStyle(rows[1]).borderTopWidth };`);
+      ok(mobile ? h.radius === '0px' && h.line === '1px' : h.row === h.bg2 && h.name === h.bg2 && h.chips === h.bg2 && h.more === h.bg2 && h.next !== h.bg2, at + (mobile ? 'the rows run edge to edge with straight lines between them' : 'the row under the pointer is filled whole: its name, its chips and its "…"'), h);
+      await shot('row-hover');
+      if (!mobile) await mouse({ action: 'move', x: 2, y: 2 });
+    }
     ok(r.chips.indexOf('8080→80') >= 0 && r.chips.indexOf('web') >= 0, at + 'address chips ' + (w >= 760 ? 'beside the rows' : 'under the rows’ words') + ': ports and forwards', r.chips);
     ok(same(r.stacks, ['atlas', 'web', 'api', 'db', 'harbour', 'app']) && r.folded === 3 && r.keptFold === 3 && r.unfolded === 6 && r.stackMore === 2 && /not found on this machine/.test(r.stackSub.join(' | ')) && /nginx:alpine · 8080→80/.test(r.stackSub.join(' | ')), at + 'stacks: a tree that folds its containers (kept through a refresh), each with its image and ports, and a "…"', r);
     ok(r.images === 6 && /untagged/.test(r.imgSub.join('|')) && r.volumes === 3 && /\/var\/lib\/docker\/volumes\/atlas_pgdata\/_data/.test(r.folder) && r.networks === 5 && r.netNote.filter((x) => x === 'built in').length === 3, at + 'images, volumes (with their folder) and networks', r);
-    ok(r.forwards === 4 && same(r.groups, ['Nothing behind it', 'Running container', 'Another program']) && /project atlas/.test(r.fsub.join('|')) && /4 forwards · 1 with nothing behind them/.test(r.fsum), at + 'forwards by what is behind them, with their count and project (a gain)', r);
+    ok(r.forwards === 4 && same(r.groups, ['Nothing behind it', 'Running container', 'Another program']) && /project Atlas shop/.test(r.fsub.join('|')) && /4 forwards · 1 with nothing behind them/.test(r.fsum), at + 'forwards by what is behind them, with their count and project (a gain)', r);
     ok(/^Engine27\.3\.1 \(API 1\.47\)/.test(r.engine[0]) && (w >= 1100 ? r.meta === 'Engine 27.3.1' : r.meta === '') && r.disk.length === 4 && r.refresh && !r.search && /No swap limit/.test(r.warn || '') && r.spins === 0, at + 'System: the engine’s version (in the bar too where there is room), disk use with Clean, Refresh, no filter, no spinner left once loaded', r);
 
     // A same answer writes nothing, in every view.
@@ -2218,6 +2386,15 @@ TABS.push({
       await set({ long: 2 }); await wait(() => /Done/.test($('.dk-job__s').textContent), 6000); click($('.dk-job [aria-label=Close]')); await idle(); await set({ long: 0 }); await go('containers', 'Containers'); return o;`);
     ok(r.end0 && r.tall && r.grew >= 2 && r.top < 5, at + 'F11: a running job scrolled up stays where it was while its output grows', r);
 
+    // Forwards: Copy the address, after Open; off with why where there is none yet.
+    const FWM = `const more = (name) => click($$('.dk-v[data-v=forwards] .dk-row').find((n) => n.querySelector('.ds-lrow__name').textContent.indexOf(name) === 0).querySelector('.dk-row__more')); const items = async () => { await wait(() => $('.ds-menu, .ds-sheet')); await idle(300); return $$('.ds-mi, .ds-sheet__row').map((n) => [n.textContent.trim(), n.getAttribute('aria-disabled') === 'true']); };`;
+    r = await run(GO + FWM + ` const o = {}; await go('forwards', 'Forwards'); more('web'); o.rows = await items(); return o;`);
+    await shot('copy');
+    r = Object.assign(r, await run(GO + `const o = {}, got = [], was = Object.getOwnPropertyDescriptor(navigator, 'clipboard'); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (s) => { got.push(s); return Promise.resolve(); } } });
+      ${FWM}
+      click(await pick('Copy the address')); await idle(200); o.got = got.slice(); await fetch('/dk-set', { method: 'POST', body: JSON.stringify({ nourl: 1 }) }); await TAB.refresh(); await idle(300);
+      more('vite'); o.none = await items(); key('Escape'); await idle(300); await fetch('/dk-set', { method: 'POST', body: JSON.stringify({ nourl: 0 }) }); if (was) Object.defineProperty(navigator, 'clipboard', was); else delete navigator.clipboard; await TAB.refresh(); return o;`));
+    ok(/^Open web/.test(r.rows[0][0]) && same(r.rows[1], ['Copy the address', false]) && same(r.got, ['https://web.harbour.example.com/']) && same(r.none.slice(0, 2), [['Open viteIt has no address yet', true], ['Copy the addressIt has no address yet', true]]), at + 'a forward’s menu has Copy the address after Open, and says when it has none yet', r);
     // Forwards: a forward's project (a gain), removing the orphaned asks first.
     r = await run(GO + `await go('forwards', 'Forwards'); const o = {}; const row = $$('.dk-v[data-v=forwards] .dk-row').find((n) => n.querySelector('.ds-lrow__name').textContent.indexOf('web') === 0);
       click(row.querySelector('.dk-row__more')); click(await pick('Project')); const f = await wait(() => $('.ds-dlg.is-open')); o.title = f.querySelector('.ds-dlg__t').textContent; click(f.querySelector('.ds-field--select')); click(await pick('harbour')); await idle(200); f.querySelector('[data-ds-dlg=ok]').click(); await gone(); await idle(200);

@@ -19,7 +19,9 @@
 //     item; Right on such an item opens it; a choice, a press outside both, Tab, a scroll or a resize closes both.
 //     Opened from the keyboard, focus goes to the first item and its ring shows; opened by a pointer or a tap, focus
 //     goes to the menu or sheet itself, which draws no ring, and Down (or Tab in a sheet) reaches the first item.
-//   CrundiDS.roving(group)        Left, Right, Home, End among a ds-seg's or ds-tabs' items
+//   CrundiDS.roving(group, items) Left, Right, Home, End among a ds-seg's or ds-tabs' items (items: another group's, a selector)
+//   CrundiDS.tabStop(group)       the group's one Tab stop: the item with focus, else the chosen one, else the first
+//   CrundiDS.unreached(err)       a fetch that never reached the server, with words that can be shown
 //
 // Phase 2, the shell's pieces (each explained where it is defined below):
 //   CrundiDS.pace(…)  CrundiDS.paceSentence(…)  CrundiDS.resetText(ms)   the usage pacing model, pure
@@ -224,6 +226,18 @@
     focusQuiet(layerEl, true, true);
   }
 
+  /**
+   * Floating Cru stands over the page's dialogs (shell.css, 1900); what is opened from her stands over her still. Hers:
+   * its trigger is in her (or in something of hers), or it opens in a press there. What she moves the page to by voice
+   * is the page's, and she stays over it. el gets the class is-over-cru, or loses it.
+   */
+  function overCru(el, trigger) {
+    var mine = function (n) { return !!(n && n.closest && n.closest('.crv, .is-over-cru')); }, e = window.event;
+    var on = mine(trigger) || mine(e && e.target);
+    if (el) el.classList.toggle('is-over-cru', on);
+    return on;
+  }
+
   function openMenu(trigger, menu, opts) {
     if (!trigger || !menu) return;
     // One menu at a time, but for a submenu: its parent (the open menu its trigger is in) stays.
@@ -232,6 +246,7 @@
     if (parent) { while (find('menu') && find('menu') !== parent) closeMenu(false); }
     else closeMenus(false);
     toBody(menu);
+    overCru(menu, trigger);
     menu.hidden = false;
     place(trigger, menu, opts && opts.align, parent ? parent.el : opts && opts.beside);
     menu.classList.add('is-open');
@@ -309,6 +324,10 @@
     scrim.classList.add('ds');
     scrim.classList.toggle('ds-scrim--over', over);
     sheet.classList.toggle('ds-sheet--over', over);
+    // One over a sheet of hers is hers too, also when it opens later than the press (the next question of a form).
+    var under = over ? find('sheet').el : null;
+    scrim.classList.toggle('is-over-cru', overCru(sheet) || !!under && under.classList.contains('is-over-cru'));
+    sheet.classList.toggle('is-over-cru', scrim.classList.contains('is-over-cru'));
     scrim.hidden = false;
     sheet.hidden = false;
     scrim.classList.add('is-open');
@@ -492,19 +511,24 @@
 
   // ─── Segmented controls and tabs: the arrow keys move focus, never the selection ───
 
-  var GROUPS = '.ds-seg, .ds-tabs';
-  var ITEMS = '.ds-seg__item, .ds-tab';
+  // A group of its own (a native widget's stars, pills, swatches) names its items: data-ds-roving="<selector>".
+  var GROUPS = '.ds-seg, .ds-tabs, [data-ds-roving]';
+  function itemsOf(group) { return (group && group.getAttribute('data-ds-roving')) || '.ds-seg__item, .ds-tab'; }
 
   function groupItems(group) {
-    return list(group, ITEMS).filter(function (el) { return !el.disabled && !el.classList.contains('is-disabled'); });
+    return list(group, itemsOf(group)).filter(function (el) { return !el.disabled && !el.classList.contains('is-disabled'); });
   }
-  function selected(el) { return el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true'; }
+  function selected(el) { return el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true'; }
   function setTabStop(group, stop) {
-    list(group, ITEMS).forEach(function (el) { el.setAttribute('tabindex', el === stop ? '0' : '-1'); });
+    list(group, itemsOf(group)).forEach(function (el) { el.setAttribute('tabindex', el === stop ? '0' : '-1'); });
   }
 
-  function roving(group) {
-    if (group) group.setAttribute('data-ds-roving', '');
+  function roving(group, items) {
+    if (group) group.setAttribute('data-ds-roving', items || '');
+  }
+  function tabStop(group) {
+    var items = groupItems(group);
+    setTabStop(group, items.indexOf(document.activeElement) >= 0 ? document.activeElement : items.filter(selected)[0] || items[0]);
   }
 
   function rove(group, from, key) {
@@ -557,8 +581,8 @@
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
-      var item = e.target && e.target.closest ? e.target.closest(ITEMS) : null;
-      var group = item ? item.closest(GROUPS) : null;
+      var group = e.target && e.target.closest ? e.target.closest(GROUPS) : null;
+      var item = group ? e.target.closest(itemsOf(group)) : null;
       if (group && (group.hasAttribute('data-ds-roving') || group.hasAttribute('data-ds-demo')) && rove(group, item, e.key)) e.preventDefault();
     }
   }, true);
@@ -568,7 +592,7 @@
     var group = e.target && e.target.closest ? e.target.closest(GROUPS) : null;
     if (!group || !(group.hasAttribute('data-ds-roving') || group.hasAttribute('data-ds-demo'))) return;
     if (e.relatedTarget && group.contains(e.relatedTarget)) return;
-    var sel = list(group, ITEMS).filter(selected)[0];
+    var sel = list(group, itemsOf(group)).filter(selected)[0];
     if (sel) setTabStop(group, sel);
   });
 
@@ -1613,7 +1637,17 @@
   //   no connection; 5xx; 413; 401 or 403; else the server's own message, its first sentence, without its full stop,
   //   any "Could not upload …:" or "Upload failed:" it starts with taken off so the reason is not said twice.
 
-  var NO_CONNECTION = /failed to fetch|networkerror|network error|network request failed|load failed|err_internet_disconnected|err_network|offline|timed out|timeout/i;
+  // A fetch that never reached the server says so in the browser's own words ("Failed to fetch", "Load failed"): never shown.
+  // Both pages' apiFetch throw this instead (still a TypeError, which is how the callers tell it), in Android's words (ErrorWords.OFFLINE).
+  var OFFLINE = 'The server cannot be reached. Check the connection and try again.';
+  function unreached(err) {
+    if (err && err.name && err.name !== 'TypeError' && err.name !== 'NetworkError') return err;
+    var e = new TypeError(OFFLINE);
+    e.offline = true;
+    return e;
+  }
+
+  var NO_CONNECTION = /server cannot be reached|failed to fetch|networkerror|network error|network request failed|load failed|err_internet_disconnected|err_network|offline|timed out|timeout/i;
   function firstSentence(s) {
     s = String(s || '').replace(/\s+/g, ' ').trim();
     var m = /^(.*?[.!?])(?:\s|$)/.exec(s);
@@ -2054,6 +2088,7 @@
       return;
     }
     toBody(pop);
+    overCru(pop, trigger);
     pop.hidden = false;
     var align = opts.align || 'end';
     place(trigger, pop, align, opts.beside);
@@ -2729,11 +2764,12 @@
 
   // ─── Phase 7b: the shared menu at a point, the question and the form (docs/build/redesign-7b.md, 1.1 and 4.2) ───
   //
-  //   CrundiDS.menuAt(x, y, items, { title, trigger, align, label, near }) -> the menu's element
+  //   CrundiDS.menuAt(x, y, items, { title, desc, trigger, align, label, near }) -> the menu's element
   //     A context menu: a ds-menu with its corner at the point (under trigger instead, if one is given), kept inside the
   //     window; on a phone a bottom sheet with the same rows and the title. It is made when it opens and leaves the page
   //     when it closes. items: { label, icon, run, desc, value, kbd, danger, off, checked } or '-' for a divider; empty
   //     groups draw no divider. off: a reason in desc says why. `title` may also be set on the items array itself.
+  //     desc: a line under the title saying what choosing does; with it the title shows on the desktop's menu too.
   //
   //   CrundiDS.options({ options: [[value, label, desc]], value, label, onPick }) -> option tiles, one chosen (a radio group).
   //
@@ -2772,7 +2808,8 @@
     m.setAttribute('role', 'menu');
     if (asSheet) make('div', 'ds-sheet__grab', m);
     if (title || o.label) m.setAttribute('aria-label', title || o.label);
-    if (title && asSheet) make('div', 'ds-sheet__title', m).textContent = title;
+    if (title && (asSheet || o.desc)) make('div', asSheet ? 'ds-sheet__title' : 'ds-menu__title', m).textContent = title;
+    if (o.desc) make('div', asSheet ? 'ds-sheet__info' : 'ds-menu__desc', m).textContent = o.desc;
     var pend = false, any = false;
     given.forEach(function (it) {
       if (!it) return;
@@ -4040,10 +4077,14 @@
     closeSubmenu: function () { var l = find('menu'); if (l && l.parent) closeMenu(); },
     placeMenu: function (trigger, menu, opts) { if (trigger && menu && !menu.hidden) place(trigger, menu, opts && opts.align, opts && opts.beside); },
     openSheet: openSheet,
+    overCru: overCru,
     closeSheet: function () { closeSheet(); },
     // One step back, as Esc: the top menu, popover or sheet; false when none is open. A form with words in it asks first.
     back: closeTop,
     roving: roving,
+    tabStop: tabStop,
+    OFFLINE: OFFLINE,
+    unreached: unreached,
     pace: pace,
     paceSentence: paceSentence,
     paceAge: paceAge,

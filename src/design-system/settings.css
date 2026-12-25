@@ -79,10 +79,21 @@
 .st-run__t { flex: 0 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--t1); font-variant-numeric: tabular-nums; }
 .st-run > .ds-mline { flex: 1 1 60px; }
 
-/* A backup is due: over any tab, until it is answered. */
-.st-due { box-sizing: border-box; position: fixed; z-index: 900; right: var(--s-4); bottom: var(--s-4); display: flex; flex-direction: column; gap: var(--s-2); width: 320px; max-width: calc(100vw - 24px); padding: var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--bg2); box-shadow: var(--shadow-float); color: var(--t1); }
-.st-due__h { display: flex; align-items: center; gap: var(--s-2); }
+/* Kid mode's card in its own page (crundi-kid.js note): as wide as the page's cards. */
+.st-stack.st-kid > .kid-card--note { max-width: none; margin: 0; padding: 0; }
+
+/* A backup is due: over any tab, until it is answered, in the notices' place under the tab bar (.shl-notices, shell.css): one
+   line where there is room, else its words and buttons under its name. */
+.st-due { box-sizing: border-box; position: relative; display: flex; flex-direction: column; gap: var(--s-2); width: 100%; max-width: 460px; margin: 0 auto; padding: var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--bg2); color: var(--t1); }
+.st-due__h { display: flex; align-items: center; min-height: 24px; padding-right: 32px; }
 .st-due__t { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.5; font-weight: 500; }
-@media (max-width: 640px) { .st-due { right: var(--s-3); left: var(--s-3); bottom: calc(env(safe-area-inset-bottom) + 64px); width: auto; } }
+.st-due > .ds-ib { position: absolute; top: var(--s-3); right: var(--s-3); }
+@container shl-notices (min-width: 720px) {
+  .st-due { flex-direction: row; align-items: center; max-width: 720px; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  .st-due__h { flex: none; padding-right: 0; }
+  .st-due > .st-words { flex: 1 1 0; min-width: 0; }
+  .st-due > .st-acts { flex: none; flex-wrap: nowrap; }
+  .st-due > .ds-ib { position: static; }
+}
 
 .st-part[hidden], .st-stack[hidden], .st-words[hidden], .st-row__s[hidden], .st-acts[hidden], .st-ctls[hidden], .st-run[hidden], .st-news[hidden], .st-bar__l[hidden] { display: none; }

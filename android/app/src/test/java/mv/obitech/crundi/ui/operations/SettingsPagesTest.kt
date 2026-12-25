@@ -1,11 +1,14 @@
 package mv.obitech.crundi.ui.operations
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -13,7 +16,9 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import mv.obitech.crundi.api.CrundiClient
@@ -22,6 +27,7 @@ import mv.obitech.crundi.api.FakeTransport
 import mv.obitech.crundi.api.KidApi
 import mv.obitech.crundi.api.KidStatus
 import mv.obitech.crundi.api.SseFrame
+import mv.obitech.crundi.api.VoiceSettings
 import mv.obitech.crundi.api.model.ServerSettings
 import mv.obitech.crundi.api.model.UpdateStatus
 import mv.obitech.crundi.screens.FakeApi
@@ -31,6 +37,10 @@ import mv.obitech.crundi.ui.shell.LocalAppServices
 import mv.obitech.crundi.ui.shell.ShellData
 import mv.obitech.crundi.ui.shell.StaticShellSource
 import mv.obitech.crundi.ui.theme.DsTheme
+import mv.obitech.crundi.voice.CruLimits
+import mv.obitech.crundi.voice.CruSettingsEvents
+import mv.obitech.crundi.voice.CruSettingsScreen
+import mv.obitech.crundi.voice.CruSettingsUi
 import mv.obitech.crundi.voice.CruWords
 import mv.obitech.crundi.voice.KidPageRoute
 import mv.obitech.crundi.voice.PinPageRoute
@@ -97,6 +107,31 @@ class SettingsPagesTest {
         rule.runOnIdle { assertEquals(SettingsPage.Backup, open) }
     }
 
+    /** The kid mode and backup cards that float over the tabs stay away while the page that says the same is open. */
+    @Test fun aFloatingCardStaysAwayFromItsOwnPage() {
+        var page by androidx.compose.runtime.mutableStateOf<SettingsPage?>(SettingsPage.Backup)
+        rule.setContent { page?.let { SettingsScreen(all, it) } }
+        rule.runOnIdle { assertTrue(SettingsOpen.saysBackup); assertFalse(SettingsOpen.saysKid); page = SettingsPage.Kid }
+        rule.runOnIdle { assertFalse(SettingsOpen.saysBackup); assertTrue(SettingsOpen.saysKid); page = SettingsPage.Pin }
+        rule.runOnIdle { assertFalse(SettingsOpen.saysKid); page = null }
+        rule.runOnIdle { assertEquals(null, SettingsOpen.shown) }
+    }
+
+    /** A prompt pasted too long is there whole and said so; Save refuses it until it fits. */
+    @Test fun aPromptTooLongIsSaidAndNotCut() {
+        val saved = mutableListOf<Pair<String, String?>>()
+        rule.setContent { PromptScreen(PromptState(Load.Ready(ServerSettings(systemPromptMax = 8000)), "crundi", Load.Ready("")), onSave = { a, m -> saved += a to m }) }
+        val mine = rule.onAllNodes(hasSetTextAction()).onLast()
+        mine.performTextReplacement("x".repeat(8003))
+        rule.onNodeWithText("8003 of 8000, 3 too long").assertExists()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals("Not saved: a prompt has at most 8000 characters", org.robolectric.shadows.ShadowToast.getTextOfLatestToast()); assertTrue(saved.isEmpty()) }
+        mine.performTextReplacement("x".repeat(8000))
+        rule.onNodeWithText("8000 of 8000").assertExists()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle { assertEquals(listOf("" to "x".repeat(8000)), saved) }
+    }
+
     /** What is typed and not saved is not lost to a press of Back: the page asks first. */
     @Test fun leavingWithSomethingNotSavedAsks() {
         var left = 0
@@ -150,7 +185,7 @@ class SettingsPagesTest {
         rule.onNodeWithText("Screen visible").performClick()
         rule.waitUntil(5_000) { "POST /api/lock/start" in asked() }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Unlock").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Locked, screen visible").assertIsDisplayed()
+        rule.onNode(hasText("Locked since ", substring = true) and hasText(", screen visible", substring = true)).assertIsDisplayed()
         rule.onNodeWithText("Unlock").performClick()
         rule.waitUntil(5_000) { "POST /api/lock/end" in asked() }
         rule.onNodeWithText("Auto lock").performClick()
@@ -180,6 +215,11 @@ class SettingsPagesTest {
         val l = mv.obitech.crundi.api.PcLock()
         assertEquals("Set a PIN first", lockLine(l, false)); assertEquals("Unlocked", lockLine(l, true))
         assertEquals("Locked", lockLine(l.copy(on = true), true)); assertEquals("Locked, screen visible", lockLine(l.copy(on = true, mode = "visible"), true))
+        // Since when, where the server says so (24 Dec).
+        val utc = java.time.ZoneId.of("UTC"); val now = java.time.Instant.parse("2026-12-24T15:00:00Z").toEpochMilli()
+        val since = java.time.Instant.parse("2026-12-24T14:02:00Z").toEpochMilli()
+        assertEquals("Locked since 14:02, screen visible", lockLine(l.copy(on = true, mode = "visible", since = since), true, now, utc))
+        assertEquals("Locked since 14:02", lockLine(l.copy(on = true, since = since), true, now, utc))
     }
 
     // ─── Access › Phone app ───
@@ -221,5 +261,26 @@ class SettingsPagesTest {
         val voices = listOf(DeepgramVoice("a", "A", "British", "masculine"), DeepgramVoice("b", "B", "British", "feminine"), DeepgramVoice("c", "C", "American", "masculine"), DeepgramVoice("d", "D"))
         assertEquals(listOf("a", "d"), CruWords.voices(voices, british = true, male = true).map { v -> v.model })
         assertEquals(4, CruWords.voices(voices, british = false, male = false).size)
+    }
+
+    // ─── Cru's spending limits ───
+
+    @Test fun anEmptyLimitIsNoLimit() {
+        assertEquals("", CruWords.limitField(100_000.0)); assertEquals("0", CruWords.limitField(0.0)); assertEquals("12.5", CruWords.limitField(12.5))
+        assertEquals(100_000.0, CruWords.limitOf("")!!, 0.0); assertEquals(0.0, CruWords.limitOf("0")!!, 0.0); assertNull(CruWords.limitOf("."))
+        val sent = mutableListOf<CruLimits>()
+        val server = VoiceSettings(monthlyLimitUsd = 100_000.0, deepgramLimitUsd = 200.0, billingDay = 20, periodStart = "2026-11-20", deepgramBillingDay = 1, deepgramNextReset = "2027-01-01")
+        rule.setContent { DsTheme { CruSettingsScreen(CruSettingsUi(server = server), ev = CruSettingsEvents(onLimits = { l, _ -> sent += l })) } }
+        // Saved as none: an empty box that says so. The other is emptied; saved, both are none.
+        rule.onNodeWithText("No limit").performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText("200") and hasSetTextAction()).performScrollTo().performTextReplacement("")
+        rule.onAllNodesWithText("No limit").assertCountEquals(2)
+        rule.onNodeWithText("Save limits").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(listOf(CruLimits(100_000.0, 20, 100_000.0, 1)), sent); sent.clear() }
+        // An empty billing day is still refused.
+        rule.onNode(hasText("20") and hasSetTextAction()).performScrollTo().performTextReplacement("")
+        rule.onNodeWithText("Save limits").performScrollTo().performClick()
+        rule.onNodeWithText("1 to 31").performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertTrue(sent.isEmpty()) }
     }
 }

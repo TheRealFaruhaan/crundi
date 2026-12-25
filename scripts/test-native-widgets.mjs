@@ -14,6 +14,7 @@
  *      touches only what reads it; a hostile value shows as text; width classes switch at 479/480 and 899/900 by the
  *      container, never the window; a table's CSV quotes; inputs save as 4.5 says (text on blur, Enter or 800 ms;
  *      a switch at once; a slider on release; a form once, refused with the error words and the first field focused).
+ *      (when.json: how often a rule plays, over copies; file-rules.json: what a file field takes.)
  *   5. Android's copy of the fixtures, when the Android tree has one, is the same as these.
  *
  * NATIVE_SHOTS=<folder> also writes the pictures (every sample at 1440 and at 390) there.
@@ -115,10 +116,39 @@ if (CN) {
   const steps = T.yTicks.map((c) => c.expect.length - 1);
   ok(tb.length === 0 && steps.every((k) => k >= 3 && k <= 5) && T.xLabels.every((c) => c.n < 2 || (c.expect[0] === 0 && c.expect[c.expect.length - 1] === c.n - 1)), `chart-ticks.json: all ${T.yTicks.length + T.xLabels.length} cases (3 to 5 steps; the first and last x label always)`, tb.slice(0, 6).join('\n       '));
 
+  // What a file field takes: the kinds and the sizes, the cases Android and the PC client are held to as well.
+  const R = readJson(...FX, 'file-rules.json');
+  if (typeof CN.fileRefusal !== 'function') ok(false, 'file-rules.json: the renderer has the rule');
+  else {
+    const rb = [];
+    for (const [accept, name, type, takes] of R.kinds) { const got = CN.fileRefusal({ accept }, name, type, 1); if (got !== (takes ? '' : R.refused.kind)) rb.push([accept, name, type].join(' ') + ' gave ' + JSON.stringify(got)); }
+    for (const [maxSize, type, size, why] of R.sizes) { const got = CN.fileRefusal(maxSize === null ? {} : { maxSize }, 'a', type, size); if (got !== (why || '')) rb.push([maxSize, type, size].join(' ') + ' gave ' + JSON.stringify(got)); }
+    ok(rb.length === 0, `file-rules.json: all ${R.kinds.length + R.sizes.length} cases`, rb.join('\n       '));
+  }
+
+  // It always ends, with an axis that can be drawn: two values nearer than a tick's 12 digits are one value. (In a
+  // context of its own with a limit: before 24 Dec 2026 the first of these never came back.)
+  {
+    const src = VENDOR.slice(VENDOR.indexOf('const NICE = ['), VENDOR.indexOf('/** Which of n points (0'));
+    let bad = [];
+    try {
+      bad = vm.runInNewContext(src + `; (() => {
+        const out = [], ends = [0.1 + 0.2, 1e16 + 2, -0.1 - 0.2, 1e-309, 1.7e308, 5e-324, 1.7976931348623157e308, 1234567.0000000002, -1e16 - 2, 1 + 2e-16];
+        const starts = [0.3, 1e16, -0.3, 0, 5e-324, -1.7e308, 1e308, 1234567, -1e16, 1, -5e-324, 1e15];
+        for (const lo of starts) for (const hi of ends) for (const zero of [false, true]) {
+          const t = niceTicks(lo, hi, zero), low = Math.min(lo, hi), high = Math.max(lo, hi), near = Math.max(Math.abs(low), Math.abs(high)) * 1e-9;
+          if (!(t.lo < t.hi) || !t.ticks.length || t.ticks.length > 7 || !t.ticks.every(Number.isFinite) || t.lo > low + near || t.hi < high - near) out.push([lo, hi, zero, t]);
+        }
+        return JSON.stringify(out.slice(0, 5)) + ' ' + out.length;
+      })()`, { Math, Number }, { timeout: 5000 });
+    } catch (e) { bad = String(e && e.message); }
+    ok(bad === '[] 0', 'niceTicks ends for any two finite numbers, nearly equal, huge, tiny or negative, on an axis that takes both in', bad);
+  }
+
   // A file's name as it is kept and saved (F236): the cases Android's safeName is held to as well.
   const SN = readJson(...FX, 'safe-names.json');
   const sb = SN.names.filter((c) => CN.safeName(c.in) !== c.out).map((c) => JSON.stringify(c.in) + ' gave ' + JSON.stringify(CN.safeName(c.in)));
-  ok(sb.length === 0 && SN.names.every((c) => c.out.length <= 80), `safe-names.json: all ${SN.names.length} names (any script's letters kept, the extension kept when cut to 80)`, sb.slice(0, 6).join('\n       '));
+  ok(sb.length === 0 && SN.names.every((c) => c.out.length <= 80 && !/[\/\\:\p{Cc}\p{Cf}]/u.test(c.out)), `safe-names.json: all ${SN.names.length} names (any script's letters and vowel signs kept, no separator, control or direction character, the extension kept when cut to 80)`, sb.slice(0, 6).join('\n       '));
 
   const L = readJson(...FX, 'layout.json');
   const lb = [];
@@ -357,6 +387,16 @@ if (noBrowser) {
       const { lintNative } = await import('../src/widget-native.js');
       const lv = (view, more = {}) => { const r = lintNative({ title: 'T', slot: 'dock', sources: { a: { kind: 'push' }, b: { kind: 'push' } }, view, ...more }); if (!r.ok) throw new Error(JSON.stringify(r.errors)); return r.view; };
 
+      // A log's own show is how many lines it shows, not a condition; hide still hides it.
+      {
+        const vl = lv({ type: 'stack', children: [{ type: 'log', lines: 'a.lines', show: 2 }, { type: 'log', lines: 'a.lines', show: 2, hide: 'a.off' }] });
+        const l = await evalJs(key, mountJs(vl, "{ data: { a: { lines: ['alpha', 'beta', 'gamma'], off: true } } }") + `
+          await new Promise((r) => setTimeout(r, 50));
+          const seen = [...host.querySelectorAll('.wv-log')].map((e) => e.getClientRects().length > 0), t = host.querySelector('.wv-log__lines').textContent;
+          m.destroy(); host.remove(); return { seen, t };`);
+        ok(!l.thrown && same(l.seen, [true, false]) && !/alpha/.test(l.t) && /beta/.test(l.t) && /gamma/.test(l.t), 'a log with a number in show is drawn, with that many lines', l.thrown || JSON.stringify(l));
+      }
+
       // Only what reads a source changes when it does.
       const v1 = lv({ type: 'stack', children: [{ type: 'metric', label: 'A', value: 'a.n' }, { type: 'text', text: 'B is {{b.t}}' }, { type: 'list', items: 'b.rows', title: '{{row.name}}' }] });
       let r = await evalJs(key, mountJs(v1, "{ data: { a: { n: 1 }, b: { t: 'x', rows: [{ name: 'one' }, { name: 'two' }] } } }") + `
@@ -401,6 +441,46 @@ if (noBrowser) {
         return out;
       `);
       ok(!r.thrown && r[300] === 1 && r[479] === 1 && r[480] === 2 && r[899] === 2 && r[900] === 3 && r[1100] === 3, 'width classes switch at 479/480 and 899/900 by the container (a 300 column in a 1200 window is narrow)', JSON.stringify(r));
+
+      // A span never makes the row wider than the grid's columns, given or auto-fit.
+      const kid = (t, span) => ({ type: 'card', children: [{ type: 'text', text: t }], ...(span ? { span } : {}) });
+      const grids = {
+        given: { type: 'grid', gap: 8, columns: { wide: 4, medium: 2, narrow: 1 }, children: [kid('a'), kid('b', { wide: 2 }), kid('c', 2), kid('d')] },
+        over: { type: 'grid', gap: 8, columns: 3, children: [kid('a', 5), kid('b')] },
+        auto: { type: 'grid', gap: 8, children: [kid('a', 2), kid('b', 2)] },
+        full: { type: 'grid', gap: 8, children: [kid('a', 'full'), kid('b')] },
+        narrowAuto: { type: 'grid', gap: 8, columns: { wide: 4 }, children: [kid('a', 2), kid('b')] },
+      };
+      r = await evalJs(key, `
+        const out = {}, grids = ${JSON.stringify(Object.fromEntries(Object.entries(grids).map(([k, v]) => [k, lv(v)])))};
+        for (const [name, w] of [['given', 400], ['given', 800], ['given', 1000], ['over', 400], ['auto', 200], ['auto', 800], ['full', 800], ['narrowAuto', 200], ['narrowAuto', 1000]]) {
+          const host = document.createElement('div'); host.style.width = w + 'px'; document.getElementById('probe').appendChild(host);
+          const m = CrundiNative.mount(host, { view: grids[name], data: {}, now: 0, utc: true });
+          for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+          const g = host.querySelector('.wv-grid');
+          out[name + ' ' + w] = Array.from(g.children).map((k) => Math.round(k.getBoundingClientRect().width)).join(' ');
+          m.destroy(); host.remove();
+        }
+        return out;
+      `);
+      const want = { 'given 400': '400 400 400 400', 'given 800': '396 800 800 396', 'given 1000': '244 496 496 244', 'over 400': '400 128', 'auto 200': '200 200', 'auto 800': '800 800', 'full 800': '800 396', 'narrowAuto 200': '200 200', 'narrowAuto 1000': '496 244' };
+      ok(!r.thrown && same(r, want), 'a span is held to the row, in a grid with columns and in one that auto-fits', r.thrown || JSON.stringify(r));
+
+      // The heatmap's key keeps the cells' size at every width (12, 10 compact, 2 apart).
+      const heat = lv({ type: 'heatmap', items: 'a.rows', x: 'x', y: 'y', value: 'v', columns: 'category' });
+      r = await evalJs(key, `
+        const out = [];
+        for (const [w, compact] of [[360, false], [960, false], [960, true]]) {
+          const host = document.createElement('div'); host.style.width = w + 'px'; if (compact) host.className = 'wv-compact'; document.getElementById('probe').appendChild(host);
+          const m = CrundiNative.mount(host, { view: ${JSON.stringify(heat)}, data: { a: { rows: [{ x: 'A', y: 'B', v: 1 }, { x: 'C', y: 'B', v: 4 }] } }, now: 0, utc: true });
+          await new Promise((r) => requestAnimationFrame(r));
+          const c = Array.from(host.querySelectorAll('.wv-heat__key .wv-heat__cell')).map((x) => x.getBoundingClientRect());
+          out.push(c.length + ': ' + c[0].width + 'x' + c[0].height + ' by ' + (c[1].left - c[0].left));
+          m.destroy(); host.remove();
+        }
+        return out;
+      `);
+      ok(!r.thrown && same(r, ['5: 12x12 by 14', '5: 12x12 by 14', '5: 10x10 by 12']), 'the heatmap key\'s cells are 12 (10 compact), 2 apart, never stretched', r.thrown || JSON.stringify(r));
 
       // A row that stacks under its own width, and a split that stacks under 600.
       const v4 = lv({ type: 'split', sidebar: [{ type: 'text', text: 'side' }], main: [{ type: 'text', text: 'main' }] });
@@ -490,6 +570,82 @@ if (noBrowser) {
       `);
       ok(!r.thrown && r.at300 === '' && r.at500 === 'Saving…' && r.at800 === 'Saved' && r.at3800 === '', 'a slow save: nothing, then Saving… after 400 ms, then Saved for 3 s', r.thrown || JSON.stringify(r));
       ok(!r.thrown && /^Not saved: the server cannot be reached/.test(r.failed.text) && r.failed.retry && r.failed.on === 'false', 'a failed save is the error line with Retry, and the field keeps the value', JSON.stringify(r.failed));
+
+      // Standing in a field with nothing typed: another device's value shows once the person leaves it.
+      const vS = lv({ type: 'stack', children: [{ type: 'input', id: 'title', label: 'Title' }, { type: 'stepper', id: 'n', label: 'N' }, { type: 'input', id: 'w', label: 'W', kind: 'number' }] });
+      r = await evalJs(key, mountJs(vS, `{ store: { title: 'mine', n: 1, w: 5 } }`) + `
+        const [t, n, w] = host.querySelectorAll('.wv-fld input'), out = {}, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const leave = async (el) => { el.blur(); if (!document.hasFocus()) el.dispatchEvent(new Event('blur')); await wait(30); };
+        const type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+        t.focus(); t.dispatchEvent(new Event('focus')); m.store({ title: 'theirs', n: 1, w: 5 }); await wait(30);
+        out.standing = t.value; await leave(t); out.left = t.value; out.sent = calls.length;
+        n.focus(); n.dispatchEvent(new Event('focus')); m.store({ title: 'theirs', n: 4, w: 5 }); await wait(30); await leave(n); out.step = n.value;
+        t.focus(); t.dispatchEvent(new Event('focus')); type(t, 'my own'); m.store({ title: 'theirs 2', n: 4, w: 5 }); await wait(30); await leave(t); out.typed = t.value;
+        w.focus(); w.dispatchEvent(new Event('focus')); type(w, '1,000'); await leave(w); out.own = w.value; out.saved = calls.filter((c) => c[0] === 'store.set').map((c) => c[1].value).join();
+        m.destroy(); host.remove(); return out;
+      `);
+      ok(!r.thrown && r.standing === 'mine' && r.left === 'theirs' && r.sent === 0 && r.step === '4', 'a value from elsewhere shows once the person leaves a field he only stood in, and nothing is sent', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.typed === 'my own' && r.saved === 'my own,1000' && r.own === '1,000', '  what he typed wins, and stays as he wrote it', r.thrown || JSON.stringify(r));
+
+      // A tab, a fold and a calendar's day kept in the store (the lint keeps a new widget's tab and fold in its state; the
+      // renderer takes either): one that is not saved says so, with Retry.
+      const vK = ({ type: 'stack', children: [
+        { type: 'tabs', selected: 'store.tab', items: [{ label: 'One', view: { type: 'text', text: 'a' } }, { label: 'Two', view: { type: 'text', text: 'b' } }] },
+        { type: 'section', title: 'Fold', collapsible: true, collapsed: 'store.shut', children: [{ type: 'text', text: 'c' }] },
+        { type: 'calendar', select: { bind: 'store.day' } }] });
+      r = await evalJs(key, mountJs(vK, `{ call: (op, args) => { calls.push(args); return Promise.resolve(window.__down ? { ok: false, error: 'the server cannot be reached' } : { ok: true }); } }`) + `
+        const wait = () => new Promise((r) => setTimeout(r, 40)), fails = () => [...host.querySelectorAll('.wv-fail')], out = {};
+        window.__down = true;
+        for (const [k, q] of [['tab', '.wv-tabs [role=tab]:nth-child(2)'], ['fold', '.wv-section__toggle'], ['day', '.wv-cal__day:nth-of-type(12)']]) {
+          window.__down = true; host.querySelector(q).click(); await wait();
+          out[k] = fails().map((f) => f.textContent).join('|'); const n = calls.length;
+          window.__down = false; if (fails()[0]) fails()[0].querySelector('button').click(); await wait();
+          out[k + 'Again'] = [fails().length, calls.length - n, JSON.stringify(calls[n]) === JSON.stringify(calls[n - 1])].join();
+        }
+        m.destroy(); host.remove(); return out;
+      `);
+      ok(!r.thrown && ['tab', 'fold', 'day'].every((k) => r[k] === 'Not saved: the server cannot be reachedRetry' && r[k + 'Again'] === '0,1,true'), 'a kept tab, fold or day that was not saved says so; Retry sends it again and the line goes', r.thrown || JSON.stringify(r));
+
+      // The date field's words (the design system's date and time picker), and icons at the size they are given.
+      const vD = lv({ type: 'stack', children: [{ type: 'date', id: 'd', label: 'D' }, { type: 'date', id: 't', kind: 'time', label: 'T' }, { type: 'date', id: 'b', kind: 'datetime', label: 'B' }, { type: 'date', id: 'z', label: 'Z' },
+        ...[13, 14, 15, 18, 20].map((size) => ({ type: 'icon', name: 'star', size })), { type: 'section', title: 'S', icon: 'star', collapsible: true, children: [{ type: 'text', text: 'c' }] }] });
+      r = await evalJs(key, mountJs(vD, `{ store: { d: '2026-12-24', t: '09:05', b: '2027-02-01T14:00' } }`) + `
+        host.classList.add('ds'); await new Promise((r) => setTimeout(r, 40));
+        const out = { words: [...host.querySelectorAll('.wv-date__v')].map((x) => x.textContent), mono: [...host.querySelectorAll('.wv-date__v .wv-mono')].map((x) => x.textContent), grey: host.querySelectorAll('.is-placeholder').length,
+          icons: [...host.querySelectorAll('.wv-icon')].map((x) => x.getBoundingClientRect().width), section: ['.wv-section__ic', '.wv-chev'].map((q) => host.querySelector(q).getBoundingClientRect().width) };
+        m.destroy(); host.remove(); return out;
+      `);
+      ok(!r.thrown && same(r.words, ['Thu 24 Dec 2026', '09:05', 'Mon 1 Feb 2027, 14:00', 'Not set']) && same(r.mono, ['', '09:05', '14:00', '']) && r.grey === 1, 'a date field says "Thu 24 Dec 2026", the time in mono, "Not set"', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && same(r.icons, [13, 14, 15, 18, 20]) && same(r.section, [13, 13]), 'icons are drawn at the size they are given, inside the design system\'s scope too', r.thrown || JSON.stringify(r));
+
+      // The keys: one Tab stop a group (pills, stars, swatches, segments, the calendar), the arrows inside it.
+      const vA = lv({ type: 'stack', children: [
+        { type: 'choice', id: 'p', label: 'P', multiple: true, options: ['a', 'b', 'c'].map((v) => ({ value: v, label: v })) },
+        { type: 'choice', id: 's', label: 'S', options: ['a', 'b', 'c'].map((v) => ({ value: v, label: v })) },
+        { type: 'rating', id: 'r', label: 'R' }, { type: 'color', id: 'c', label: 'C', colors: ['series-1', 'series-2'], other: true },
+        { type: 'calendar', select: { bind: 'store.day' }, min: '2026-12-03', max: '2027-02-10' }, { type: 'calendar' }] });
+      r = await evalJs(key, mountJs(vA, `{ store: { p: ['b'], s: 'gone', r: 3, day: '2026-12-30' } }`) + `
+        await new Promise((r) => setTimeout(r, 40));
+        const key = (k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        const out = { stops: ['.wv-pills', '.wv-choice__seg', '.wv-rating', '.wv-swatches', '.wv-cal__grid', '.wv-cal--read .wv-cal__grid'].map((q) => [...host.querySelectorAll(q)].pop().querySelectorAll('button:not([tabindex="-1"])').length) };
+        const cal = host.querySelector('.wv-cal__grid'); out.stops[4] = cal.querySelectorAll('button:not([tabindex="-1"])').length;
+        const go = (q, keys) => { host.querySelector(q + ' [tabindex="0"]').focus(); const name = () => document.activeElement.getAttribute('aria-label') || document.activeElement.textContent, seen = [name()]; for (const k of keys) { key(k); seen.push(name()); } return seen.join(); };
+        out.pills = go('.wv-pills', ['ArrowRight', 'ArrowRight', 'End', 'Home']); out.seg = go('.wv-choice__seg', ['ArrowLeft']);
+        out.stars = go('.wv-rating', ['ArrowRight', 'Home']); out.sw = go('.wv-swatches', ['ArrowRight', 'ArrowRight']);
+        out.nothing = calls.length;
+        out.days = go('.wv-cal__grid', ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageDown', 'Home', 'PageUp', 'PageUp', 'PageUp', 'End']);
+        out.month = host.querySelector('.wv-cal__t').textContent;
+        document.activeElement.click(); await new Promise((r) => setTimeout(r, 40)); out.took = JSON.stringify(calls.map((c) => c[1])); out.still = document.activeElement.getAttribute('aria-label') + ' ' + document.activeElement.getAttribute('tabindex');
+        // A day of the month after, chosen by hand: its month stays shown.
+        host.querySelectorAll('.wv-cal__head button')[1].click(); [...cal.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '15 January 2027').click(); await new Promise((r) => setTimeout(r, 40));
+        out.after = host.querySelector('.wv-cal__t').textContent;
+        m.destroy(); host.remove(); return out;
+      `);
+      ok(!r.thrown && same(r.stops, [1, 1, 1, 1, 1, 0]), 'one Tab stop in the pills, the segments (a value not among them too), the stars, the swatches and the calendar; none in one that only shows', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.pills === 'b,c,a,c,a' && r.seg === 'a,c' && r.stars === '3 of 5,4 of 5,1 of 5' && r.sw === 'series-1,series-2,Other' && r.nothing === 0, 'the arrows, Home and End move inside a group and choose nothing', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.days === '30 December 2026,31 December 2026,1 January 2027,8 January 2027,1 January 2027,1 February 2027,10 February 2027,8 February 2027,8 January 2027,8 December 2026,3 December 2026,6 December 2026' && r.month === 'December 2026',
+        'the calendar\'s keys: a day, a week, a month, the week\'s ends, held to its limits', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.took === '[{"key":"day","value":"2026-12-06"}]' && r.still === '6 December 2026 0' && r.after === 'January 2027', 'Enter takes the day and the keys stay on it; a day of the next month keeps that month shown', r.thrown || JSON.stringify(r));
 
       // A form saves once, and refuses with the error words, focusing the first field in error.
       const v7 = lv({ type: 'form', id: 'f', children: [{ type: 'input', id: 'name', label: 'Name', required: true }, { type: 'input', id: 'age', kind: 'number', label: 'Age', min: 0 }], submit: { label: 'Save', action: { kind: 'save' } } });
@@ -642,6 +798,28 @@ if (noBrowser) {
       `);
       ok(!r.thrown && r.once === 1 && r.twice === 2, 'a when-rule: two copies play once for one turn, and a turn back to true with no data change plays again', r.thrown || JSON.stringify(r));
 
+      // How often a rule has played after each step, for copies opened, closed and told in any order (when.json).
+      for (const c of readJson(...FX, 'when.json').cases) {
+        r = await evalJs(key, `
+          const c = ${JSON.stringify(c)}, said = [], on = {}, got = [];
+          for (const s of c.steps) {
+            if (s.open) {
+              const host = document.createElement('div'), data = {}, revs = {}; document.getElementById('probe').appendChild(host);
+              for (const [k, v] of Object.entries(s.open.data || {})) { data[k] = v.value; if (v.rev !== undefined) revs[k] = v.rev; }
+              on[s.copy] = { host, m: CrundiNative.mount(host, { view: ${JSON.stringify(lv({ type: 'text', text: 'x' }))}, data, revs, store: s.open.store || {}, widget: 'P/' + c.name, when: [{ if: c.if, do: { kind: 'speak', text: 'On' } }],
+                speak: (t) => { said.push(t); return Promise.resolve(true); }, call: () => Promise.resolve({ ok: true }) }) };
+            } else if (s.close) { on[s.copy].m.destroy(); on[s.copy].host.remove(); delete on[s.copy]; }
+            else if (s.store) on[s.copy].m.store(s.store);
+            else on[s.copy].m.data(s.data.name, s.data.value, '', s.data.rev);
+            await new Promise((r) => setTimeout(r, 5)); got.push(said.length);
+          }
+          for (const x of Object.values(on)) { x.m.destroy(); x.host.remove(); }
+          return got;
+        `);
+        const want = c.steps.map((x) => x.plays);
+        ok(!r.thrown && same(r, want), 'when.json: ' + c.name, r.thrown || 'played ' + JSON.stringify(r) + ', not ' + JSON.stringify(want));
+      }
+
       // An uploading row has Remove (F256), as Android's pending row: it stops the request and the row goes; the
       // answer that comes after it keeps nothing.
       r = await evalJs(key, mountJs(lv({ type: 'file', id: 'doc', label: 'Doc' }), `{ upload: (blob, o) => { window.__sig = o.signal; return new Promise((res) => { window.__res = res; }); } }`) + `
@@ -658,6 +836,125 @@ if (noBrowser) {
         m.destroy(); host.remove(); return { rm: !!rm, order, aborted, left, set, after };
       `);
       ok(!r.thrown && r.rm && r.aborted && r.left === 0 && r.after === 0 && r.set === 0, 'an uploading row has Remove: it aborts the upload, the row goes, and the late answer keeps nothing', r.thrown || JSON.stringify(r));
+
+      // ─── What is on its way (24 Dec 2026): the drawing pad, a form that waits, files dropped and pasted ───
+      // window.__up: the uploads asked for, each answered by hand; pen(): a line on the pad; inked(): whether the pad has any.
+      const UP = `{ upload: (blob, o) => new Promise((res) => { window.__up.push({ blob, o, name: o.name, size: blob.size, aborted: () => o.signal.aborted, keep: (ref) => res({ ok: true, file: { ref: ref || 'files/' + window.__up.length + '-' + o.name, name: o.name, size: blob.size, mime: o.mime, at: 1 } }), fail: () => res({ ok: false, error: 'the server cannot be reached' }) }); }) }`;
+      const PEN = `
+        window.__up = []; const up = window.__up, wait = (ms) => new Promise((r) => setTimeout(r, ms)), saved = (k) => calls.filter((c) => c[0] === 'store.set' && c[1].key === k).map((c) => c[1].value);
+        const cv = host.querySelector('.wv-pad__c'); if (cv) cv.setPointerCapture = () => {};
+        const point = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: r.left + r.width * x, clientY: r.top + r.height * y })); };
+        const pen = (y) => { point('pointerdown', 0.2, y); point('pointermove', 0.8, y); point('pointerup', 0.8, y); };
+        const inked = () => cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data.some((v, i) => i % 4 === 3 && v > 0);
+        const press = (t) => [...host.querySelectorAll('button')].find((b) => b.getClientRects().length && b.textContent.trim() === t).click();
+        const rows = () => [...host.querySelectorAll('.wv-file')].map((f) => (f.classList.contains('is-uploading') ? 'going ' : f.classList.contains('is-failed') ? 'failed ' : '') + f.querySelector('.wv-file__n').textContent);
+        const give = (names) => { const dt = new DataTransfer(); for (const n of names) dt.items.add(new File(['12345'], n, { type: n.endsWith('.txt') ? 'text/plain' : n.endsWith('.png') ? 'image/png' : '' })); return dt; };
+        const choose = (names, inp = host.querySelector('input[type=file]')) => { inp.files = give(names).files; inp.dispatchEvent(new Event('change', { bubbles: true })); };
+        const said = () => [...host.querySelectorAll('.wv-fld__err')].filter((e) => !e.hidden).map((e) => e.querySelector('.wv-fld__errt').textContent), busy = () => host.querySelector('.wv-form__go, .wv-btn').getAttribute('aria-busy') === 'true';
+        const done = () => { m.destroy(); host.remove(); };
+      `;
+      const pad = lv({ type: 'draw', id: 'sketch', label: 'Sketch' });
+      r = await evalJs(key, mountJs(pad, UP) + PEN + `
+        const out = {};
+        pen(0.3); await wait(1500); out.going = [up.length, rows().join(), inked()].join();
+        press('Clear'); out.stopped = up[0].aborted(); up[0].keep(); await wait(50);
+        out.after = [rows().join(), inked(), JSON.stringify(saved('sketch').filter((v) => v)), host.querySelector('.wv-pad__under').hidden].join();
+        // Before its picture was even made, and as it is being made.
+        pen(0.3); press('Clear'); await wait(1400); out.early = up.length;
+        pen(0.3); await wait(1190); for (let i = 0; i < 40 && up.length < 2; i++) { press('Clear'); await wait(1); } await wait(200);
+        out.late = [inked(), up.slice(1).every((u) => u.aborted())].join();
+        // A kept one: Clear takes its row too.
+        pen(0.3); await wait(1500); up[up.length - 1].keep('files/k.png'); await wait(50); out.kept = [rows().join(), saved('sketch').pop().ref].join();
+        press('Clear'); await wait(50); out.cleared = [rows().join(), JSON.stringify(saved('sketch').pop()), inked()].join();
+        done(); return out;
+      `);
+      ok(!r.thrown && r.going === '1,going drawing.png,true' && r.stopped === true && r.after === ',false,[],true', 'a drawing cleared while it goes up stays cleared: the upload stops and its late answer keeps nothing', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.early === 1 && r.late === 'false,true', '  cleared before its picture is made, or while it is, it is not sent', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.kept === 'drawing.png,files/k.png' && r.cleared === ',null,false', '  a kept one goes with its row', r.thrown || JSON.stringify(r));
+
+      r = await evalJs(key, mountJs(pad, UP) + PEN + `
+        const out = {};
+        pen(0.3); await wait(1500); up[0].keep('files/a.png'); await wait(50); out.one = saved('sketch').pop().ref;
+        press('Undo'); await wait(1400); out.none = [JSON.stringify(saved('sketch').pop()), up.length, rows().join(), inked()].join();
+        const n = saved('sketch').length; press('Undo'); await wait(1400); out.nothing = [saved('sketch').length - n, up.length].join();
+        // A new drawing takes the place of one on its way, and one drawn over it later wins though the first answers last.
+        pen(0.3); await wait(1500); pen(0.6); await wait(1500); out.two = [up.length, up[1].aborted(), rows().join()].join();
+        up[2].keep('files/c.png'); up[1].keep('files/b.png'); await wait(50); out.last = [saved('sketch').pop().ref, rows().join()].join();
+        // Its row taken away: the pad is empty too. One saved elsewhere is what the pad shows.
+        host.querySelector('.wv-file .ds-ib').click(); await wait(30); out.taken = [JSON.stringify(saved('sketch').pop()), inked()].join();
+        pen(0.3); await wait(1500); up[3].keep('files/d.png'); await wait(50); m.store({ sketch: { ref: 'files/theirs.png', name: 'theirs.png', size: 1, mime: 'image/png' } }); await wait(30); out.theirs = [rows().join(), inked()].join();
+        done(); return out;
+      `);
+      ok(!r.thrown && r.one === 'files/a.png' && r.none === 'null,1,,false' && r.nothing === '0,1', 'undoing the last stroke empties the saved drawing; with nothing to undo nothing is sent', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.two === '3,true,going drawing.png' && r.last === 'files/c.png,drawing.png', '  a later drawing takes the place of one on its way', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.taken === 'null,false' && r.theirs === 'theirs.png,false', '  the pad shows what its key holds: taken away it is empty, another\'s takes its place', r.thrown || JSON.stringify(r));
+
+      const send = lv({ type: 'form', id: 'f', reset: true, submit: { label: 'Send', action: { kind: 'emit', name: 'go', payload: { doc: '{{store.f.doc.name}}', sign: '{{store.f.sign.name}}' } } },
+        children: [{ type: 'input', id: 'who', label: 'Who' }, { type: 'file', id: 'doc', label: 'Document', required: true }, { type: 'draw', id: 'sign', label: 'Sign here' }] });
+      r = await evalJs(key, mountJs(send, UP) + PEN + `
+        const out = {}, sent = () => calls.filter((c) => c[0] === 'emit').map((c) => [c[1].payload.doc, c[1].payload.sign].join('+')).join();
+        press('Send'); await wait(20); out.first = [said().join('|'), sent(), busy()].join();
+        choose(['a.txt']); await wait(20); pen(0.4); press('Send'); await wait(300);
+        // The drawing is sent up at once, not a moment after its last stroke.
+        out.waits = [busy(), sent(), up.map((u) => u.name).join('+'), rows().join('+')].join();
+        up[0].keep('files/a.txt'); await wait(50); out.still = [busy(), sent()].join();
+        up[1].keep('files/s.png'); await wait(100); out.went = [busy(), sent()].join();
+        out.reset = [rows().join(), inked(), saved('f').length].join();
+        // One that does not get there: the form stays, says so, and is not sent.
+        choose(['b.txt']); await wait(20); press('Send'); await wait(20); up[2].fail(); await wait(50);
+        out.failed = [busy(), sent(), rows().join(), host.querySelector('.wv-file .wv-alert__t, .wv-file .ds-alert__t').textContent, document.activeElement === host.querySelector('.wv-file__choose')].join();
+        press('Retry'); await wait(20); up[3].keep('files/b.txt'); await wait(50); press('Send'); await wait(80); out.again = [sent(), rows().join()].join();
+        // Taken away while the form waits: it goes on, and asks for one.
+        choose(['c.txt']); await wait(20); press('Send'); await wait(20); host.querySelector('.wv-file__rm').click(); await wait(50); out.gone = [busy(), said().join('|'), sent()].join();
+        done(); return out;
+      `);
+      ok(!r.thrown && r.first === 'Add one first,,false' && r.waits === 'true,,a.txt+drawing.png,going a.txt+going drawing.png' && r.still === 'true,' && r.went === 'false,a.txt+drawing.png', 'a form waits, busy, for a file and a drawing on their way, then is sent once with both', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.reset === ',false,1', 'a form that empties itself empties the pad and its files\' rows too', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.failed === 'false,a.txt+drawing.png,failed b.txt,Could not upload b.txt: the server cannot be reached. Check the connection and try again,true' && r.again === 'a.txt+drawing.png,b.txt+,', '  one that failed keeps the form, says why and has the keys; sent again it goes', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.gone === 'false,Add one first,a.txt+drawing.png,b.txt+', '  one taken away meanwhile is not waited for', r.thrown || JSON.stringify(r));
+
+      // What is typed or chosen while a form goes stays; reset empties a file on its way.
+      const slow = lv({ type: 'form', id: 'f', reset: true, submit: { label: 'Send', action: { kind: 'emit', name: 'go' } }, children: [{ type: 'input', id: 'a', label: 'A' }, { type: 'input', id: 'b', label: 'B' }] });
+      r = await evalJs(key, mountJs(slow, `{ call: (op, args) => { calls.push([op, args]); return op === 'emit' ? new Promise((res) => { window.__go = res; }) : Promise.resolve({ ok: true }); } }`) + `
+        const [a, b] = host.querySelectorAll('input'), type = (i, t) => { i.value = t; i.dispatchEvent(new Event('input', { bubbles: true })); }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        type(a, 'one'); type(b, 'two'); host.querySelector('.wv-form__go').click(); await wait(30); type(a, 'one more'); window.__go({ ok: true }); await wait(30);
+        const out = [a.value, b.value].join(); m.destroy(); host.remove(); return { out };
+      `);
+      ok(!r.thrown && r.out === 'one more,', 'a form that empties itself keeps what was typed while it went', r.thrown || JSON.stringify(r));
+
+      const tell = lv({ type: 'stack', children: [{ type: 'file', id: 'pic', label: 'Picture' }, { type: 'button', label: 'Tell', action: { kind: 'prompt', text: 'Look', attach: ['store.pic'] } }] }, { allow: ['prompt'] });
+      r = await evalJs(key, mountJs(tell, UP) + PEN + `
+        const asks = () => calls.filter((c) => c[0] === 'prompt').map((c) => (c[1].attach || []).join('+')).join();
+        choose(['a.txt']); await wait(20); press('Tell'); await wait(20); const w = [asks(), busy()].join(); up[0].keep('files/a.txt'); await wait(50);
+        const out = { w, sent: asks() }; done(); return out;
+      `);
+      ok(!r.thrown && r.w === ',true' && r.sent === 'files/a.txt', 'a prompt waits for a file it takes along', r.thrown || JSON.stringify(r));
+
+      const many = lv({ type: 'file', id: 'docs', label: 'Files', multiple: true, accept: '.txt,image/*', maxSize: 300000 });
+      r = await evalJs(key, mountJs(many, UP) + PEN + `
+        const out = {}, zone = host.querySelector('.wv-fld--file .wv-fld__ctl'); let page = 0; const count = () => page++; for (const t of ['dragover', 'drop', 'paste']) document.addEventListener(t, count);
+        const drag = (type, dt) => { const e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }); zone.firstChild.dispatchEvent(e); return e.defaultPrevented; };
+        const words = new DataTransfer(); words.setData('text/plain', 'x'); out.words = [drag('dragover', words), zone.classList.contains('is-drop')].join(); page = 0;
+        out.over = [drag('dragover', give(['a.txt'])), zone.classList.contains('is-drop'), page].join();
+        const big = give(['a.txt', 'run.exe', 'b.png']); big.items.add(new File(['x'.repeat(300001)], 'big.txt', { type: 'text/plain' }));
+        out.drop = [drag('drop', big), zone.classList.contains('is-drop'), page]; await wait(20); out.drop = [out.drop, up.map((u) => u.name).join('+')].join(); out.refused = said().join('|');
+        up[1].keep('files/b.png'); up[0].keep('files/a.txt'); await wait(50); out.kept = saved('docs').pop().map((f) => f.name).join('+'); out.stay = said().length;
+        const paste = (dt) => { const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); host.querySelector('.wv-file__choose').dispatchEvent(e); return e.defaultPrevented; };
+        page = 0; out.text = [paste(words), page].join(); page = 0; out.paste = [paste(give(['image.png'])), page]; await wait(20); out.paste = [out.paste, up.length, said().length].join();
+        up[2].keep('files/i.png'); await wait(50); out.all = saved('docs').pop().map((f) => f.name).join('+');
+        for (const t of ['dragover', 'drop', 'paste']) document.removeEventListener(t, count); done(); return out;
+      `);
+      ok(!r.thrown && r.words === 'false,false' && r.over === 'true,true,0' && r.drop === 'true,false,0,a.txt+b.png' && r.kept === 'b.png+a.txt', 'files are dropped on a file field, which alone takes them; words are not', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.refused === 'Could not upload run.exe: it is not a kind this takes|Could not upload big.txt: it is larger than 293 KB' && r.stay === 2, '  each one refused says why, until the next choice', r.thrown || JSON.stringify(r));
+      ok(!r.thrown && r.text === 'false,1' && r.paste === 'true,0,3,0' && r.all === 'b.png+a.txt+image.png', '  and pasted into it', r.thrown || JSON.stringify(r));
+
+      // What is on its way when the widget closes is kept all the same; a form's is not.
+      r = await evalJs(key, mountJs(lv({ type: 'stack', children: [{ type: 'draw', id: 'sketch', label: 'Sketch' }, { type: 'file', id: 'doc', label: 'Doc' }, { type: 'form', id: 'f', submit: { label: 'Send', action: { kind: 'save' } }, children: [{ type: 'file', id: 'in', label: 'In' }] }] }), UP) + PEN + `
+        const ins = host.querySelectorAll('input[type=file]'); choose(['a.txt'], ins[0]); choose(['b.txt'], ins[1]); pen(0.3); await wait(20); done(); await wait(300);
+        const out = { up: up.map((u) => u.name + ' ' + u.aborted()).join() }; for (const u of up) u.keep('files/' + u.name); await wait(50);
+        out.kept = calls.filter((c) => c[0] === 'store.set').map((c) => c[1].key + ' ' + (c[1].value && c[1].value.ref)).sort().join(); return out;
+      `);
+      ok(!r.thrown && r.up === 'a.txt false,b.txt true,drawing.png false' && r.kept === 'doc files/a.txt,sketch files/drawing.png', 'a file or a drawing on its way is kept though the widget closes; a form\'s is stopped', r.thrown || JSON.stringify(r));
 
       // A drawing's token colours reach the picture (F104): read from the page's root, written in as #rrggbb, and
       // currentColor as the text colour (an <img> inherits nothing).

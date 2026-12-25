@@ -13,8 +13,17 @@
 
 .ff-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg0); }
 /* The bar (3.3.1): ds-bar, its pieces in a row. */
-.ff-bar { background: var(--bg1); }
-.ff-bar > .ds-crumbs { min-width: 0; flex: 0 1 auto; }
+.ff-bar { container: ff-bar / inline-size; background: var(--bg1); }
+/* Never drawn under what follows: short of room the name ends in "…", then the crumbs are cut at their own edge. */
+.ff-bar > .ds-crumbs { min-width: 0; flex: 0 1 auto; overflow: clip; overflow-clip-margin: 4px; }
+/* The bar's folds, so the names keep their room (24 Dec): first the words of Open all and Close all and the limits
+   ("of 8:00:00"), then the handoffs and the issues' words, last the figures, "Saved" and the words of Start. */
+@container ff-bar (max-width: 1239px) { .ff-bar__all > .ff-btn__t, .ff-bar__of { display: none; } .ff-bar__all { width: 28px; padding: 0; } }
+@container ff-bar (max-width: 1039px) { .ff-bar__hand, .ff-issues__w { display: none; } }
+@container ff-bar (max-width: 859px) {
+  .ff-bar > .ds-bar__meta, .ff-bar__start > .ff-btn__t, .ff-save--saved, .ff-save--dirty, .ff-save--saving { display: none; }
+  .ff-bar__start { width: 28px; padding: 0; }
+}
 .ff-save { display: inline-flex; align-items: center; gap: var(--s-2); flex: none; font-size: 12px; line-height: 1.5; color: var(--t3); white-space: nowrap; }
 .ff-save--conflict, .ff-save--error { color: var(--bad); }
 .ff-bar--phone { gap: var(--s-2); padding: 0 var(--s-2); }
@@ -29,11 +38,12 @@
 .ff-right { width: 380px; flex: none; border-left: 1px solid var(--line); background: var(--bg1); overflow-y: auto; min-height: 0; }
 .ff-left-in { padding: var(--s-2) var(--s-2) var(--s-4); display: flex; flex-direction: column; }
 .ff-left-in > .ds-sect { padding: 0 var(--s-2); }
+.ff-left__why { padding: var(--s-1) var(--s-2) var(--s-2); }
 .ff-team-head { margin-top: var(--s-4); }
 .ff-addrows { display: flex; flex-direction: column; }
 .ff-addrow { height: var(--h-ctl); gap: var(--s-2); padding: 0 var(--s-2); width: 100%; border: 0; background: none; color: var(--t1); font: inherit; font-size: 12.5px; text-align: left; cursor: grab; border-radius: 6px; }
 .ff-addrow > .ic { width: 14px; height: 14px; color: var(--t3); }
-.ff-addrow.is-unavailable { color: var(--t3); cursor: default; }
+.ff-addrow.is-unavailable, .ff-addrow.is-unavailable > .ds-row__name { color: var(--t3); cursor: default; }
 .ff-addrow.is-unavailable:hover { background: none; }
 /* The Team tree: groups 28 (chevron 12, name 12 --t2, count), people 28 at 12.5. */
 .ff-team { display: flex; flex-direction: column; }
@@ -69,6 +79,11 @@
 .ff-pbody { padding: var(--s-3) var(--s-4) var(--s-6); display: flex; flex-direction: column; gap: var(--s-4); }
 .ff-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ff-hint { font-size: 12px; color: var(--t3); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+/* Held during a dry run (held.jsx): off as any other, and still under the pointer, so its title says why; nothing in it lights up. */
+.ff-pane .ff-held:is(button:disabled, label) { pointer-events: auto; cursor: default; transform: none; }
+.ff-pane .ff-held:is(.ds-btn, .ds-field--select):hover { background: var(--bg2); }
+.ff-pane .ff-held:is(.ds-btn--ghost, .ds-ib):hover { background: none; color: var(--t2); }
+.ff-pane .ff-pill-btn.ff-held { opacity: .4; }
 .ff-hint--tight { margin-top: calc(-1 * var(--s-3)); }
 .ff-closing { margin-top: var(--s-2); }
 .ff-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
@@ -248,7 +263,7 @@
 .ff-warnmark { position: absolute; top: -7px; right: -7px; display: flex; color: var(--ff-amber); background: var(--ff-bg); border-radius: 50%; padding: 1px; }
 /* An error's first words beside its node (the rest in its tooltip and the Issues list). */
 .ff-icard { position: absolute; left: calc(100% + 8px); top: 0; width: 148px; display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px;
-  border-radius: 8px; background: var(--ff-bad-dim); border: 1px solid color-mix(in srgb, var(--ff-red) 50%, transparent); color: var(--ff-red); font-size: 12px; line-height: 16px; pointer-events: none; }
+  border-radius: 8px; background: linear-gradient(var(--ff-bad-dim), var(--ff-bad-dim)), var(--ff-bg); border: 1px solid color-mix(in srgb, var(--ff-red) 50%, var(--ff-bg)); color: var(--ff-red); font-size: 12px; line-height: 16px; pointer-events: none; }
 .ff-icard .ff-ic { margin-top: 1px; }
 
 /* Ports: 8 round, hollow; a Finish's edge in --ok. An unwired output says its name under it. */
@@ -373,7 +388,11 @@
 /* ─── The run view (3.4) and its Detail (3.5) ─── */
 /* The change request's title gives way first; then the factory's name; "Factories" and the short id never (F200). */
 .ff-host .ff-crumb-keep { flex: none; overflow: visible; }
-.ff-bar__cr { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--t2); }
+/* (Shares this far apart: even a tenth of a pixel off the name would end it in "…".) */
+.ff-bar__cr { flex: 0 1000000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--t2); }
+/* The Detail's facts give way after the change request's title and before the names. */
+.ff-bar > .ds-bar__meta:has(> .ff-bar__tree) { flex: 0 100000 auto; min-width: 0; }
+.ff-bar__tree { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ff-runstate { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; color: var(--t2); white-space: nowrap; }
 .ff-bar--panel { gap: var(--s-2); padding: 0 var(--s-2); }
 .ff-viewer .ff-needs { flex: none; }

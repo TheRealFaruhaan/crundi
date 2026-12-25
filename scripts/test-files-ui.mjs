@@ -330,6 +330,8 @@ if (!headless.isSupported()) {
       ok(r.n === 2, 'wide: a path opens in a window; the same file comes to the front instead of twice', r);
       await shot(k, 'wide-windows');
       ok(still(r = await run(k, `await new Promise((r) => setTimeout(r, 3600));` + IDLE)), 'wide: with two windows open and still, nothing is drawn', r);
+      r = await run(k, `const f = $$('.fw')[0], was = f.getAttribute('style'), o = {}; for (const w of [332, 360, 620]) { f.style.width = w + 'px'; await idle(); const b = f.getBoundingClientRect(), shown = [...f.querySelectorAll('.fw__h button')].filter((n) => n.offsetWidth); o[w] = { w: Math.round(b.width), out: shown.filter((n) => n.getBoundingClientRect().right > b.right).length, says: shown.map((n) => n.getAttribute('aria-label') || n.title || n.textContent.trim()) }; } f.setAttribute('style', was); return o;`);
+      ok([332, 360, 620].every((w) => r[w] && r[w].w === w && r[w].out === 0 && r[w].says.some((t) => /^Close/.test(t)) && r[w].says.some((t) => /^More/.test(t))) && r[620].says.length > r[332].says.length, 'wide: a window as narrow as a third of a small screen keeps Fill and Close in its head, its other tools in "…"', r);
       r = await run(k, `CrundiFiles.closeTop(); await wait(() => $$('.fw').length === 1); CrundiFiles.closeTop(); await wait(() => !$$('.fw').length); return { n: $$('.fw').length };`);
       ok(r.n === 0, 'wide: Escape\'s closeTop closes the front one first', r);
 
@@ -371,6 +373,8 @@ if (!headless.isSupported()) {
         // Gone, and there again: the hole that was (a file marked gone was never looked at).
         rmSync(file);
         await run(k, `type('kept '); V.show(); await wait(() => /no longer on disk/.test(($('.fl-band') || {}).textContent)); return 1;`);
+        r = await run(k, `$$('.fl-band button').find((b) => b.textContent.trim() === 'Close').click(); const asked = await wait(dlg, 1500).catch(() => null); const t = asked ? asked.textContent : ''; if (dlg()) press('Cancel'); await wait(() => !dlg()); await idle(); return { t, dirty: CrundiFiles.dirty().length };`);
+        ok(/Discard your changes\?/.test(r.t || '') && r.dirty === 1, s + 'closing a file that was deleted on disk asks before its unsaved text is lost', r);
         writeFileSync(file, 'made again\n');
         r = await run(k, `$$('.fl-band button').find((b) => /put it back/.test(b.textContent)).click(); await wait(dlg); const t = dlg() && dlg().textContent; if (dlg()) press('Cancel'); await wait(() => !dlg()); await idle(); return { t, dirty: CrundiFiles.dirty().length };`);
         ok(/Save over a newer/.test(r.t || '') && on() === 'made again\n' && r.dirty === 1, s + 'a file deleted and made again is not written over by "Save to put it back"', r);

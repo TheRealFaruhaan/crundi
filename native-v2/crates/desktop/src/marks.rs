@@ -80,15 +80,23 @@ pub fn annotations_request(i: usize, _key: &str, m: &Value, reply: Box<dyn FnOnc
 }
 
 
-/// Put the marks' text (and the picture, uploaded) into a chat's box, not
-/// sent (WH brdSendToChat). Until the chats offer a way to put text into
-/// another chat's composer (shared/requests.md), the words go to the
-/// clipboard, with the picture's path, and a toast says so.
+/// Put the marks' text (and the picture) into a chat's box, not sent (WH brdSendToChat, BD11): the composer of the
+/// chat that is seen takes them (the chats' send_to_chat, which uploads the picture itself). No chat seen: the words
+/// go to the clipboard, with the picture's path once it is up, and a toast says so.
 pub fn send_to_chat(chat: &str, text: &str, png: Option<Vec<u8>>) {
-    let to_chat = |text: String| {
-        kit::on_app(move |_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text)));
+    let (chat, text) = (chat.to_string(), text.to_string());
+    kit::on_app(move |window, cx| {
+        if crundi_chat::send_to_chat(&text, png.clone(), window, cx) { return; }
+        copy_for_chat(&chat, &text, png);
+    });
+}
+
+/// No chat seen: the words (and the picture's path, uploaded) copied for the chat, and a toast says so.
+fn copy_for_chat(chat: &str, text: &str, png: Option<Vec<u8>>) {
+    let to_chat = |text: String| kit::on_app(move |_, cx| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         kit::toast_ok("Copied for the chat: paste it into its box and press Send");
-    };
+    });
     match png {
         None => to_chat(text.to_string()),
         Some(png) => {

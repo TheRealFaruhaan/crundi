@@ -1,67 +1,188 @@
-//! The GPU path: Chromium draws on the GPU and hands each frame over as a
-//! shared texture (CEF's accelerated off-screen rendering:
-//! `shared_texture_enabled`, `OnAcceleratedPaint`) instead of a CPU buffer.
+//! The GPU path (docs/build/redesign-8-gpu.md section 3): Chromium draws on
+//! the GPU and its frames reach the app without going through the processor.
 //!
-//! Off by default; `CRUNDI_BROWSER_GPU=1` turns it on (Windows and macOS;
-//! Linux stays on the CPU path: shared memory). GPUI 0.3.12 cannot draw a
-//! texture that another process (or another device) made (README, "GPU
-//! textures"), so the frame still reaches the app through the view's
-//! shared-memory segment: the host reads the texture back into it right in
-//! the callback (one GPU-to-CPU copy, in place of CEF's software
-//! compositor's copy). What the GPU buys now is Chromium's own GPU raster
-//! and compositing (WebGL, video, CSS effects on the GPU).
+//! - **Linux** (step 4): the host copies each frame of CEF's (a dma-buf, in
+//!   `on_accelerated_paint`) on the GPU into one of a view's three slots,
+//!   exportable images of its own whose fds went to the app once
+//!   (`Ev::Slot`); the app copies the slot into the page's texture on its
+//!   own GPU and gives it back (`Release`) when that copy is done. Before
+//!   CEF starts, one picture decides whether that works on this machine
+//!   (3.6: `Ev::Probe`, `Cmd::Frames`); anything that fails later falls back
+//!   (new slots once, then `Mode::Readback`), and a page a person has seen
+//!   is never reloaded for it.
+//! - **Windows** (step 5): the same with Direct3D 11. The host's device is
+//!   on the app's adapter (its LUID, which Chromium gets too:
+//!   `use-adapter-luid`); CEF's texture is opened (`OpenSharedResource1`)
+//!   inside the callback and copied into a slot, a texture shared by an NT
+//!   handle that was duplicated into the app (`duplicate_into`). Each wait
+//!   is an event query, 100 ms at most.
+//! - **macOS** (step 6): the slots are IOSurfaces made by the host, which
+//!   cross by a mach port the app registered and named in `Hello` (3.4).
 //!
-//! `CRUNDI_BROWSER_GPU=texture` (Windows) also hands each texture to the
-//! app: the host duplicates CEF's NT handle into the app's process
-//! (`Ev::Texture`), the app opens it on its own D3D11 device
-//! (`OpenSharedResource1`), checks it, counts it (the driver's
-//! `browserHost.gpu`) and closes it. That is the whole path a renderer able
-//! to take an external texture would use; the picture is still the
-//! segment's.
-//!
-//! - Windows: CEF's texture is a DXGI NT handle valid in the callback;
-//!   the host opens it on a D3D11 device of its own, copies it into a
-//!   staging texture and maps that (`Reader`).
-//! - macOS: CEF's texture is an IOSurface (BGRA); the host locks it read
-//!   only and copies its rows (`Reader`). Handing it to the app would need
-//!   its mach port (IOSurfaceCreateMachPort) over a bootstrap service; not
-//!   done while GPUI can't draw a BGRA surface (its `surface()` takes only
-//!   NV12 CVPixelBuffers).
+//! `CRUNDI_BROWSER_GPU`: `0` always the CPU path, `1` the GPU path (the
+//! check still decides), unset `DEFAULT_ON`: off on Linux (the numbers of
+//! 7.3, perf/pages-2026-12-24.md, did not meet its rule at the drawer's
+//! size), on on Windows (D13: the sharing test of 7.1 runs in CI), off on
+//! macOS (O5: nobody has seen it draw). The driver's `browserHost.gpu` says
+//! the mode and why. With the GPU path wanted and no GPU named by the app,
+//! Windows and macOS still put Chromium on the GPU and read each frame back
+//! (`Mode::Readback`) when it was asked for by `1`; Linux takes the CPU path.
 
-/// What CRUNDI_BROWSER_GPU asks for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+use serde::{Deserialize, Serialize};
+
+/// The GPU path when CRUNDI_BROWSER_GPU is unset, per system: Linux off (7.3's
+/// rule not met at the drawer's size), Windows on (D13, behind the check of
+/// 3.6 and its sharing test in CI), macOS and the rest off (O5).
+pub const DEFAULT_ON: bool = cfg!(windows);
+
+/// The key under which the check's slot travels where a slot crosses apart
+/// from its message (macOS: by the mach port, mach.rs): no view, set or slot.
+pub const PROBE_KEY: (u64, u32, u32) = (0, 0, u32::MAX);
+
+/// CRUNDI_BROWSER_GPU as set: `Some(true)` for 1, `Some(false)` for 0, None unset.
+pub fn asked() -> Option<bool> {
+    asked_from(std::env::var("CRUNDI_BROWSER_GPU").ok().as_deref())
+}
+
+fn asked_from(v: Option<&str>) -> Option<bool> {
+    match v?.trim().to_ascii_lowercase().as_str() {
+        "1" | "on" | "true" | "gpu" => Some(true),
+        "0" | "off" | "false" | "cpu" => Some(false),
+        _ => None,
+    }
+}
+
+/// Is the GPU path wanted this run (the check of 3.6 still decides)?
+pub fn wanted() -> bool { asked().unwrap_or(DEFAULT_ON) }
+
+/// How a host draws its pages.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Mode {
-    /// The CPU path (software compositing, frames to shared memory).
-    Off,
-    /// Chromium on the GPU, frames read back into shared memory.
+    /// Software compositing, frames to the segment (section 4).
+    Cpu,
+    /// Chromium on the GPU, frames through slots to the app's GPU.
     Gpu,
-    /// As `Gpu`, and each texture handed to the app too (Windows).
-    Texture,
-}
-
-/// CRUNDI_BROWSER_GPU as asked (whatever the OS).
-pub fn asked() -> Mode {
-    match std::env::var("CRUNDI_BROWSER_GPU").unwrap_or_default().to_ascii_lowercase().as_str() {
-        "1" | "on" | "true" | "gpu" => Mode::Gpu,
-        "texture" | "textures" => Mode::Texture,
-        _ => Mode::Off,
-    }
-}
-
-/// The mode this run uses: `Off` on Linux whatever was asked; `Texture`
-/// only on Windows.
-pub fn mode() -> Mode {
-    match asked() {
-        Mode::Off => Mode::Off,
-        _ if !cfg!(any(windows, target_os = "macos")) => Mode::Off,
-        Mode::Texture if cfg!(windows) => Mode::Texture,
-        _ => Mode::Gpu,
-    }
+    /// Chromium on the GPU, each frame read back into the segment by the host.
+    Readback,
 }
 
 pub fn name(m: Mode) -> &'static str {
-    match m { Mode::Off => "off", Mode::Gpu => "gpu", Mode::Texture => "texture" }
+    match m { Mode::Cpu => "cpu", Mode::Gpu => "gpu", Mode::Readback => "readback" }
 }
+
+/// Which GPU the app's window draws with (gpui's `GpuIdentity`, as `Hello` carries it).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct GpuIdentity {
+    /// Linux: the render node (`/dev/dri/renderD128`).
+    #[serde(default)]
+    pub render_node: String,
+    /// The driver's name and version.
+    #[serde(default)]
+    pub driver: String,
+    /// Linux: the dma-buf modifiers the app can import (BGRA), best first.
+    #[serde(default)]
+    pub modifiers: Vec<u64>,
+    /// Windows: the adapter's LUID; macOS: the device's registry id.
+    #[serde(default)]
+    pub adapter: u64,
+}
+
+/// A slot as the host describes it (`Ev::Slot`, `Ev::Probe`): its size, the
+/// byte order, and on Linux the dma-buf's layout (its fd comes with the message).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SlotDesc {
+    pub w: u32,
+    pub h: u32,
+    /// "bgra" or "rgba".
+    pub format: String,
+    pub stride: u32,
+    pub offset: u32,
+    pub modifier: u64,
+    /// Windows' handle (step 5); 0 on Linux.
+    #[serde(default)]
+    pub handle: u64,
+}
+
+impl SlotDesc {
+    pub fn bgra(&self) -> bool { self.format == "bgra" }
+}
+
+/// DRM_FORMAT_MOD_LINEAR and DRM_FORMAT_MOD_INVALID (no modifier named: an implicit layout).
+pub const MOD_LINEAR: u64 = 0;
+pub const MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
+
+/// What the app checks of a slot before it imports it (the host runs web
+/// pages' browser process, so it is trusted less than the app): sizes 1 to
+/// MAX_SIDE, a known format, a modifier the app named (or linear, which
+/// any import takes), and stride and offset inside the buffer's real size.
+pub fn check_slot(s: &SlotDesc, buffer: u64, importable: &[u64]) -> Result<(), String> {
+    let max = crate::ipc::MAX_SIDE;
+    if s.w == 0 || s.h == 0 || s.w > max || s.h > max { return Err(format!("a slot of {}x{}", s.w, s.h)); }
+    if s.format != "bgra" && s.format != "rgba" { return Err(format!("a slot in {:?}", s.format)); }
+    if (s.stride as u64) < s.w as u64 * 4 { return Err(format!("a stride of {} for {} px", s.stride, s.w)); }
+    let end = s.offset as u64 + s.stride as u64 * s.h as u64;
+    if end > buffer { return Err(format!("{}x{} at stride {} offset {} is past the buffer's {buffer} bytes", s.w, s.h, s.stride, s.offset)); }
+    if s.modifier != MOD_LINEAR && !importable.contains(&s.modifier) { return Err(format!("the modifier 0x{:016x} is not one the app named", s.modifier)); }
+    if !uncompressed(s.modifier) { return Err(format!("the modifier 0x{:016x} is compressed", s.modifier)); }
+    Ok(())
+}
+
+/// What the app checks of a GPU frame against its slot: the frame's size
+/// inside the slot's, the rectangle non-empty and inside the frame.
+pub fn check_frame(slot_w: u32, slot_h: u32, w: u32, h: u32, rect: [u32; 4]) -> Result<(), String> {
+    if w == 0 || h == 0 || w > slot_w || h > slot_h { return Err(format!("a frame of {w}x{h} in a slot of {slot_w}x{slot_h}")); }
+    let [x, y, rw, rh] = rect;
+    if rw == 0 || rh == 0 || x.checked_add(rw).is_none_or(|r| r > w) || y.checked_add(rh).is_none_or(|b| b > h) {
+        return Err(format!("the rectangle {x},{y} {rw}x{rh} is outside {w}x{h}"));
+    }
+    Ok(())
+}
+
+/// Slots are made at multiples of this (3.7), so most steps of a drag reuse them.
+pub const SLOT_STEP: u32 = 64;
+
+/// A slot's size for frames of `w` x `h`.
+pub fn slot_size(w: u32, h: u32) -> (u32, u32) {
+    let up = |v: u32| v.max(1).div_ceil(SLOT_STEP) * SLOT_STEP;
+    (up(w).min(crate::ipc::MAX_SIDE), up(h).min(crate::ipc::MAX_SIDE))
+}
+
+/// Is a dma-buf layout uncompressed (a slot never is: the app's import of
+/// another vendor's compression is not to be trusted)? Linear always is;
+/// AMD without DCC; Intel's X, Y, Yf and 4 tilings without CCS; NVIDIA's
+/// block-linear without its compression bits. Any other vendor's: no.
+pub fn uncompressed(m: u64) -> bool {
+    if m == MOD_LINEAR { return true; }
+    let low = m & 0x00ff_ffff_ffff_ffff;
+    match m >> 56 {
+        // AMD_FMT_MOD_DCC is bit 13.
+        0x02 => m & (1 << 13) == 0,
+        // I915_FORMAT_MOD_X_TILED 1, Y_TILED 2, Yf_TILED 3, 4_TILED 9; the rest are CCS.
+        0x01 => matches!(low, 1 | 2 | 3 | 9),
+        // DRM_FORMAT_MOD_NVIDIA_BLOCK_LINEAR_2D: compression in bits 23 to 25.
+        0x03 => low & (1 << 4) != 0 && (m >> 23) & 7 == 0,
+        _ => false,
+    }
+}
+
+/// The check's picture (3.6): `w` x `h` BGRA, four colours in its quarters
+/// and a gradient over them, so a wrong stride, offset or tiling shows.
+pub fn probe_pixels(w: u32, h: u32) -> Vec<u8> {
+    const Q: [[u8; 3]; 4] = [[220, 40, 40], [40, 180, 60], [40, 80, 220], [230, 200, 40]];
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let q = Q[((y >= h / 2) as usize) * 2 + (x >= w / 2) as usize];
+            let (gx, gy) = ((x * 255 / w.max(2).saturating_sub(1).max(1)) as u8, (y * 255 / h.max(2).saturating_sub(1).max(1)) as u8);
+            // BGRA: the gradient over red by x and over green by y.
+            out.extend_from_slice(&[q[2], q[1] ^ gy, q[0] ^ gx, 255]);
+        }
+    }
+    out
+}
+
+/// The check's size.
+pub const PROBE_SIDE: u32 = 64;
 
 /// Copy `h` rows of `row` bytes from `src` (rows `pitch` apart) into `dst`
 /// (packed).
@@ -74,7 +195,7 @@ pub fn copy_rows(src: *const u8, pitch: usize, row: usize, h: usize, dst: &mut [
 }
 
 #[cfg(windows)]
-pub use win::{duplicate_into, AppTextures, Reader};
+pub use win::{duplicate_into, Reader};
 
 #[cfg(target_os = "macos")]
 pub use mac::Reader;
@@ -181,31 +302,6 @@ mod win {
             Ok(out as usize as u64)
         }
     }
-
-    /// The app's side: a texture the host handed over, opened on the app's
-    /// own D3D11 device (as a renderer able to draw it would), its size
-    /// read, the handle closed.
-    #[derive(Default)]
-    pub struct AppTextures {
-        dev: Option<(ID3D11Device1, ID3D11DeviceContext)>,
-    }
-
-    impl AppTextures {
-        /// # Safety
-        /// `handle` is a handle the host duplicated into this process; it is closed here.
-        pub unsafe fn open(&mut self, handle: u64) -> Result<(u32, u32), String> {
-            let h = handle as usize as *mut c_void;
-            let r = (|| {
-                if self.dev.is_none() { self.dev = Some(device()?); }
-                let (dev, _) = self.dev.as_ref().unwrap();
-                let tex: ID3D11Texture2D = unsafe { dev.OpenSharedResource1(HANDLE(h)) }.map_err(|e| format!("OpenSharedResource1: {e}"))?;
-                let d = desc(&tex);
-                Ok((d.Width, d.Height))
-            })();
-            unsafe { windows_sys::Win32::Foundation::CloseHandle(h as _); }
-            r
-        }
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -265,7 +361,73 @@ mod tests {
     }
 
     #[test]
-    fn linux_stays_on_the_cpu_path() {
-        if cfg!(target_os = "linux") { assert_eq!(mode(), Mode::Off); }
+    fn the_variable_says_on_off_or_nothing() {
+        assert_eq!(asked_from(Some("1")), Some(true));
+        assert_eq!(asked_from(Some(" GPU ")), Some(true));
+        assert_eq!(asked_from(Some("0")), Some(false));
+        assert_eq!(asked_from(Some("texture")), None, "texture went with Mode::Texture");
+        assert_eq!(asked_from(None), None);
+    }
+
+    fn slot() -> SlotDesc { SlotDesc { w: 128, h: 64, format: "bgra".into(), stride: 512, offset: 0, modifier: 0x0200_0000_0040_1a01, handle: 0 } }
+
+    #[test]
+    fn a_slot_is_checked_before_it_is_imported() {
+        let mods = [0x0200_0000_0040_1a01u64];
+        assert!(check_slot(&slot(), 512 * 64, &mods).is_ok());
+        assert!(check_slot(&SlotDesc { modifier: 0, ..slot() }, 512 * 64, &[]).is_ok(), "linear needs no naming");
+        // Sizes, format, stride, the buffer's end, the modifier.
+        assert!(check_slot(&SlotDesc { w: 0, ..slot() }, u64::MAX, &mods).is_err());
+        assert!(check_slot(&SlotDesc { h: 16385, ..slot() }, u64::MAX, &mods).is_err());
+        assert!(check_slot(&SlotDesc { format: "nv12".into(), ..slot() }, u64::MAX, &mods).is_err());
+        assert!(check_slot(&SlotDesc { stride: 511, ..slot() }, u64::MAX, &mods).is_err());
+        assert!(check_slot(&slot(), 512 * 64 - 1, &mods).is_err());
+        assert!(check_slot(&SlotDesc { offset: 1, ..slot() }, 512 * 64, &mods).is_err());
+        assert!(check_slot(&slot(), 512 * 64, &[]).is_err(), "a modifier the app did not name");
+        let dcc = 0x0200_0000_0040_1a01u64 | (1 << 13);
+        assert!(check_slot(&SlotDesc { modifier: dcc, ..slot() }, 512 * 64, &[dcc]).is_err(), "compressed");
+    }
+
+    #[test]
+    fn a_frame_is_checked_against_its_slot() {
+        assert!(check_frame(128, 64, 100, 50, [0, 0, 100, 50]).is_ok());
+        assert!(check_frame(128, 64, 100, 50, [99, 49, 1, 1]).is_ok());
+        assert!(check_frame(128, 64, 129, 50, [0, 0, 1, 1]).is_err());
+        assert!(check_frame(128, 64, 0, 50, [0, 0, 1, 1]).is_err());
+        assert!(check_frame(128, 64, 100, 50, [0, 0, 0, 1]).is_err());
+        assert!(check_frame(128, 64, 100, 50, [90, 0, 11, 1]).is_err());
+        assert!(check_frame(128, 64, 100, 50, [u32::MAX, 0, 2, 2]).is_err());
+    }
+
+    #[test]
+    fn slots_are_made_at_multiples_of_64() {
+        assert_eq!(slot_size(1, 1), (64, 64));
+        assert_eq!(slot_size(1920, 1080), (1920, 1088));
+        assert_eq!(slot_size(1921, 64), (1984, 64));
+        assert_eq!(slot_size(16384, 16384), (16384, 16384));
+    }
+
+    #[test]
+    fn uncompressed_layouts_by_vendor() {
+        assert!(uncompressed(0));
+        assert!(uncompressed(0x0200_0000_0040_1a01), "AMD tiled, no DCC (the PC's)");
+        assert!(!uncompressed(0x0200_0000_0040_1a01 | (1 << 13)), "AMD DCC");
+        assert!(uncompressed(0x0100_0000_0000_0002), "Intel Y");
+        assert!(!uncompressed(0x0100_0000_0000_0006), "Intel Y CCS");
+        assert!(uncompressed(0x0300_0000_000f_e014), "NVIDIA block linear, no compression");
+        assert!(!uncompressed(0x0300_0000_000f_e014 | (1 << 23)), "NVIDIA compressed");
+        assert!(!uncompressed(MOD_INVALID));
+        assert!(!uncompressed(0x0500_0000_0000_0001), "another vendor's");
+    }
+
+    #[test]
+    fn the_check_picture_differs_everywhere_it_should() {
+        let p = probe_pixels(PROBE_SIDE, PROBE_SIDE);
+        assert_eq!(p.len(), (PROBE_SIDE * PROBE_SIDE * 4) as usize);
+        let at = |x: u32, y: u32| { let i = ((y * PROBE_SIDE + x) * 4) as usize; [p[i], p[i + 1], p[i + 2], p[i + 3]] };
+        // Four quarters, a gradient: no two pixels of a row or a column alike.
+        assert_eq!(at(0, 0), [40, 40, 220, 255]);
+        for y in 0..PROBE_SIDE { for x in 1..PROBE_SIDE { assert_ne!(at(x, y), at(x - 1, y), "{x},{y}"); } }
+        for x in 0..PROBE_SIDE { for y in 1..PROBE_SIDE { assert_ne!(at(x, y), at(x, y - 1), "{x},{y}"); } }
     }
 }

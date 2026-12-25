@@ -137,7 +137,7 @@ internal fun ColumnScope.GitMergeBody(f: GitFormView, repo: GitRepo, ui: GitUi, 
         if (p != null && p.note.isNotEmpty() && p.conflicts.isNullOrEmpty()) Text(p.note, style = DsType.Desc)
         if (targets.size > 1) {
             DsFieldLabel("Into")
-            DsSelect(head, targets.map { DsOption(it, it) }, { t -> ui.formArgs(if (t == here) f.args - "into" else f.args + ("into" to t)) }, Modifier.fillMaxWidth(), label = "Into", enabled = !f.busy)
+            DsSelect(head, targets.map { DsOption(it, it) }, { t -> ui.formArgs(if (t == "HEAD") f.args - "into" else f.args + ("into" to t)) }, Modifier.fillMaxWidth(), label = "Into", enabled = !f.busy)
         }
         DsFieldLabel("Message")
         DsTextArea(message, { message = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 6, enabled = !squash && !f.busy)
@@ -238,14 +238,15 @@ internal fun GitUpstreamForm(form: GitMenuForm.Upstream, onDone: () -> Unit, onO
 
 @Composable
 internal fun GitUpstreamBody(form: GitMenuForm.Upstream, onDone: () -> Unit, onOk: (String?) -> Unit) {
-    val options = form.options.ifEmpty { listOf(form.suggest) }
-    var up by remember { mutableStateOf(form.upstream ?: options.firstOrNull { it == form.suggest } ?: options.first()) }
+    // Not on the remote yet: None, never the list's first (another branch's). One it follows that is gone there stays, and says so.
+    val options = form.options.map { DsOption(it, it) } + DsOption("", "None", "It follows no remote branch")
+    val gone = form.upstream?.takeIf { u -> form.options.none { it == u } }?.let { DsOption(it, "$it, no longer there") }
+    var up by remember { mutableStateOf(form.upstream ?: form.options.firstOrNull { it == form.suggest } ?: "") }
     run {
         FormColumn {
             DsFieldLabel("It follows")
             Column(Modifier.fillMaxWidth().selectableGroup().heightIn(max = DsGitDimens.UpstreamListMax).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
-                for (o in options) DsOptionTile(DsOption(o, o, null), up == o, { up = o }, Modifier.fillMaxWidth())
-                DsOptionTile(DsOption("", "None", "It follows no remote branch"), up == "", { up = "" }, Modifier.fillMaxWidth())
+                for (o in listOfNotNull(gone) + options) DsOptionTile(o, up == o.value, { up = o.value }, Modifier.fillMaxWidth())
             }
             Text("Pull takes from it and Push sends to it; ahead and behind count against it", style = DsType.Meta)
             DsAskButtons("Save", { onDone(); if (up != (form.upstream ?: "")) onOk(up.ifEmpty { null }) }, onDone, icon = "cloud")

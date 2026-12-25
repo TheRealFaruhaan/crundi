@@ -120,6 +120,8 @@ try {
     const cru = th.find((x) => x.key === 'cru'); const sys = th.find((x) => x.key === 'system'); const prj = th.find((x) => x.key === 'project:demo');
     ok(cru.title === 'Cru' && cru.kind === 'cru' && sys.title === 'Crundi' && sys.kind === 'system' && prj.kind === 'project' && prj.title === 'demo' && prj.count === 2, 'the Cru, Crundi and project threads');
     ok(['key', 'kind', 'title', 'subtitle', 'project', 'chatId', 'last', 'unread', 'count'].every((k) => k in chat) && ['id', 'at', 'kind', 'title', 'text'].every((k) => k in chat.last), 'threads carry every contract field');
+    const named = T.threads((x) => x === 'demo' ? 'Demo shop' : x), nk = (k) => named.find((x) => x.key === k);
+    ok(nk('project:demo').title === 'Demo shop' && nk('project:demo').project === 'demo' && nk('chat:c1').subtitle === 'Demo shop', 'a project is called by its name, its alias stays in project');
     const inT = T.list({ thread: 'chat:c1' }).items;
     ok(inT.length === 3 && inT[0].id === m3.id && inT.every((x) => x.thread === 'chat:c1'), 'listing one thread, newest first');
     ok(T.list({ thread: 'chat:c1', limit: 1, before: m3.id }).items[0].id === m2.id, 'and paging inside it');
@@ -127,6 +129,10 @@ try {
     ok(T.markRead({ thread: 'chat:c1' }) === 3 && T.threads().find((x) => x.key === 'chat:c1').unread === 0 && evs.at(-1).thread === 'chat:c1', 'mark a thread read (the event names it)');
     T.add({ title: 'x', chatId: 'c9' });
     ok(evs.at(-1).thread === 'chat:c9' && evs.at(-1).item, 'an added item\'s event names its thread');
+    T.add({ title: 'Long', text: 'x'.repeat(299) + '😀 and more', project: 'cut', kind: 'message' });
+    const cut = T.threads().find((x) => x.last.text.startsWith('xxx'));
+    ok(cut && cut.last.text === 'x'.repeat(299) && cut.last.text.isWellFormed(), 'a thread\'s last words are never cut through an emoji', cut && cut.last.text.slice(-4));
+    if (cut) T.remove({ thread: cut.key });
     ok(T.remove({ thread: 'project:demo' }) === 2 && !T.threads().some((x) => x.key === 'project:demo'), 'delete a whole thread');
     // Items from before threads sort themselves in.
     writeFileSync(join(dirT, 'inbox.json'), JSON.stringify({ v: 1, items: [

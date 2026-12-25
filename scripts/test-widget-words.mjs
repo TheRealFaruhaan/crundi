@@ -76,7 +76,7 @@ const FILES = [
   ] },
   { file: 'src/chat-page.js', mode: 'strings', workbench: true, allow: [] },
   // What's new (phase 2's tour): every pane's header, the phone's panels, the jump list, the chat panel step.
-  { file: 'app/vendor/whatsnew/next/steps.json', mode: 'strings', workbench: true, allow: [/every panel\x27s header/, /the panels sit one at a time/, /jump to a panel, card or chat/, /A calmer chat panel/, /the panel header, the tabs on a phone/] },
+  { file: 'app/vendor/whatsnew/next/steps.json', mode: 'strings', workbench: true, allow: [/A panel in a window of its own/, /drag a panel\x27s header out of the window/, /every panel\x27s header/, /the panels sit one at a time/, /jump to a panel, card or chat/, /A calmer chat panel/, /the panel header, the tabs on a phone/] },
   // Android's shell and workbench: "panels" is the Widgets area's stored id (R6); the rest is the workbench's.
   { file: 'android/app/src/main/java/mv/obitech/crundi/ui/shell/Area.kt', mode: 'strings', workbench: true, allow: [/Panels\("panels"/] },
   { file: 'android/app/src/main/java/mv/obitech/crundi/ui/shell/Shell.kt', mode: 'strings', workbench: true, allow: [] },

@@ -23,8 +23,9 @@ thread_local! {
     static OVER: Cell<bool> = const { Cell::new(false) };
     /// Where the pointer last moved over a control with its own tooltip
     /// inside a tipped element (`inner`): there the outer tip gives way, so a
-    /// row's tip does not cover its More button's (F160).
-    static INNER_AT: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+    /// row's tip does not cover its More button's (F160). With its window:
+    /// each window's pointer is its own.
+    static INNER_AT: Cell<Option<(WindowId, Point<Pixels>)>> = const { Cell::new(None) };
     /// The last tip drawn: its words, whether they showed, when (the test
     /// driver's `last_drawn`).
     static LAST: std::cell::RefCell<(SharedString, bool, Option<std::time::Instant>)> = const { std::cell::RefCell::new((SharedString::new_static(""), false, None)) };
@@ -56,20 +57,20 @@ impl Render for TipView {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         // Muted (shown right after a press) or over an inner control with
         // its own tooltip: nothing.
-        let hide = self.muted || INNER_AT.with(|c| c.get()) == Some(window.mouse_position());
+        let hide = self.muted || INNER_AT.with(|c| c.get()) == Some((window.window_handle().window_id(), window.mouse_position()));
         LAST.with(|l| *l.borrow_mut() = (self.text.clone(), !hide, Some(std::time::Instant::now())));
         if hide { return div(); }
         // As wide as the room right of the pointer allows (the text wraps),
         // so at the right edge it stays by the pointer, as the PC client's,
         // rather than jumping to its left.
-        let room = window.viewport_size().width - window.mouse_position().x - T::SP_8;
-        let max_w = room.min(T::DIALOG_W).max(T::TIP_MIN_W);
+        let room = window.viewport_size().width - window.mouse_position().x - T::S_2;
+        let max_w = room.min(T::ASK_W).max(T::TIP_MIN_W);
         // A clear gap the cursor's height above the box: below the pointer
         // the text clears the cursor (the web's offset), and near the
         // window's bottom the taller box doesn't fit, so gpui flips it
         // above the pointer (F43).
-        div().pt(T::SP_20).child(div().max_w(max_w).px(T::SP_8).py(T::SP_4).rounded(T::R_CONTROL).border_1().border_color(T::border())
-            .bg(T::bg_secondary()).text_size(T::TEXT_12).text_color(T::text()).font_family(T::UI_FONT)
+        div().pt(T::S_5).child(div().max_w(max_w).px(T::S_2).py(T::S_1).rounded(T::R_CTL).border_1().border_color(T::line_2())
+            .bg(T::bg1()).text_size(T::TX_META).text_color(T::t1()).font_family(T::SANS)
             .child(self.text.clone()))
     }
 }
@@ -111,5 +112,5 @@ pub fn pointer_moved() {
 /// Mark a control with its own tooltip (gpui-component's, as a Button's)
 /// that sits inside a tipped element: over it the outer tip gives way.
 pub fn inner<E: InteractiveElement>(el: E) -> E {
-    el.on_mouse_move(|e: &MouseMoveEvent, _, _| INNER_AT.with(|c| c.set(Some(e.position))))
+    el.on_mouse_move(|e: &MouseMoveEvent, window, _| INNER_AT.with(|c| c.set(Some((window.window_handle().window_id(), e.position)))))
 }

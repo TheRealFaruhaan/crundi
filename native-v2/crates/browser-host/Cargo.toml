@@ -13,10 +13,26 @@ path = "src/main.rs"
 [dependencies]
 cef.workspace = true
 serde_json.workspace = true
+# The camera's page, handed as a data: URL, served at its own address (views.rs).
+base64.workspace = true
 crundi-browser-link.workspace = true
-
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The GPU path's slots on Linux (slots/linux.rs): Vulkan, the same ash 0.38
+# the app's renderer (wgpu) compiles.
+[target.'cfg(target_os = "linux")'.dependencies]
+ash = "0.38"
+
+# The GPU path's slots on Windows (slots/win.rs): Direct3D 11, the same windows
+# crate as browser-link's readback and GPUI's renderer, so nothing more is compiled.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# The GPU path's slots on macOS (slots/mac.rs): Metal through the same objc2
+# crates GPUI's renderer uses (IOSurface and CoreFoundation by hand, the mach
+# ports in browser-link's mach.rs).
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSString"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLAllocation", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes"] }

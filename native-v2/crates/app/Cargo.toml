@@ -32,6 +32,7 @@ image.workspace = true
 crundi-core.workspace = true
 crundi-theme.workspace = true
 crundi-widgets.workspace = true
+crundi-native-widgets.workspace = true
 crundi-shell.workspace = true
 crundi-workbench.workspace = true
 crundi-chat.workspace = true

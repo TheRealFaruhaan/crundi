@@ -121,6 +121,10 @@ internal fun CruConversation(ui: VoiceUi, more: VoiceMore, modifier: Modifier, p
                 val before = list.getOrNull(i - 1)?.at ?: 0L
                 if (ChatDays.startsDay(m.at, before)) DayMarker(ChatDays.label(m.at, now))
                 if (m.said.isNotEmpty()) OwnerBubble(m.said, m.at, more.attachmentThumb)
+                if (m.lost && ui.kid?.on != true) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                    Text(CruTurns.UNREACHABLE, style = DsType.Meta.copy(color = DsColors.Warn))
+                    DsButton("Resend", { more.onResend(m.key) }, small = true, enabled = !thinking)
+                }
                 // Runs only while Cru still thinks about this very turn: once it is over, the chevron and the final count.
                 // Drawn from the first step on (as the web), so a turn that calls no tool shows no row at all.
                 val running = CruTurn.live(m, ui)

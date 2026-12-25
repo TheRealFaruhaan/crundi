@@ -25,3 +25,10 @@ futures.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+# tests/throttled_animation.rs: a real window on the OS's own platform.
+gpui_platform.workspace = true
+
+# Its own main: the platform's event loop runs on the main thread.
+[[test]]
+name = "throttled_animation"
+harness = false

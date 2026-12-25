@@ -1,5 +1,7 @@
 package mv.obitech.crundi.ui.operations
 
+import mv.obitech.crundi.ui.shell.names
+import mv.obitech.crundi.ui.shell.nameOf
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import mv.obitech.crundi.api.CrundiJson
@@ -172,6 +174,14 @@ class HomepoolModelTest {
         fun entry(what: String, vararg f: Pair<String, String>) = ov.copy(log = listOf(buildJsonObject { put("at", JsonPrimitive(now)); put("what", JsonPrimitive(what)); f.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })).entries[0]
         assertEquals("box moved from Home to no network", logWords(entry("node-moved", "node" to "n1", "from" to "home", "to" to ""), ov))
         assertEquals("box moved to Home", logWords(entry("node-moved", "node" to "n1", "from" to "", "to" to "home"), ov))
+        // What a line does not carry, or a node without a name, is never "null" or a gap.
+        assertEquals("Network renamed", logWords(entry("network-renamed"), ov))
+        assertEquals("Network removed", logWords(entry("network-removed"), ov))
+        assertEquals("A node disconnected", logWords(entry("node-down"), ov))
+        assertEquals("Access changed", logWords(entry("key-changed"), ov))
+        assertEquals("An event (node n1)", logWords(entry("", "node" to "n1"), ov))
+        assertEquals("A chat in Crundi asked for chat access", logWords(entry("request", "project" to "crundi"), ov) { "Crundi" })
+        assertEquals("n9 disconnected", logWords(entry("node-down", "node" to "n9"), ov.copy(nodes = ov.nodes + ov.nodes.first().copy(id = "n9", name = ""))))
         assertEquals("Access to the PC browser taken back", logWords(entry("browser-revoked"), ov))
     }
 
@@ -180,5 +190,13 @@ class HomepoolModelTest {
         assertNull(keyExit(o.keys[0]))
         assertNull(nodeMobile(o.nodes[0]))
         assertEquals(HpSummary(1, 1, 1, 1, 0, 0), hpSummary(o))
+    }
+
+    /** A project is called by its name, never its alias; one no longer here by the alias kept of it. */
+    @Test fun aProjectIsCalledByItsName() {
+        val names = listOf(mv.obitech.crundi.ui.shell.ProjectSummary("harbour", "Harbour Watch", "/p")).names()
+        assertEquals("Harbour Watch", names.nameOf("harbour")); assertEquals("Harbour Watch", names.nameOf("Harbour")); assertEquals("gone", names.nameOf("gone"))
+        assertEquals("Project: every chat of Harbour Watch", keyWho(HpKey("k", kind = "project", project = "harbour"), names::nameOf))
+        assertTrue(keyPurpose(HpKey("k", kind = "project", project = "harbour"), names::nameOf).startsWith("Every chat of Harbour Watch leaves"))
     }
 }

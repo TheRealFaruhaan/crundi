@@ -5,6 +5,7 @@ import mv.obitech.crundi.ui.ds.DsCrumb
 import mv.obitech.crundi.ui.ds.DsBreadcrumb
 import mv.obitech.crundi.ui.ds.dsCouldNotLoad
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -186,13 +187,13 @@ fun scheduleWhenWords(w: ScheduleWhen?): String {
 fun scheduleDoesWords(a: ScheduleAction, services: List<ScheduleServiceChoice> = emptyList()): String = when (a.kind) {
     "agent" -> listOf(
         "Agent", a.model, if (a.effort.isNotEmpty()) "${a.effort} effort" else "", if (a.mode == "skip") "skips permissions" else "",
-        when (a.session) { "continue" -> "continues the last session"; "resume" -> "resumes ${a.sessionId.take(8)}"; else -> "" },
+        when (a.session) { "continue" -> "continues the last session"; "resume" -> "resumes ${a.sessionId.take(8).ifEmpty { "a session" }}"; else -> "" },
     ).filter { it.isNotEmpty() }.joinToString(" · ")
     "chat" -> listOf("Background chat", a.model, if (a.effort.isNotEmpty()) "${a.effort} effort" else "", if (a.mode == "skip") "skips permissions" else "", if (a.session == "resume") "one ongoing chat" else "")
         .filter { it.isNotEmpty() }.joinToString(" · ")
     "command" -> "Runs " + a.command.ifEmpty { "a command" }
     "service" -> {
-        val name = services.firstOrNull { it.key == a.serviceKey }?.name ?: a.serviceKey.substringAfterLast(':').ifEmpty { "a service" }
+        val name = services.firstOrNull { it.key == a.serviceKey }?.name?.ifEmpty { null } ?: a.serviceKey.substringAfterLast(':').ifEmpty { "a service" }
         when (a.op) { "stop" -> "Stops $name if it is running"; "toggle" -> "Starts or stops $name"; else -> "Starts $name if it is stopped" }
     }
     else -> a.kind
@@ -204,7 +205,7 @@ fun conditionSummary(c: ScheduleCondition, board: KanbanBoard? = null): String {
     return when (c.type) {
         "usage" -> "${if (c.metric == "week") "weekly" else "5h"} usage $op ${c.value.toInt()}%"
         "terminals" -> "open terminals $op ${c.value.toInt()}"
-        "kanban" -> if (c.todoId.isNotEmpty()) "a subtask is ${c.status.ifEmpty { "done" }}" else "a card is " + kanbanTitle(c.status).lowercase()
+        "kanban" -> if (c.todoId.isNotEmpty()) "a subtask is ${c.status.ifEmpty { "done" }}" else if (c.status.isEmpty()) "a card, no status chosen" else "a card is " + kanbanTitle(c.status).lowercase()
         else -> ""
     }
 }
@@ -440,6 +441,15 @@ class ScheduleForm(s: Schedule) {
     /** What it was when opened (or last saved): against it a Back asks before leaving. */
     private val opened = toSchedule("")
 
+    /**
+     * Another project: its service is picked anew; the conditions stay as they were written. A card or subtask that is
+     * not on the new board reads "No longer there", and Save asks for another (or the old project picked again has it).
+     */
+    fun moveTo(p: String) {
+        if (p == project) return
+        project = p; serviceKey = ""; errors.remove("project")
+    }
+
     val calledNotTimed get() = whenMode == "webhook"
 
     /** Something was changed since it opened. */
@@ -577,8 +587,9 @@ fun ScheduleEditRoute(id: String) {
     LaunchedEffect(f?.project) {
         val p = f?.project ?: return@LaunchedEffect
         if (p.isEmpty()) return@LaunchedEffect
-        services = runCatching { api.schedules.list(p).services }.getOrDefault(services)
+        // The board of the project before is not this one's, not even while the services are read.
         board = null; boardError = null
+        services = runCatching { api.schedules.list(p).services }.getOrDefault(services)
         try { board = api.kanban.board(p) } catch (e: ApiException) { boardError = errorText(e) }
     }
     val tz = java.time.ZoneId.systemDefault().id
@@ -707,8 +718,11 @@ fun ScheduleEditScreen(
             is Load.Failed -> DsFailed(dsCouldNotLoad("this schedule", form.message), onRetry)
             is Load.Ready -> {
                 val ff = form.value
+                val scroll = rememberScrollState()
+                // Saved from down at the prompt: the notice and the address are at the top.
+                LaunchedEffect(notice) { if (notice == SAVED_ADDRESS_BELOW) scroll.scrollTo(0) }
                 DsPage(
-                    width = DsPageWidth.Form, phone = phone,
+                    width = DsPageWidth.Form, phone = phone, scroll = scroll,
                     foot = { DsButton(busy ?: "Save", { onSave(ff) }, variant = DsButtonVariant.Primary, busy = busy != null) },
                     // A refusal from the server stands over the foot, in view however far the form is scrolled (UAT 7c).
                     overFoot = refusal?.let { r -> { DsAlertLine(DsAlertTone.Bad, r) } },
@@ -778,10 +792,7 @@ private fun ScheduleFields(
                 f.project, if (projects.isEmpty()) listOf(DsOption("", "No projects"))
                 else (if (f.project.isNotEmpty() && projects.none { it.alias.equals(f.project, true) }) listOf(DsOption(f.project, SCHED_GONE, enabled = false)) else emptyList()) +
                     projects.map { DsOption(it.alias, it.name.ifEmpty { it.alias }) },
-                { p ->
-                    f.project = p; f.serviceKey = ""; err.remove("project")
-                    f.conditions.replaceAll { if (it.type == "kanban") it.copy(taskId = "", todoId = "") else it }
-                },
+                { p -> f.moveTo(p) },
                 Modifier.fillMaxWidth(), label = "Project", enabled = projects.isNotEmpty(),
             )
         }

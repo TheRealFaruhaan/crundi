@@ -6,10 +6,10 @@
 //   CrundiNative.mount(host, {
 //     view, chipView, chip,                 the doc's (chip: draw chipView, the chip's face, on one line)
 //     when,                                 the doc's sound and speech triggers
-//     data: { src: value }, errors: { src: message }, store, storeDefaults, state,
+//     data: { src: value }, errors: { src: message }, revs: { src: revision }, store, storeDefaults, state,
 //     context: { frame: 'dock'|'inline'|'cell'|'tab'|'chip'|'pop', platform: 'desktop'|'mobile', touch, muted },
 //     call(op, args) -> Promise,            POST /api/widgets/call: store.set, prompt, emit, action
-//     upload(file, meta) -> Promise,        POST /api/widgets/upload; meta { name, mime, onProgress(0..1) }
+//     upload(file, meta) -> Promise,        POST /api/widgets/upload; meta { name, mime, signal, onProgress(0..1) }
 //     fileUrl(ref, { download }) -> string, GET /api/widgets/file
 //     openLink(url), toast(text), download(blob | url, name) -> Promise, speak(text) -> Promise (Crundi's voice),
 //     fetch(url, init) -> Promise           the page's fetch with its session (a download's size: HEAD)
@@ -609,6 +609,9 @@
     return b;
   }
   /** The alert line (ds-alert): bad, warn or info; an optional small button. */
+  /** The arrows among a group's items, and its one Tab stop: the shell's own (CrundiDS). */
+  function roving(group, items) { const D = window.CrundiDS; if (D && D.roving) D.roving(group, items); }
+  function tabStop(group) { const D = window.CrundiDS; if (D && D.tabStop) D.tabStop(group); }
   function alertLine(tone, words, actLabel, onAct) {
     const a = h('div', 'ds-alert wv-alert wv-alert--' + (tone || 'bad'), { role: tone === 'info' ? 'status' : 'alert' });
     a.appendChild(icon(tone === 'info' ? 'info' : 'alert-triangle', 'ds-alert__ic'));
@@ -714,7 +717,7 @@
   }
   const words = (e, fallback) => {
     const m = e && (e.error || e.message) ? String(e.error || e.message) : String(fallback || 'it did not work');
-    return /failed to fetch|networkerror|load failed/i.test(m) ? 'the server cannot be reached' : m.replace(/\.$/, '');
+    return /failed to fetch|networkerror|load failed|server cannot be reached/i.test(m) ? 'the server cannot be reached' : m.replace(/\.$/, '');
   };
 
   // ─── The mount ─────────────────────────────────────────────────────────
@@ -724,12 +727,14 @@
   function mount(host, o) {
     o = o || {};
     const M = {
-      o, data: {}, revs: {}, store: {}, defs: {}, state: {}, utc: !!o.utc, fixedNow: typeof o.now === 'number' ? o.now : (typeof o.now === 'string' ? toTime(o.now) : null),
+      o, data: {}, revs: {}, was: {}, store: {}, defs: {}, state: {}, utc: !!o.utc, fixedNow: typeof o.now === 'number' ? o.now : (typeof o.now === 'string' ? toTime(o.now) : null),
       drawnAt: Date.now(), tables: {}, charts: {}, forms: {}, inputs: {}, previews: {}, menus: [], faults: [], ctxInfo: {}, playing: null, dead: false,
     };
     M.now = () => (M.fixedNow !== null ? M.fixedNow : M.drawnAt);
     for (const [k, v] of Object.entries(o.data || {})) M.data[k] = { value: v, error: isObj(o.errors) && o.errors[k] ? String(o.errors[k]) : undefined };
     if (isObj(o.errors)) for (const [k, e] of Object.entries(o.errors)) if (!has(M.data, k) && e) M.data[k] = { value: undefined, error: String(e) };
+    for (const [k, v] of Object.entries(isObj(o.revs) ? o.revs : {})) if (typeof v === 'number' && Number.isFinite(v)) M.revs[k] = v;
+    M.was = Object.assign({}, M.revs);
     Object.assign(M.store, isObj(o.store) ? o.store : {});
     Object.assign(M.defs, isObj(o.storeDefaults) ? o.storeDefaults : {});
     Object.assign(M.state, isObj(o.state) ? JSON.parse(JSON.stringify(o.state)) : {});
@@ -744,6 +749,7 @@
       if (M.dead) return;
       if (M.fixedNow === null) M.drawnAt = Date.now();
       walk(M.root, new Set(keys));
+      M.was = Object.assign({}, M.revs);
     };
     M.muted = () => !!M.ctxInfo.muted;
 
@@ -775,10 +781,10 @@
       /** rev: the source's revision on the server (optional), which tells copies of one widget the same change apart. */
       data(name, value, error, rev) {
         if (M.dead || typeof name !== 'string') return;
-        if (typeof rev === 'number' && Number.isFinite(rev)) M.revs[name] = rev;
+        if (typeof rev === 'number' && Number.isFinite(rev)) { if (rev < M.revs[name]) startedAnew(M, name); M.revs[name] = rev; }
         const prev = has(M.data, name) ? M.data[name] : null;
         const err = error ? String(error) : undefined;
-        if (prev && keyOf(prev.value) === keyOf(value) && prev.error === err) return;
+        if (prev && keyOf(prev.value) === keyOf(value) && prev.error === err) { M.was = Object.assign({}, M.revs); return; }
         M.data[name] = { value, error: err };
         M.changed(['src:' + name]);
       },
@@ -1037,37 +1043,46 @@
     }
     device();
   }
-  /** "when" (4.5): sound or speech when a condition becomes true on new data, never on the first values. */
-  // One widget shown twice on a page (its dock and its tab) hears the same data in both: a rule that becomes true
-  // plays once, from whichever copy saw it first (o.widget names the widget: "<project>/<id>").
-  // Copies of one widget on the page (its pane and its popover) hear the same change: a rule that turns true plays once
-  // for that change. The change is told by the sources' revisions and the saved values, and by the copy's own count of
-  // the rule's false-to-true turns (copies count in step), so a rule that turns true, false and true again plays twice,
-  // with or without a data change between; without revisions (an older server) by time, 2 s.
-  const WHEN_FIRED = new Map();
-  function changeKey(M) {
-    const names = Object.keys(M.revs);
-    if (!names.length) return '';
-    const s = names.sort().map((n) => n + ':' + M.revs[n]).join(',') + '|' + keyOf(M.store);
-    let hsh = 0;
-    for (let i = 0; i < s.length; i++) hsh = (hsh * 31 + s.charCodeAt(i)) | 0;
-    return s.length + ':' + hsh;
+  // "when" (4.5): sound or speech when a condition becomes true on new data, never on the first values, and once for all
+  // copies of a widget on the page (its pane, its popover, one opened later): o.widget names it, "<project>/<id>". What
+  // has played is kept for the widget, not for a copy, with the revisions the rule's sources had then
+  // (scripts/fixtures/native-widgets/when.json): it plays again once a copy heard it turn false, or was itself still
+  // false at a later revision; an older revision than it played at counts for nothing. The last copy takes it along.
+
+  const HEARD = new Map(); // widget -> { n: its copies, rules: Map(rule -> { on, at, by, t }) }
+  const SAME_TURN = 2000; // another copy's turn within this, with nothing newer in the data, is the same one
+  const below = (a, b) => Object.keys(a).some((k) => a[k] < b[k]);
+  /** A server that began again counts its revisions from the start. */
+  function startedAnew(M, name) { if (M.heard) for (const r of M.heard.rules.values()) delete r.at[name]; }
+  /** A copy heard the rule `key`, which reads `names`, turn true (or false): whether it plays now. */
+  function playsNow(M, key, names, now) {
+    const rules = M.heard.rules, t = Date.now();
+    const r = rules.get(key) || { on: false, at: {}, by: null, t: 0 };
+    if (below(M.revs, r.at)) return false;
+    if (!now) { r.on = false; return false; }
+    if (r.on ? !below(r.at, M.was) : r.by && r.by !== M && !below(r.at, M.revs) && t - r.t < SAME_TURN) return false;
+    const at = {};
+    for (const n of names) if (has(M.revs, n)) at[n] = M.revs[n];
+    rules.set(key, { on: true, at, by: M, t });
+    return true;
   }
   function whenTriggers(M, when) {
-    toList(when).forEach((w, i) => {
-      if (!isObj(w)) return;
-      let first = true, turns = 0;
-      M.root.bind((ctx) => evalCond(w.if, ctx), (now, before) => {
+    const all = toList(when).filter(isObj);
+    if (!all.length) return;
+    const id = typeof M.o.widget === 'string' ? M.o.widget : '';
+    const H = M.heard = (id && HEARD.get(id)) || { n: 0, rules: new Map() };
+    H.n++;
+    if (id) HEARD.set(id, H);
+    M.root.on(() => {
+      for (const r of H.rules.values()) if (r.by === M) r.on = false;
+      if (!--H.n) HEARD.delete(id);
+    });
+    all.forEach((w, i) => {
+      let first = true;
+      const rule = M.root.bind((ctx) => evalCond(w.if, ctx), (now) => {
         if (first) { first = false; return; }
-        if (!now || before) return;
-        turns++;
-        if (typeof M.o.widget === 'string' && M.o.widget) {
-          const ck = changeKey(M), t = Date.now();
-          const k = M.o.widget + '#' + i + (ck ? '#' + ck + '#' + turns : ''), last = WHEN_FIRED.get(k);
-          if (last !== undefined && (ck || t - last < 2000)) return;
-          WHEN_FIRED.set(k, t);
-          if (WHEN_FIRED.size > 200) WHEN_FIRED.delete(WHEN_FIRED.keys().next().value);
-        }
+        const names = [...rule.deps].filter((d) => d.startsWith('src:')).map((d) => d.slice(4));
+        if (!playsNow(M, i + '#' + keyOf(w.if), names.includes('*') ? Object.keys(M.revs) : names, !!now)) return;
         for (const a of toList(w.do)) if (isObj(a) && (a.kind === 'sound' || a.kind === 'speak')) runAction(M, M.root, a, { press: false });
       });
     });
@@ -1109,8 +1124,9 @@
     if (c.label !== undefined && !el.hasAttribute('aria-label') && B[c.type] && !LABELLED.includes(c.type)) {
       scope.bind((ctx) => evalText(c.label, ctx), (t) => setAttr(el, 'aria-label', t || null));
     }
-    if (c.show !== undefined || c.hide !== undefined) {
-      scope.bind((ctx) => (c.show === undefined || evalCond(c.show, ctx)) && !(c.hide !== undefined && evalCond(c.hide, ctx)), (vis) => setHidden(el, !vis));
+    const when = c.type === 'log' ? undefined : c.show; // a log's own show is how many lines it shows
+    if (when !== undefined || c.hide !== undefined) {
+      scope.bind((ctx) => (when === undefined || evalCond(when, ctx)) && !(c.hide !== undefined && evalCond(c.hide, ctx)), (vis) => setHidden(el, !vis));
     }
     if (env.inGrid) {
       addClasses(el, rc('wv-span', c.span, (x) => (x === 'full' ? 'full' : String(clamp(Math.round(num(x) || 1), 1, 6)))));
@@ -1177,8 +1193,25 @@
     const kenv = Object.assign({}, env, { inGrid: true, inRow: false });
     if (c.items !== undefined && c.item) eachRows(scope, c, g, (rs) => build(c.item, rs, kenv), kenv);
     else kids(c.children, scope, kenv, g);
+    if ((c.columns === undefined || noNarrow) && (c.item ? [c.item] : c.children || []).some((k) => isObj(k) && k.span !== undefined)) fitGrid(scope, c, g);
     return box(g);
   };
+  /** An auto-fit grid with spans in it: its columns counted (gridColumns, as the other clients), since CSS alone cannot
+   *  hold a span to a number of columns it does not tell. Again only when its width or its children change. */
+  function fitGrid(scope, c, g) {
+    if (typeof ResizeObserver !== 'function') return;
+    let was = 0;
+    const count = () => {
+      if (!g.clientWidth) return;
+      const shown = Array.from(g.children).filter((k) => !k.hidden).length;
+      const n = gridColumns(g.clientWidth, { min: clamp(num(c.min) || 140, 80, 480), gap: c.gap, count: shown });
+      if (n !== was) { was = n; g.style.setProperty('--wv-fit', String(n)); }
+    };
+    const ro = new ResizeObserver(count), mo = new MutationObserver(count);
+    ro.observe(g); mo.observe(g, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    g.classList.add('wv-fit');
+    scope.on(() => { ro.disconnect(); mo.disconnect(); });
+  }
   B.split = (c, scope, env) => {
     const sp = h('div', 'wv-split' + (c.side === 'end' ? ' wv-split--end' : '') + (c.sidebarAt === 'last' ? ' wv-split--last' : ''));
     addClasses(sp, rc('wv-sbw', c.sidebarWidth === undefined ? 240 : c.sidebarWidth, (x) => String([200, 240, 280, 320].includes(x) ? x : 240)));
@@ -1221,7 +1254,7 @@
       const show = (closed) => { setHidden(holder, closed); setAttr(toggle, 'aria-expanded', closed ? 'false' : 'true'); setClass(sec, 'is-collapsed', closed); };
       if (bound) scope.bind((ctx) => truthy(readPath(bound, ctx)), show); else show(local);
       scope.listen(toggle, 'click', () => {
-        if (bound) setKey(scope.M, bound, !truthy(readPath(bound, scope.ctx)));
+        if (bound) keep(scope.M, bound, !truthy(readPath(bound, scope.ctx)), head);
         else { local = !local; show(local); }
       });
     }
@@ -1244,7 +1277,7 @@
     const seg = fits ? h('div', 'ds-seg wv-tabs__seg', { role: 'tablist' }) : null;
     const bodies = [], tabBtns = [], segBtns = [];
     const kenv = Object.assign({}, env, { inGrid: false, inRow: false });
-    const select = (i) => { if (key) setKey(M, key, i); else { local = i; show(i); } };
+    const select = (i) => { if (key) keep(M, key, i, seg || bar); else { local = i; show(i); } };
     items.forEach((it, i) => {
       const b = h('button', 'ds-tab', { type: 'button', role: 'tab', id: id + '-t' + i, 'aria-controls': id + '-p' + i });
       if (it.icon) b.appendChild(icon(it.icon));
@@ -1264,7 +1297,7 @@
       const p = h('div', 'wv-tabs__body', { role: 'tabpanel', id: id + '-p' + i, 'aria-labelledby': id + '-t' + i, hidden: true });
       bodies.push({ el: p, built: false, it });
     });
-    for (const b of [bar, seg]) if (b && window.CrundiDS && window.CrundiDS.roving) { try { window.CrundiDS.roving(b); } catch (e) { /* none */ } }
+    for (const b of [bar, seg]) if (b) roving(b);
     const show = (raw) => {
       const i = clamp(Math.round(num(raw) || 0), 0, Math.max(0, items.length - 1));
       bodies.forEach((b, j) => {
@@ -1347,13 +1380,21 @@
   };
 
   /** A failed action under what was pressed: the alert line, gone on the next press. */
-  function showFailure(el, r) {
+  function showFailure(el, r, again) {
     const next = el.nextElementSibling;
     if (next && next.classList.contains('wv-fail')) next.remove();
     if (!r || r.ok !== false || !el.parentNode) return;
-    const a = alertLine('bad', r.line || 'Could not do that: ' + r.error);
+    const a = alertLine('bad', r.line || 'Could not do that: ' + r.error, again ? 'Retry' : '', again);
     a.classList.add('wv-fail');
     el.parentNode.insertBefore(a, el.nextSibling);
+  }
+  /** A tab, a fold or a calendar's day kept under a key: one that was not saved says so under el, as a field does. */
+  function keep(M, path, value, el) {
+    const mine = el.wvKept = (el.wvKept || 0) + 1;
+    return setKey(M, path, value).then((r) => {
+      if (mine === el.wvKept) showFailure(el, r && r.ok === false ? { ok: false, line: CHECK.notSaved(r.error) } : r, () => keep(M, path, value, el));
+      return r;
+    });
   }
 
   // ─── Lists from data: rows patched by key ──────────────────────────────
@@ -1944,7 +1985,7 @@
   }
   function calendarGrid(scope, { month, marks, selected, min, max, onPick, compact }) {
     const M = scope.M;
-    const el = h('div', 'wv-cal' + (compact ? ' wv-cal--compact' : ''));
+    const el = h('div', 'wv-cal' + (compact ? ' wv-cal--compact' : '') + (onPick ? '' : ' wv-cal--read'));
     const head = h('div', 'wv-cal__head');
     const title = text('span', 'wv-cal__t');
     const prev = iconButton('chevron-left', 'Previous month'), next = iconButton('chevron-right', 'Next month');
@@ -1958,13 +1999,17 @@
       const n = text('span', 'wv-cal__n'); const d = h('span', 'wv-cal__dot');
       b.appendChild(n); b.appendChild(d);
       grid.appendChild(b); cells.push({ b, n, d, key: '' });
-      scope.listen(b, 'click', () => { if (cells[i].key && onPick) onPick(cells[i].key); });
+      scope.listen(b, 'click', () => { if (!cells[i].key || !onPick) return; const k = at = cells[i].key; onPick(k, grid); toDay(k, grid.contains(document.activeElement)); });
     }
     el.appendChild(grid);
-    let shift = 0;
+    // shift: months from the bound one, begun again when that changes (a day chosen in another month is that month now).
+    // at: the day the keys stand on, the grid's one Tab stop.
+    let shift = 0, from = '', at = null;
+    const limits = () => [min ? dayKey(min(scope.ctx), M.utc) : null, max ? dayKey(max(scope.ctx), M.utc) : null];
     const draw = () => {
       const ctx = scope.ctx;
       const base = monthOf(month(ctx), M.utc, ctx.now);
+      if (from !== base.y + '-' + base.mo) { from = base.y + '-' + base.mo; shift = 0; }
       const m0 = new Date(Date.UTC(base.y, base.mo + shift, 1));
       const y = m0.getUTCFullYear(), mo = m0.getUTCMonth();
       setText(title, MONTH_NAMES[mo] + ' ' + y);
@@ -1973,11 +2018,14 @@
       const today = dayKey(ctx.now, M.utc);
       const sel = selected ? dayKey(selected(ctx), M.utc) : null;
       const mk = marks ? marks(ctx) : {};
-      const lo = min ? dayKey(min(ctx), M.utc) : null, hi = max ? dayKey(max(ctx), M.utc) : null;
+      const [lo, hi] = limits();
+      const keyAt = (i) => { const d = new Date(start + i * DAY); return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()); };
+      const shown = cells.map((x, i) => keyAt(i)), free = shown.filter((k) => !(lo && k < lo) && !(hi && k > hi));
+      const month1 = y + '-' + pad2(mo + 1), inMonth = (k) => !!k && k.slice(0, 7) === month1 && free.includes(k);
+      const stop = [at, sel, today].find(inMonth) || free.find(inMonth) || free[0];
       cells.forEach((cl, i) => {
         const dd = new Date(start + i * DAY);
-        const key = dd.getUTCFullYear() + '-' + pad2(dd.getUTCMonth() + 1) + '-' + pad2(dd.getUTCDate());
-        cl.key = key;
+        const key = cl.key = shown[i];
         setText(cl.n, String(dd.getUTCDate()));
         setClass(cl.b, 'is-out', dd.getUTCMonth() !== mo);
         setClass(cl.b, 'is-today', key === today);
@@ -1985,12 +2033,36 @@
         setAttr(cl.b, 'aria-label', dd.getUTCDate() + ' ' + MONTH_NAMES[dd.getUTCMonth()] + ' ' + dd.getUTCFullYear());
         const off = (lo && key < lo) || (hi && key > hi) || !onPick;
         cl.b.disabled = !!off && !!onPick;
-        if (!onPick) setAttr(cl.b, 'tabindex', '-1');
+        setAttr(cl.b, 'tabindex', onPick && key === stop ? '0' : '-1');
         const t = mk[key];
         setHidden(cl.d, !t);
         for (const tn of ['default', 'ok', 'warn', 'bad']) setClass(cl.d, 'wv-dot--' + tn, t === tn);
       });
     };
+    // To a day by the keys, in reach, with its month shown: the date picker's own keys (CrundiDS.when).
+    const toDay = (k, focus) => {
+      const [lo, hi] = limits();
+      at = lo && k < lo ? lo : hi && k > hi ? hi : k;
+      const base = monthOf(month(scope.ctx), M.utc, scope.ctx.now);
+      shift = (Number(at.slice(0, 4)) - base.y) * 12 + Number(at.slice(5, 7)) - 1 - base.mo;
+      draw();
+      const c = cells.find((x) => x.key === at);
+      if (c && focus) c.b.focus();
+    };
+    if (onPick) scope.listen(grid, 'keydown', (e) => {
+      const here = cells.find((x) => x.b === e.target);
+      if (!here || e.altKey || e.ctrlKey || e.metaKey) return;
+      const day = (n) => new Date(Date.parse(here.key) + n * DAY).toISOString().slice(0, 10);
+      const mon = (n) => {
+        const [y, m, d] = here.key.split('-').map(Number), last = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+        return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+      };
+      const wd = (new Date(here.key).getUTCDay() + 6) % 7;
+      const to = { ArrowLeft: () => day(-1), ArrowRight: () => day(1), ArrowUp: () => day(-7), ArrowDown: () => day(7), PageUp: () => mon(-1), PageDown: () => mon(1), Home: () => day(-wd), End: () => day(6 - wd) }[e.key];
+      if (!to) return;
+      e.preventDefault();
+      toDay(to(), true);
+    });
     scope.listen(prev, 'click', () => { shift--; draw(); });
     scope.listen(next, 'click', () => { shift++; draw(); });
     scope.bind((ctx) => ({ m: month(ctx), s: selected ? selected(ctx) : null, k: marks ? marks(ctx) : null, lo: min ? min(ctx) : null, hi: max ? max(ctx) : null }), draw);
@@ -2018,7 +2090,7 @@
       selected: bindKey ? (ctx) => readPath(bindKey, ctx) : null,
       min: c.min !== undefined ? (ctx) => evalValue(c.min, ctx) : null,
       max: c.max !== undefined ? (ctx) => evalValue(c.max, ctx) : null,
-      onPick: bindKey ? (k) => setKey(M, bindKey, k) : null,
+      onPick: bindKey ? (k, el) => keep(M, bindKey, k, el) : null,
       compact: scope.M.el && scope.M.el.classList.contains('wv-compact'),
     });
   };
@@ -2315,15 +2387,20 @@
     if (!Number.isFinite(lo) || !Number.isFinite(hi)) { lo = 0; hi = zero ? 1 : 0; }
     if (lo > hi) { const t = lo; lo = hi; hi = t; }
     if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    // Values nearer than the 12 digits a tick is written with (0.3 beside 0.1 + 0.2) are one value: no step between
+    // them can be written, and a count of such steps passes 2^53, where k + 1 is k.
+    if (hi - lo <= Math.max(Math.abs(lo), Math.abs(hi)) * 1e-12) hi = lo;
     if (lo === hi) { if (lo === 0) hi = 1; else { const d = Math.abs(lo) * 0.1; lo -= d; hi += d; if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); } } }
     const tidy = (x) => { const r = Number(x.toPrecision(12)); return r === 0 ? 0 : r; };
-    for (let e = Math.floor(Math.log10((hi - lo) / 5)); e < 400; e++) {
+    for (let e = Math.max(-324, Math.floor(Math.log10((hi - lo) / 5))); e < 400; e++) {
       for (const m of NICE) {
         const step = tidy(m * Math.pow(10, e));
+        if (!step) continue; // under the smallest number there is
         const a = Math.floor(lo / step + 1e-9), b = Math.ceil(hi / step - 1e-9);
         if (b - a > 5) continue;
         const ticks = [];
         for (let k = a; k <= b; k++) ticks.push(tidy(k * step));
+        if (!Number.isFinite(a * step) || !Number.isFinite(b * step)) break; // past the largest
         return { lo: tidy(a * step), hi: tidy(b * step), step, ticks };
       }
     }
@@ -3000,7 +3077,7 @@
         ctl.value = v;
         F.setError(''); F.setStatus('');
         if (!path) return;
-        if (local) { setKey(M, path, v); return; }
+        if (local) { ctl.sent = keyOf(v); setKey(M, path, v); return; }
         ctl.dirty = true;
         if (form) return;
         clearTimeout(later); later = 0;
@@ -3027,11 +3104,21 @@
           return { ok: true };
         });
       },
+      /** The person leaves the field: what they typed is saved; with nothing of theirs left to save it shows what the key
+       *  holds by now (another device may have changed it while they only stood in the field). */
+      left() {
+        ctl.editing = false;
+        return ctl.saveNow().then(() => {
+          if (!path || ctl.dirty || ctl.editing) return;
+          const v = readPath(path, scope.ctx);
+          if (keyOf(v) !== ctl.sent) ctl.put(v);
+        });
+      },
       check() { const w = checkValue(c, kind, ctl.value); F.setError(w || ''); return w; },
       focus() { if (ui.focus) ui.focus(); else if (F.control) F.control.focus(); },
       clear() { ctl.dirty = false; ctl.put(kind === 'choice' && c.multiple ? [] : kind === 'switch' ? false : null); },
     };
-    if (path) scope.bind((ctx) => readPath(path, ctx), (v) => { if (ctl.dirty || ctl.editing) return; ctl.put(v); });
+    if (path) scope.bind((ctx) => readPath(path, ctx), (v) => { if (ctl.dirty || ctl.editing || (ctl.stays && ctl.stays())) return; ctl.put(v); });
     if (c.disabled !== undefined && ui.disable) scope.bind((ctx) => evalCond(c.disabled, ctx), (d) => { ui.disable(d); setClass(F.el, 'is-disabled', d); });
     if (typeof c.id === 'string') M.inputs[c.id] = ctl; else M.inputs['$' + (++fieldSeq)] = ctl;
     if (typeof c.id === 'string') M.previews[c.id] = (st) => {
@@ -3081,6 +3168,21 @@
     if (first) first.focus();
     return !first;
   }
+  /** Runs `go` once every file and drawing of these fields that is on its way got there: now when none is, else busy
+   *  until then. One that did not get there says why itself: it takes the keys and `go` is not run. */
+  function filesFirst(M, ctls, busy, go) {
+    const wait = ctls.filter((x) => x && x.moving && x.moving());
+    if (!wait.length) { go(); return; }
+    busy(true);
+    Promise.all(wait.map((x) => x.whenThere())).then((there) => {
+      if (M.dead) return;
+      busy(false);
+      const bad = wait[there.indexOf(false)];
+      if (!bad) { go(); return; }
+      bad.F.el.scrollIntoView({ block: 'nearest' });
+      bad.focus();
+    });
+  }
   B.button = (c, scope, env) => {
     const M = scope.M;
     const variant = ['primary', 'default', 'ghost', 'danger'].includes(c.variant) ? (c.variant === 'default' ? '' : c.variant) : env.quiet ? 'ghost' : '';
@@ -3097,9 +3199,15 @@
     scope.listen(b, 'click', (e) => {
       e.stopPropagation();
       if (isBusy(b)) return;
-      if (c.check !== undefined && !checkFields(M, c.check)) return;
-      setBusy(b, t, true);
-      runActions(M, scope, c.action, { press: true, el: b, form: env.form }).then((r) => { setBusy(b, t, false); showFailure(b, r); });
+      // What it asks for or takes along may still be on its way.
+      const takes = toList(c.action).flatMap((a) => (isObj(a) ? toList(a.attach) : []));
+      const files = toList(c.check).map((id) => M.inputs[id]).concat(Object.values(M.inputs).filter((x) => takes.includes(x.path)));
+      const go = () => {
+        if (c.check !== undefined && !checkFields(M, c.check)) return;
+        setBusy(b, t, true);
+        runActions(M, scope, c.action, { press: true, el: b, form: env.form }).then((r) => { setBusy(b, t, false); showFailure(b, r); });
+      };
+      filesFirst(M, files, (on) => setBusy(b, t, on), go);
     });
     return b;
   };
@@ -3123,7 +3231,7 @@
     foot.appendChild(b); el.appendChild(foot);
     const fail = h('div', 'wv-form__fail', { hidden: true }); el.appendChild(fail);
     form.save = () => {
-      const obj = {}, other = [];
+      const obj = {}, other = [], sent = form.fields.map((f) => keyOf(f.value));
       for (const f of form.fields) {
         if (!f.path) continue;
         if (f.path === 'store.' + form.id + '.' + f.id) obj[f.id] = f.value === undefined ? null : f.value;
@@ -3131,7 +3239,7 @@
       }
       const cur = has(M.store, form.id) ? M.store[form.id] : M.defs[form.id];
       const all = [Object.keys(obj).length ? saveStore(M, form.id, Object.assign({}, isObj(cur) ? cur : {}, obj)) : Promise.resolve({ ok: true })].concat(other);
-      return Promise.all(all).then((rs) => { const bad = rs.find((r) => r && r.ok === false); if (!bad) for (const f of form.fields) f.dirty = false; return bad || { ok: true }; });
+      return Promise.all(all).then((rs) => { const bad = rs.find((r) => r && r.ok === false); if (!bad) form.fields.forEach((f, i) => { if (keyOf(f.value) === sent[i]) f.dirty = false; }); return bad || { ok: true }; });
     };
     /** quiet: the errors show and focus stays where it is (a sample on the style page, widget_render). */
     form.check = (quiet) => {
@@ -3140,11 +3248,15 @@
       if (first && !quiet) first.focus();
       return !first;
     };
-    form.submit = async () => {
+    form.submit = () => {
       if (isBusy(b)) return;
       setHidden(fail, true); empty(fail);
+      filesFirst(M, form.fields, (on) => setBusy(b, t, on), send);
+    };
+    const send = async () => {
       if (!form.check()) return;
       setBusy(b, t, true);
+      const sent = form.fields.map((f) => keyOf(f.value));
       const acts = toList(sub.action);
       let r = { ok: true };
       const saves = !acts.some((a) => isObj(a) && a.kind === 'save');
@@ -3152,7 +3264,8 @@
       if (r.ok !== false) r = await runActions(M, scope, acts, { form, press: true, el: b, done: saves && form.fields.some((f) => f.path) ? ['saved'] : [] });
       setBusy(b, t, false);
       if (r.ok === false) { fail.appendChild(alertLine('bad', r.line || 'Could not ' + (t.textContent || 'send').toLowerCase() + ': ' + r.error)); setHidden(fail, false); return; }
-      if (c.reset) for (const f of form.fields) f.clear();
+      // What was typed or chosen while it went stays.
+      if (c.reset) form.fields.forEach((f, i) => { if (keyOf(f.value) === sent[i]) f.clear(); });
     };
     scope.listen(el, 'submit', (e) => { e.preventDefault(); form.submit(); });
     return el;
@@ -3178,7 +3291,7 @@
     }, 'input');
     scope.listen(inp, 'focus', () => { ctl.editing = true; });
     scope.listen(inp, 'input', () => { grow(); ctl.set(read(), 'later'); });
-    scope.listen(inp, 'blur', () => { ctl.editing = false; ctl.saveNow(); });
+    scope.listen(inp, 'blur', () => ctl.left());
     scope.listen(inp, 'keydown', (e) => {
       if (e.key !== 'Enter' || multi || e.isComposing) return;
       if (env.form) return; // a form submits on Enter by itself
@@ -3195,7 +3308,7 @@
     const holder = h('div', 'wv-choice');
     F.ctl.appendChild(holder);
     let opts = [], value = c.multiple ? [] : null, disabled = false;
-    let menu = null, trigger = null;
+    let menu = null, trigger = null, group = null;
     const label = (o) => o.label;
     const chosen = (o) => (c.multiple ? toList(value).some((v) => same(v, o.value)) : same(value, o.value));
     let ctl = null;
@@ -3213,7 +3326,8 @@
     };
     const btns = [];
     const paint = () => {
-      for (const [b, o] of btns) { const on = chosen(o); setAttr(b, b.getAttribute('role') === 'radio' ? 'aria-checked' : b.classList.contains('ds-mi') ? 'aria-checked' : 'aria-pressed', on ? 'true' : 'false'); setClass(b, 'is-on', on); if (b.getAttribute('role') === 'radio') setAttr(b, 'tabindex', on || (!value && b === btns[0][0]) ? '0' : '-1'); }
+      for (const [b, o] of btns) { const on = chosen(o); setAttr(b, b.getAttribute('role') === 'radio' ? 'aria-checked' : b.classList.contains('ds-mi') ? 'aria-checked' : 'aria-pressed', on ? 'true' : 'false'); setClass(b, 'is-on', on); }
+      if (group) tabStop(group);
       if (trigger) {
         const t = trigger.querySelector('.wv-choice__v');
         const sel = opts.filter(chosen);
@@ -3222,17 +3336,18 @@
       }
     };
     const draw = () => {
-      empty(holder); btns.length = 0; trigger = null;
+      empty(holder); btns.length = 0; trigger = group = null;
       if (menu) { menu.remove(); M.menus.splice(M.menus.indexOf(menu), 1); menu = null; }
       const st = styleOf();
       if (st === 'seg') {
         const seg = h('div', 'ds-seg wv-choice__seg', { role: 'radiogroup' });
         for (const o of opts) { const b = h('button', 'ds-seg__item', { type: 'button', role: 'radio' }); if (o.icon) b.appendChild(icon(o.icon)); b.appendChild(text('span', '', label(o))); b.addEventListener('click', () => pick(o)); seg.appendChild(b); btns.push([b, o]); }
-        if (window.CrundiDS && window.CrundiDS.roving) { try { window.CrundiDS.roving(seg); } catch (e) { /* none */ } }
+        roving(group = seg);
         holder.appendChild(seg); F.bindControl(seg);
       } else if (st === 'pills') {
         const row = h('div', 'wv-pills', { role: 'group' });
         for (const o of opts) { const b = h('button', 'wv-pill', { type: 'button', 'aria-pressed': 'false' }); b.appendChild(icon('check', 'wv-pill__ck')); if (o.icon) b.appendChild(icon(o.icon)); b.appendChild(text('span', '', label(o))); b.addEventListener('click', () => pick(o)); row.appendChild(b); btns.push([b, o]); }
+        roving(group = row, '.wv-pill');
         holder.appendChild(row); F.bindControl(row);
       } else {
         trigger = h('button', 'ds-pill ds-pill--select wv-choice__pill', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
@@ -3263,8 +3378,8 @@
     }, (o) => { opts = o; draw(); });
     ctl = inputCtl(scope, c, env, F, {
       put(v) { value = c.multiple ? toList(v) : v === undefined ? null : v; paint(); },
-      disable(d) { disabled = !!d; for (const [b] of btns) b.disabled = disabled; if (trigger) trigger.disabled = disabled; },
-      focus() { const b = trigger || (btns[0] && btns[0][0]); if (b) b.focus(); },
+      disable(d) { disabled = !!d; for (const [b] of btns) b.disabled = disabled; if (trigger) trigger.disabled = disabled; if (group) tabStop(group); },
+      focus() { const b = trigger || (group && group.querySelector('[tabindex="0"]')) || (btns[0] && btns[0][0]); if (b) b.focus(); },
     }, 'choice');
     scope.on(() => { if (menu) menu.remove(); });
     return F.el;
@@ -3305,7 +3420,8 @@
     const ctl = inputCtl(scope, c, env, F, { put(v) { const n = num(v); const s = String(n === null ? lo : clamp(n, lo, hi)); if (r.value !== s) r.value = s; paint(r.value); }, disable(d) { r.disabled = !!d; }, focus() { r.focus(); } }, 'slider');
     // Editing from the press to the release: a press that moves nothing ends there too, so new values reach it again.
     scope.listen(r, 'pointerdown', () => { ctl.editing = true; });
-    const release = () => { ctl.editing = false; };
+    // A moved slider's own change comes just after the pointer goes: only one that was held and not moved is left to look again.
+    const release = () => { ctl.editing = false; setTimeout(() => { if (!ctl.editing) ctl.left(); }, 300); };
     scope.listen(r, 'pointerup', release); scope.listen(r, 'pointercancel', release); scope.listen(r, 'blur', release);
     scope.listen(r, 'input', () => { paint(r.value); ctl.value = Number(r.value); ctl.dirty = true; });
     scope.listen(r, 'change', () => { ctl.editing = false; ctl.set(Number(r.value), 'now'); });
@@ -3328,7 +3444,7 @@
     scope.listen(plus, 'click', () => by(step));
     scope.listen(inp, 'focus', () => { ctl.editing = true; });
     scope.listen(inp, 'change', () => { ctl.editing = false; const n = num(inp.value); cur = n === null ? null : bound(n); paint(); ctl.set(cur, 'now'); });
-    scope.listen(inp, 'blur', () => { ctl.editing = false; });
+    scope.listen(inp, 'blur', () => ctl.left());
     return F.el;
   };
   B.rating = (c, scope, env) => {
@@ -3342,9 +3458,10 @@
       b.appendChild(icon('star'));
       row.appendChild(b); stars.push(b);
     }
+    roving(row, '.wv-star');
     F.ctl.appendChild(row); F.bindControl(row);
-    const paint = () => stars.forEach((b, i) => { setClass(b, 'is-on', i < cur); setAttr(b, 'aria-checked', i + 1 === cur ? 'true' : 'false'); });
-    const ctl = inputCtl(scope, c, env, F, { put(v) { cur = clamp(Math.round(num(v) || 0), 0, max); paint(); }, disable(d) { for (const b of stars) b.disabled = !!d; }, focus() { (stars[Math.max(0, cur - 1)] || stars[0]).focus(); } }, 'rating');
+    const paint = () => { stars.forEach((b, i) => { setClass(b, 'is-on', i < cur); setAttr(b, 'aria-checked', i + 1 === cur ? 'true' : 'false'); }); tabStop(row); };
+    const ctl = inputCtl(scope, c, env, F, { put(v) { cur = clamp(Math.round(num(v) || 0), 0, max); paint(); }, disable(d) { for (const b of stars) b.disabled = !!d; tabStop(row); }, focus() { (stars[Math.max(0, cur - 1)] || stars[0]).focus(); } }, 'rating');
     stars.forEach((b, i) => scope.listen(b, 'click', () => { cur = i + 1; paint(); ctl.set(cur, 'now'); }));
     return F.el;
   };
@@ -3373,12 +3490,14 @@
       F.ctl.appendChild(row); F.ctl.appendChild(hb);
       scope.listen(other, 'click', () => { setHidden(hb, false); hex.focus(); });
     } else F.ctl.appendChild(row);
+    roving(row, '.wv-sw, .wv-sw__other');
     F.bindControl(row);
     const paint = () => {
       for (const [b, col] of sws) { const on = cur !== null && String(cur).toLowerCase() === col.toLowerCase(); setClass(b, 'is-on', on); setAttr(b, 'aria-checked', on ? 'true' : 'false'); }
+      tabStop(row);
       if (hex && cur && HEX.test(cur) && !sws.some((s) => s[1].toLowerCase() === String(cur).toLowerCase())) { hex.value = cur; hex.parentNode.hidden = false; }
     };
-    const ctl = inputCtl(scope, c, env, F, { put(v) { cur = typeof v === 'string' ? v : null; paint(); }, disable(d) { for (const [b] of sws) b.disabled = !!d; }, focus() { (sws[0] && sws[0][0]).focus(); } }, 'color');
+    const ctl = inputCtl(scope, c, env, F, { put(v) { cur = typeof v === 'string' ? v : null; paint(); }, disable(d) { for (const [b] of sws) b.disabled = !!d; tabStop(row); }, focus() { (row.querySelector('[tabindex="0"]') || sws[0][0]).focus(); } }, 'color');
     for (const [b, col] of sws) scope.listen(b, 'click', () => { cur = col; paint(); ctl.set(col, 'now'); });
     if (hex) scope.listen(hex, 'change', () => { const v = hex.value.trim(); if (HEX.test(v)) { cur = v.toLowerCase(); paint(); ctl.set(cur, 'now'); } else F.setError(CHECK.pattern); });
     return F.el;
@@ -3392,22 +3511,24 @@
     const F = field(scope, c, env, 'wv-fld--date');
     const trig = h('button', 'ds-field wv-field wv-field--date', { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
     trig.appendChild(icon(kind === 'time' ? 'clock' : 'calendar'));
-    const shown = text('span', 'wv-date__v'); trig.appendChild(shown);
+    const shown = h('span', 'wv-date__v'), dayEl = text('span', ''), timeEl = text('span', 'wv-mono');
+    shown.appendChild(dayEl); shown.appendChild(timeEl); trig.appendChild(shown);
     F.ctl.appendChild(trig); F.bindControl(trig);
     let cur = null;
-    const label = (v) => {
-      if (!v) return kind === 'time' ? 'Choose a time' : 'Choose a date';
-      const d = typeof v === 'string' ? v : '';
-      const datePart = kind === 'time' ? '' : (/^\d{4}-\d{2}-\d{2}/.test(d) ? Number(d.slice(8, 10)) + ' ' + MONTHS[Number(d.slice(5, 7)) - 1] + ' ' + d.slice(0, 4) : '');
-      const timePart = kind === 'date' ? '' : (/(\d{2}):(\d{2})/.exec(d) || [])[0] || '';
-      return (datePart + (datePart && timePart ? ' ' : '') + timePart) || toText(v);
+    // The date picker's words (design system): "Thu 24 Dec 2026", a time in mono after it, "Not set".
+    const show = () => {
+      const d = typeof cur === 'string' ? cur : '', m = kind === 'time' ? null : /^(\d{4})-(0[1-9]|1[0-2])-(\d{2})/.exec(d);
+      const day = m ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(m[0]).getUTCDay()] + ' ' + Number(m[3]) + ' ' + MONTHS[Number(m[2]) - 1] + ' ' + m[1] : '';
+      const time = kind === 'date' ? '' : (/(\d{2}):(\d{2})/.exec(d) || [])[0] || '';
+      setText(dayEl, !cur ? 'Not set' : day || time ? day + (day && time ? ', ' : '') : toText(cur)); setText(timeEl, cur ? time : '');
+      setClass(trig, 'is-placeholder', !cur);
     };
     const pop = h('div', 'ds ds-pop wv-pop wv-pop--date', { role: 'dialog', hidden: true, 'aria-label': kind === 'time' ? 'Choose a time' : 'Choose a date' });
     const pbody = h('div', 'ds-pop__body wv-pop__date');
     pop.appendChild(pbody);
     document.body.appendChild(pop); M.menus.push(pop);
     let hh = null, mm = null;
-    const commit = (v) => { cur = v; setText(shown, label(cur)); setClass(trig, 'is-placeholder', !cur); ctl.set(cur, 'now'); };
+    const commit = (v) => { cur = v; show(); ctl.set(cur, 'now'); };
     const dayPart = () => (typeof cur === 'string' && /^\d{4}-\d{2}-\d{2}/.test(cur) ? cur.slice(0, 10) : null);
     const timePart = () => (hh && mm && /^\d{1,2}$/.test(hh.value) && /^\d{1,2}$/.test(mm.value) ? pad2(clamp(Number(hh.value), 0, 23)) + ':' + pad2(clamp(Number(mm.value), 0, 59)) : null);
     const popScope = scope.child();
@@ -3444,7 +3565,7 @@
     phead.appendChild(clear);
     scope.listen(clear, 'click', () => { commit(null); popScope.rerun(); if (window.CrundiDS) window.CrundiDS.closePop(); });
     const ctl = inputCtl(scope, c, env, F, {
-      put(v) { cur = v === undefined ? null : v; setText(shown, label(cur)); setClass(trig, 'is-placeholder', !cur); const m = /(\d{2}):(\d{2})/.exec(typeof cur === 'string' ? cur : ''); if (hh) { hh.value = m ? m[1] : '09'; mm.value = m ? m[2] : '00'; } popScope.rerun(); },
+      put(v) { cur = v === undefined ? null : v; show(); const m = /(\d{2}):(\d{2})/.exec(typeof cur === 'string' ? cur : ''); if (hh) { hh.value = m ? m[1] : '09'; mm.value = m ? m[2] : '00'; } popScope.rerun(); },
       disable(d) { trig.disabled = !!d; }, focus() { trig.focus(); },
     }, 'date');
     scope.listen(trig, 'click', () => { if (window.CrundiDS) window.CrundiDS.openPop(trig, pop, { align: 'start', sheet: M.ctxInfo.platform === 'mobile' ? true : undefined }); });
@@ -3460,10 +3581,10 @@
   const MB = 1048576;
   const sizeText = (n) => format(n, 'bytes');
   /** A file's name as it is kept or saved (scripts/fixtures/native-widgets/safe-names.json, the one rule of the server's safeFileName and Android's Capture.safeName):
-   *  letters and digits of any script, '.', '-' and '_' stay, anything else is '_'; at most 80 (UTF-16 units), a cut
+   *  letters, their marks (vowel signs, accents) and digits of any script, '.', '-' and '_' stay, anything else is '_'; at most 80 (UTF-16 units), a cut
    *  keeping the extension (its last '.' and up to 15 after it); nothing or only dots is "file". */
   function safeName(s) {
-    let n = String(s == null || s === '' ? 'file' : s).replace(/[^\p{L}\p{N}._-]/gu, '_');
+    let n = String(s == null || s === '' ? 'file' : s).replace(/[^\p{L}\p{M}\p{N}._-]/gu, '_');
     if (n.length > 80) {
       const dot = n.lastIndexOf('.');
       const ext = dot > 0 && n.length - dot <= 16 ? n.slice(dot) : '';
@@ -3471,11 +3592,32 @@
     }
     return /^\.*$/.test(n) ? 'file' : n;
   }
+  // What a name's ending says a file is, as every client reads it (scripts/fixtures/native-widgets/file-rules.json).
+  const KINDS = {};
+  for (const [family, ends] of Object.entries({
+    image: 'png jpg:jpeg jpeg gif webp svg:svg+xml bmp ico:x-icon avif heic heif tif:tiff tiff',
+    audio: 'mp3:mpeg m4a:mp4 aac ogg oga:ogg opus:ogg wav flac aiff wma:x-ms-wma',
+    video: 'mp4 m4v:mp4 mov:quicktime webm mkv:x-matroska avi:x-msvideo wmv:x-ms-wmv',
+    text: 'csv tsv:tab-separated-values txt:plain log:plain md:markdown html htm:html',
+    application: 'pdf json jsonl:x-ndjson xml zip gz:gzip tar:x-tar db:vnd.sqlite3 sqlite:vnd.sqlite3',
+  })) for (const e of ends.split(' ')) { const [end, sub] = e.split(':'); KINDS[end] = family + '/' + (sub || end); }
+  const kindOf = (name, type) => { const end = /\.([^.]*)$/.exec(String(name)); return (end && has(KINDS, end[1].toLowerCase()) && KINDS[end[1].toLowerCase()]) || String(type || '').toLowerCase().split(';')[0].trim(); };
+  /** Why a file field (its accept and maxSize) does not take this file; "" when it does. */
+  function fileRefusal(c, name, type, size) {
+    const low = String(name).toLowerCase(), kind = kindOf(name, type);
+    const says = (word, k) => word === '*/*' || word === '*' || word === k || (word.endsWith('/*') && k.startsWith(word.slice(0, -1)));
+    const accept = typeof c.accept === 'string' ? c.accept.split(',').map((a) => a.trim().toLowerCase()).filter(Boolean) : [];
+    const fits = (a) => (a.startsWith('.') ? low.endsWith(a) : kind ? says(a, kind) : says(a, '') || !Object.values(KINDS).some((k) => says(a, k)));
+    if (accept.length && !accept.some(fits)) return 'it is not a kind this takes';
+    const most = /^video\//.test(kind) ? 60 * MB : Math.min(20 * MB, num(c.maxSize) || 20 * MB);
+    return size > most ? 'it is larger than ' + (most % MB ? sizeText(most) : most / MB + ' MB') : '';
+  }
   function captureCtl(scope, c, env, F, kind) {
     const M = scope.M;
-    const list = h('div', 'wv-files');
-    F.ctl.appendChild(list);
-    let files = [];
+    const list = h('div', 'wv-files'), refused = h('div', 'wv-refused');
+    F.ctl.appendChild(list); F.ctl.appendChild(refused);
+    let files = [], pad = null, waits = [];
+    const going = new Set(); // what is on its way or did not get there: { failed, stop() }
     const rowOf = (f, state) => {
       const r = h('div', 'wv-file' + (state ? ' is-' + state : ''));
       r.appendChild(icon(/^image\//.test(f.mime || '') ? 'image' : /^audio\//.test(f.mime || '') ? 'music' : /^video\//.test(f.mime || '') ? 'film' : 'file', 'wv-file__ic'));
@@ -3492,7 +3634,7 @@
     const stopPlayers = () => { for (const p of players) { try { p.pause(); p.removeAttribute('src'); } catch (e) { /* gone */ } } players.clear(); };
     scope.on(stopPlayers);
     const ctl = inputCtl(scope, c, env, F, {
-      put(v) { files = toList(v).filter((x) => isObj(x) && x.ref); draw(); },
+      put(v) { files = toList(v).filter((x) => isObj(x) && x.ref); draw(); if (pad) pad.follow(files.length ? files[0].ref : ''); },
       disable(d) { setClass(F.el, 'is-disabled', !!d); },
     }, kind);
     function draw() {
@@ -3530,12 +3672,11 @@
           if (url) { const im = h('img', 'wv-file__thumb', { alt: f.name || '', src: url, loading: 'lazy' }); r.replaceChild(im, r.querySelector('.wv-file__ic')); }
         }
         const rm = iconButton('x', 'Remove ' + (f.name || 'file'));
-        rm.addEventListener('click', () => { files = files.filter((x) => x !== f); draw(); ctl.set(c.multiple ? files.slice() : files[0] || null, 'now'); });
+        rm.addEventListener('click', () => { files = files.filter((x) => x !== f); draw(); if (pad) pad.follow(''); ctl.set(c.multiple ? files.slice() : files[0] || null, 'now'); });
         r.appendChild(rm);
         list.appendChild(r);
       }
     }
-    ctl.ownRefs = new Set();
     ctl.more = (st) => {
       if (st !== 'uploading' && st !== 'upload-failed') { if (ctl.media) ctl.media(st); return; }
       // The specimen's file is what the control makes: a camera in video mode a clip (the film icon).
@@ -3547,50 +3688,96 @@
       else { r.appendChild(alertLine('bad', CHECK.upload(nm, 'the server cannot be reached'), 'Retry', () => {})); }
       list.appendChild(r);
     };
-    /** Uploads one capture: its row while it goes, then the store key. `seconds`: a recording's length, kept beside
-     *  { ref, name, size, mime, at } as Android keeps it. */
+    // ─── What is on its way ───
+    // Its key takes a file though the field is gone by then; a form's field has no key of its own to go to.
+    const keeps = ctl.keeps = !env.form && !!ctl.path && ctl.path.startsWith('store.');
+    ctl.moving = () => [...going].some((g) => !g.failed) || !!(pad && pad.moving());
+    ctl.stopAll = () => { for (const g of [...going]) g.stop(); };
+    /** Once nothing is on its way: whether all of it got there. A drawing not sent yet is sent now. */
+    ctl.whenThere = () => new Promise((res) => { waits.push(res); if (pad) pad.save(); told(); });
+    function told(failed) {
+      if (ctl.moving()) return;
+      const w = waits; waits = [];
+      for (const f of w) f(!failed && !going.size);
+      // Its key may have had another drawing meanwhile. A form's field waits for its form.
+      if (!pad || !keeps || ctl.dirty || M.dead) return;
+      const v = readPath(ctl.path, scope.ctx);
+      if (keyOf(v) !== ctl.sent) ctl.put(v);
+    }
+    ctl.missed = () => told(true);
+    /** The lines of what was not taken: [[name, why], …]; they stay until the next choice. */
+    ctl.refuse = (all) => {
+      empty(refused);
+      for (const [n, why] of all) { const l = h('div', 'wv-fld__err', { role: 'alert' }); l.appendChild(icon('alert-triangle')); l.appendChild(text('span', 'wv-fld__errt', CHECK.upload(n, why))); refused.appendChild(l); }
+    };
+    /** Its key holds nothing, and nothing is on its way there. */
+    ctl.wipe = () => { ctl.stopAll(); ctl.refuse([]); files = []; draw(); if (ctl.value) ctl.set(null, 'now'); told(); };
+    const clear = ctl.clear;
+    ctl.clear = () => { ctl.stopAll(); ctl.refuse([]); if (pad) pad.show(''); clear(); told(); };
+    ctl.setPad = (p) => { pad = p; F.ctl.appendChild(list); F.ctl.appendChild(refused); p.follow(files.length ? files[0].ref : ''); };
+    // A drawing on its way is not taken away by what its key holds meanwhile.
+    ctl.stays = () => !!pad && ctl.moving();
+    scope.on(() => { if (!keeps) ctl.stopAll(); });
+    /** One capture, as it was made. */
     ctl.upload = (blob, name, mime, seconds) => {
+      ctl.refuse([]); F.setError('');
+      const nm = safeName(name), why = fileRefusal({ maxSize: c.maxSize }, '', mime, blob.size);
+      if (why) ctl.refuse([[nm, why]]); else send(blob, nm, mime, seconds);
+      if (why) ctl.missed();
+    };
+    /** Files chosen, dropped or pasted: each one that is right is sent, each other says why not. */
+    ctl.take = (all, folders) => {
+      const bad = [];
+      ctl.refuse([]); F.setError('');
+      for (const f of c.multiple ? all : all.slice(0, 1)) {
+        const nm = safeName(f.name), why = folders && folders.includes(f) ? 'it is a folder' : fileRefusal(c, nm, f.type, f.size);
+        if (why) bad.push([nm, why]); else send(f, nm, f.type || kindOf(nm) || 'application/octet-stream');
+      }
+      ctl.refuse(bad);
+    };
+    /** Its row while it goes, then the store key. `seconds`: a recording's length, kept beside { ref, name, size, mime,
+     *  at } as Android keeps it. A field of one file goes by the last one given. */
+    function send(blob, nm, mime, seconds) {
       const secs = typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : undefined;
-      const limit = /^video\//.test(mime) ? 60 * MB : Math.min(20 * MB, num(c.maxSize) || 20 * MB);
-      const nm = safeName(name);
-      if (blob.size > limit) { F.setError(CHECK.upload(nm, 'it is larger than ' + Math.round(limit / MB) + ' MB')); return Promise.resolve({ ok: false }); }
+      if (!c.multiple) ctl.stopAll();
       const r = rowOf({ name: nm, size: blob.size, mime, seconds: secs }, 'uploading');
       // Remove, while it goes as after a failure (Android's pending row): the request stops and the row goes.
       let ac = null, gone = false;
+      const g = { failed: false, stop() { gone = true; going.delete(g); if (ac) { try { ac.abort(); } catch (e) { /* done already */ } } r.remove(); } };
+      going.add(g);
       const rm = iconButton('x', 'Remove ' + nm, { cls: 'wv-file__rm' });
-      rm.addEventListener('click', () => { gone = true; if (ac) { try { ac.abort(); } catch (e) { /* done already */ } } r.remove(); });
+      rm.addEventListener('click', () => { g.stop(); told(); });
       r.appendChild(rm);
       const bar = h('span', 'wv-file__bar'), fill = h('span', 'wv-file__fill'); bar.appendChild(fill);
       r.appendChild(bar);
       list.appendChild(r);
-      F.setError('');
       const go = () => {
-        setClass(r, 'is-failed', false); setClass(r, 'is-uploading', true); fill.style.width = '0%';
+        g.failed = false; setClass(r, 'is-failed', false); setClass(r, 'is-uploading', true); fill.style.width = '0%';
         const err = r.querySelector('.wv-alert'); if (err) err.remove();
-        if (typeof M.o.upload !== 'function') return fail('this page cannot keep files');
+        if (typeof M.o.upload !== 'function') { fail('this page cannot keep files'); return; }
         ac = typeof AbortController === 'function' ? new AbortController() : null;
-        return Promise.resolve().then(() => M.o.upload(blob, { name: nm, mime, signal: ac ? ac.signal : undefined, onProgress: (p) => { if (!gone) fill.style.width = clamp(p * 100, 0, 100) + '%'; } })).then((res) => {
-          if (gone || M.dead) return { ok: false, error: 'removed' };
+        Promise.resolve().then(() => M.o.upload(blob, { name: nm, mime, signal: ac ? ac.signal : undefined, onProgress: (p) => { if (!gone) fill.style.width = clamp(p * 100, 0, 100) + '%'; } })).then((res) => {
+          if (gone) return;
           const f = res && res.file ? res.file : res;
-          if (!res || res.ok === false || !isObj(f) || !f.ref) return fail(words(res, 'the server did not keep it'));
-          r.remove();
+          if (!res || res.ok === false || !isObj(f) || !f.ref) { fail(words(res, 'the server did not keep it')); return; }
+          going.delete(g); r.remove();
           const kept = { ref: f.ref, name: f.name || nm, size: f.size !== undefined ? f.size : blob.size, mime: f.mime || mime, at: f.at !== undefined ? f.at : Date.now() };
           if (secs !== undefined) kept.seconds = secs;
-          ctl.ownRefs.add(kept.ref);
+          if (pad) pad.kept(kept.ref);
           files = c.multiple ? files.concat([kept]) : [kept];
           draw();
           ctl.set(c.multiple ? files.slice() : kept, 'now');
-          return { ok: true };
+          told();
         }, (e) => fail(words(e)));
       };
       const fail = (why) => {
-        if (gone || M.dead) return { ok: false, error: 'removed' };
-        setClass(r, 'is-uploading', false); setClass(r, 'is-failed', true);
+        if (gone) return;
+        g.failed = true; setClass(r, 'is-uploading', false); setClass(r, 'is-failed', true);
         r.appendChild(alertLine('bad', CHECK.upload(nm, why), 'Retry', go));
-        return { ok: false, error: why };
+        told();
       };
-      return go();
-    };
+      go();
+    }
     return ctl;
   }
   function picker(accept, multiple, onFiles) {
@@ -3603,9 +3790,29 @@
     const F = field(scope, c, env, 'wv-fld--file');
     const choose = button('Choose a file', { ic: 'paperclip', cls: 'wv-file__choose' });
     const ctl = captureCtl(scope, c, env, F, 'file');
-    const inp = picker(typeof c.accept === 'string' ? c.accept : '', !!c.multiple, (fs) => { for (const f of c.multiple ? fs : fs.slice(0, 1)) ctl.upload(f, f.name, f.type || 'application/octet-stream'); });
+    const inp = picker(typeof c.accept === 'string' ? c.accept : '', !!c.multiple, (fs) => ctl.take(fs));
     F.ctl.insertBefore(choose, F.ctl.firstChild); F.ctl.appendChild(inp); F.bindControl(choose);
     scope.listen(choose, 'click', () => inp.click());
+    // Files dropped on the field or pasted into it are its own: the panel around it does not hear of them.
+    const off = () => F.el.classList.contains('is-disabled');
+    const over = (on) => setClass(F.ctl, 'is-drop', on);
+    const hasFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files') && !off();
+    scope.listen(F.ctl, 'dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; over(true); });
+    scope.listen(F.ctl, 'dragleave', (e) => { if (!e.relatedTarget || !F.ctl.contains(e.relatedTarget)) over(false); });
+    scope.listen(F.ctl, 'drop', (e) => {
+      over(false);
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      const folders = [];
+      for (const it of Array.from(e.dataTransfer.items || [])) { const en = it.kind === 'file' && it.webkitGetAsEntry ? it.webkitGetAsEntry() : null; if (en && en.isDirectory) folders.push(it.getAsFile()); }
+      const fs = Array.from(e.dataTransfer.files);
+      ctl.take(fs, fs.filter((f) => folders.some((d) => d && d.name === f.name)));
+    });
+    scope.listen(F.ctl, 'paste', (e) => {
+      const fs = e.clipboardData ? Array.from(e.clipboardData.files) : [];
+      if (!fs.length || off()) return;
+      e.preventDefault(); e.stopPropagation(); ctl.take(fs);
+    });
     return F.el;
   };
 
@@ -3633,9 +3840,10 @@
     tools.appendChild(widths); tools.appendChild(cols); tools.appendChild(h('span', 'wv-grow')); tools.appendChild(acts);
     F.ctl.appendChild(pad); F.ctl.appendChild(tools); F.bindControl(cv);
     const ctl = captureCtl(scope, c, env, F, 'draw');
-    F.ctl.appendChild(F.ctl.querySelector('.wv-files'));
     const strokes = [];
-    let pen = 2, colour = 't1', cur = null, w = 0, hgt = 0, timer = 0, base = null;
+    // base: the drawing under the strokes; holds: what its key holds, as the pad knows it; unsaved: its strokes are not in
+    // what was sent last; due: to be sent as soon as the drawing under them is read; making: the picture being made.
+    let pen = 2, colour = 't1', cur = null, w = 0, hgt = 0, timer = 0, base = '', holds = '', unsaved = false, due = false, making = null;
     const colourOf2 = (col) => getComputedStyle(M.el).getPropertyValue('--' + col).trim() || '#e7e8eb';
     const size = () => {
       const r = pad.getBoundingClientRect();
@@ -3647,32 +3855,55 @@
     const seg = (g, s, a, b) => { g.strokeStyle = colourOf2(s.colour); g.lineWidth = s.w; g.beginPath(); g.moveTo(a[0] * w, a[1] * hgt); g.lineTo(b[0] * w, b[1] * hgt); g.stroke(); };
     const redraw = () => { const g = ctx2(); g.clearRect(0, 0, w, hgt); for (const s of strokes) { if (s.pts.length === 1) seg(g, s, s.pts[0], s.pts[0]); for (let i = 1; i < s.pts.length; i++) seg(g, s, s.pts[i - 1], s.pts[i]); } };
     const at = (e) => { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };
-    scope.listen(cv, 'pointerdown', (e) => { if (!size()) return; cv.setPointerCapture(e.pointerId); cur = { w: pen, colour, pts: [at(e)] }; strokes.push(cur); seg(ctx2(), cur, cur.pts[0], cur.pts[0]); clearTimeout(timer); F.setError(''); F.setStatus(''); });
+    scope.listen(cv, 'pointerdown', (e) => { if (!size()) return; cv.setPointerCapture(e.pointerId); cur = { w: pen, colour, pts: [at(e)] }; strokes.push(cur); seg(ctx2(), cur, cur.pts[0], cur.pts[0]); clearTimeout(timer); due = false; F.setError(''); F.setStatus(''); ctl.refuse([]); });
     scope.listen(cv, 'pointermove', (e) => { if (!cur) return; const p = at(e); seg(ctx2(), cur, cur.pts[cur.pts.length - 1], p); cur.pts.push(p); });
-    const end = () => { if (!cur) return; cur = null; clearTimeout(timer); timer = setTimeout(save, 1200); };
+    const later = () => { unsaved = true; clearTimeout(timer); timer = setTimeout(save, 1200); };
+    const end = () => { if (!cur) return; cur = null; later(); };
     scope.listen(cv, 'pointerup', end); scope.listen(cv, 'pointercancel', end);
     const save = () => {
-      if (!strokes.length && !base) return;
+      clearTimeout(timer);
+      if (!unsaved || cur) return;
+      // Not over a drawing that is still to be read: it would be lost.
+      if (base && !under.hidden && !under.complete) { due = true; return; }
+      unsaved = false; due = false;
+      // All of it was undone.
+      if (!strokes.length && !base) { making = null; holds = ''; ctl.wipe(); return; }
       const out = document.createElement('canvas'); out.width = w * 2; out.height = hgt * 2;
       const g = out.getContext('2d'); g.fillStyle = colourOf2(c.background === 'bg2' ? 'bg2' : 'bg0'); g.fillRect(0, 0, out.width, out.height);
-      if (base && !under.hidden) g.drawImage(under, 0, 0, out.width, out.height);
+      if (base && !under.hidden && under.naturalWidth) g.drawImage(under, 0, 0, out.width, out.height);
       g.setTransform(2, 0, 0, 2, 0, 0); g.lineCap = 'round'; g.lineJoin = 'round';
       for (const s of strokes) for (let i = 0; i < s.pts.length; i++) seg(g, s, s.pts[Math.max(0, i - 1)], s.pts[i]);
-      out.toBlob((b) => { if (b) ctl.upload(b, 'drawing.png', 'image/png'); }, 'image/png');
+      const mine = making = {};
+      out.toBlob((b) => {
+        if (making !== mine) return; // emptied meanwhile, or a later one is being made
+        making = null;
+        if (b) ctl.upload(b, 'drawing.png', 'image/png'); else { ctl.refuse([['drawing.png', 'the picture could not be made']]); ctl.missed(); }
+      }, 'image/png');
     };
     for (const [b, pw] of wBtns) scope.listen(b, 'click', () => { pen = pw; for (const [x, y] of wBtns) setAttr(x, 'aria-checked', y === pw ? 'true' : 'false'); });
     for (const [b, col] of cBtns) scope.listen(b, 'click', () => { colour = col; for (const [x, y] of cBtns) { setClass(x, 'is-on', y === col); setAttr(x, 'aria-checked', y === col ? 'true' : 'false'); } });
-    scope.listen(undo, 'click', () => { strokes.pop(); redraw(); clearTimeout(timer); timer = setTimeout(save, 1200); });
-    scope.listen(clear, 'click', () => { strokes.length = 0; base = null; setHidden(under, true); redraw(); clearTimeout(timer); ctl.set(null, 'now'); });
-    // A drawing already kept is the pad's starting picture. The pad's own saves are not: their strokes are still on the
-    // pad, so an undo after a save takes the stroke out of the next picture too, and the saved one matches the pad.
-    scope.bind((ctx) => srcOf(ctl.path ? readPath(ctl.path, ctx) : null), (ref) => {
-      if (ref && ctl.ownRefs.has(ref)) return;
-      if (ref && ref !== base) { strokes.length = 0; redraw(); }
-      base = ref || null; const u = base ? fileUrl(M, base) : ''; setHidden(under, !u); if (u) under.src = u; else under.removeAttribute('src');
+    scope.listen(undo, 'click', () => { if (cur || !strokes.length) return; strokes.pop(); redraw(); later(); });
+    scope.listen(clear, 'click', () => { show(''); ctl.wipe(); });
+    /** Nothing drawn on it, this file under it. */
+    function show(ref) {
+      const had = strokes.length;
+      clearTimeout(timer);
+      strokes.length = 0; cur = null; unsaved = false; due = false; making = null; base = holds = ref || '';
+      if (had) redraw();
+      const u = base ? fileUrl(M, base) : ''; setHidden(under, !u); if (u) under.src = u; else under.removeAttribute('src');
+    }
+    // One rule holds the pad and its key together: the pad shows what the key holds. A drawing kept before lies under the
+    // strokes; one of its own is its strokes, which can still be undone; another value takes their place.
+    const own = new Set();
+    for (const t of ['load', 'error']) scope.listen(under, t, () => { if (due) save(); });
+    ctl.setPad({
+      moving: () => !!cur || unsaved || due || !!making, save, show,
+      follow(ref) { if (ref !== holds && !own.has(ref)) { ctl.stopAll(); show(ref); } },
+      kept(ref) { own.add(ref); holds = ref; },
     });
     if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => size()); ro.observe(pad); scope.on(() => ro.disconnect()); }
-    scope.on(() => clearTimeout(timer));
+    // The field goes with something on its pad that nobody has yet: sent now, or left with its form.
+    scope.on(() => { clearTimeout(timer); if (!ctl.keeps) { making = null; return; } if (cur) { cur = null; unsaved = true; } save(); });
     return F.el;
   };
 
@@ -4074,7 +4305,7 @@
     // The reference parts, for the tests and for a host that works out a chip's value or a meta from the same rules.
     readPath, renderTemplate, evalValue, evalText, evalCond, evalLiteral, resolveTone, widthClass, resolveResponsive,
     gridColumns, splitStacked, tableAsList, chartHeight, metricSize, graphNodeSize,
-    words: CHECK, sounds: SOUNDS, niceTicks, xLabelIndexes, niceScale: (lo, hi) => niceTicks(lo, hi, false), safeName, mountSamples,
+    words: CHECK, sounds: SOUNDS, fileRefusal, niceTicks, xLabelIndexes, niceScale: (lo, hi) => niceTicks(lo, hi, false), safeName, mountSamples,
   };
   const auto = () => { if (document.querySelector('script[data-wv-sample]')) mountSamples(document); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', auto, { once: true }); else auto();

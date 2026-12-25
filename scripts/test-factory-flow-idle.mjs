@@ -118,9 +118,18 @@ function page() {
     if (u.pathname === '/api/handshake') return reply({ server: { capabilities: FX.caps } });
     if (u.pathname === '/api/skills') return reply({ skills: [] });
     if (u.pathname === '/api/secrets') return reply({ ok: true, secrets: [] });
+    if (u.pathname === '/api/factories/get' && q.get('store')) return reply({ ok: true, factory: window.__srv.f });
     if (u.pathname === '/api/factories/get') return reply({ ok: true, factory: FX.factory, tree: FX.tree, autocompactSizes: [200000, 300000, 400000, 600000, 800000, 1000000], modelWindows: { opus: 1000000, sonnet: 1000000, haiku: 200000, fable: 1000000 } });
     if (u.pathname === '/api/factory-runs' && opts && opts.method === 'POST' && q.get('refuse')) return reply({ ok: false, error: 'This run is not paused, so it cannot be resumed' });
     if (u.pathname === '/api/factory-runs') return reply({ ok: true, runs: [{ id: 'r7', factoryId: FX.factory.id }] });
+    // ?store=1: a server that keeps the factory and its version, as src/factory-store.js does (window.__srv: what it has, the versions the saves came on, how it answers).
+    if (u.pathname === '/api/factories' && q.get('store')) {
+      var srv = window.__srv, b = JSON.parse(opts.body);
+      if (b.action !== 'save') return reply({ ok: true });
+      srv.bases.push(b.baseVersion);
+      var a = srv.mode === 'refuse' ? { ok: false, error: 'The disk is full' } : b.baseVersion !== srv.f.version ? { ok: false, conflict: true } : (srv.f = Object.assign({}, b.definition, { version: srv.f.version + 1 }), { ok: true, factory: srv.f });
+      return new Promise(function (r) { setTimeout(function () { r({ ok: true, status: 200, json: function () { return Promise.resolve(JSON.parse(JSON.stringify(a))); } }); }, 120); });
+    }
     if (u.pathname === '/api/factories') return reply({ ok: true, factory: { version: FX.factory.version + 1 } });
     if (u.pathname === '/api/factory-runs/get') {
       // ?safety=<ms>: the 60 s safety refetch made short, each answer with its clocks moved on (as a live server's are).
@@ -147,7 +156,8 @@ function page() {
   var host = document.getElementById('host');
   if (q.get('closed')) localStorage.setItem('crundi.factoryFlow.closed:' + (q.get('view') === 'run' ? run.run.factoryId : FX.factory.id), JSON.stringify(q.get('closed').split(',')));
   else { localStorage.removeItem('crundi.factoryFlow.closed:' + FX.factory.id); localStorage.removeItem('crundi.factoryFlow.closed:' + run.run.factoryId); }
-  if (q.get('view') === 'editor') window.__handle = CrundiFactoryFlow.mountEditor(host, { apiFetch: apiFetch, factoryId: FX.factory.id, workers: [], onStart: function () {}, onRuns: function () {}, onClose: function () {} });
+  window.__srv = { f: JSON.parse(JSON.stringify(FX.factory)), bases: [], mode: '' }; window.__left = []; window.__started = 0;
+  if (q.get('view') === 'editor') window.__handle = CrundiFactoryFlow.mountEditor(host, { apiFetch: apiFetch, factoryId: FX.factory.id, workers: [], onStart: function () { window.__started++; }, onRuns: function () { window.__left.push('runs'); }, onClose: function () { window.__left.push('back'); } });
   else if (q.get('view') === 'detail' && CrundiFactoryFlow.mountDetail) window.__handle = CrundiFactoryFlow.mountDetail(host, { apiFetch: apiFetch, runId: run.run.id, subscribe: function () { return function () {}; } });
   else if (q.get('slot')) {
     // A host shaped like the run screen (crundi-factory-bench.js): its canvas, its reopen button, its chat column, handed over with chatSlot.
@@ -391,6 +401,113 @@ try {
       await H({ type: 'browserClose', key });
     } else ok(false, 'dry run: the editor opens', opened.error);
   }
+  // A Dry run adds nothing: the palette is greyed and says why, on the desktop's column and the phone's Add and Team; a
+  // person still opens, and ending it lights the palette again.
+  for (const phone of [false, true]) {
+    const key = 'flow-dry-palette' + (phone ? '-phone' : '');
+    const opened = await H({ type: 'browserOpen', key, url: base + '/?view=editor&fac=mockup', width: phone ? 390 : 1440, height: phone ? 844 : 900, mobile: phone, dpr: 1 });
+    if (!opened.ok) { ok(false, 'dry run palette: the editor opens', opened.error); continue; }
+    const HEAD = `
+      const until = async (what, test) => { for (let i = 0; i < 400; i++) { const v = test(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); } throw new Error('never: ' + what); };
+      const btn = (re) => [...document.querySelectorAll('button, [role=menuitem]')].find((x) => re.test(x.textContent.trim()) && x.getClientRects().length);
+      const tab = (name) => document.querySelector('.ff-phonebar') && [...document.querySelectorAll('.ff-ptab')].find((x) => x.textContent.trim() === name);
+      const show = async (name) => { const t = tab(name); if (t && t.getAttribute('aria-pressed') !== 'true') t.click(); await until(name, () => name === 'Dry run' ? btn(/^(Start a|End the) dry run$/) : document.querySelector('.ff-addrow')); };
+      const pal = () => { const rows = [...document.querySelectorAll('.ff-addrow')], add = document.querySelector('.ff-team__add'), why = document.querySelector('.ff-left__why');
+        return { n: rows.length, off: rows.filter((x) => x.getAttribute('aria-disabled') === 'true' && x.title === 'End the dry run first').length, drag: document.querySelectorAll('.ff-left-in [draggable=true]').length, add: add.disabled, why: why ? why.textContent : '', color: getComputedStyle(rows[0].querySelector('.ds-row__name')).color, nodes: document.querySelectorAll('.react-flow__node').length }; };`;
+    const r = await evalJs(key, HEAD + `
+      if (${phone}) (await until('Edit the flow', () => btn(/^Edit the flow$/))).click();
+      await until('the canvas', () => document.querySelector('.ff-node'));
+      const out = {}; await show('Add'); out.before = pal();
+      if (tab('Dry run')) await show('Dry run'); else { document.querySelector('[aria-label^="More: Tidy"]').click(); (await until('Dry run', () => btn(/^Dry run/))).click(); }
+      (await until('Start a dry run', () => btn(/^Start a dry run$/))).click(); await until('it runs', () => btn(/^End the dry run$/));
+      await show('Add'); out.dry = pal(); document.querySelector('.ff-addrow').click(); await new Promise((r) => setTimeout(r, 100)); out.after = pal().nodes; return out;`);
+    if (process.env.FLOW_DRY_SHOTS) { const s = await H({ type: 'browserScreenshot', key }).catch(() => null); if (s && s.data) (await import('node:fs')).writeFileSync(join(process.env.FLOW_DRY_SHOTS, 'dry-palette-' + (phone ? '390' : '1440') + '.png'), Buffer.from(s.data, 'base64')); }
+    const e = await evalJs(key, HEAD + `
+      const who = document.querySelector('.ff-team__p'), name = who.textContent.trim(); who.click(); await until('their panel', () => document.querySelector('.ff-pane'));
+      const out = { person: !!name }; if (tab('Dry run')) await show('Dry run'); else { document.querySelector('[aria-label^="More: Tidy"]').click(); (await until('Dry run', () => btn(/^Dry run/))).click(); }
+      (await until('End', () => btn(/^End the dry run$/))).click(); await show('Add'); out.lit = pal(); return out;`);
+    const b = r.before || {}, d = r.dry || {}, l = e.lit || {};
+    ok(!r.thrown && !e.thrown && b.n > 5 && !b.add && !b.why && b.drag > 0 && d.off === d.n && d.n === b.n && d.drag === 0 && d.add && /^Nothing can be added during a dry run/.test(d.why) && d.color !== b.color && r.after === d.nodes && l.off === 0 && !l.why && !l.add && l.drag === b.drag,
+      `dry run, ${phone ? 'phone' : 'desktop'}: the palette is greyed and says why, nothing is added from it, a person still opens, and ending it lights it again`, JSON.stringify({ r, e }));
+    await H({ type: 'browserClose', key });
+  }
+  // The fields of a person, a step, a connection and the settings during a Dry run: nothing in them can be changed and the
+  // panel says so; text boxes are read-only with their words whole, everything else that changes something is off with why,
+  // and what only opens or goes somewhere stays. Words typed just before the start are saved, and there during and after it.
+  for (const phone of [false, true]) {
+    const key = 'flow-dry-fields' + (phone ? '-phone' : ''), W = phone ? 390 : 1440;
+    const opened = await H({ type: 'browserOpen', key, url: base + '/?view=editor&fac=mockup&store=1', width: W, height: phone ? 844 : 900, mobile: phone, dpr: 1 });
+    if (!opened.ok) { ok(false, 'dry run fields: the editor opens', opened.error); continue; }
+    const HEAD = `
+      const until = async (what, test) => { for (let i = 0; i < 600; i++) { const v = test(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); } throw new Error('never: ' + what); };
+      const S = window.__srv, phone = ${phone};
+      const btn = (re) => [...document.querySelectorAll('button, [role=menuitem]')].find((x) => re.test(x.textContent.trim()) && x.getClientRects().length);
+      const tab = async (name) => { const t = [...document.querySelectorAll('.ff-ptab')].find((x) => x.textContent.trim() === name); if (t.getAttribute('aria-pressed') !== 'true') t.click(); await until(name, () => t.getAttribute('aria-pressed') === 'true'); };
+      const more = async (re) => { document.querySelector('.ff-bar [aria-label^="More"]').click(); (await until('the menu', () => btn(re))).click(); };
+      const pane = () => document.querySelector('.ff-pane'), title = () => { const t = document.querySelector('.ff-pane .ds-ph__title'); return t ? t.textContent : ''; };
+      const put = (el, v) => { Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const box = (re) => { const l = [...document.querySelectorAll('.ff-pane .ff-f')].find((x) => re.test((x.querySelector('.ds-label') || x).textContent)); return l && l.querySelector('input, textarea'); };
+      const person = async (re) => { if (phone) await tab('Team'); (await until('the team', () => [...document.querySelectorAll('.ff-team__p')].find((x) => re.test(x.textContent)))).click(); await until('their panel', () => pane() && re.test(title())); };
+      const step = async (id) => { const was = title(); document.querySelector('.react-flow__node[data-id="' + id + '"]').click(); await until('the step ' + id, () => pane() && title() !== was); };
+      const edge = async (id) => { document.querySelector('.react-flow__edge[data-id="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); await until('the connection ' + id, () => pane() && title() === 'Connection'); };
+      const settings = async () => { await more(/^Settings/); await until('the settings', () => pane() && /Factory settings/.test(pane().textContent)); for (const h of document.querySelectorAll('.ff-pane .ds-sect__tg[aria-expanded="false"]')) h.click(); await until('every section', () => !document.querySelector('.ff-pane .ds-sect__tg[aria-expanded="false"]')); };
+      const dryPane = async () => { if (phone) await tab('Dry run'); else await more(/^Dry run/); };
+      // What takes a change in the panel: the text boxes (writable, read-only, greyed), and each other control, live or off with why.
+      const look = () => {
+        const p = pane(), boxes = [...p.querySelectorAll('input:not([type=checkbox]), textarea')], ctl = [...p.querySelectorAll('button, select, input[type=checkbox]')];
+        const name = (x) => x.getAttribute('aria-label') || (x.type === 'checkbox' ? 'check' : x.textContent.trim());
+        const off = ctl.filter((x) => x.disabled), why = (x) => (x.type === 'checkbox' ? x.closest('label') : x).title;
+        return { note: (p.querySelector('.ff-held__why') || {}).textContent || '', first: !!p.querySelector('.ff-pbody > .ff-held__why:first-child'), boxes: boxes.length, write: boxes.filter((x) => !x.readOnly && !x.disabled).length, grey: boxes.filter((x) => x.disabled).length,
+          checks: ctl.filter((x) => x.type === 'checkbox').length, live: ctl.filter((x) => !x.disabled && !x.classList.contains('ds-sect__tg')).map(name), folds: p.querySelectorAll('.ds-sect__tg:not(:disabled)').length, off: off.length, silent: off.filter((x) => why(x) !== 'End the dry run first').map(name), words: boxes.map((x) => x.value).join('|') };
+      };
+      const all = async () => { const o = {}; await person(/^Spec writer/); o.person = look(); await step('dShell'); o.step = look(); await step('askOrder'); o.ask = look(); await edge('e12'); o.edge = look(); await settings(); o.settings = look(); return o; };`;
+    const shot = async (name) => { if (!process.env.FLOW_DRY_SHOTS) return; const s = await H({ type: 'browserScreenshot', key }).catch(() => null); if (s && s.data) (await import('node:fs')).writeFileSync(join(process.env.FLOW_DRY_SHOTS, `dry-${name}-${W}.png`), Buffer.from(s.data, 'base64')); };
+    const r = await evalJs(key, HEAD + `
+      if (phone) (await until('Edit the flow', () => btn(/^Edit the flow$/))).click();
+      await until('the canvas', () => document.querySelector('.ff-node'));
+      const out = { before: await all() };
+      // Typed, and the dry run started before the save went.
+      await person(/^Spec writer/); const n = S.bases.length, p = box(/^Persona/); p.focus(); put(p, 'Writes the spec. Then asks.');
+      await dryPane(); (await until('Start a dry run', () => btn(/^Start a dry run$/))).click(); await until('it runs', () => btn(/^End the dry run$/));
+      out.early = S.bases.length - n;
+      const persona = () => S.f.roster.find((x) => x.id === 'specw').persona;
+      await until('what was typed is saved', () => persona() === 'Writes the spec. Then asks.');
+      out.version = S.f.version; out.dry = await all();
+      // Pressed and typed all the same: nothing of it lands.
+      await person(/^Spec writer/); out.shown = box(/^Persona/).value; const was = JSON.stringify(S.f);
+      for (const b of document.querySelectorAll('.ff-pane .ff-held')) b.click();
+      await new Promise((r) => setTimeout(r, 1500));
+      out.kept = JSON.stringify(S.f) === was && title() === 'Spec writer';
+      // A box's words can still be selected; a held control says why under the pointer.
+      const b = box(/^Persona/); b.focus(); b.select(); out.select = b.selectionEnd - b.selectionStart;
+      out.under = getComputedStyle(document.querySelector('.ff-pane .ff-held')).pointerEvents;
+      document.querySelector('.ff-pane .ff-pbody').scrollTop = 0; b.blur();
+      return out;`);
+    await shot('fields-person');
+    await evalJs(key, HEAD + `await step('dShell'); return 1;`); await shot('fields-step');
+    await evalJs(key, HEAD + `await settings(); document.querySelector('.ff-pane .ff-pbody').scrollTop = 0; return 1;`); await shot('fields-settings');
+    const e = await evalJs(key, HEAD + `
+      const out = {};
+      // Reports to goes on to the Director, whose own fields are held too.
+      await person(/^Spec writer/); document.querySelector('.ff-reports').click(); await until('who they report to', () => title() !== 'Spec writer'); out.reports = look().note !== '';
+      // A step's own Edit their persona opens the person.
+      await step('specw'); btn(/^Edit their persona$/).click(); await until('the person', () => box(/^Persona/)); out.opens = title();
+      await dryPane(); (await until('End', () => btn(/^End the dry run$/))).click(); await until('it ended', () => btn(/^Start a dry run$/));
+      out.version = S.f.version; out.after = await all();
+      // And a change lands again.
+      await person(/^Spec writer/); out.shown = box(/^Persona/).value; put(box(/^Persona/), 'After it.'); await until('saved', () => S.f.roster.find((x) => x.id === 'specw').persona === 'After it.'); out.saved = true;
+      return out;`);
+    const kinds = ['person', 'step', 'ask', 'edge', 'settings'], B = r.before || {}, D = r.dry || {}, A = e.after || {};
+    // Live while it runs: the panel's own Copy as JSON and Close (the settings have none), and Reports to.
+    const mayLive = { person: 'Copy as JSON,Reports to: Director,Close', step: 'Copy as JSON,Close', ask: 'Copy as JSON,Close', edge: 'Copy as JSON,Close', settings: 'Copy as JSON' };
+    const bad = kinds.filter((k) => { const b = B[k], d = D[k], a = A[k]; return !(b && d && a) || b.note || a.note || b.write < 1 || d.note !== 'Nothing can be changed during a dry run. End it first.' || !d.first || d.write || d.grey || d.boxes !== b.boxes || d.off < 1 || d.silent.length || d.checks !== b.checks
+      || [...d.live].sort().join() !== mayLive[k].split(',').sort().join() || d.folds !== b.folds || (k !== 'person' && d.words !== b.words) || a.write !== b.write || a.off !== b.off || a.live.join() !== b.live.join(); });
+    ok(!r.thrown && !e.thrown && !bad.length && B.settings.folds > 2 && B.settings.checks > 1 && B.edge.checks === 1 && r.kept && r.under === 'auto' && e.reports && e.opens === 'Spec writer',
+      `dry run, ${phone ? 'phone' : 'desktop'}: a person's, a step's, a connection's and the settings' fields are held and say why; Copy as JSON, Close, folding, Reports to and Edit their persona stay; ending it lights them again`, JSON.stringify({ bad, r, e }));
+    ok(!r.thrown && !e.thrown && r.early === 0 && r.shown === 'Writes the spec. Then asks.' && r.select === r.shown.length && e.version === r.version && e.shown === r.shown && e.saved,
+      `dry run, ${phone ? 'phone' : 'desktop'}: what was typed just before the start is saved and still there during and after it, and nothing else is saved while it runs`, JSON.stringify({ early: r.early, shown: r.shown, select: r.select, v: [r.version, e.version], after: e.shown, saved: e.saved, thrown: r.thrown || e.thrown }));
+    await H({ type: 'browserClose', key });
+  }
   // The person panel's fields by keyboard (F251, F252), waiting for states, never times: Reports to jumps only on a
   // press (Enter, Space or a click), never on Down, Up or a letter; Model, Auto-compact and Finish goes to open on a
   // letter AND go to that letter's item, as every select does.
@@ -517,8 +634,8 @@ try {
       ['crumbs-narrow', '/?view=run&fx=running&cr=' + LONG, 1100, 800, false, `
         const cut = (el) => el.scrollWidth > el.clientWidth + 1;
         const c = [...document.querySelectorAll('.ff-bar .ds-crumbs__c, .ff-bar .ds-crumbs__cur')];
-        return { factories: cut(c[0]), short: cut(c[2]), title: document.querySelector('.ff-bar__cr').getBoundingClientRect().width };`,
-        (r) => r.factories === false && r.short === false && r.title === 0, 'crumbs, narrower: the title is gone before the name gives way; "Factories" and the short id are still whole (F200)'],
+        return { factories: cut(c[0]), name: cut(c[1]), short: cut(c[2]), title: document.querySelector('.ff-bar__cr').getBoundingClientRect().width };`,
+        (r) => r.factories === false && r.short === false && (r.title === 0 || r.name === false), 'crumbs, narrower: the title is gone before the name gives way; "Factories" and the short id are still whole (F200)'],
       ['own', '/?view=run&fx=running&own=1', 1920, 1080, false, `
         const bar = document.querySelector('.ff-needs') ? document.querySelector('.ff-needs').textContent : '';
         [...document.querySelectorAll('.ds-seg__item')].find((b) => b.textContent === 'Detail').click();
@@ -774,6 +891,101 @@ try {
       }
       await H({ type: 'browserClose', key });
     }
+  }
+  // An edit is never lost or fought (24 Dec; the PC client's save_tests.rs and typing_tests.rs show the same): one save at
+  // a time, Back only with everything saved, a box keeps what is typed until it is left, a conflict stays until Reload.
+  {
+    const key = 'flow-saves';
+    const opened = await H({ type: 'browserOpen', key, url: base + '/?view=editor&store=1', width: 1440, height: 1400, mobile: false, dpr: 1 });
+    if (opened.ok) {
+      const r = await evalJs(key, `
+        const until = async (what, test) => { for (let i = 0; i < 600; i++) { const v = test(); if (v) return v; await new Promise((r) => requestAnimationFrame(r)); } throw new Error('never: ' + what); };
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const S = window.__srv, out = {};
+        const boxOf = (re) => { const l = [...document.querySelectorAll('.ff-right .ff-f')].find((x) => re.test((x.querySelector('.ds-label') || x).textContent)); return l && l.querySelector('input, textarea'); };
+        const put = (el, v) => { Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+        const typed = (el, t) => { const seen = []; el.focus(); put(el, ''); for (const c of t) { put(el, el.value + c); seen.push(el.value); } return seen; };
+        const press = (re) => { const b = [...document.querySelectorAll('button')].reverse().find((x) => re.test(x.textContent.trim())); if (!b) throw new Error('no button ' + re); b.click(); };
+        const word = () => document.querySelector('.ff-save').textContent;
+        const name = await until('the settings', () => boxOf(/^Name$/));
+        const v0 = S.f.version;
+        // Two saves at once.
+        put(name, 'Pair 1'); press(/^Save$/); put(name, 'Pair 2');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+        await until('both saved', () => S.f.name === 'Pair 2'); await sleep(300);
+        out.two = { bases: S.bases.map((v) => v - v0).join(), word: word(), name: S.f.name };
+        // The boxes that clean: every section open.
+        for (const h of document.querySelectorAll('.ff-right .ds-sect__tg[aria-expanded="false"]')) h.click();
+        const five = await until('the limits', () => boxOf(/^5-hour, pause at/));
+        out.eighty = typed(five, '80').join(); five.blur(); await sleep(50);
+        out.high = typed(five, '800').join(); five.blur(); await sleep(50); out.left = five.value;
+        const rules = await until('the rules', () => document.querySelector('.ff-right textarea.ds-mono'));
+        typed(rules, 'Bash(npm test)\\nWebFetch \\n'); out.rules = rules.value; rules.blur(); await sleep(50); out.rulesLeft = rules.value;
+        await until('saved', () => JSON.stringify(S.f.settings.rules) === '["Bash(npm test)","WebFetch"]' && S.f.settings.limits.pauseAt5h === 100);
+        await until('at rest', () => /^Saved/.test(word()));
+        // Back on a refused save: stay, why, both ways; Runs the same; no run started from an older version.
+        S.mode = 'refuse'; put(name, 'Mine');
+        press(/^Start a factory$/); await sleep(400); out.started = window.__started;
+        press(/^Factories$/);
+        const ask = () => document.querySelector('.fac-ask');
+        await until('the question', ask);
+        out.ask = ask().textContent; out.asked = window.__left.length;
+        press(/^Stay$/); await until('it closed', () => !ask()); out.stay = { left: window.__left.length, name: name.value };
+        // Export and Duplicate: not of the older version. The host's own question (a run opened from elsewhere) is the same one.
+        const more = async (re) => { document.querySelector('.ff-bar [aria-label^="More"]').click(); await until('the menu', () => [...document.querySelectorAll('.ds-mi')].some((x) => x.offsetParent && re.test(x.textContent))); [...document.querySelectorAll('.ds-mi')].find((x) => x.offsetParent && re.test(x.textContent)).click(); await sleep(400); return (document.querySelector('.ff-toast') || {}).textContent; };
+        const asked0 = window.__requests.length, saves0 = S.bases.length; out.export = await more(/^Export/); out.dup = await more(/^Duplicate/); out.sent = window.__requests.slice(asked0).filter((x) => /factories/.test(x)).length - (S.bases.length - saves0);
+        const go = window.__handle.leave(); await until('the question', ask); press(/^Stay$/); out.elsewhere = await go; await until('it closed', () => !ask());
+        S.mode = ''; press(/^Factories$/); await until('it went', () => window.__left.length); out.back = { left: window.__left.join(), name: S.f.name, asked: !!ask() };
+        S.mode = 'refuse'; put(name, 'Not kept'); press(/^Runs/); await until('the question', ask);
+        press(/^Leave without saving$/); await until('it went', () => window.__left.length === 2); out.leave = window.__left.join() + ' ' + S.f.name;
+        // Someone else saved it: the words and Reload stay, nothing more is sent.
+        S.mode = ''; S.f = Object.assign({}, S.f, { name: 'Theirs', version: S.f.version + 1 });
+        put(name, 'Mine 1'); await until('the conflict', () => /Changed elsewhere/.test(word()));
+        const n = S.bases.length;
+        put(name, 'Mine 2'); await sleep(1500);
+        out.conflict = { word: word(), more: S.bases.length - n, name: name.value };
+        press(/^Factories$/); await until('the question', ask); out.conflictAsk = ask().textContent; press(/^Stay$/); await until('it closed', () => !ask());
+        press(/^Reload$/); await until('theirs', () => name.value === 'Theirs'); out.reloaded = word();
+        put(name, 'Ours'); await until('saved', () => S.f.name === 'Ours'); await sleep(200); out.after = word();
+        return out;
+      `);
+      ok(!r.thrown && r.two.bases === '0,1' && /^Saved/.test(r.two.word), 'saves: one at a time, the second on the version the first brought', JSON.stringify(r.thrown || r.two));
+      ok(!r.thrown && r.eighty === '8,80' && r.high === '8,80,800' && r.left === '100', 'typing a number: what is typed stands, held to its range on leaving', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.rules === 'Bash(npm test)\nWebFetch \n' && r.rulesLeft === 'Bash(npm test)\nWebFetch', 'typing rules: new lines and spaces stand, tidied on leaving', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.asked === 0 && /Leave without saving\?/.test(r.ask) && /The disk is full/.test(r.ask) && r.stay.left === 0 && r.stay.name === 'Mine', 'Back on a refused save: it stays, says why, and Stay keeps the edits', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.back.left === 'back' && r.back.name === 'Mine' && !r.back.asked && r.leave === 'back,runs Mine', '  saved, Back goes without asking; Leave without saving goes and lets them go', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && /^Not exported: your last changes/.test(r.export) && /^Not copied: your last changes/.test(r.dup) && r.sent === 0, 'Export and Duplicate: neither goes on with the version without the last edits, and each says so', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.elsewhere === false, 'the host asks the same question before a run takes the editor\'s place', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && r.started === 0, 'Start a factory: no run starts from a version without the last edits', JSON.stringify(r.thrown || r));
+      ok(!r.thrown && /Changed elsewhere/.test(r.conflict.word) && /Reload/.test(r.conflict.word) && r.conflict.more === 0 && r.conflict.name === 'Mine 2' && /changed elsewhere/.test(r.conflictAsk) && /^Saved/.test(r.reloaded) && /^Saved/.test(r.after),
+        'a conflict: "Changed elsewhere" and Reload stay while typing goes on, nothing more is sent, Reload shows theirs', JSON.stringify(r.thrown || r));
+      await H({ type: 'browserClose', key });
+    } else ok(false, 'saves: the editor opens', opened.error);
+  }
+  // The bar at the desktop's narrower widths: no name under what follows it, nothing past the bar's end, and the names keep some room.
+  for (const [view, q] of [['editor', 'view=editor&fac=big'], ['run', 'view=run&fx=running'], ['detail', 'view=run&fx=running&mode=detail']]) {
+    const key = 'flow-bar-' + view;
+    const opened = await H({ type: 'browserOpen', key, url: base + '/?' + q, width: 1384, height: 700, mobile: false, dpr: 1 });
+    if (!opened.ok) { ok(false, `the bar, ${view}: opens`, opened.error); continue; }
+    const r = await evalJs(key, `
+      for (let i = 0; i < 400 && !document.querySelector('.ff-bar .ds-crumbs'); i++) await new Promise((r) => requestAnimationFrame(r));
+      const seg = [...document.querySelectorAll('.ff-bar .ds-seg__item')].find((b) => /^Detail/.test(b.textContent)); if (seg && ${JSON.stringify(view)} === 'detail') seg.click();
+      const host = document.getElementById('host'), bad = [];
+      for (const w of [1384, 1240, 1239, 1200, 1100, 1040, 968, 900, 860, 800, 744]) {
+        host.style.width = w + 'px';
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const bar = document.querySelector('.ff-bar'), R = (e) => e.getBoundingClientRect(), B = R(bar);
+        const kids = [...bar.children].filter((e) => R(e).width > 0), names = [...bar.querySelectorAll('.ds-crumbs__c, .ds-crumbs__cur')];
+        kids.forEach((e, i) => { if (i && R(e).left < R(kids[i - 1]).right - 0.5) bad.push(w + ': ' + e.className + ' starts inside ' + kids[i - 1].className); });
+        const C = R(bar.querySelector('.ds-crumbs'));
+        for (const e of names) if (R(e).right > C.right + 0.5) bad.push(w + ': ' + e.textContent + ' is cut by the crumbs');
+        if (R(names[1]).width < 40) bad.push(w + ': the name has ' + Math.round(R(names[1]).width));
+        if (R(kids[kids.length - 1]).right > B.right + 0.5) bad.push(w + ': past the end by ' + Math.round(R(kids[kids.length - 1]).right - B.right));
+      }
+      return { bad };
+    `);
+    ok(!r.thrown && r.bad.length === 0, `the bar, ${view}: from 1384 to 744 wide the names have room and nothing overlaps`, r.thrown || r.bad.join('\n      '));
+    await H({ type: 'browserClose', key });
   }
   // The mount points the hosts call (WS's run screen, the Factories tab, the phone's run screen), and the viewer's chatSlot.
   {

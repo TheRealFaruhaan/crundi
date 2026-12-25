@@ -53,7 +53,8 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-assistant blockquote{margin:0 0 var(--s-2);padding-left:var(--s-3);border-left:1px solid var(--line-2);color:var(--t2)}
 .cc-assistant table{border-collapse:collapse;font-size:calc(12.5px*var(--cc-fs,1))}
 .cc-assistant th,.cc-assistant td{padding:var(--s-1) var(--s-2);border:1px solid var(--line);text-align:left;vertical-align:top}
-.cc-assistant th{font-weight:500}
+/* A heading keeps its words whole: overflow-wrap's `anywhere` (inherited) would let a narrow table cut one. */
+.cc-assistant th{font-weight:500;overflow-wrap:break-word}
 /* A path the host can open: dotted underline, so it reads as a file, not a web link. */
 .cc-path{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;overflow-wrap:anywhere}
 @media (hover:hover){.cc-path:hover{color:var(--accent);text-decoration-style:solid}}
@@ -186,7 +187,7 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-ansline__a{color:var(--t1)}
 .cc-ansline__by,.cc-ansline__n{color:var(--t3)}
 /* A command on a PC: its state pill, the command, the output's tail. */
-.cc-wj__st{margin-left:auto}
+.cc-wj__st{gap:6px;margin-left:auto}
 .cc-wj__cmd{margin-top:var(--s-1);font-size:calc(12px*var(--cc-fs,1));color:var(--t1);overflow-wrap:anywhere}
 .cc-wj__log{max-height:220px}
 /* A factory's result. */

@@ -5,9 +5,10 @@
 // the connection lies inside the window, the project's name keeps 36 at least and ends in an ellipsis when it is
 // cut (never clipped mid-word), its chevron stays, and the folds come in their order (chips, pace word and reset,
 // the stacked pair, the connection's word, the Telegram pill, then a stale sample's 'last known' words, which stay
-// in words otherwise, 16 after the stacked pair; with the fullest bar the dot shows at 641 and 644 and the words at
-// 660, as Android's, F330), the connection inside the bar's own right padding. And across the phone breakpoint, 768 to 640, the strip's current chip is the panel on
-// screen (F329).
+// in words otherwise, 16 after the stacked pair; with the fullest bar the words still show at 641, as Android's,
+// F330), the connection inside the bar's own right padding. From 1180 the search says its words whole or not at all
+// (native and web, round 11), and under it there is none. Across the phone breakpoint, 768 to 640, the strip's
+// current chip is the panel on screen (F329).
 // scripts/test-shell.mjs holds the rules in the source; this measures what they do in a real browser.
 //
 //   a dev Crundi on loopback, started from a clean environment so nothing of a live server reaches it (a shell
@@ -23,7 +24,7 @@
 // (loopback only), draws the readings, the approvals button and the chips into the page itself (no server state is
 // changed), uses the server's own headless browser module with a temporary data folder, and closes its browser
 // whatever happens.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -55,6 +56,8 @@ const ok = (cond, what, detail) => {
   else { failed++; console.log('  FAIL  ' + what + (detail ? '\n        ' + detail : '')); }
 };
 const call = async (msg) => { const r = await browser.handle(msg); if (!r.ok) throw new Error(msg.type + ': ' + r.error); return r; };
+// SHELL_CHECK_SHOTS=<folder> keeps a picture of the bar at 1024, 1180 and 1440 (for a look, not a check).
+const picture = async (name) => { const to = process.env.SHELL_CHECK_SHOTS; if (!to) return; const r = await browser.handle({ type: 'browserScreenshot', key: 'shell-check' }); if (r.ok) writeFileSync(join(to, name + '.png'), Buffer.from(r.data, 'base64')); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The reading the check shows, fresh or stale, is put behind the shared meters' own drawing: whenever the page draws
@@ -84,6 +87,9 @@ const SETUP = (stale, tg) => `(() => {
   if (!host.querySelector('.shl-check-chip')) {
     host.hidden = false;
     for (const t of ['Build', 'Deploy queue']) { const b = document.createElement('button'); b.className = 'wf-chip shl-check-chip'; b.setAttribute('aria-label', t); b.textContent = t + ' 42%'; host.appendChild(b); }
+    // The page folds a chip by its widget (D13); these have none, so they follow the same count here.
+    const room = CrundiWidgets.setChipRoom;
+    CrundiWidgets.setChipRoom = (n) => { room(n); host.querySelectorAll('.shl-check-chip').forEach((b, i) => { if (b.hidden !== i >= n) b.hidden = i >= n; }); };
   }
   return document.getElementById('shl-meters').classList.contains('is-stale') === ${stale};
 })()`;
@@ -104,6 +110,8 @@ const MEASURE = `(() => {
     staleWords: (() => { const st = document.querySelector('#shl-meters.is-stale > .ds-meter__stale'); if (!st) return null; const cs = getComputedStyle(st); return parseFloat(cs.fontSize) > 0 && st.getBoundingClientRect().width > 20 && /last known/.test(st.textContent); })(),
     tgShown: (() => { const t = document.getElementById('tg-badge'); return !t.hidden && t.getClientRects().length > 0; })(),
     compact: document.getElementById('shl-meters').classList.contains('ds-meters--compact'),
+    // The search: its words whole or not shown, and its icon and keys always whole.
+    search: (() => { const s = document.getElementById('shl-search'), t = s.querySelector('.shl-search__t'), b = s.getBoundingClientRect(), k = document.getElementById('shl-search-k').getBoundingClientRect(), i = s.querySelector('.ic').getBoundingClientRect(); if (!b.width) return null; return { w: Math.round(b.width), words: t.getClientRects().length > 0, cut: t.scrollWidth > t.clientWidth + 0.5, whole: i.left >= b.left && i.right <= k.left && k.right <= b.right + 0.5, left: Math.round(b.right - k.right) }; })(),
     // The room between the stacked pair and 'last known' (16, Android's MetersGap, F330).
     pairGap: (() => { const b = document.querySelector('#shl-meters.ds-meters--compact.is-stale'), st = b && b.querySelector(':scope > .ds-meter__stale'); if (!st || !(st.getBoundingClientRect().width > 0)) return null; const ms = [...b.querySelectorAll(':scope > .ds-meter')].filter((x) => x.getClientRects().length); if (!ms.length) return null; return Math.round(st.getBoundingClientRect().left - Math.max(...ms.map((x) => x.getBoundingClientRect().right))); })(),
   });
@@ -131,7 +139,7 @@ try {
   }
   if (!up) throw Object.assign(new Error('the app did not come up: set a sign-in method on the dev instance (POST /api/auth/setup), then run this again'), { said: true });
   const NAMES = ['Atlas', 'The extraordinarily long project name that goes on'];
-  const WIDTHS = [641, 700, 741, 760, 768, 800, 820, 900, 940, 1024, 1180, 1440];
+  const WIDTHS = [641, 700, 741, 760, 768, 800, 820, 900, 940, 1024, 1180, 1240, 1280, 1366, 1440];
   // Fresh and stale at every width, then the fullest bar, stale with the Telegram pill too, at the narrowest ones
   // (F255: the pill goes last, after the connection's word).
   const RUNS = [{ stale: false, tg: false, widths: WIDTHS }, { stale: true, tg: false, widths: WIDTHS }, { stale: true, tg: true, widths: [641, 644, 660, 700, 760, 800, 1024] }];
@@ -150,6 +158,9 @@ try {
         ok(drawn && m.barOver <= 1 && m.connIn, at + ': nothing is pushed out of the bar; the connection is inside the window', JSON.stringify(m));
         ok(m.nameIn && m.chevIn && m.nameW >= 35 && (!m.cut || m.ellipsis === 'ellipsis'), at + ': the name keeps 36, ends in an ellipsis when cut, and its chevron stays', JSON.stringify(m));
         ok(m.folds.every((f, i) => f === i + 1) && m.compact === m.folds.includes(3), at + ': the folds come in their order (' + (m.folds.join(', ') || 'none') + ')', JSON.stringify(m));
+        ok(width < 1180 ? !m.search : m.search && !m.search.cut && m.search.whole && m.search.left <= 6, at + (width < 1180 ? ': no search, the bar has no room for it' : ': the search says its words whole or not at all, its icon and keys at its two ends'), JSON.stringify(m.search));
+        if (width === 1440 && nm === 'Atlas') { if (!stale) ok(m.search.words, at + ': with room, the search has its words', JSON.stringify(m.search)); await picture('top-bar-1440' + (stale ? '-stale' : '')); }
+        if (width === 1180 || width === 1024) await picture('top-bar-' + width + (stale ? '-stale' : '') + (nm.length > 12 ? '-long' : ''));
         if (width === 1440 && nm === 'Atlas') ok(!m.folds.length, at + ': with room, nothing folds', JSON.stringify(m));
         if (tg) ok(m.tgShown === !m.folds.includes(5), at + ': the Telegram pill shows unless the row has folded it, last', JSON.stringify(m));
         // F330: a stale sample says 'last known' in words at every desktop width, the stacked pair included, unless
@@ -157,10 +168,9 @@ try {
         if (stale) ok(m.staleWords === !m.folds.includes(6), at + ': \'last known\' is in words unless the row has folded it, last of all', JSON.stringify(m));
         // Beside the stacked pair the words sit 16 after it, as Android's (MetersGap).
         if (stale && m.compact && m.staleWords) ok(m.pairGap === 16, at + ': \'last known\' sits 16 after the stacked pair', JSON.stringify(m));
-        // The fullest bar (stale, the pill, approvals, two chips) folds 'last known' only at 641 to 644, as Android's
-        // does: at 660 the words still fit after every other fold.
-        if (tg && nm === 'Atlas' && (width === 641 || width === 644)) ok(m.folds.join() === '1,2,3,4,5,6' && !m.tgShown && !m.staleWords, at + ': every fold, the dot last of all', JSON.stringify(m));
-        if (tg && nm === 'Atlas' && width === 660) ok(m.folds.join() === '1,2,3,4,5' && m.staleWords, at + ': the pill has gone, \'last known\' is still in words', JSON.stringify(m));
+        // The fullest bar (stale, the pill, approvals, two chips): the words stay in from 641 on, after every other
+        // fold, since "Widgets 2" has no dot of its own (Android's at 641 too).
+        if (tg && nm === 'Atlas' && width <= 660) ok(m.folds.join() === '1,2,3,4,5' && !m.tgShown && m.staleWords, at + ': the pill has gone, \'last known\' is still in words', JSON.stringify(m));
       }
     }
   }

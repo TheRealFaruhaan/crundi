@@ -87,8 +87,8 @@ pub struct Panel {
     pub device: usize,
     /// A size set by the server (browserResize), instead of a named device.
     pub custom: Option<(i32, i32)>,
-    /// The newest frame (BGRA, device px), as the image a view draws.
-    pub frame: Option<std::sync::Arc<gpui::RenderImage>>,
+    /// The wheel's fractions not sent yet (px), carried to the next event.
+    pub wheel_rest: (f32, f32),
     /// Frames so far (a view picks up a new one when this moves).
     pub frames: u64,
     pub title: String,
@@ -126,6 +126,12 @@ pub struct Panel {
     pub ripples: u64,
     /// The last main-frame load failure ("Load failed (<code>): <text>").
     pub load_error: Option<String>,
+    /// That failure is its network not set up (the Server's or a homepool
+    /// proxy): the page offers Try again (`retry_network`).
+    pub net_failed: bool,
+    /// A pinch going on (Shift + drag on a touch device): where it was
+    /// pressed (view px).
+    pub pinch: Option<(f32, f32)>,
     /// The chat's pointer (browser_mouse): where, and which button is held.
     pub mouse_at: Option<(f32, f32)>,
     pub mouse_down: Option<String>,
@@ -150,9 +156,15 @@ pub struct Panel {
     /// Hidden by its owner although a view holds it (a widget panel whose
     /// box is not drawn).
     pub parked: bool,
+    /// Its device (a phone, a custom size) is told to the page once the host
+    /// has made its view (the first `Loading`): CDP before that has no browser
+    /// to reach. The size itself went with `Open`.
+    device_pending: bool,
 }
 
 impl Panel {
+    /// Is the person's pointer a finger here (a touch device emulated)?
+    pub fn touch(&self) -> bool { self.view().3 }
     /// The page's size (CSS px), its device scale factor, and whether it is mobile.
     pub fn view(&self) -> (i32, i32, f32, bool, &'static str) {
         if let Some((w, h)) = self.custom {
@@ -262,18 +274,22 @@ pub(crate) fn on_event(i: usize, id: u64, ev: crate::ipc::Ev) {
     if view_of(i) != Some(id) { return; }
     match ev {
         Ev::Loading { loading, back, fwd, .. } => {
-            with(|st| { let p = &mut st.panels[i]; p.loading = loading; p.can_back = back; p.can_fwd = fwd; if loading { p.crashed = false; } });
+            let device = with(|st| { let p = &mut st.panels[i]; p.loading = loading; p.can_back = back; p.can_fwd = fwd; if loading { p.crashed = false; } std::mem::take(&mut p.device_pending) });
+            if device { apply_device(i); }
             sync(i);
-            if loading { with(|st| st.panels[i].load_error = None); }
+            if loading { with(|st| { let p = &mut st.panels[i]; p.load_error = None; p.net_failed = false; }); }
             else {
                 let waiters = with(|st| std::mem::take(&mut st.panels[i].load_waiters));
                 for w in waiters { w(); }
             }
         }
         Ev::LoadError { code, text, .. } => {
-            with(|st| st.panels[i].load_error = Some(format!("Load failed ({code}): {text}")));
+            // (Code 0: the host's own words, a network that could not be set up.)
+            with(|st| { let p = &mut st.panels[i]; p.net_failed = code == 0; p.load_error = Some(if code == 0 { text } else { format!("Load failed ({code}): {text}") }); });
+            if code == 0 { sync(i); }
             (hooks().load_failed)(i);
         }
+        Ev::Menu { x, y, edit, editable, link, image, selection, .. } => crate::clip::menu(i, crate::clip::Menu { x, y, edit, editable, link, image, selection }),
         Ev::Title { title, .. } => { with(|st| st.panels[i].title = title); sync(i); }
         Ev::Cursor { kind, .. } => {
             let changed = with(|st| { let p = &mut st.panels[i]; let ch = p.cursor != kind; p.cursor = kind; ch });
@@ -310,10 +326,13 @@ pub(crate) fn on_event(i: usize, id: u64, ev: crate::ipc::Ev) {
 }
 
 /// A frame for panel [i] from its view [id].
-pub(crate) fn on_frame(i: usize, id: u64, img: std::sync::Arc<gpui::RenderImage>) {
-    if view_of(i) != Some(id) { return; }
-    with(|st| { let p = &mut st.panels[i]; p.frame = Some(img); p.frames += 1; });
-    sync(i);
+/// (Its picture is in the view's page texture, page.rs, whose view a new
+/// frame notifies by itself: only the first frame, which ends the waiting
+/// state, is a change for the panel's views and bars.)
+pub(crate) fn on_frame(i: usize, id: u64) {
+    if view_of(i) != Some(id) { crate::page::stray(id, &format!("its panel {i} now shows view {:?}", view_of(i))); return; }
+    let first = with(|st| { let p = &mut st.panels[i]; p.frames += 1; p.frames == 1 });
+    if first { sync(i); }
 }
 
 /// How long a panel never shown stays shown in the host (made before its
@@ -391,7 +410,7 @@ pub(crate) fn host_gone(i: usize) {
     let had = with(|st| {
         let Some(p) = st.panels.get_mut(i) else { return false };
         if p.closed { return false; }
-        p.browser = None; p.crashed = true; p.frame = None; p.hidden_sent = None; p.loading = false; p.can_back = false; p.can_fwd = false;
+        p.browser = None; p.crashed = true; p.hidden_sent = None; p.loading = false; p.can_back = false; p.can_fwd = false;
         p.hover = None; p.hover_busy = false; p.mouse_held = None; p.sent = (0, 0, 0.0); p.last_ua.clear();
         true
     });
@@ -407,7 +426,7 @@ pub fn crashed(i: usize) -> bool { with(|st| st.panels.get(i).is_some_and(|p| p.
 /// when the host went away, the page made again (a drawer tab by the
 /// desktop area, else in place), starting the host.
 pub fn reload(i: usize) {
-    let Some((alive, url, network, sized)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.browser.is_some(), p.url.clone(), p.network.clone(), p.device != 0 || p.custom.is_some()))) else { return };
+    let Some((alive, url, network)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.browser.is_some(), p.url.clone(), p.network.clone()))) else { return };
     if alive {
         with(|st| { let p = &mut st.panels[i]; p.crashed = false; p.load_error = None; });
         to_view(i, |id| Cmd::History { id, h: 0 });
@@ -418,7 +437,17 @@ pub fn reload(i: usize) {
     let url = if url.is_empty() { "about:blank".to_string() } else { url };
     with(|st| { let p = &mut st.panels[i]; p.crashed = false; p.load_error = None; p.frames = 0; });
     create_on(i, &url, &network);
-    if sized { crate::later(std::time::Duration::from_millis(300), move || apply_device(i)); }
+    sync(i);
+}
+
+/// Try a page's network again (its proxy was not set up: Try again): the
+/// page made again on it, so the host sets its proxy again first.
+pub fn retry_network(i: usize) {
+    let Some((url, network)) = with(|st| st.panels.get(i).filter(|p| !p.closed).map(|p| (p.url.clone(), p.network.clone()))) else { return };
+    if let Some(id) = with(|st| st.panels[i].browser.take()) { client::close_view(id); }
+    with(|st| { let p = &mut st.panels[i]; p.load_error = None; p.net_failed = false; p.frames = 0; p.crashed = false; });
+    let url = if url.is_empty() { "about:blank".to_string() } else { url };
+    create_on(i, &url, &network);
     sync(i);
 }
 
@@ -432,21 +461,37 @@ pub fn create(index: usize, url: &str) {
 pub fn create_on(index: usize, url: &str, network: &str) {
     let (w, h, dpr) = with(|st| { let (w, h, dpr, ..) = st.panels[index].view(); (w, h, dpr) });
     let proxy = crate::net::proxy_for(network);
+    // A network that goes out through a proxy and has none (its listener
+    // could not start): not opened, never on this PC's network instead.
+    if proxy.is_none() && crate::net::needs_proxy(network) {
+        let why = crate::common::network_failed(network, "its local proxy could not start");
+        eprintln!("[native] panel {index}: {why}");
+        with(|st| { let p = &mut st.panels[index]; p.browser = None; p.loading = false; p.load_error = Some(why); p.net_failed = true; });
+        return;
+    }
     let (u, n) = (url.to_string(), network.to_string());
     let id = client::open_view(Owner::Panel(index), move |id| Cmd::Open { id, url: u, frame: false, network: n, proxy, origin: String::new(), w, h, dpr });
     // Loading from now (the Reload arrow turns, .brd-loading), not from the
     // host's first word: the first page waits for the host to start.
-    with(|st| { let p = &mut st.panels[index]; p.browser = id; p.sent = (w, h, dpr); p.crashed = false; p.hidden_sent = None; p.loading = id.is_some(); });
+    with(|st| { let p = &mut st.panels[index]; p.browser = id; p.sent = (w, h, dpr); p.crashed = false; p.hidden_sent = None; p.loading = id.is_some(); p.device_pending = id.is_some() && (p.device != 0 || p.custom.is_some()); });
     if id.is_none() { eprintln!("[native] panel {index}: no browser (the browser host can't start)"); }
 }
 
 /// A new panel (a drawer tab's page or a hidden browser) at [url] on
 /// [network]: a closed slot again, a spare (made at start, never used), or
 /// a new one. Returns its index.
-pub fn open_panel(url: &str, network: &str) -> usize {
+pub fn open_panel(url: &str, network: &str) -> usize { open_panel_with(url, network, |_| {}) }
+
+/// `open_panel`, with what the panel is (its tab or key, device, custom
+/// size) set by [init] before its browser is made, so the page is made at
+/// its own size and device from its first frame, never at the drawer's
+/// first and then resized (a hidden browser of 1000 that came up 584 wide).
+pub fn open_panel_with(url: &str, network: &str, init: impl FnOnce(&mut Panel)) -> usize {
     let spare = with(|st| st.panels.iter().position(|p| !p.closed && p.tab.is_none() && p.key.is_none() && p.browser.is_some() && p.network.is_empty() && (network == "client")));
     if let Some(i) = spare {
-        with(|st| { let p = &mut st.panels[i]; p.network = network.to_string(); p.ann.clear(); p.console.clear(); p.title.clear(); });
+        let sized = with(|st| { let p = &mut st.panels[i]; p.network = network.to_string(); p.ann.clear(); p.console.clear(); p.title.clear(); init(p); p.device != 0 || p.custom.is_some() });
+        // A spare's browser is there: its device now, then the address.
+        if sized { apply_device(i); }
         navigate(i, url, Box::new(|| {}));
         return i;
     }
@@ -455,7 +500,7 @@ pub fn open_panel(url: &str, network: &str) -> usize {
         Some(i) => { with(|st| { let size = (st.panels[i].stage_w, st.panels[i].stage_h); st.panels[i] = Panel::default(); st.panels[i].stage_w = size.0; st.panels[i].stage_h = size.1; }); i }
         None => with(|st| { st.panels.push(Panel::default()); st.panels.len() - 1 }),
     };
-    with(|st| { let s = if st.stage.0 > 0.0 { st.stage } else { default_stage() }; let p = &mut st.panels[i]; p.network = network.to_string(); p.url = url.to_string(); if p.stage_w <= 0.0 { p.stage_w = s.0; p.stage_h = s.1; } });
+    with(|st| { let s = if st.stage.0 > 0.0 { st.stage } else { default_stage() }; let p = &mut st.panels[i]; p.network = network.to_string(); p.url = url.to_string(); if p.stage_w <= 0.0 { p.stage_w = s.0; p.stage_h = s.1; } init(p); });
     sync(i);
     create_on(i, url, network);
     i
@@ -467,7 +512,7 @@ pub fn close_panel(i: usize) {
     let b = with(|st| {
         let p = st.panels.get_mut(i)?;
         if p.closed { return None; }
-        p.closed = true; p.tab = None; p.key = None; p.ann.clear(); p.frame = None; p.title.clear(); p.url.clear(); p.crashed = false;
+        p.closed = true; p.tab = None; p.key = None; p.ann.clear(); p.title.clear(); p.url.clear(); p.crashed = false;
         let w: Vec<_> = std::mem::take(&mut p.load_waiters);
         let c: Vec<_> = std::mem::take(&mut p.cdp_waiters).into_values().collect();
         Some((p.browser.take(), w, c))
@@ -484,9 +529,11 @@ thread_local! {
     static DEFERRED: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::new(Vec::new());
 }
 
-/// Run a call that comes from a GPUI handler. On macOS and Windows it waits
-/// for the next pump, outside the window's event handling (as when CEF ran
-/// in the app, which it must not re-enter); on Linux it runs now.
+/// Run a call that opens or closes a view from a GPUI handler. On macOS and
+/// Windows it waits for the next pump, outside the window's event handling
+/// (as when CEF ran in the app, which it must not re-enter); on Linux it
+/// runs now. Input (mouse, wheel, keys, text, focus) never waits: since the
+/// host has its own process, a call is a line on a pipe.
 pub fn defer(f: impl FnOnce() + 'static) {
     if cfg!(any(target_os = "macos", target_os = "windows")) {
         DEFERRED.with(|d| d.borrow_mut().push(Box::new(f)));
@@ -512,7 +559,10 @@ pub fn cdp(i: usize, method: &str, params: Value, reply: CdpReply) {
     // A screenshot of a hidden panel: shown in the host until it is taken
     // (a hidden page draws nothing to capture). A touch event too: a hidden
     // renderer never acknowledges it, so its answer would never come.
-    let wake = matches!(method, "Page.captureScreenshot" | "Input.dispatchTouchEvent");
+    // A wheel tick as well (browserWheel: a smooth scroll runs on frames),
+    // and every mouse and key event: a hidden page's widget drops them, so a
+    // chat's real click on a drawer tab nobody shows did nothing.
+    let wake = matches!(method, "Page.captureScreenshot" | "Input.dispatchTouchEvent" | "Input.dispatchMouseEvent" | "Input.dispatchKeyEvent" | "Input.insertText");
     let reply: CdpReply = if wake {
         Box::new(move |ok, v| { with(|st| if let Some(p) = st.panels.get_mut(i) { p.waking = p.waking.saturating_sub(1); p.unshown_at = Some(std::time::Instant::now()); }); reply(ok, v) })
     } else { reply };
@@ -579,6 +629,11 @@ pub fn apply_device(i: usize) {
         cdp(i, "Emulation.setDeviceMetricsOverride", json!({ "width": w, "height": h, "deviceScaleFactor": dpr, "mobile": mobile }), Box::new(|_, _| {}));
     }
     cdp(i, "Emulation.setTouchEmulationEnabled", json!({ "enabled": mobile, "maxTouchPoints": if mobile { 5 } else { 1 } }), Box::new(|_, _| {}));
+    // A touch device: the person's mouse over the page is a finger (touch
+    // events, no hover), and Shift + drag pinches, as Chrome's device mode
+    // and the Electron client (main.js wbrowser:emulate): Chromium's own
+    // touch emulator, on this page only (f17310621). Off for a desktop size.
+    cdp(i, "Emulation.setEmitTouchEventsForMouse", json!({ "enabled": mobile, "configuration": "mobile" }), Box::new(|_, _| {}));
     let changed = with(|st| { let p = &mut st.panels[i]; let c = p.last_ua != ua; p.last_ua = ua.to_string(); c });
     // Reload once the overrides are in (CDP answers in order): a new UA and
     // touch support only show in a document created after them.
@@ -616,6 +671,30 @@ fn resized_as(i: usize, w: f32, h: f32, drawer: bool) {
 // ─── Input from the views ───
 
 const EVENTFLAG_LEFT_MOUSE_BUTTON: u32 = 1 << 4;
+/// CEF's key flags a pointer event carries: Shift, Control, Alt, Command.
+pub const EVENTFLAG_SHIFT_DOWN: u32 = 1 << 1;
+pub const EVENTFLAG_CONTROL_DOWN: u32 = 1 << 2;
+pub const EVENTFLAG_ALT_DOWN: u32 = 1 << 3;
+pub const EVENTFLAG_COMMAND_DOWN: u32 = 1 << 7;
+const KEY_FLAGS: u32 = EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN;
+
+/// A pinch's two fingers (view px): the pointer's, half the start gap to
+/// its right of the press, and its mirror about the press.
+pub fn pinch_fingers(c: (f32, f32), at: (f32, f32)) -> Vec<(f32, f32)> {
+    let v = (at.0 - c.0 + PINCH_GAP / 2.0, at.1 - c.1);
+    vec![(c.0 + v.0, c.1 + v.1), (c.0 - v.0, c.1 - v.1)]
+}
+
+/// The fingers' distance when a pinch starts (view px).
+pub const PINCH_GAP: f32 = 40.0;
+
+fn touch_points(i: usize, ty: &str, pts: Vec<(f32, f32)>) {
+    let points: Vec<Value> = pts.iter().enumerate().map(|(n, (x, y))| json!({ "x": x.round(), "y": y.round(), "id": n })).collect();
+    cdp(i, "Input.dispatchTouchEvent", json!({ "type": ty, "touchPoints": points }), Box::new(|_, _| {}));
+}
+
+/// The flag of the button held (0 left, 1 middle, 2 right).
+fn button_flag(b: i32) -> u32 { match b { 1 => 1 << 5, 2 => 1 << 6, _ => EVENTFLAG_LEFT_MOUSE_BUTTON } }
 
 thread_local! {
     /// The annotation tool: "pick", "pin", "box", "pen" (the drawer's bar).
@@ -673,7 +752,11 @@ fn hover_loop(i: usize) {
 }
 
 /// A pointer event on panel [i]'s stage (kind 0 move, 1 down, 2 up).
-pub fn pointer(i: usize, kind: i32, x: f32, y: f32, b: i32, annotating: bool) {
+/// The person's pointer on panel [i]'s page (or its marks while
+/// annotating): kind 0 move, 1 down, 2 up, 3 leave; `b` the button (0 left,
+/// 1 middle, 2 right); `mods` CEF's key flags (Shift: a touch device's
+/// pinch, f173); `clicks` the press's count (a double-click selects a word).
+pub fn pointer(i: usize, kind: i32, x: f32, y: f32, b: i32, annotating: bool, mods: u32, clicks: i32) {
     if annotating {
         let tool = TOOL.with(|t| t.borrow().clone());
         let (vx, vy) = with(|st| { let (vx, vy) = st.panels[i].to_view(x, y); (vx.round(), vy.round()) });
@@ -731,11 +814,27 @@ pub fn pointer(i: usize, kind: i32, x: f32, y: f32, b: i32, annotating: bool) {
         }
         return;
     }
-    let (id, vx, vy, held) = with(|st| { let p = &st.panels[i]; let (vx, vy) = p.to_view(x, y); (p.browser, vx, vy, p.mouse_held) });
+    let (id, vx, vy, held, touch, pinch) = with(|st| { let p = &st.panels[i]; let (vx, vy) = p.to_view(x, y); (p.browser, vx, vy, p.mouse_held, p.touch(), p.pinch) });
     let Some(id) = id else { return };
+    // Shift + drag on a touch device: two fingers, a pinch the page sees
+    // (f17310621): the second mirrors the first about the press.
+    if let Some(c) = pinch {
+        match kind {
+            0 => touch_points(i, "touchMove", pinch_fingers(c, (vx, vy))),
+            2 | 3 => { with(|st| st.panels[i].pinch = None); touch_points(i, "touchEnd", vec![]); }
+            _ => {}
+        }
+        return;
+    }
+    if touch && kind == 1 && b == 0 && mods & EVENTFLAG_SHIFT_DOWN != 0 {
+        with(|st| st.panels[i].pinch = Some((vx, vy)));
+        client::send_to(id, Cmd::Focus { id, on: true });
+        touch_points(i, "touchStart", pinch_fingers((vx, vy), (vx, vy)));
+        return;
+    }
     let (vx, vy) = (vx.round() as i32, vy.round() as i32);
-    let modifiers = if held.is_some() { EVENTFLAG_LEFT_MOUSE_BUTTON } else { 0 };
-    let m = |kind: i32, button: i32| Cmd::Mouse { id, kind, x: vx, y: vy, button, clicks: 1, modifiers };
+    let modifiers = held.map(button_flag).unwrap_or(0) | (mods & KEY_FLAGS);
+    let m = |kind: i32, button: i32| Cmd::Mouse { id, kind, x: vx, y: vy, button, clicks: clicks.max(1), modifiers };
     match kind {
         0 => client::send_to(id, m(0, 0)),
         1 => {
@@ -749,8 +848,18 @@ pub fn pointer(i: usize, kind: i32, x: f32, y: f32, b: i32, annotating: bool) {
 }
 
 pub fn wheel(i: usize, x: f32, y: f32, dx: f32, dy: f32) {
-    let (vx, vy) = with(|st| st.panels[i].to_view(x, y));
-    to_view(i, |id| Cmd::Wheel { id, x: vx as i32, y: vy as i32, dx: dx as i32, dy: dy as i32 });
+    let (vx, vy, dx, dy) = with(|st| { let p = &mut st.panels[i]; let (vx, vy) = p.to_view(x, y); let (dx, dy) = carry(&mut p.wheel_rest, dx, dy); (vx, vy, dx, dy) });
+    if dx == 0 && dy == 0 { return; }
+    to_view(i, |id| Cmd::Wheel { id, x: vx as i32, y: vy as i32, dx, dy });
+}
+
+/// The whole px of a wheel delta, the fraction kept in `rest` for the next
+/// event (a slow touchpad's steps under 1 px add up instead of being lost).
+pub(crate) fn carry(rest: &mut (f32, f32), dx: f32, dy: f32) -> (i32, i32) {
+    let (tx, ty) = (rest.0 + dx, rest.1 + dy);
+    let (wx, wy) = (tx.trunc(), ty.trunc());
+    *rest = (tx - wx, ty - wy);
+    (wx as i32, wy as i32)
 }
 
 /// Named keys as text (private-use characters, as the Slint client's) to Windows key codes.
@@ -782,6 +891,9 @@ pub fn key(i: usize, text: &str, down: bool, ctrl: bool, shift: bool) {
     }
 }
 
+/// An edit command on the page's focused frame (select all, undo, redo, delete).
+pub fn edit(i: usize, op: &str) { let o = op.to_string(); to_view(i, move |id| Cmd::Edit { id, op: o }); }
+
 /// Text an input method committed, into the page.
 pub fn ime_commit(i: usize, text: &str) { let t = text.to_string(); to_view(i, move |id| Cmd::Ime { id, text: t }); }
 
@@ -805,6 +917,13 @@ pub fn set_note(i: usize, n: usize, text: &str) {
 
 // ─── What the server asks (server.rs) ───
 
+/// [done] when panel [i]'s load under way ends (or at once, with no browser
+/// to load in): the address it was opened at, without loading it again.
+pub fn when_loaded(i: usize, done: Box<dyn FnOnce()>) {
+    let now = with(|st| { let p = &mut st.panels[i]; if p.browser.is_none() || p.closed { return Some(done); } p.load_waiters.push(done); None });
+    if let Some(done) = now { done(); }
+}
+
 pub fn navigate(i: usize, url: &str, done: Box<dyn FnOnce()>) {
     let b = with(|st| { let p = &mut st.panels[i]; p.load_waiters.push(done); p.browser });
     match b {
@@ -813,11 +932,12 @@ pub fn navigate(i: usize, url: &str, done: Box<dyn FnOnce()>) {
     }
 }
 
-/// The panel's current frame as a PNG (what the person sees, at device pixels), base64.
-pub fn screenshot(i: usize) -> Option<String> {
-    let f = with(|st| st.panels.get(i).and_then(|p| p.frame.clone()))?;
-    let sz = f.size(0);
-    png_base64(f.as_bytes(0)?, sz.width.0 as u32, sz.height.0 as u32)
+/// The panel's current picture as a PNG (what the person sees, at device
+/// pixels), base64: its page texture read back (page.rs `read`), so it
+/// comes at the next frame's take. None: no picture.
+pub fn screenshot(i: usize, done: Box<dyn FnOnce(Option<String>)>) {
+    let Some(id) = view_of(i) else { return done(None) };
+    crate::page::read(id, Box::new(move |px| done(px.and_then(|(b, w, h)| png_base64(&b, w, h)))));
 }
 
 /// The whole screen the window is on, as a base64 PNG (X11's xwd: Xvfb in
@@ -826,6 +946,13 @@ pub fn window_snapshot() -> Option<String> {
     let out = std::process::Command::new("sh").arg("-c").arg("xwd -silent -root | convert xwd:- png:-").output().ok()?;
     if !out.status.success() || out.stdout.is_empty() { return None; }
     Some(base64::engine::general_purpose::STANDARD.encode(out.stdout))
+}
+
+/// The panel's page texture at points of it (fractions of its size), read
+/// back now in `window`: the driver's "picture is right" check (page.rs
+/// `colors_at`). None: no picture in that window.
+pub fn colors_at(i: usize, window: &gpui::Window, at: &[(f32, f32)]) -> Option<serde_json::Value> {
+    crate::page::colors_at(view_of(i)?, window, at)
 }
 
 /// A BGRA frame as a base64 PNG.
@@ -935,4 +1062,51 @@ fn net_event(i: usize, method: &str, v: &Value) {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A slow touchpad's steps under 1 px add up and are sent (they were cut to 0 before).
+    #[test]
+    fn the_wheel_carries_its_fractions_to_the_next_event() {
+        let mut rest = (0.0, 0.0);
+        let sent: Vec<(i32, i32)> = (0..12).map(|_| carry(&mut rest, 0.0, 0.25)).collect();
+        assert_eq!(sent.iter().map(|d| d.1).sum::<i32>(), 3, "twelve steps of a quarter px move 3 px");
+        assert!(sent[..3].iter().all(|d| *d == (0, 0)), "not before a whole px");
+        // Whole deltas pass as they are; the other way takes back the fraction first.
+        let mut rest = (0.0, 0.0);
+        assert_eq!(carry(&mut rest, 2.5, -40.0), (2, -40));
+        assert_eq!(carry(&mut rest, -0.75, 0.0), (0, 0));
+        assert_eq!(carry(&mut rest, -0.75, 0.0), (-1, 0));
+    }
+
+    /// Shift + drag on a touch device (f17310621): two fingers, the second
+    /// the first's mirror about the press, apart by the start gap at once.
+    #[test]
+    fn a_pinch_mirrors_the_pointer() {
+        assert_eq!(pinch_fingers((100.0, 100.0), (100.0, 100.0)), vec![(120.0, 100.0), (80.0, 100.0)]);
+        assert_eq!(pinch_fingers((100.0, 100.0), (130.0, 110.0)), vec![(150.0, 110.0), (50.0, 90.0)]);
+    }
+
+    /// A pointer event carries the held button's flag and the key flags only.
+    #[test]
+    fn pointer_flags() {
+        assert_eq!(button_flag(0), EVENTFLAG_LEFT_MOUSE_BUTTON);
+        assert_eq!(button_flag(1), 1 << 5);
+        assert_eq!(button_flag(2), 1 << 6);
+        assert_eq!((EVENTFLAG_SHIFT_DOWN | (1 << 9)) & KEY_FLAGS, EVENTFLAG_SHIFT_DOWN);
+    }
+
+    /// A touch device emulated is a finger; Responsive and a custom size are a mouse.
+    #[test]
+    fn touch_follows_the_device() {
+        let mut p = Panel::default();
+        assert!(!p.touch());
+        p.device = 3;
+        assert!(p.touch(), "{}", DEVICES[3].name);
+        p.custom = Some((390, 844));
+        assert!(!p.touch(), "a custom size keeps a desktop pointer");
+    }
 }

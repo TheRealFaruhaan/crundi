@@ -57,6 +57,11 @@ pub struct Hooks {
     pub save_setup: fn(Setup),
     /// The projects folder picker (setup:browse): the folder, or None.
     pub browse: fn() -> Option<String>,
+    /// The DisconnectRDP task (rdp:status): None where there is nothing to
+    /// set up (not Windows), else whether it is made. Slow: off the UI thread.
+    pub rdp_status: fn() -> Option<bool>,
+    /// rdp:setup: the task made (through the admin prompt), or why not. Waits for the prompt.
+    pub rdp_setup: fn() -> Result<(), String>,
 }
 struct HooksHandle(Hooks);
 impl Global for HooksHandle {}
@@ -118,26 +123,13 @@ pub fn write_client_config(mode: &str, server_url: &str) -> bool {
     std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default()).is_ok()
 }
 
-/// Mini, the chat mascot, on this device (client.json "mini"; on unless
-/// turned off in Settings > Desktop App). Read once, then kept in memory.
-static MINI: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
-fn mini_flag() -> &'static std::sync::atomic::AtomicBool {
-    MINI.get_or_init(|| std::sync::atomic::AtomicBool::new(client_raw()["mini"].as_bool().unwrap_or(true)))
-}
-pub fn mini_on() -> bool { mini_flag().load(std::sync::atomic::Ordering::Relaxed) }
-/// Saved with client.json's other keys kept.
-pub fn set_mini(on: bool) -> bool {
-    mini_flag().store(on, std::sync::atomic::Ordering::Relaxed);
-    let mut v = client_raw();
-    v["mini"] = json!(on);
-    let p = client_file();
-    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
-    std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default()).is_ok()
-}
+/// Held by each test that sets CRUNDI_CONFIG_DIR: they run side by side in one process.
+#[cfg(test)]
+pub(crate) static CONFIG_DIR: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {
-    use super::{client_config, client_raw, status_label, write_client_config};
+    use super::{client_config, client_raw, status_label, write_client_config, CONFIG_DIR};
 
     #[test]
     fn the_status_words() {
@@ -151,7 +143,8 @@ mod tests {
     fn client_json_as_electron_keeps_it() {
         let d = std::env::temp_dir().join(format!("crundi-local-cfg-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        // SAFETY: this test alone sets it in this process's shell tests.
+        let _one = CONFIG_DIR.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: under the lock every test that sets it takes.
         unsafe { std::env::set_var("CRUNDI_CONFIG_DIR", &d); }
         std::fs::write(d.join("client.json"), r#"{"voiceWake":true}"#).unwrap();
         assert_eq!(client_config(true), ("local".into(), "".into()));

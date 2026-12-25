@@ -123,7 +123,7 @@ class NativeWordsTest {
             if (k == "upload") {
                 // The shell's own upload line (CrundiDS.uploadError; Android: UploadWords, held to upload-error.json).
                 assertTrue(js, js.contains("window.CrundiDS.uploadError(n, r)"))
-                assertEquals("Could not upload notes.pdf: the server cannot be reached", NativeWords.upload("notes.pdf", "the server cannot be reached"))
+                assertEquals("Could not upload notes.pdf: the server cannot be reached. Check the connection and try again", NativeWords.upload("notes.pdf", "the server cannot be reached"))
                 assertEquals("Could not upload notes.pdf: it is larger than 20 MB", NativeWords.upload("notes.pdf", "it is larger than 20 MB"))
                 assertEquals("Could not upload notes.pdf: the server cannot be reached. Check the connection and try again", NativeWords.upload("notes.pdf", "Failed to fetch"))
                 assertEquals("Could not upload notes.pdf: the server cannot be reached. Check the connection and try again", NativeWords.upload("notes.pdf", ""))
@@ -147,7 +147,7 @@ class NativeWordsTest {
             NativeWords.NOTHING_TO_DRAW, NativeWords.DID_NOT_WORK, NativeWords.ONLY_WEB_LINKS, NativeWords.NOT_A_KEY, NativeWords.OPEN, NativeWords.COPIED, NativeWords.RETRY,
             NativeWords.SAVE, NativeWords.UNREACHABLE, NativeWords.NOTHING, NativeWords.COPY, NativeWords.ENDED, NativeWords.PREVIOUS_MONTH, NativeWords.NEXT_MONTH,
             NativeWords.LESS, NativeWords.MORE, NativeWords.PLAY, NativeWords.PAUSE, NativeWords.POSITION, NativeWords.OTHER, NativeWords.CHOOSE_MENU,
-            NativeWords.CHOOSE_A_DATE, NativeWords.CHOOSE_A_TIME, NativeWords.TIME, NativeWords.TIME_RANGE, NativeWords.HOURS, NativeWords.MINUTES, NativeWords.DONE,
+            NativeWords.NOT_SET, NativeWords.CHOOSE_A_DATE, NativeWords.CHOOSE_A_TIME, NativeWords.TIME, NativeWords.TIME_RANGE, NativeWords.HOURS, NativeWords.MINUTES, NativeWords.DONE,
             NativeWords.CLEAR, NativeWords.CANCEL, NativeWords.COLOUR_HEX, NativeWords.FILE, NativeWords.CHOOSE_A_FILE, NativeWords.DRAWING_PAD, NativeWords.PEN,
             NativeWords.THIN, NativeWords.THICK, NativeWords.COLOUR, NativeWords.UNDO, NativeWords.TAKE_A_PHOTO, NativeWords.RECORD_A_VIDEO,
             NativeWords.THE_PHOTO, NativeWords.TAKE_THE_PHOTO, NativeWords.RECORD, NativeWords.STOP, NativeWords.RETAKE, NativeWords.USE,
@@ -172,7 +172,7 @@ class NativeWordsTest {
         assertTrue(src.contains("'and ' + rest + ' more'")); assertEquals("and 4 more", NativeWords.andMore(4))
         assertTrue(src.contains("sel.length + ' chosen'")); assertEquals("3 chosen", NativeWords.chosen(3))
         lit("Remove "); assertEquals("Remove a.png", NativeWords.remove("a.png"))
-        assertTrue(src.contains("'it is larger than ' + Math.round(limit / MB) + ' MB'")); assertEquals("it is larger than 20 MB", NativeWords.tooLarge(20))
+        assertTrue(src.contains("'it is larger than ' + (most % MB ? sizeText(most) : most / MB + ' MB')")); assertEquals("it is larger than 20 MB", NativeWords.tooLarge(20))
         assertTrue(src.contains("W.cap + ' could not start: '")); lit("The camera"); lit("The microphone")
         assertEquals("The camera could not start: x", NativeWords.cannotStart(true, "x"))
         lit("Camera access"); lit("Microphone access")

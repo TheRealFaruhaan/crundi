@@ -80,7 +80,14 @@ export function createVoiceBrain({ api, cli, settings = voiceSettings, logFile =
   return {
     get which() { return which(); },
     turn: (text, opts = {}) => queue.run(() => timed(() => pick().turn(text, opts), { said: text, device: opts.device || '' }).then(afterTurn), { owner: true, waitMs: ownerWaitMs }),
-    report: (note, opts = {}) => queue.run(() => timed(() => pick().report(note, opts), { report: true, said: note }).then(afterTurn), { waitMs: reportWaitMs })
+    // [note] may be a function, asked when the report's turn comes: { note, wake }, so
+    // it says what is true then; null: no longer wanted, and nobody is asked.
+    report: (note, opts = {}) => queue.run(() => {
+      const it = typeof note === 'function' ? note() : { note };
+      if (!it) return { ok: true, dropped: true };
+      const o = typeof note === 'function' && it.wake ? { ...opts, wake: true } : opts;
+      return timed(() => pick().report(it.note, o), { report: true, said: it.note }).then(afterTurn);
+    }, { waitMs: reportWaitMs })
       .then((r) => (r && r.ok === false && r.error === BUSY_ERROR ? { ...r, error: 'busy' } : r)),
     /** Cru's own wish: 'compact' (summarise everything) or 'fresh' (only [summary] goes on). */
     requestAfterTurn(kind, summary = '') { next = { kind: kind === 'fresh' ? 'fresh' : 'compact', summary: String(summary || '').slice(0, 4000) }; },

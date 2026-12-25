@@ -5,6 +5,9 @@ import mv.obitech.crundi.ui.ds.DsAlertTone
 import mv.obitech.crundi.ui.ds.DsFieldError
 import mv.obitech.crundi.ui.ds.DsSmallField
 import mv.obitech.crundi.ui.ds.DsTogglePill
+import mv.obitech.crundi.ui.ds.DsWhen
+import mv.obitech.crundi.ui.ds.DsWhenKind
+import mv.obitech.crundi.ui.ds.dsWhenWords
 import mv.obitech.crundi.ui.ds.DsWidgetDimens
 import mv.obitech.crundi.ui.ds.DsWidgetType
 import androidx.compose.animation.core.animateFloatAsState
@@ -35,6 +38,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +69,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +111,14 @@ import mv.obitech.crundi.ui.theme.DsType
 internal class NField(val rt: NativeRuntime, val path: String, val form: NativeForm?, val formKey: String?, val save: FieldSave) {
     val error = mutableStateOf<String?>(null)
     val focus = FocusRequester()
+    /** Its whole frame, so it can be brought into view: by touch a button does not take the focus. */
+    val place = BringIntoViewRequester()
     val isState get() = path.startsWith("state.")
+    /** The files it takes (file, draw, camera, mic); null for any other field. */
+    var files: CaptureField? = null
+
+    /** What the store holds now came from another device or client, not from this copy. */
+    val elsewhere get() = rt.fromElsewhere(path)
 
     /** The value it shows: a form's draft when it has one, else the bound value. */
     fun value(ctx: BindCtx): JsonElement? =
@@ -132,7 +145,7 @@ internal fun rememberField(c: JsonObject, validate: (JsonElement?) -> String?): 
     val f = remember(path, form) { NField(rt, path, form, form?.let { formFieldKey(path, it.id) }, FieldSave(scope, rt.clock)) }
     val key = id ?: path
     DisposableEffect(key, f) {
-        rt.fields[key] = FieldReg(key, form?.id, { validate(f.value(rt)) }, f.error, f.save.status) { runCatching { f.focus.requestFocus() } }
+        rt.fields[key] = FieldReg(key, form?.id, { validate(f.value(rt)) }, f.error, f.save.status, f) { runCatching { f.focus.requestFocus() }; rt.launch { f.place.bringIntoView() } }
         onDispose { if (rt.fields[key]?.error === f.error) rt.fields.remove(key) }
     }
     return f
@@ -148,7 +161,7 @@ internal fun NFieldFrame(c: JsonObject, ctx: BindCtx, f: NField?, modifier: Modi
     val err = f?.error?.value
     // A disabled text or date field: the whole field, label, value and edge, at reduced contrast (the web's
     // .wv-fld.is-disabled, F228); the other controls fade themselves.
-    Column(modifier.fillMaxWidth().then(if (disabled) Modifier.alpha(DsDimens.DisabledAlpha) else Modifier), verticalArrangement = Arrangement.spacedBy(DsWidgetDimens.FieldLabelGap)) {
+    Column(modifier.fillMaxWidth().then(if (f != null) Modifier.bringIntoViewRequester(f.place) else Modifier).then(if (disabled) Modifier.alpha(DsDimens.DisabledAlpha) else Modifier), verticalArrangement = Arrangement.spacedBy(DsWidgetDimens.FieldLabelGap)) {
         if (start) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
                 Text(label, style = DsWidgetType.FieldLabel, modifier = Modifier.width(SideLabelW), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -206,7 +219,16 @@ internal fun NButton(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier)
     val press: () -> Unit = {
         failed = null
         val ids = c.a("check")?.mapNotNull { it.str() }.orEmpty()
-        if (ids.isEmpty() || rt.check(ids)) rt.launch { busy = true; try { failed = rt.runSteps(action, ctx)?.let { it.line ?: NativeWords.failed(it.error) } } finally { busy = false } }
+        // A file it checks or takes along that is still on its way is waited for first.
+        val files = NativeActions.attached(action)
+        val coming = rt.onTheirWay { it.id in ids || it.field?.path in files }
+        if (coming.isNotEmpty() || ids.isEmpty() || rt.check(ids)) rt.launch {
+            busy = true
+            try {
+                if (coming.isNotEmpty() && (!rt.waitForFiles(coming) || (ids.isNotEmpty() && !rt.check(ids)))) return@launch
+                failed = rt.runSteps(action, ctx)?.let { it.line ?: NativeWords.failed(it.error) }
+            } finally { busy = false }
+        }
     }
     val align = when (c.s("align")) { "center" -> Arrangement.Center; "end" -> Arrangement.End; else -> Arrangement.Start }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
@@ -335,17 +357,28 @@ internal fun checkValue(c: JsonObject, kind: String, v: JsonElement?): String? {
 /** The check of a text input. */
 internal fun checkInput(c: JsonObject, v: JsonElement?): String? = checkValue(c, "input", v)
 
+/** What a text field's words are kept as: a number ("1,000" is 1000; nothing typed is no value) where it asks for one. */
+internal fun inputValue(kind: String, t: String): JsonElement = when {
+    kind != "number" -> JsonPrimitive(t)
+    t.isBlank() -> JsonNull
+    else -> t.replace(",", "").trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+        ?.let { d -> if (d == kotlin.math.floor(d) && kotlin.math.abs(d) < 1e15) JsonPrimitive(d.toLong()) else JsonPrimitive(d) } ?: JsonPrimitive(t)
+}
+
 @Composable
 internal fun NInput(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
     val kind = c.s("kind") ?: "text"
     val f = rememberField(c) { v -> checkInput(c, v) }
-    val stored = bound(f, ctx) { f.value(ctx).let { v -> if (v == null || v == JsonNull) "" else WidgetFormat.toText(v) } }
+    val value = bound(f, ctx) { f.value(ctx) }
+    val stored = if (value == null || value == JsonNull) "" else WidgetFormat.toText(value)
     var own by remember(f) { mutableStateOf(stored) }
     var dirty by remember(f) { mutableStateOf(false) }
     var focused by remember(f) { mutableStateOf(false) }
-    val shown = shownText(stored, own, focused, dirty)
+    // Typed into a form or a state key since the caret came: what empties those (a sent form) shows at once.
+    var kept by remember(f) { mutableStateOf(false) }
+    val shown = shownText(stored, own, focused, dirty, standing = !kept && f.elsewhere, same = NativeBind.same(inputValue(kind, own), value))
     val disabled = c.containsKey("disabled") && boundCond(c["disabled"], ctx)
-    val toValue: (String) -> JsonElement = { t -> if (kind == "number") t.trim().toDoubleOrNull()?.let { d -> if (d == kotlin.math.floor(d) && kotlin.math.abs(d) < 1e15) JsonPrimitive(d.toLong()) else JsonPrimitive(d) } ?: JsonPrimitive(t) else JsonPrimitive(t) }
+    val toValue: (String) -> JsonElement = { t -> inputValue(kind, t) }
     val commit = { if (dirty) { dirty = false; f.set(toValue(own)) } }
     // A text field saves 800 ms after the last key (also on blur and on Enter); inside a form it keeps a draft.
     if (dirty && f.form == null && !f.isState) LaunchedEffect(own) { delay(SaveTiming.TEXT_IDLE_MS); commit() }
@@ -356,7 +389,7 @@ internal fun NInput(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) 
             shown,
             { t ->
                 own = t; dirty = true; f.error.value = null; f.save.edited()
-                if (f.form != null || f.isState) { dirty = false; f.set(toValue(t)) }
+                if (f.form != null || f.isState) { dirty = false; kept = true; f.set(toValue(t)) }
             },
             (if (width != null) Modifier.widthIn(max = width.dp) else m),
             placeholder = boundText(c["placeholder"], ctx),
@@ -370,7 +403,7 @@ internal fun NInput(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) 
                 imeAction = if (kind == "multiline") ImeAction.Default else ImeAction.Done,
             ),
             actions = KeyboardActions(onDone = { commit() }),
-            onFocus = { now -> if (focused && !now) commit(); if (now && !focused) own = stored; focused = now },
+            onFocus = { now -> if (focused && !now) commit(); if (now && !focused) { own = shown; kept = false }; focused = now },
             focus = f.focus,
         )
     }
@@ -378,17 +411,16 @@ internal fun NInput(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) 
 
 // ─── date ───
 
-
-private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
-/** A date field's words, as the web's: "19 Dec 2026", "14:00", "19 Dec 2026 14:00"; nothing chosen, "Choose a date" (or time). */
-internal fun dateWords(kind: String, v: String): String {
-    if (v.isEmpty()) return if (kind == "time") NativeWords.CHOOSE_A_TIME else NativeWords.CHOOSE_A_DATE
-    val d = Regex("^(\\d{4})-(\\d{2})-(\\d{2})").find(v)
-    val datePart = if (kind == "time" || d == null) "" else "${d.groupValues[3].toInt()} ${MONTHS.getOrElse(d.groupValues[2].toInt() - 1) { "" }} ${d.groupValues[1]}"
-    val timePart = if (kind == "date") "" else Regex("(\\d{2}):(\\d{2})").find(v)?.value.orEmpty()
-    return (datePart + (if (datePart.isNotEmpty() && timePart.isNotEmpty()) " " else "") + timePart).ifEmpty { v }
+/** A date field's words, the date and time picker's own: "Thu 24 Dec 2026", "14:00", both with a comma; nothing chosen, "Not set". */
+internal fun dateWords(kind: String, v: String): AnnotatedString {
+    if (v.isEmpty()) return AnnotatedString(NativeWords.NOT_SET)
+    val time = if (kind == "date") "" else Regex("(\\d{2}):(\\d{2})").find(v)?.value.orEmpty()
+    val words = dsWhenWords(if (kind == "time") "" else DsWhen.day(DsWhenKind.Date, v.take(10)), time)
+    return if (words.isEmpty()) AnnotatedString(v) else words
 }
+
+/** What a date field asks for: its sheet's title without a label, and what a screen reader hears it opens. */
+private fun dateAsks(kind: String) = if (kind == "time") NativeWords.CHOOSE_A_TIME else NativeWords.CHOOSE_A_DATE
 
 /**
  * A date, a time or both (4.6), as the web's: one field showing the choice (the calendar or clock icon), and a
@@ -414,17 +446,17 @@ internal fun NDate(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
             Row(
                 Modifier.fillMaxWidth().dsFieldBox(LocalNativePhone.current, f.error.value != null)
                     .focusRequester(f.focus)
-                    .clickable(src, null, enabled = !disabled, role = Role.Button, onClickLabel = dateWords(kind, "")) { open = true }
+                    .clickable(src, null, enabled = !disabled, role = Role.Button, onClickLabel = dateAsks(kind)) { open = true }
                     .padding(horizontal = DsDimens.S3),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(DsDimens.FieldGap),
             ) {
                 DsIcon(if (kind == "time") "clock" else "calendar", size = DsDimens.FieldIcon, tint = DsColors.T3)
-                Text(dateWords(kind, value), style = if (value.isNotEmpty()) DsWidgetType.Mono13 else DsType.Control.copy(color = DsColors.T3), maxLines = 1)
+                Text(dateWords(kind, value), style = DsType.Control.copy(color = if (value.isNotEmpty()) DsColors.T1 else DsColors.T3), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // The sheet (design system, 'The date and time sheets'): the field's label as its title with Clear at the
             // end of that line; the compact calendar and time fields centred; a full-width Done under the time.
-            DsPopover(open, { open = false }, title = boundText(c["label"], ctx).ifEmpty { dateWords(kind, "") }, alignEnd = false,
+            DsPopover(open, { open = false }, title = boundText(c["label"], ctx).ifEmpty { dateAsks(kind) }, alignEnd = false,
                 headAction = { DsButton(NativeWords.CLEAR, { commit(null); open = false }, variant = DsButtonVariant.Ghost, small = true) }) {
                 if (kind != "time") NCalendarGrid(YearMonth.from(day ?: today), day, today, emptyMap(), min, max, Modifier.padding(DsDimens.S1), picker = true) { d ->
                     if (kind == "date") { commit(d.toString()); open = false } else commit(d.toString() + "T" + time.ifEmpty { "09:00" })
@@ -667,25 +699,30 @@ internal fun NColor(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) 
     val offered = c.a("colors")?.mapNotNull { it.str() } ?: DEFAULT_COLOURS
     val v = bound(f, ctx) { f.value(ctx).str().orEmpty() }
     var other by remember(f) { mutableStateOf(false) }
-    var hex by remember(v) { mutableStateOf(if (v.startsWith("#")) v else "") }
+    // What is typed stays while it is typed, whatever another device keeps meanwhile; else the store's.
+    val stored = if (v.startsWith("#")) v else ""
+    var hex by remember(f) { mutableStateOf(stored) }
+    var typing by remember(f) { mutableStateOf(false) }
+    LaunchedEffect(f, stored) { if (!typing) hex = stored }
+    val keepHex = { if (typing && parseColor(hex) != null && hex.startsWith("#")) { typing = false; f.set(JsonPrimitive(hex.lowercase())) } }
     val disabled = c.containsKey("disabled") && boundCond(c["disabled"], ctx)
     NFieldFrame(c, ctx, f, modifier) { _ ->
         Column(verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
             FlowRow(Modifier.focusRequester(f.focus), horizontalArrangement = Arrangement.spacedBy(DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                 for (name in offered) {
                     val col = parseColor(name) ?: continue
-                    NSwatch(col, name.equals(v, ignoreCase = true), name, !disabled) { other = false; f.set(JsonPrimitive(name)) }
+                    NSwatch(col, name.equals(v, ignoreCase = true), name, !disabled) { other = false; typing = false; f.set(JsonPrimitive(name)) }
                 }
                 if (c.b("other") == true) DsTogglePill(NativeWords.OTHER, other || v.startsWith("#"), { other = !other }, enabled = !disabled, touch = LocalNativePhone.current)
             }
             if (c.b("other") == true && (other || v.startsWith("#"))) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
                     parseColor(hex)?.let { Box(Modifier.size(DsWidgetDimens.Swatch).background(it, DsWidgetDimens.ShapeSwatch)) }
-                    DsSmallField(hex, { t -> hex = t.take(7) }, Modifier.width(HexW), placeholder = "#rrggbb", mono = true, enabled = !disabled, touch = LocalNativePhone.current,
+                    DsSmallField(hex, { t -> hex = t.take(7); typing = true }, Modifier.width(HexW), placeholder = "#rrggbb", mono = true, enabled = !disabled, touch = LocalNativePhone.current,
                         error = if (hex.isNotEmpty() && parseColor(hex) == null) NativeWords.PATTERN else null,
                         keyboard = KeyboardOptions(imeAction = ImeAction.Done),
-                        actions = KeyboardActions(onDone = { if (parseColor(hex) != null && hex.startsWith("#")) f.set(JsonPrimitive(hex.lowercase())) }),
-                        onFocus = { if (!it && parseColor(hex) != null && hex.startsWith("#") && hex != v) f.set(JsonPrimitive(hex.lowercase())) })
+                        actions = KeyboardActions(onDone = { keepHex() }),
+                        onFocus = { if (!it) keepHex() })
                 }
             }
         }

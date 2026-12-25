@@ -143,4 +143,17 @@ class InboxScreenTest {
         rule.onNodeWithText("Delete").performClick()
         rule.runOnIdle { assertEquals(listOf("refresh", "chat", "read", "delete"), did) }
     }
+
+    /** A project's conversation, and the project a chat's names, are by the project's name, never its alias. */
+    @Test fun aProjectsConversationHasItsName() {
+        val project = talk.copy(key = "project:harbour", kind = "project", title = "harbour", subtitle = "Project", project = "harbour")
+        show {
+            androidx.compose.runtime.CompositionLocalProvider(mv.obitech.crundi.ui.shell.LocalProjectNames provides mapOf("harbour" to "Harbour Watch")) {
+                InboxThreadsScreen(InboxThreadsUi(InboxThreadList().loaded(InboxThreads(listOf(project, talk.copy(kind = "chat", subtitle = "harbour", project = "harbour")), 2))), InboxThreadsEvents(), now)
+            }
+        }
+        rule.onNodeWithContentDescription("More for Harbour Watch").assertExists()
+        assertEquals(2, rule.onAllNodesWithText("Harbour Watch", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText("harbour", substring = false).fetchSemanticsNodes().size)
+    }
 }

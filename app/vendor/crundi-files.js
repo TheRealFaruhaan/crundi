@@ -684,7 +684,7 @@
     d.bandKey = k;
     d.band.textContent = '';
     if (d.gone) {
-      d.band.appendChild(band('warn', nameOf(d) + ' is no longer on disk', (editable(d) ? [{ label: 'Save to put it back', main: true, run: function () { setEdit(d, true); save(d); } }] : []).concat([{ label: 'Close', run: function () { dropIfClean(d); } }])));
+      d.band.appendChild(band('warn', nameOf(d) + ' is no longer on disk', (editable(d) ? [{ label: 'Save to put it back', main: true, run: function () { setEdit(d, true); save(d); } }] : []).concat([{ label: 'Close', run: function () { closeDoc(d); } }])));
     } else if (d.changed) {
       d.band.appendChild(band('warn', 'It changed on disk since you opened it', [{ label: 'Read it again', main: true, run: async function () { if (await DS().ask({ title: 'Discard your changes?', body: 'The text on disk takes the place of yours in ' + nameOf(d) + '.', confirm: 'Discard', danger: true })) load(d); } }, { label: 'Keep mine', run: function () { d.changed = false; drawDoc(d); } }]));
     }
@@ -692,7 +692,6 @@
     if (d.notUtf8 && d.state === 'ok') d.band.appendChild(band('', 'It is not in UTF-8, so it can be read here but not changed', []));
     else if (d.ro && d.kind === 'text' && d.state === 'ok') d.band.appendChild(band('', 'Outside this project: read and download only', []));
   }
-  function dropIfClean(d) { if (d.gone) { d.dirty = false; dropDoc(d); } else closeDoc(d); }
 
   // The tools of a file, the same set in a tab, a narrow panel, the phone and a window; o: { save: 'dirty' | 'always', wide, win }.
   function docTools(d, o) {
@@ -832,7 +831,7 @@
       w.t = make('span', 'ds-ph__title', h);
       w.k = make('span', 'ds-ph__kind fw__k', h);
       make('span', 'ds-ph__sp', h);
-      w.tools = make('span', 'ds-ph__tools', h);
+      w.tools = make('span', 'ds-ph__tools fw__t', h);
       var ends = make('span', 'ds-ph__tools', h);
       w.max = ib('maximize', 'Fill the window', ends, function () { fill(w); });
       ib('x', 'Close', ends, function () { closeWin(w); });

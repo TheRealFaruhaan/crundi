@@ -142,6 +142,7 @@ class CrundiSession(ctx: Context) : VoiceInteractionSession(ctx) {
                         onSay = { c.sayAgain(it) },
                         onStopSaying = { c.stopSaying() },
                         onDropLive = { c.dropLive(it) },
+                        onResend = { c.resendLost(it) },
                         onVoiceOff = { c.setVoiceOff(it) },
                         onHoldStart = { c.holdStart() },
                         onHoldSlide = { c.holdSlide(it) },
@@ -155,6 +156,7 @@ class CrundiSession(ctx: Context) : VoiceInteractionSession(ctx) {
                 )
             }
         }
+        c.shown(true)
         c.open()
     }
 
@@ -187,6 +189,7 @@ class CrundiSession(ctx: Context) : VoiceInteractionSession(ctx) {
 
     override fun onHide() {
         if (waiting) { waiting = false; HeyCrundi.screenWaiting(null) }
+        controller?.shown(false)
         controller?.close()
         owner.pause()
         super.onHide()

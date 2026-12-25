@@ -672,9 +672,11 @@ if (!headless.isSupported()) {
     }
     if (p === '/api/git/diff') return json(SV.diffAlt ? DIFF_ALT : fixtures['diff-words']);
     if (p === '/api/git/graph') { SV.graphAsks++; return json(SV.graphErr || fixtures['graph-merge']); }
+    if (p === '/api/git/refs' && SV.otherRef) return json(Object.assign({}, fixtures.refs, { branches: fixtures.refs.branches.map((b) => (b.name === 'feature/x' ? Object.assign({}, b, { upstream: SV.otherRef === 'gone' ? null : SV.otherRef }) : b)), remotes: fixtures.refs.remotes.map((m) => Object.assign({}, m, { branches: m.branches.filter((b) => b.name !== 'origin/feature/x') })) }));
     if (p === '/api/git/refs') return json(SV.noRemote ? Object.assign({}, fixtures.refs, { remotes: [] }) : fixtures.refs);
     if (p === '/api/git/stage' && req.method === 'POST') { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { SV.dos.push(Object.assign({ route: 'stage' }, JSON.parse(b || '{}'))); json(SV.stageAns || { ok: true }); }); return; }
     if (p === '/api/git/stash') return json(fixtures.stash);
+    if (p === '/api/git/show' && q('against') && SV.against) return json({ ok: true, commit: Object.assign({}, fixtures['show-merge'].commit, { against: q('against'), files: [{ file: 'src/theirs.js', from: null, status: 'modified', add: 2, del: 1, binary: false }] }) });
     if (p === '/api/git/show') return json(fixtures['show-merge']);
     if (p === '/api/git/conflicts') {
       if (!SV.doing) return json({ ok: true, doing: null, files: [], resolved: [], canContinue: false });
@@ -1082,6 +1084,19 @@ if (!headless.isSupported()) {
       ok(r.mode === (narrow ? 'unified' : 'split'), label + ': the diff ' + (narrow ? 'unified' : 'side by side') + ' until chosen', J(r));
       ok(!r.over, label + ': the diff fits', J(r));
       await shotOf(key, '2-diff');
+      // The diff's head at every width of its own (a small screen, a tiled window): nothing past its edge, and Stage, Discard and "…" to press.
+      if (!narrow) {
+        r = await evalJs(key, tabPre + `
+          const dh = host.querySelector('.gt-dh'), box = dh.parentElement, was = box.style.cssText, out = [];
+          for (const w of [900, 700, 640, 480, 330]) {
+            box.style.cssText = was + ';flex:none;width:' + w + 'px;min-width:0'; await frames();
+            const R = dh.getBoundingClientRect(), see = [...dh.children].filter((x) => x.getBoundingClientRect().width > 0), g = (n) => see.find((x) => x.dataset.gt === n);
+            out.push({ w, head: Math.round(R.width), past: see.filter((x) => x.getBoundingClientRect().right > R.right + 0.5 || x.getBoundingClientRect().left < R.left - 0.5).map((x) => x.className), stage: !!g('d-stage') || !!g('d-unstage'), discard: !!g('d-discard') || !!g('d-unstage'), view: !!g('d-whole') || !!g('d-more') });
+          }
+          box.style.cssText = was; await frames();
+          return out;`);
+        ok(Array.isArray(r) && r.length === 5 && r.every((x) => x.head === x.w && !x.past.length && x.stage && x.discard && x.view), label + ': the diff\'s head from 900 to 330 wide: Stage, Discard and the view\'s tools inside it', J(r));
+      }
       r = await evalJs(key, tabPre + `
         const m = window.M;
         if (${narrow}) { const b = m.back(); await wait(() => host.querySelector('.gt-f')); await frames(); return { b, list: !!host.querySelector('.gt-f'), screen: !!host.querySelector('.gt-back') }; }
@@ -1134,6 +1149,21 @@ if (!headless.isSupported()) {
       ok(narrow ? r.back && !r.beside : r.beside, label + (narrow ? ': the details on their own screen, with Back' : ': the details beside the graph'), J(r));
       ok(!r.over, label + ': the details fit', J(r));
       await shotOf(key, '4-commit');
+      // Against the other parent the files are that parent's own: from the server, or (one that does not know `against`) the compare's.
+      for (const knows of [true, false]) {
+        r = await evalJs(key, tabPre + `
+          await fetch('/__set?j=' + encodeURIComponent(JSON.stringify({ against: ${knows} })));
+          const names = () => [...host.querySelectorAll('.gt-cdwrap .gt-f, .gt-detail .gt-f, .gt-screen .gt-f')].map((x) => x.textContent.replace(/\\s+/g, ' ').trim());
+          if (!${knows}) { ${narrow ? 'window.M.back(); await frames();' : ''} host.querySelector('.gt-g[data-h="' + FX['graph-merge'].rows[1].hash + '"]').click(); await frames(); ${narrow ? 'window.M.back(); await frames();' : ''} host.querySelector('.gt-g[data-h="' + FX['graph-merge'].rows[0].hash + '"]').click(); }
+          await wait(() => host.querySelector('.gt-cdp [data-v="1"]')); await frames();
+          const first = names();
+          host.querySelector('.gt-cdp [data-v="1"]').click();
+          await wait(() => names().join() !== first.join()); await frames();
+          const second = names(), on = host.querySelector('.gt-cdp [data-v="1"]').getAttribute('aria-checked');
+          host.querySelector('.gt-cdp [data-v="0"]').click(); await frames();
+          return { first, second, on, back: names() };`);
+        ok(r.on === 'true' && r.second && (knows ? r.second.length === 1 && /theirs/.test(r.second[0]) : r.second.length === fx('compare').files.length) && J(r.back) === J(r.first), label + ': a merge against its other parent lists that parent\'s files' + (knows ? '' : ', from an older server too'), J(r));
+      }
       // G8: the branches, with create.
       r = await evalJs(key, tabPre + `
         const m = window.M;
@@ -1182,7 +1212,7 @@ if (!headless.isSupported()) {
         host.querySelector('.gt-f[data-conflict]').click();
         await wait(() => host.querySelectorAll('.gt-cf').length >= 1);
         await frames();
-        const out = { band, n: host.querySelectorAll('.gt-cf').length, uses: [...host.querySelectorAll('.gt-cf [data-gt="k-pick"]')].map((b) => b.textContent.trim()).slice(0, 4), over: over() };
+        const out = { band, n: host.querySelectorAll('.gt-cf').length, uses: [...host.querySelectorAll('.gt-cf [data-gt="k-pick"]')].map((b) => b.textContent.trim()).slice(0, 4), whole: [...host.querySelectorAll('.gt-whole [data-gt="k-whole"]')].map((b) => b.textContent.trim()), over: over() };
         host.querySelector('.gt-cf [data-gt="k-pick"][data-v="b"]').click();
         await frames();
         out.done = host.querySelectorAll('.gt-cf--done').length;
@@ -1190,6 +1220,7 @@ if (!headless.isSupported()) {
       ok(/Merging feature\/x into dev/.test(r.band || ''), label + ': mid-merge: the band says so', J(r));
       const CS = fx('conflict').sides;
       ok(r.n === fx('conflict').parts.filter((x) => x.n != null).length && J(r.uses) === J(['Use ' + CS.a.label, 'Use ' + CS.b.label, 'Both, ' + CS.a.label + ' first', 'Both, ' + CS.b.label + ' first']), label + ': a conflict: each side, named, and both orders', J(r));
+      ok(J(r.whole) === J(['Use ' + CS.a.label, 'Use ' + CS.b.label]), label + ': the whole file from one side, in the same words', J(r.whole));
       ok(r.done === 1, label + ': a choice is kept and shown', J(r));
       ok(!r.over, label + ': the conflict fits', J(r));
       await shotOf(key, '7-conflict');
@@ -1264,7 +1295,7 @@ if (!headless.isSupported()) {
         out.pickBar = txt('.gt-gnote');
         host.querySelector('[data-gt="g-pick-go"]').click();
         await new Promise((r) => setTimeout(r, 200));
-        out.cp = (await dos()).filter((d) => d.act === 'cherry-pick').map((d) => d.hashes);
+        out.cpDos = (await dos()).filter((d) => d.act === 'cherry-pick'); out.cp = out.cpDos.map((d) => d.hashes);
         out.cleared = host.querySelectorAll('.gt-g.is-sel').length;
         // The branch you are on: its acts keep their place and say why (4.3).
         await open(host.querySelector('.gt-ref[data-kind="branch"][data-name="dev"]'));
@@ -1312,6 +1343,20 @@ if (!headless.isSupported()) {
         await new Promise((r) => setTimeout(r, 200));
         out.del.acts = out.del.acts.concat(await dos());
         await new Promise((r) => setTimeout(r, 450));
+        // Upstream of a branch that is not on the remote: it starts on None, and Save as it stands sends nothing.
+        await fetch('/__set?j=' + encodeURIComponent(JSON.stringify({ otherRef: 'gone' })));
+        const upForm = async () => { await open(host.querySelector('.gt-ref[data-kind="branch"][data-name="feature/x"]')); await pick(/^Upstream…/); await wait(() => dlg() && dlg().querySelector('[name="upstream"]')); };
+        // The menu still has the upstream it knew: kept, and said to be gone. Then as it is now.
+        await upForm();
+        const gone = dlg().querySelector('.ds-field__v').textContent;
+        dlg().querySelector('[data-ds-dlg="cancel"]').click();
+        await new Promise((r) => setTimeout(r, 450));
+        await upForm();
+        out.up = { gone,  v: dlg().querySelector('[name="upstream"]').value, words: dlg().querySelector('.ds-field__v') && dlg().querySelector('.ds-field__v').textContent };
+        dlg().querySelector('[data-ds-dlg="ok"]').click();
+        await new Promise((r) => setTimeout(r, 450));
+        out.up.dos = await dos();
+        await fetch('/__set?j=' + encodeURIComponent(JSON.stringify({ otherRef: '' })));
         // Compare with dev (G12).
         await open(host.querySelector('.gt-ref[data-kind="branch"][data-name="feature/x"]'));
         await pick(/^Compare with dev/);
@@ -1334,12 +1379,13 @@ if (!headless.isSupported()) {
       ok(['Cherry-pick onto dev', 'New branch here…', 'Revert', 'Merge into dev…', 'Rebase dev onto this…', 'Reset dev to here…', 'New tag here…', 'Compare with dev', 'Check out this commit', 'Copy the hash', 'Copy the message'].every((t) => (r.commitMenu || []).includes(t)), label + ': a commit\'s menu has every act of 6.3', J(r.commitMenu));
       ok(J(r.tiles) === J(['Keep the changes staged', 'Keep the changes, not staged', 'Throw the changes away']) && r.resetLoses > 0 && r.resetWaits && r.resetFocus && r.reset && J(r.reset.map((d) => [!!d.preview, d.mode, d.token || ''])) === J([[true, 'mixed', ''], [true, 'hard', ''], [false, 'hard', 'tok-hard']]) && r.reset[2].hash === GR[1].hash, label + ': Reset: the three modes over what the chosen one loses, one question; another mode reads it again in place', J({ tiles: r.tiles, loses: r.resetLoses, waits: r.resetWaits, focus: r.resetFocus, reset: r.reset }));
       ok(r.del && r.del.box === 'On origin too' && r.del.words === 'It goes from origin too' && J(r.del.acts.map((d) => [!!d.preview, d.act, d.name, !!d.remote, d.token || ''])) === J([[true, 'branch-delete', 'feature/x', false, ''], [true, 'branch-delete', 'feature/x', true, ''], [false, 'branch-delete', 'feature/x', true, 'tok-both']]), label + ': Delete a branch: one question, "On origin too" reads it again', J(r.del));
-      ok(r.chosen === 2 && /2 commits chosen/.test(r.pickBar || '') && J(r.cp) === J([[GR[3].hash, GR[1].hash]]) && r.cleared === 0, label + ': Ctrl chooses two; "Cherry-pick 2 commits" sends them oldest first, then the choice goes', J({ chosen: r.chosen, bar: r.pickBar, cp: r.cp }));
+      ok(r.up && r.up.gone === 'origin/feature/x, no longer there' && r.up.v === '' && r.up.words === 'None' && J(r.up.dos) === '[]', label + ': Upstream of a branch the remote has not: it starts on None, never on another branch', J(r.up));
+      ok(r.chosen === 2 && /2 commits chosen/.test(r.pickBar || '') && J(r.cp) === J([[GR[3].hash, GR[1].hash]]) && r.cpDos[0].on === 'dev' && r.cleared === 0, label + ': Ctrl chooses two; "Cherry-pick 2 commits" sends them oldest first and says the branch it was asked on, then the choice goes', J({ chosen: r.chosen, bar: r.pickBar, cp: r.cp }));
       ok((r.devMenu || []).some((t) => /^Check out: This is the branch you are on$/.test(t)) && (r.devMenu || []).some((t) => /^Delete…: This is the branch you are on$/.test(t)), label + ': what cannot be done keeps its place and says why (4.3)', J(r.devMenu));
       ok(['Merge into dev…', 'Rebase it onto dev…', 'Rebase dev onto it…', 'Compare with dev', 'Rename…', 'Upstream…', 'Delete…'].every((t) => (r.branchMenu || []).includes(t)), label + ': a branch\'s menu', J(r.branchMenu));
       ok(r.mergeForm && /^Merge feature\/x into dev/.test(r.mergeForm.title) && /will conflict/.test(r.mergeForm.words) && r.mergeForm.lose >= 2 && J(r.mergeForm.checks) === J(['Always make a merge commit', 'Squash into one change']) && r.mergeForm.ok === 'Merge', label + ': the merge form: what comes in and what will conflict, in the server\'s words; a merge commit always; squash', J(r.mergeForm));
       ok(J(r.merge) === J([{ act: 'merge', preview: true, ref: 'feature/x' }, { act: 'merge', preview: false, ref: 'feature/x', noFf: true, squash: false, message: '' }]), label + ': asked by /api/git/preview, then done by /api/git/do (git\'s own message, unchanged, left to git)', J(r.merge));
-      ok(r.into && r.into.to && r.into.message === "Merge branch 'feature/x' into feature/old" && J(r.into.dos) === J([['merge', true, 'feature/x', '', ''], ['merge', true, 'feature/x', r.into.to, ''], ['merge', false, 'feature/x', r.into.to, '']]), label + ': Into another branch: asked again for it, then sent with it', J(r.into));
+      ok(r.into && r.into.to && r.into.message === "Merge branch 'feature/x' into feature/old" && J(r.into.dos) === J([['merge', true, 'feature/x', 'dev', ''], ['merge', true, 'feature/x', r.into.to, ''], ['merge', false, 'feature/x', r.into.to, '']]), label + ': Into another branch: asked again for it, then sent with it', J(r.into));
       ok(J(r.rebaseIt) === J([['rebase', 'dev', 'feature/x']]), label + ': "Rebase it onto dev" sends that branch', J(r.rebaseIt));
       ok(r.cmp && J(r.cmp.seg) === J(['Only in feature/x' + CMP.aheadCount, 'Only in dev' + CMP.behindCount]) && r.cmp.rows === CMP.ahead.length && r.cmp.files === CMP.files.length && J(r.cmp.ends) === J(['dev', 'feature/x']) && r.cmp.back && !r.cmp.over, label + ': Compare (G12): the two ends with a swap, commits each way with counts, the files', J(r.cmp));
       ok(r.mergeOn && r.swapped && r.swapped.off && r.swapped.why === 'dev already has everything in feature/x', label + ': the compare\'s merge is on while the other end brings something, else off and says why', J({ on: r.mergeOn, swapped: r.swapped }));

@@ -5,13 +5,13 @@
 use crundi_theme::T;
 use gpui::*;
 
-pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> { link_sized(id, text, T::TEXT_12) }
+pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> { link_sized(id, text, T::TX_META) }
 
 /// `link` at a text size of the caller's (a chat's text follows its zoom;
 /// a frame's centred "Open" is 13 px).
 pub fn link_sized(id: impl Into<ElementId>, text: impl Into<SharedString>, size: Pixels) -> Stateful<Div> {
     let t: SharedString = text.into();
-    div().id(id).flex_none().cursor_pointer().text_size(size).text_color(T::accent_hover())
+    div().id(id).flex_none().cursor_pointer().text_size(size).text_color(T::t1())
         .hover(|d| d.text_color(T::accent()).underline())
         .child(t.clone()).child(crate::find::mark(t))
 }
@@ -20,17 +20,7 @@ pub fn link_sized(id: impl Into<ElementId>, text: impl Into<SharedString>, size:
 /// to the normal sign-in", #collab-login-link): muted, accent on hover.
 pub fn quiet_link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
     let t: SharedString = text.into();
-    div().id(id).flex_none().cursor_pointer().text_size(T::TEXT_12).text_color(T::text_muted())
-        .hover(|d| d.text_color(T::accent_hover()))
-        .child(t.clone()).child(crate::find::mark(t))
-}
-
-/// A muted link that goes to the primary text on hover (the chat's agent
-/// sheet's "‹ Agents" back link, .cc-agpanel-back: 12 px times the chat's
-/// zoom, 6 px of room on its right).
-pub fn muted_link(id: impl Into<ElementId>, text: impl Into<SharedString>, size: Pixels) -> Stateful<Div> {
-    let t: SharedString = text.into();
-    div().id(id).flex_none().cursor_pointer().whitespace_nowrap().pr(T::SP_6).text_size(size).text_color(T::text_muted())
-        .hover(|d| d.text_color(T::text()))
+    div().id(id).flex_none().cursor_pointer().text_size(T::TX_META).text_color(T::t3())
+        .hover(|d| d.text_color(T::t1()))
         .child(t.clone()).child(crate::find::mark(t))
 }

@@ -21,6 +21,8 @@ struct Hp {
     asked: bool,
     /// The panel's checks: (networks, fallback to the server, the key on).
     picks: Option<Picks>,
+    /// He changed a check: the next answers keep his picks until he saves (BD9).
+    touched: bool,
     polling: bool,
 }
 
@@ -31,18 +33,25 @@ thread_local! { static HP: RefCell<Hp> = RefCell::new(Hp::default()); }
 fn with<R>(f: impl FnOnce(&mut Hp) -> R) -> R { HP.with(|h| f(&mut h.borrow_mut())) }
 fn data() -> Option<Value> { with(|h| h.data.clone()) }
 
-/// Ask the server again (the menu opened, a tab moved to a homepool network, the poll).
-pub fn refresh() {
+/// Ask the server again (a tab moved to a homepool network, the poll, the panel).
+pub fn refresh() { refresh_then(|_| {}) }
+
+/// Ask the server again, and `then` once it answered, well or not (the
+/// Network menu opens on the answer: BD3, netMenu's refreshHp().then(show, show)).
+/// A change redraws the drawer and an open menu (its exits).
+pub fn refresh_then(then: impl FnOnce(&mut gpui::App) + 'static) {
     let dev = crate::host::device_id();
     let path = format!("/api/homepool/browser{}", if dev.is_empty() { String::new() } else { format!("?device={}", ctx::enc(&dev)) });
-    ctx::call(move |api| api.get(&path), |r| {
+    ctx::call(move |api| api.get(&path), move |r| {
         let d = match r { Ok(d) if ctx::truthy(&d["ok"]) => Some(d), _ => None };
         let changed = with(|h| { h.asked = true; let c = h.data != d; h.data = d; c });
         if changed {
-            // The panel's checks follow the key (showHp draws them from it).
-            if drawer::with(|d| d.panel == "homepool") { reset_picks(); }
+            // The panel's checks follow the key (showHp draws them from it),
+            // unless he has changed one: his ticks stay until he saves.
+            if drawer::with(|d| d.panel == "homepool") && !with(|h| h.touched && h.picks.is_some()) { reset_picks(); }
             drawer::render();
         }
+        ctx::on_app(move |_, cx| { if changed { crundi_widgets::menu_refresh(cx); } then(cx); });
     });
     poll();
 }
@@ -113,7 +122,7 @@ fn reset_picks() {
             },
         }
     });
-    with(|h| h.picks = picks);
+    with(|h| { h.picks = picks; h.touched = false; });
 }
 
 /// The networks there are (not the server's): (id, name, this PC is a node of it).
@@ -155,15 +164,15 @@ pub fn panel() -> PanelCopy {
 }
 
 pub fn toggle_net(id: &str) {
-    with(|h| if let Some(p) = h.picks.as_mut() { if let Some(i) = p.nets.iter().position(|x| x == id) { p.nets.remove(i); } else { p.nets.push(id.to_string()); } });
+    with(|h| if let Some(p) = h.picks.as_mut() { h.touched = true; if let Some(i) = p.nets.iter().position(|x| x == id) { p.nets.remove(i); } else { p.nets.push(id.to_string()); } });
     drawer::render();
 }
-pub fn toggle_fallback() { with(|h| if let Some(p) = h.picks.as_mut() { p.fallback = !p.fallback; }); drawer::render(); }
-pub fn toggle_on() { with(|h| if let Some(p) = h.picks.as_mut() { p.on = !p.on; }); drawer::render(); }
+pub fn toggle_fallback() { with(|h| if let Some(p) = h.picks.as_mut() { h.touched = true; p.fallback = !p.fallback; }); drawer::render(); }
+pub fn toggle_on() { with(|h| if let Some(p) = h.picks.as_mut() { h.touched = true; p.on = !p.on; }); drawer::render(); }
 
 fn act(body: Value) {
     ctx::call(move |api| api.post("/api/homepool", &body), |r| match r {
-        Ok(d) if ctx::truthy(&d["ok"]) => { ctx::toast("Saved"); refresh(); }
+        Ok(d) if ctx::truthy(&d["ok"]) => { with(|h| h.touched = false); ctx::toast("Saved"); refresh(); }
         Ok(d) => ctx::toast_error(&Some(ctx::s(&d, "error")).filter(|e| !e.is_empty()).unwrap_or_else(|| "failed".into())),
         Err(e) => ctx::toast_error(&e),
     });

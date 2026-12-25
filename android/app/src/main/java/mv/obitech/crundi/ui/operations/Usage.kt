@@ -264,6 +264,9 @@ private fun SheetSpend(v: VoiceSettings, account: AccountUsage?) {
     )
 }
 
+/** What was spent of its limit: "$3.50 of $50.00", or "$3.50, no limit" (the web's spendOf). */
+internal fun spendOf(used: Double, limit: Double) = usd(used) + if (limit >= mv.obitech.crundi.api.VoiceApi.NO_LIMIT_USD) ", no limit" else " of ${usd(limit)}"
+
 /** The web's fmtUsd: "$0.42", and to 4 places under a cent ("$0.0031"). */
 private fun usd(d: Double) = "$" + (if (d > 0 && d < 0.01) "%.4f" else "%.2f").format(Locale.US, d)
 
@@ -279,7 +282,7 @@ private fun SpendBlock(title: String, used: Double, limit: Double, reached: Bool
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
             Text(title, style = DsType.Label.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
             // A figure: mono with tabular figures, 13 in --t2, as every figure in the sheet (F338).
-            Text("${usd(used)} of ${usd(limit)}", style = DsType.Control.copy(fontFamily = DsType.Mono, fontFeatureSettings = DsType.Tabular, color = DsColors.T2), maxLines = 1, softWrap = false)
+            Text(spendOf(used, limit), style = DsType.Control.copy(fontFamily = DsType.Mono, fontFeatureSettings = DsType.Tabular, color = DsColors.T2), maxLines = 1, softWrap = false)
         }
         Canvas(Modifier.padding(vertical = DsDimens.S2).fillMaxWidth().height(DsDimens.UsageSpendBarH)) {
             val r = CornerRadius(size.height / 2)

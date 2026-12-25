@@ -233,35 +233,35 @@ pub fn row(v: &mut LogView, r: &Row, fs: f32, window: &mut Window, cx: &mut Cont
     let (busy, files_open, fu_open, note_open) = (f.busy, f.files_open, f.fu_open, f.note_open && r.shown.status == "ask");
     let (diff_loading, dv, act_err, note) = (f.diff_loading, f.diff.clone(), f.act_err.clone(), f.note.clone());
     let keep = |d: Div| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-    let mut card = div().flex().flex_col().rounded(T::R_CARD).border_1().border_color(T::accent()).bg(T::accent_dim()).p(T::SP_12)
-        .child(div().text_size(T::TEXT_13 * fs).font_weight(T::W_SEMIBOLD).text_color(T::text()).child(fresult::title(&raw)));
+    let mut card = div().flex().flex_col().rounded(T::R_CARD).border_1().border_color(T::accent()).bg(T::bg3()).p(T::S_3)
+        .child(div().text_size(T::TX * fs).font_weight(T::W_600).text_color(T::t1()).child(fresult::title(&raw)));
     let summary = s(&raw, "summary");
-    if summary.trim().is_empty() { card = card.child(div().h(T::SP_4)); } else {
+    if summary.trim().is_empty() { card = card.child(div().h(T::S_1)); } else {
         let b = v.ui.md.blocks(&format!("fr-{id}"), &summary);
-        card = card.child(div().flex().flex_col().pt(T::SP_6).pb(T::SP_8).children(super::md::draw(&b, fs, T::text())));
+        card = card.child(div().flex().flex_col().pt(T::S_15).pb(T::S_2).children(super::md::draw(&b, fs, T::t1())));
     }
-    let mut parts = vec![(add, hl(T::green())), (" ".into(), hl(T::text_secondary())), (del, hl(T::red())), (format!(" {n}"), hl(T::text_secondary()))];
-    if !branch.is_empty() { parts.push((format!(" on {branch}"), hl(T::text_muted()))); }
+    let mut parts = vec![(add, hl(T::ok())), (" ".into(), hl(T::t2())), (del, hl(T::bad())), (format!(" {n}"), hl(T::t2()))];
+    if !branch.is_empty() { parts.push((format!(" on {branch}"), hl(T::t3()))); }
     let s2 = store.clone();
     let i2 = id.clone();
     card = card.child(w::disclosure_at(SharedString::from(format!("fr-files-{id}")), spans(&parts), files_open, fs).on_click(move |_, _, cx| with(&s2, &i2, cx, |f| f.files_open = !f.files_open)));
     if files_open {
-        let mut list = div().flex().flex_col().gap(T::SP_2).pt(T::SP_6);
+        let mut list = div().flex().flex_col().gap(T::S_05).pt(T::S_15);
         for (name, a, d) in files {
-            list = list.child(div().flex().gap(T::SP_10).font_family(T::MONO).text_size(T::TEXT_11 * fs)
-                .child(div().flex_1().min_w_0().truncate().text_color(T::text()).child(name))
-                .child(div().flex().gap(T::SP_4).child(div().text_color(T::green()).child(a)).child(div().text_color(T::red()).child(d))));
+            list = list.child(div().flex().gap(T::S_25).font_family(T::MONO_DS).text_size(T::TX_SMALL * fs)
+                .child(div().flex_1().min_w_0().truncate().text_color(T::t1()).child(name))
+                .child(div().flex().gap(T::S_1).child(div().text_color(T::ok()).child(a)).child(div().text_color(T::bad()).child(d))));
         }
-        if !more.is_empty() { list = list.child(div().text_size(T::TEXT_12 * fs).text_color(T::text_secondary()).child(more)); }
+        if !more.is_empty() { list = list.child(div().text_size(T::TX_META * fs).text_color(T::t2()).child(more)); }
         if fresult::can_diff(&raw) && dv.is_none() {
             let (s3, i3) = (store.clone(), id.clone());
-            list = list.child(keep(div().pt(T::SP_4)).child(w::disabled(w::button(SharedString::from(format!("fr-diff-{id}")), "Show the full diff"), diff_loading).w_full().on_click(move |_, _, cx| diff(&s3, &i3, cx))));
+            list = list.child(keep(div().pt(T::S_1)).child(w::disabled(w::button(SharedString::from(format!("fr-diff-{id}")), "Show the full diff"), diff_loading).w_full().on_click(move |_, _, cx| diff(&s3, &i3, cx))));
         }
         match &dv {
-            Some(Err(x)) => { list = list.child(div().text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(x.clone())); }
+            Some(Err(x)) => { list = list.child(div().text_size(T::TX_SMALL * fs).text_color(T::t3()).child(x.clone())); }
             Some(Ok((lines, _))) => {
                 let half = window.viewport_size().height / 2.;
-                let mut d = div().id(SharedString::from(format!("fr-dv-{id}"))).mt(T::SP_6).max_h(half).overflow_scroll().font_family(T::MONO).text_size(T::TEXT_11 * fs).text_color(T::text());
+                let mut d = div().id(SharedString::from(format!("fr-dv-{id}"))).mt(T::S_15).max_h(half).overflow_scroll().font_family(T::MONO_DS).text_size(T::TX_SMALL * fs).text_color(T::t1());
                 for l in lines { d = d.child(div().whitespace_nowrap().child(if l.is_empty() { " ".to_string() } else { l.clone() })); }
                 list = list.child(d);
             }
@@ -269,28 +269,28 @@ pub fn row(v: &mut LogView, r: &Row, fs: f32, window: &mut Window, cx: &mut Cont
         }
         card = card.child(list);
     }
-    card = card.child(div().h(T::SP_8));
-    if !msg.is_empty() { let b = v.ui.md.blocks(&format!("frm-{id}"), &msg); card = card.child(div().pb(T::SP_8).flex().flex_col().children(super::md::draw(&b, fs * 12. / 13., T::text()))); }
-    if !usage.is_empty() { card = card.child(div().pt(T::SP_2).pb(T::SP_6).text_size(T::TEXT_11 * fs).text_color(T::text_secondary()).child(usage)); }
+    card = card.child(div().h(T::S_2));
+    if !msg.is_empty() { let b = v.ui.md.blocks(&format!("frm-{id}"), &msg); card = card.child(div().pb(T::S_2).flex().flex_col().children(super::md::draw(&b, fs * 12. / 13., T::t1()))); }
+    if !usage.is_empty() { card = card.child(div().pt(T::S_05).pb(T::S_15).text_size(T::TX_SMALL * fs).text_color(T::t2()).child(usage)); }
     if !fus.is_empty() {
         let (s4, i4) = (store.clone(), id.clone());
         card = card.child(w::disclosure_at(SharedString::from(format!("fr-fu-{id}")), fresult::followups_line(fus.len()), fu_open, fs).on_click(move |_, _, cx| with(&s4, &i4, cx, |f| f.fu_open = !f.fu_open)));
         if fu_open {
-            let mut list = div().flex().flex_col().gap(T::SP_2).pt(T::SP_6).text_size(T::TEXT_11 * fs);
+            let mut list = div().flex().flex_col().gap(T::S_05).pt(T::S_15).text_size(T::TX_SMALL * fs);
             for x in &fus {
-                let mut p = vec![(x.id.clone(), HighlightStyle { color: Some(T::text()), font_weight: Some(T::W_BOLD), ..Default::default() })];
-                if x.blocking { p.push((" blocking".into(), hl(T::red()))); }
-                p.push((format!(" {}", x.text), hl(T::text())));
-                if !x.place.is_empty() { p.push((format!(" ({})", x.place), hl(T::text_muted()))); }
+                let mut p = vec![(x.id.clone(), HighlightStyle { color: Some(T::t1()), font_weight: Some(T::W_700), ..Default::default() })];
+                if x.blocking { p.push((" blocking".into(), hl(T::bad()))); }
+                p.push((format!(" {}", x.text), hl(T::t1())));
+                if !x.place.is_empty() { p.push((format!(" ({})", x.place), hl(T::t3()))); }
                 list = list.child(div().child(spans(&p)));
             }
             card = card.child(list);
         }
-        card = card.child(div().h(T::SP_8));
+        card = card.child(div().h(T::S_2));
     }
-    if !err.is_empty() { card = card.child(div().pb(T::SP_8).text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(err)); }
+    if !err.is_empty() { card = card.child(div().pb(T::S_2).text_size(T::TX_SMALL * fs).text_color(T::t3()).child(err)); }
     if !btns.is_empty() {
-        let mut bw = keep(div().flex().flex_wrap().gap(T::SP_8));
+        let mut bw = keep(div().flex().flex_wrap().gap(T::S_2));
         for b in btns {
             let (i5, key) = (id.clone(), b.key);
             let bid = SharedString::from(format!("fr-b-{id}-{}", b.key));
@@ -302,14 +302,14 @@ pub fn row(v: &mut LogView, r: &Row, fs: f32, window: &mut Window, cx: &mut Cont
     if note_open {
         if let Some(nt) = note {
             let (i6, i7) = (id.clone(), id.clone());
-            card = card.child(keep(div().flex().flex_col().gap(T::SP_6).pt(T::SP_8))
+            card = card.child(keep(div().flex().flex_col().gap(T::S_15).pt(T::S_2))
                 .child(div().capture_key_down(cx.listener(move |v, ev: &KeyDownEvent, window, cx| {
                     if ev.keystroke.key == "enter" && (ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform) { send(v, &i6, window, cx); cx.stop_propagation(); }
                 })).child(w::textarea(&nt)))
                 .child(w::disabled(w::primary(SharedString::from(format!("fr-send-{id}")), "Send to the Manager"), busy).w_full().on_click(cx.listener(move |v, _, window, cx| send(v, &i7, window, cx)))));
         }
     }
-    if !act_err.is_empty() { card = card.child(div().pt(T::SP_8).text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(act_err)); }
+    if !act_err.is_empty() { card = card.child(div().pt(T::S_2).text_size(T::TX_SMALL * fs).text_color(T::t3()).child(act_err)); }
     card.into_any_element()
 }
 
@@ -363,13 +363,13 @@ pub fn shots_row(v: &mut LogView, t: &Shown, cx: &mut Context<LogView>) -> Optio
     fetch_shots(&chat, &t.widget, cx);
     let list = cx.default_global::<Shots>().shots.get(&t.widget).cloned().unwrap_or_default();
     if list.is_empty() { return None; }
-    let mut row = div().id(SharedString::from(format!("shots-{}", t.id))).flex().gap(T::SP_8).pt(T::SP_8).overflow_x_scroll();
+    let mut row = div().id(SharedString::from(format!("shots-{}", t.id))).flex().gap(T::S_2).pt(T::S_2).overflow_x_scroll();
     for sh in list {
         let pic = cx.default_global::<Shots>().pics.get(&sh.key).cloned();
         let ratio = if sh.h > 0. { sh.w / sh.h } else { 1. };
-        let mut b = div().flex_none().w(T::SHOT_H * ratio).h(T::SHOT_H).rounded(T::R_CONTROL).border_1().border_color(T::border()).bg(T::bg()).overflow_hidden().p(px(1.));
+        let mut b = div().flex_none().w(T::SHOT_H * ratio).h(T::SHOT_H).rounded(T::R_CTL).border_1().border_color(T::line_2()).bg(T::bg0()).overflow_hidden().p(px(1.));
         if let Some((st, Some(im))) = pic { if st == "ready" { b = b.child(img(im).size_full().object_fit(ObjectFit::Contain)); } }
-        row = row.child(div().flex().flex_col().gap(T::SP_4).child(b).child(div().font_family(T::MONO).text_size(T::TEXT_10).text_color(T::text_muted()).child(sh.caption.clone())));
+        row = row.child(div().flex().flex_col().gap(T::S_1).child(b).child(div().font_family(T::MONO_DS).text_size(T::TX_COUNT).text_color(T::t3()).child(sh.caption.clone())));
     }
     Some(row.into_any_element())
 }

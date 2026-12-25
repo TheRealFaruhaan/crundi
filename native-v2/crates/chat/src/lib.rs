@@ -5,11 +5,18 @@
 //! workbench's panes in step with the project's running chats, and the
 //! chat's driver actions.
 
+pub mod band;
 pub mod composer;
+// The chat's header (docs/build/redesign-8-2.md 8.1; N4).
+pub mod head;
+// The chat's icon picker (8.1; N4).
+pub mod icons;
 pub mod log;
-pub mod mini;
 pub mod pane;
+// Settings: Chats (9.8; P1c).
+pub mod settings;
 pub mod store;
+pub mod widgets;
 
 use crundi_core::live::Event;
 use crundi_shell::{Area, Stores};
@@ -27,6 +34,8 @@ use store::ChatStore;
 pub struct Chats {
     stores: HashMap<String, Entity<ChatStore>>,
     panes: HashMap<String, ChatPane>,
+    /// Each store's hold on its stream (the last holder dropped unsubscribes).
+    held: HashMap<String, crundi_core::live::Held>,
 }
 impl Global for Chats {}
 
@@ -34,8 +43,12 @@ impl Global for Chats {}
 pub fn store(cx: &mut App, id: &str) -> Entity<ChatStore> {
     if let Some(s) = cx.default_global::<Chats>().stores.get(id) { return s.clone(); }
     let s = cx.new(|cx| ChatStore::new(id, cx));
-    cx.global_mut::<Chats>().stores.insert(id.to_string(), s.clone());
-    crundi_shell::subscribe(cx, id);
+    let held = crundi_shell::subscribe(cx, id);
+    // Held already (a factory's transcript): its history again, for this store.
+    if !held.first() { crundi_shell::resubscribe(cx, id); }
+    let c = cx.global_mut::<Chats>();
+    c.stores.insert(id.to_string(), s.clone());
+    c.held.insert(id.to_string(), held);
     s
 }
 
@@ -43,6 +56,9 @@ pub fn find(cx: &App, id: &str) -> Option<Entity<ChatStore>> { cx.try_global::<C
 
 /// A chat's pane log, if its pane was made (the log's driver actions).
 pub fn log_of(cx: &App, id: &str) -> Option<Entity<log::LogView>> { cx.try_global::<Chats>().and_then(|c| c.panes.get(id)).map(|p| p.log.clone()) }
+
+/// A chat's composer, if its pane was made (Peek gives it the keyboard).
+pub(crate) fn composer_of(cx: &App, id: &str) -> Option<Entity<composer::Composer>> { cx.try_global::<Chats>().and_then(|c| c.panes.get(id)).map(|p| p.composer.clone()) }
 
 fn pane_view(cx: &mut App, id: &str, window: &mut Window) -> ChatPane {
     if let Some(p) = cx.default_global::<Chats>().panes.get(id) { return p.clone(); }
@@ -53,10 +69,11 @@ fn pane_view(cx: &mut App, id: &str, window: &mut Window) -> ChatPane {
 }
 
 fn drop_chat(cx: &mut App, id: &str) {
-    mini::detach(id, cx);
     let c = cx.default_global::<Chats>();
     c.panes.remove(id);
-    if c.stores.remove(id).is_some() { crundi_shell::unsubscribe(cx, id); }
+    c.stores.remove(id);
+    // Its stream goes when nobody else holds it.
+    c.held.remove(id);
 }
 
 fn clear(cx: &mut App) {
@@ -77,36 +94,94 @@ fn route(cx: &mut App, batch: &[Event]) {
     }
 }
 
-/// The open project's running chats (the event stream's terminals of kind
-/// "ui"; a factory's employees are not panes, its Manager is).
-fn live_chats(stores: &Stores, cx: &App) -> Vec<Value> {
-    let p = stores.projects.read(cx);
-    p.terminals.iter().filter(|t| {
-        let chat = match t.get("kind").and_then(|k| k.as_str()) {
-            Some("ui") => true,
-            Some("parked") => t.get("paneKind").and_then(|k| k.as_str()).unwrap_or("ui") == "ui",
-            _ => false,
-        };
-        chat && t.get("project").and_then(|x| x.as_str()) == Some(p.open.as_str())
-    }).cloned().collect()
+/// A terminal of the event stream that is a chat pane (kind "ui", or parked
+/// from one; a factory's employees are not panes, its Manager is).
+fn is_chat(t: &Value) -> bool {
+    match t.get("kind").and_then(|k| k.as_str()) {
+        Some("ui") => true,
+        Some("parked") => t.get("paneKind").and_then(|k| k.as_str()).unwrap_or("ui") == "ui",
+        _ => false,
+    }
 }
 
-/// Every running chat has a pane; panes of chats that are gone close.
+/// A chat's project (its row's), else the open one (the web's
+/// `t.project || currentProject`).
+pub(crate) fn project_of_chat(id: &str, cx: &App) -> String {
+    let p = crundi_shell::stores(cx).projects.read(cx);
+    p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id))
+        .and_then(|t| t.get("project").and_then(|x| x.as_str())).filter(|x| !x.is_empty())
+        .map(str::to_string).unwrap_or_else(|| p.open.clone())
+}
+
+/// The open project's running chats.
+fn live_chats(stores: &Stores, cx: &App) -> Vec<Value> {
+    let p = stores.projects.read(cx);
+    p.terminals.iter().filter(|t| is_chat(t) && t.get("project").and_then(|x| x.as_str()) == Some(p.open.as_str())).cloned().collect()
+}
+
+/// The running chats of every kept project (redesign-8-2.md 7.2): (chat id, project).
+fn kept_chats(stores: &Stores, cx: &App) -> Vec<(String, String)> {
+    let p = stores.projects.read(cx);
+    let mut kept = crundi_shell::keep::kept(cx);
+    if !p.open.is_empty() && !kept.contains(&p.open) { kept.push(p.open.clone()); }
+    p.terminals.iter().filter(|t| is_chat(t)).filter_map(|t| {
+        let project = t.get("project").and_then(|x| x.as_str())?;
+        let id = t.get("id").and_then(|i| i.as_str())?;
+        kept.iter().any(|k| k == project).then(|| (id.to_string(), project.to_string()))
+    }).collect()
+}
+
+/// Every running chat of the open project has a pane, and panes of chats
+/// that are gone close. Every kept project's chats keep their store, its
+/// stream and its pane's views (a switch back shows them as they were);
+/// only the open project's are shown, the others only follow (7.7.2).
 pub fn sync(stores: &Stores, cx: &mut App) {
-    let Some(w) = wb::workbench(cx) else { return };
-    let ids: Vec<String> = live_chats(stores, cx).iter().filter_map(|c| c.get("id").and_then(|i| i.as_str()).map(String::from)).collect();
-    w.update(cx, |w, cx| {
-        let keep = ids.clone();
-        w.retain(move |k| !k.starts_with("live:") || keep.iter().any(|i| k == format!("live:{i}")), cx);
-        for id in &ids { w.place(&format!("live:{id}"), cx); }
-    });
-    for id in &ids { let _ = store(cx, id); }
-    let gone: Vec<String> = cx.default_global::<Chats>().stores.keys().filter(|k| !ids.contains(k)).cloned().collect();
+    let open = stores.projects.read(cx).open.clone();
+    let all = kept_chats(stores, cx);
+    let ids: Vec<String> = all.iter().filter(|(_, p)| *p == open).map(|(i, _)| i.clone()).collect();
+    if let Some(w) = wb::workbench(cx) {
+        w.update(cx, |w, cx| {
+            let keep = ids.clone();
+            w.retain(move |k| !k.starts_with("live:") || keep.iter().any(|i| k == format!("live:{i}")), cx);
+            for id in &ids { w.place(&format!("live:{id}"), cx); }
+        });
+    }
+    for (id, p) in &all {
+        let s = store(cx, id);
+        let on = *p == open;
+        if s.read(cx).shown() != on { s.update(cx, |s, cx| s.set_shown(on, cx)); }
+    }
+    let gone: Vec<String> = cx.default_global::<Chats>().stores.keys().filter(|k| !all.iter().any(|(i, _)| i == *k)).cloned().collect();
     for id in gone { drop_chat(cx, &id); }
+}
+
+/// "Send to chat" (the browser drawer's BD11; the web's `brdSendToChat`):
+/// `text`, and a picture if one is given (PNG bytes, uploaded as
+/// browser-<ms>.png, its path put in after the text once it is up), into
+/// the composer of the chat that is seen (the Workbench on show, its focused
+/// panel a chat), at the caret, kept apart by a space from what is typed
+/// there; that panel takes the focus. false: no chat is seen (the caller
+/// copies and says so).
+pub fn send_to_chat(text: &str, png: Option<Vec<u8>>, window: &mut Window, cx: &mut App) -> bool {
+    if crundi_shell::stores(cx).nav.read(cx).tab != "workbench" { return false; }
+    let id = focused_chat(cx);
+    if id.is_empty() || find(cx, &id).is_none() { return false; }
+    let comp = pane_view(cx, &id, window).composer.clone();
+    comp.update(cx, |c, cx| c.focus_box(window, cx));
+    // (After this update of the window: the text goes in through it.)
+    let (c1, t) = (comp.clone(), text.trim_end().to_string());
+    let png = png.filter(|b| !b.is_empty());
+    cx.defer(move |cx| {
+        if !t.trim().is_empty() { composer::attach::insert_text(&c1, &t, cx); }
+        if let Some(bytes) = png { composer::attach::upload(&c1, format!("browser-{}.png", crundi_widgets::elapsed::now_ms()), bytes, cx); }
+    });
+    true
 }
 
 /// The chat in the focused pane (else the first).
 pub fn focused_chat(cx: &mut App) -> String {
+    // In a panel window of its own: that window's chat (windows spec 3.10).
+    if let Some(id) = cx.crundi_window_now().and_then(|w| wb::window::name_of(cx, w)) { return id.key.strip_prefix("live:").map(String::from).unwrap_or_default(); }
     wb::workbench(cx).and_then(|w| w.update(cx, |w, _| w.focused_key())).and_then(|k| k.strip_prefix("live:").map(String::from)).unwrap_or_default()
 }
 
@@ -122,6 +197,7 @@ pub fn head_info(stores: &Stores, id: &str, meta: &store::Meta, cx: &App) -> Hea
     if title.is_empty() { title = meta.title.clone(); }
     if title.is_empty() { title = "Chat".into(); }
     let state = match listed {
+        Some(t) if t.get("kind").and_then(|k| k.as_str()) == Some("parked") => "parked".into(),
         Some(t) if crundi_core::head::chat_state(t) == "exited" => "exited".into(),
         _ => crundi_core::head::composer_state(&meta.state, meta.sending),
     };
@@ -130,14 +206,12 @@ pub fn head_info(stores: &Stores, id: &str, meta: &store::Meta, cx: &App) -> Hea
 
 pub fn init(cx: &mut App) {
     composer::init(cx);
-    // Mini (F101): the window's layer for the logo's walks and the top bar's outings.
-    mini::init(cx);
     // The log's features: the launcher's resume picker (F76), its driver.
     log::driver::init(cx);
     wb::register_kind(cx, PaneKind {
         prefix: "live:",
         chat: true,
-        make: Rc::new(|key, stores, window, cx| {
+        make: Rc::new(|pid, stores, window, cx| { let key = pid.key.as_str();
             let id = key.trim_start_matches("live:").to_string();
             let view = pane_view(cx, &id, window);
             let s = store(cx, &id);
@@ -171,32 +245,19 @@ pub fn init(cx: &mut App) {
         })),
         zoom: Some(Rc::new(|key, d, cx| { if let Some(s) = find(cx, key.trim_start_matches("live:")) { s.update(cx, |s, cx| s.zoom(d, cx)); } })),
     });
-    // The chat's head (the workbench's register_head): the web's tags (the
-    // plan pill with the chat's own plan status, collaborator, factory,
-    // CHAT) and the "Secrets for this chat" lock; the pill toggles the plan
-    // panel, the lock opens the secrets dialog. Read from the chat's meta
-    // and the secrets entity, both observed by the head (watch above).
-    let projects = crundi_shell::stores(cx).projects.clone();
-    wb::register_head(cx, "live:", wb::KindHead::new()
-        .extra(move |key, cx| {
-            let id = key.trim_start_matches("live:");
-            let p = projects.read(cx);
-            let listed = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id));
-            let plan = log::goal::plan_status(id, cx).map(|(st, _)| st).unwrap_or_default();
-            let mut e = wb::HeadExtra::chat_from(listed, &plan);
-            e.secrets = composer::secrets::secrets_count(id, cx);
-            e
-        })
-        .on_action(|key, action, window, cx| {
-            let id = key.trim_start_matches("live:").to_string();
-            match action { "chat-plan" => log::goal::open_plan(&id, window, cx), "chat-secrets" => composer::secrets::open_secrets(&id, window, cx), _ => {} }
-        }));
+    // A project let go: its chats' stores, views and streams go (sync keeps only the kept projects').
+    crundi_shell::keep::on_release(cx, |_, cx| if let Some(s) = crundi_shell::try_stores(cx) { sync(&s, cx) });
+    // The chat's header (N4 fills chat/src/head.rs).
+    head::register(cx);
+    // The chat settings' rows (P1c fills chat/src/settings.rs).
+    settings::register(cx);
     crundi_shell::register(cx, Area::new("chat")
         .on_batch(|stores, batch, cx| {
             route(cx, batch);
             if batch.iter().any(|e| matches!(e, Event::State(_))) { sync(stores, cx); }
         })
-        .on_project(|stores, _, cx| { clear(cx); sync(stores, cx); })
+        // A switch keeps every kept project's chats (7.3): the open one's shown, the one left hidden.
+        .on_project(|stores, _, cx| sync(stores, cx))
         .action("workbench-ready", |stores, _, cx| sync(stores, cx))
         .on_signed_out(|_, cx| clear(cx))
         .test_ui(|stores, name, args, window, cx| match name {
@@ -215,12 +276,32 @@ pub fn init(cx: &mut App) {
                 if let Some(s) = find(cx, &id) { s.update(cx, |s, cx| s.stop(cx)); }
                 Some(json!({ "ok": true }))
             }
+            // The focused chat's header (8.1): what a count, the PC chip or a
+            // "…" row of its own does ("chat-agents", "chat-icon", "chat-stop"…).
+            "chat-head" => {
+                let id = focused_chat(cx);
+                if id.is_empty() { return Some(json!({ "ok": false, "error": "no chat" })); }
+                head::act(&id, &args.first().cloned().unwrap_or_default(), window, cx);
+                Some(json!({ "ok": true }))
+            }
+            // The icon picker open: type in its search, pick an icon ("" No icon), close.
+            "chat-icon-search" => {
+                let q = args.first().cloned().unwrap_or_default();
+                let k = head::pops(cx).read(cx).picker.as_ref().map(|k| k.query.clone());
+                match k { Some(k) => { k.update(cx, |s, cx| s.set_value(q, window, cx)); Some(json!({ "ok": true })) } None => Some(json!({ "ok": false, "error": "no picker" })) }
+            }
+            "chat-icon-pick" => {
+                let n = args.first().cloned().unwrap_or_default();
+                head::pops(cx).update(cx, |p, cx| icons::pick(p, &n, window, cx));
+                Some(json!({ "ok": true }))
+            }
+            "chat-pop-close" => { head::pops(cx).update(cx, |p, cx| p.close(cx)); Some(json!({ "ok": true })) }
             // A new chat in the project (a new conversation, as UI Mode's
             // "New conversation"); its pane is placed and focused.
             "new-chat" => {
                 let project = stores.projects.read(cx).open.clone();
                 let s = stores.clone();
-                let body = crundi_core::resume::create_body(&project, false, "new", "");
+                let body = crundi_core::resume::create_body(&project, "new", "", "");
                 crundi_shell::call(cx, move |api| api.post("/api/ui-sessions/create", &body), move |r, cx| {
                     if let Some(id) = r.ok().and_then(|v| v.get("id").and_then(|i| i.as_str()).map(String::from)) {
                         let _ = store(cx, &id);
@@ -254,8 +335,8 @@ pub fn init(cx: &mut App) {
                 log.update(cx, |_, cx| cx.notify());
                 Some(json!({ "ok": true }))
             }
-            // Mini's (F101): on the focused chat.
-            n if n.starts_with("mini-") => { let id = focused_chat(cx); mini::test_ui(&id, n, args, cx) }
+            // "Send to chat" as the browser drawer calls it: whether a chat took it.
+            "send-to-chat" => Some(json!({ "ok": true, "took": send_to_chat(args.first().map(|a| a.as_str()).unwrap_or(""), None, window, cx) })),
             // The composer's own (composer/…): the focused chat's.
             _ => {
                 let id = focused_chat(cx);
@@ -282,7 +363,8 @@ pub fn init(cx: &mut App) {
                 None => (Value::Null, false),
             };
             let comp = cx.try_global::<Chats>().and_then(|c| c.panes.get(&id)).map(|p| p.composer.read(cx).state(cx)).unwrap_or(Value::Null);
-            let mini = mini::state(&id, cx);
-            json!({ "mini": mini, "composer": comp, "chat": id, "entries": entries, "rows": rows, "chatState": st, "chats": chats, "batches": batches, "spliced": spliced, "head": head, "logFollowing": following })
+            // Every chat store held (the kept projects' too, 7.2): shown or only following, its rows and batches.
+            let held: Vec<Value> = cx.try_global::<Chats>().map(|c| c.stores.iter().map(|(i, s)| { let s = s.read(cx); json!({ "id": i, "shown": s.shown(), "rows": s.rows.len(), "batches": s.batches }) }).collect()).unwrap_or_default();
+            json!({ "chatStores": held, "composer": comp, "chat": id, "entries": entries, "rows": rows, "chatState": st, "chats": chats, "batches": batches, "spliced": spliced, "head": head, "logFollowing": following, "headPop": head::pops_props(cx) })
         }));
 }

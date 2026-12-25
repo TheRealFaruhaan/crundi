@@ -82,4 +82,21 @@ class MindIdeaSaverTest {
         assertEquals("Other", kept.unsaved["b"]?.text)
         assertEquals(listOf("A note"), kept.unsaved["b"]?.notes)
     }
+
+    /** Two quick edits of one idea: the second waits for the first, so the newer words are the last to arrive. */
+    @Test fun twoQuickEditsOfAnIdeaArriveInOrder() {
+        val test = TestScope(StandardTestDispatcher())
+        val lasting = CoroutineScope(test.coroutineContext + SupervisorJob())
+        val kept = MindKept()
+        val slow = CompletableDeferred<Unit>()
+        val n = mv.obitech.crundi.api.model.MindNode("a", "Old")
+        var server = "Old"
+        lasting.launch { saveIdea(kept, n, "First", emptyList(), { slow.await(); server = "First" }, { true }, lasting, EmptyCoroutineContext) {} }
+        lasting.launch { saveIdea(kept, n, "Second", emptyList(), { server = "Second" }, { true }, lasting, EmptyCoroutineContext) {} }
+        test.runCurrent()
+        assertEquals("the second waits", "Old", server)
+        slow.complete(Unit)
+        test.advanceUntilIdle()
+        assertEquals("Second", server)
+    }
 }

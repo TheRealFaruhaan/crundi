@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -40,6 +41,8 @@ interface NativeHost {
     suspend fun fetchTo(path: String, sink: java.io.OutputStream) { sink.write(fetch(path)) }
     /** The size of such a file (HEAD), or null when it cannot be told. */
     suspend fun size(path: String): Long? = null
+    /** The widget's store as the server has it now, or null when it cannot be told. */
+    suspend fun storeNow(): JsonObject? = null
     fun openLink(url: String)
     fun toast(text: String)
     /** Says [text] in Cru's voice when voice is set up; false hands it to the device's speech. */
@@ -72,6 +75,8 @@ internal class FieldReg(
      * from), here so the screenshot tests (NativeStateScreens) can set it. Nothing in the app reads it.
      */
     val status: MutableState<SaveStatus>? = null,
+    /** The field itself: its place, and the files it takes. */
+    val field: NField? = null,
     val focus: () -> Unit,
 )
 
@@ -85,6 +90,8 @@ class NativeRuntime(
     val context: NativeContext,
     initialNow: Long,
     override val zone: ZoneId,
+    /** Which widget it is a copy of ("<project>/<id>"), so its copies do what a `when` rule asks once between them; "" when it stands alone. */
+    private val widget: String = "",
     internal val clock: () -> Long = System::currentTimeMillis,
 ) : BindCtx {
     internal var host: NativeHost = NoHost
@@ -98,8 +105,14 @@ class NativeRuntime(
     private val sources = HashMap<String, MutableState<Src>>()
     private val saved = HashMap<String, MutableState<Pair<Boolean, JsonElement?>>>()
     private val local = HashMap<String, MutableState<JsonElement?>>()
+    /** The sources' revisions, as the server counts them (none from an older server). */
+    private val revs = HashMap<String, Int>()
     private val nowState = mutableLongStateOf(initialNow)
     override val now: Long get() = nowState.longValue
+
+    /** The store's keys whose value now came from another device or client (the whole store arriving), not from a write here. */
+    private val elsewhere = HashSet<String>()
+    internal fun fromElsewhere(path: String): Boolean = splitBind(path)?.let { (root, top) -> root == "store" && top in elsewhere } == true
 
     internal val fields = LinkedHashMap<String, FieldReg>()
     internal val forms = HashMap<String, NativeForm>()
@@ -129,10 +142,11 @@ class NativeRuntime(
     // ─── Fed by the host ───
 
     /** A source's new value (GET /api/widgets/data, the SSE "data"). Only its readers recompose. */
-    fun data(name: String, value: JsonElement?, error: String? = null) {
+    fun data(name: String, value: JsonElement?, error: String? = null, rev: Int = 0) {
+        if (rev > 0) { if (rev < (revs[name] ?: 0)) played?.startedAnew(name); revs[name] = rev }
         val s = src(name)
         val next = Src(value, error?.takeIf { it.isNotEmpty() })
-        if (s.value == next) return
+        if (s.value == next) { was = HashMap(revs); return }
         s.value = next
         nowState.longValue = clock()
         whenCheck()
@@ -142,8 +156,8 @@ class NativeRuntime(
     fun storeAll(obj: JsonObject?) {
         val o = obj ?: JsonObject(emptyMap())
         var changed = false
-        for ((k, v) in o) { val slot = savedSlot(k); if (slot.value != (true to v)) { slot.value = true to v; changed = true } }
-        for ((k, slot) in saved) if (!o.containsKey(k) && slot.value.first) { slot.value = false to null; changed = true }
+        for ((k, v) in o) { val slot = savedSlot(k); if (slot.value != (true to v)) { elsewhere += k; slot.value = true to v; changed = true } }
+        for ((k, slot) in saved) if (!o.containsKey(k) && slot.value.first) { elsewhere += k; slot.value = false to null; changed = true }
         if (changed) { nowState.longValue = clock(); whenCheck() }
     }
 
@@ -162,15 +176,18 @@ class NativeRuntime(
         val (root, top, rest) = splitBind(path) ?: return NativeWords.NOT_A_KEY
         if (root == "state") {
             setState(top, setIn(state(top), rest, value))
+            whenCheck()
             return null
         }
         val next = setIn(store(top), rest, value)
+        elsewhere -= top
         savedSlot(top).value = true to next
+        whenCheck()
         val r = host.call("store.set", JsonObject(mapOf("key" to JsonPrimitive(top), "value" to (next ?: JsonNull))))
         return if (r.ok) null else r.error ?: NativeWords.DID_NOT_WORK
     }
 
-    fun launch(block: suspend CoroutineScope.() -> Unit) { scope?.launch(block = block) }
+    fun launch(block: suspend CoroutineScope.() -> Unit): Job? = scope?.launch(block = block)
     /** As [launch], and [always] runs once however it ends: done, failed, cancelled, or never started (no scope). */
     fun launchFinally(always: () -> Unit, block: suspend CoroutineScope.() -> Unit) {
         val once = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -192,6 +209,17 @@ class NativeRuntime(
         }
         first?.focus?.invoke()
         return first == null
+    }
+
+    /** The fields a press or a form needs whose file, or drawing, is still on its way. */
+    internal fun onTheirWay(which: (FieldReg) -> Boolean): List<FieldReg> = fields.values.filter { which(it) && it.field?.files?.onItsWay == true }
+
+    /** Waits until all of them are there. False when one did not get there: it says why under itself, and has the focus. */
+    internal suspend fun waitForFiles(which: List<FieldReg>): Boolean {
+        for (r in which) r.field?.files?.sendNow()
+        val bad = which.filter { it.field?.files?.arrive() == false }
+        bad.firstOrNull()?.focus?.invoke()
+        return bad.isEmpty()
     }
 
     // ─── Actions (4.5) ───
@@ -225,21 +253,76 @@ class NativeRuntime(
 
     private var primed = false
     private val whenLast = HashMap<Int, Boolean>()
+    private var played: WhenPlayed? = null
+    /** The revisions at which the rules were last looked at. */
+    private var was: Map<String, Int> = emptyMap()
 
     private fun whenCheck() {
         val rules = doc.whenRules ?: return
-        if (!primed || context.face) return
+        if (!primed || closed || context.face) return
+        val shared = played ?: WhenPlayed.open(widget).also { played = it }
         rules.forEachIndexed { i, r ->
             val o = r as? JsonObject ?: return@forEachIndexed
-            val on = NativeBind.evalCond(o["if"], this)
-            val was = whenLast[i]
-            whenLast[i] = on
-            if (was == false && on && !host.muted) {
-                val todo = o["do"]
-                val list = if (todo is JsonArray) todo.toList() else listOfNotNull(todo)
-                launch { for (a in list) { val ao = a as? JsonObject ?: continue; if (ao.s("kind") in setOf("sound", "speak")) NativeActions.run(this@NativeRuntime, ao, this@NativeRuntime, null) } }
-            }
+            val names = HashSet<String>()
+            val on = NativeBind.evalCond(o["if"], object : BindCtx by this {
+                override fun source(name: String): JsonElement? { names += name; return this@NativeRuntime.source(name) }
+            })
+            val before = whenLast.put(i, on)
+            if (before == null || before == on) return@forEachIndexed
+            if (!shared.playsNow(this, "$i#${o["if"]}", names, on, revs, was, clock()) || host.muted) return@forEachIndexed
+            val todo = o["do"]
+            val list = if (todo is JsonArray) todo.toList() else listOfNotNull(todo)
+            launch { for (a in list) { val ao = a as? JsonObject ?: continue; if (ao.s("kind") in setOf("sound", "speak")) NativeActions.run(this@NativeRuntime, ao, this@NativeRuntime, null) } }
         }
+        was = HashMap(revs)
+    }
+
+    /** Whether this copy is off the screen: what is still on its way to its store gets there, and nothing sounds. */
+    internal var closed = false
+        private set
+    internal fun opened() { closed = false }
+    internal fun closed() { closed = true; played?.close(this); played = null; whenLast.clear() }
+}
+
+/**
+ * What the `when` rules of a widget have played, for all its copies in the app (its pane, its popover, one opened later;
+ * scripts/fixtures/native-widgets/when.json, the web's playsNow). It is kept for the widget, not for a copy, with the
+ * revisions the rule's sources had then: a rule plays again once a copy heard it turn false, or was itself still false at a
+ * later revision; an older revision than it played at counts for nothing. The last copy takes it along.
+ */
+internal class WhenPlayed private constructor(private val widget: String) {
+    private class Rule(var on: Boolean, val at: HashMap<String, Int>, val by: NativeRuntime, val time: Long)
+    private val rules = HashMap<String, Rule>()
+    private var copies = 0
+
+    /** A server that began again counts its revisions from the start. */
+    fun startedAnew(source: String) { for (r in rules.values) r.at.remove(source) }
+
+    /**
+     * [by] heard [rule], which reads [names], turn true (or false): whether it plays now. [revs]: the revisions it has;
+     * [was]: those at which it last looked.
+     */
+    fun playsNow(by: NativeRuntime, rule: String, names: Set<String>, now: Boolean, revs: Map<String, Int>, was: Map<String, Int>, time: Long): Boolean {
+        val r = rules[rule]
+        if (r != null && below(revs, r.at)) return false
+        if (!now) { r?.on = false; return false }
+        if (r != null && if (r.on) !below(r.at, was) else r.by !== by && !below(r.at, revs) && time - r.time < SAME_TURN) return false
+        rules[rule] = Rule(true, HashMap(revs.filterKeys { it in names }), by, time)
+        return true
+    }
+
+    fun close(copy: NativeRuntime) {
+        for (r in rules.values) if (r.by === copy) r.on = false
+        if (--copies == 0) all.remove(widget)
+    }
+
+    companion object {
+        /** Another copy's turn within this, with nothing newer in the data, is the same one. */
+        private const val SAME_TURN = 2000L
+        private val all = HashMap<String, WhenPlayed>()
+        /** What a new copy of [widget] ("" when it stands alone) shares with the others. */
+        fun open(widget: String): WhenPlayed = (if (widget.isEmpty()) WhenPlayed("") else all.getOrPut(widget) { WhenPlayed(widget) }).also { it.copies++ }
+        private fun below(a: Map<String, Int>, b: Map<String, Int>) = a.any { (k, v) -> b[k]?.let { v < it } == true }
     }
 }
 

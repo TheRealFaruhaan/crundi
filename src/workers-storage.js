@@ -32,7 +32,8 @@ const ANSWER_MS = 3 * 60 * 1000;
 /** How long a chat that was ended for a cleanup is given to go. */
 const END_WAIT_MS = 15_000;
 
-const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
+/** A string cut to `max`, never through an emoji (half of one is no text a strict reader takes). */
+const str = (v, max = 200) => (typeof v === 'string' ? (v.length > max ? v.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') : v) : '');
 const ids = (v) => (Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string' && x.length <= 200))].slice(0, 500) : []);
 
 /**

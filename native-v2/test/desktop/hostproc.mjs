@@ -6,7 +6,7 @@
 
 import { readFileSync, writeFileSync, rmSync, readdirSync, symlinkSync, lstatSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { pageServer, dr, relaunch } from './drawer.mjs';
+import { pageServer, dr, relaunch, mcpOf, rendersSince, COLORS, hits } from './drawer.mjs';
 
 export async function run(T, t) {
   const PAGE = await pageServer();
@@ -94,7 +94,8 @@ export async function run(T, t) {
   t.check('…(the active tab, a still page, sends none either: nothing at all comes)', BH(p).frames === sent0, { before: sent0, after: BH(p).frames });
   await T.act('activate', anim);
   p = await T.until('…shown again, it draws again at once', (p) => !tab(p, anim)?.paused && fr(p) > f0 + 3, 10000);
-  p = await T.until('…the host reports what it sent (frames, bytes copied into segments)', (p) => BH(p).host?.sent > 0 && BH(p).host?.copied > 0, 6000);
+  // (Through segments, or with CRUNDI_BROWSER_GPU=1 through slots: GPU frames, nothing copied.)
+  p = await T.until('…the host reports what it sent (frames, bytes copied into segments or frames through slots)', (p) => BH(p).host?.sent > 0 && (BH(p).host?.copied > 0 || BH(p).host?.gpu > 0), 6000);
   await T.act('drawer', 'false');
   p = await T.until('the drawer closed: its pages are hidden', (p) => !dr(T, p).open && tab(p, anim)?.paused, 5000);
   await t.sleep(300);
@@ -130,6 +131,182 @@ export async function run(T, t) {
   p = await T.until('…and the host stops after the idle grace with no views', (p) => BH(p).state === 'off' && BH(p).views === 0, 20000);
   await T.until('…its process gone (and its helpers)', () => !live(host2) && hostsUnder(T.app.pid).length === 0 && tree(T.app.pid).every((c) => !cmd(c).some((a) => a.startsWith('--type='))), 10000);
   t.check('…the tabs still listed', dr(T, p).tabs.length >= 2);
+
+  // ─── The picture is right (redesign-8-gpu.md 7.1), in this run's mode ───
+  // A page of four known colours, read back from the page texture the drawer
+  // draws (desktop:page-colors): after a resize, a hide and show, a reload.
+  const ENV = { CRUNDI_BROWSER_IDLE_SECS: '4', CRUNDI_BROWSER_UNLOAD_SECS: '8' };
+  const GPU = process.env.CRUNDI_BROWSER_GPU === '1';
+  const WANT = COLORS.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+  const AT = ['0.25,0.25', '0.75,0.25', '0.25,0.75', '0.75,0.75'];
+  const picture = async (id) => { const r = await T.act('page-colors', id, ...AT); return r.ok ? r.picture : { error: r.error }; };
+  const right = (pic) => Array.isArray(pic?.at) && WANT.every((c, i) => pic.at[i] && c.every((v, k) => Math.abs(pic.at[i][k] - v) <= 12));
+  /** The picture, once it is right (frames come when they come), or the last one read. */
+  const rightPicture = async (what, id, ms = 20000, ok = () => true) => {
+    let pic = null;
+    for (const end = Date.now() + ms; Date.now() < end; await t.sleep(250)) { pic = await picture(id); if (right(pic) && ok(pic)) break; }
+    t.check(what, right(pic) && ok(pic), { pic, want: WANT });
+    return pic;
+  };
+  const gpuOf = (p) => BH(p).gpu || {};
+  const mcp = mcpOf(T);
+  p = await T.state();
+  await T.act('drawer', 'true');
+  const cs = (await T.act('new-tab', `${PAGE}/colors`)).id;
+  await T.until('a page of four colours loads', (p) => tab(p, cs)?.panel != null && tab(p, cs)?.title === 'colors', 60000);
+  p = await T.until('…the host says its mode', (p) => gpuOf(p).mode, 10000);
+  {
+    const g = gpuOf(p);
+    // GPU mode on a PC whose window named a GPU: the check must pass. (Without one, as under Xvfb, the CPU path, and the fallbacks below are not tried.)
+    if (GPU) t.check(`CRUNDI_BROWSER_GPU=1: the GPU path, its check passed (${g.mode}: ${g.why})`, g.mode === 'gpu' || g.hello !== 'gpu', g);
+    else t.check(`CRUNDI_BROWSER_GPU=${process.env.CRUNDI_BROWSER_GPU ?? ''}: the CPU path (${g.why || g.hello})`, g.mode === 'cpu' && g.hello !== 'gpu', g);
+  }
+  const onGpu = gpuOf(p).mode === 'gpu';
+  const pic0 = await rightPicture(`…its picture is right (${gpuOf(p).mode})`, cs);
+  console.log(`  (the page texture: ${pic0?.w}x${pic0?.h} ${pic0?.format})`);
+  await T.until('registered as the server\'s native host', (p) => Array.isArray(T.D(p).host?.features) && T.D(p).host.features.includes('browser-drawer'), 30000);
+  let r = await mcp('browser_resize', { key: `drawer:${cs}`, width: 640, height: 400 });
+  t.check('browser_resize 640x400', r.ok, r);
+  const pic1 = await rightPicture('…after a resize, the picture is right at the new size', cs, 20000, (pic) => pic.w !== pic0.w && Math.abs(pic.w / pic.h - 1.6) < 0.05);
+  r = await mcp('browser_resize', { key: `drawer:${cs}`, width: 900, height: 700 });
+  await rightPicture('…and again at another (new slots, a new epoch)', cs, 20000, (pic) => pic.w !== pic1.w && Math.abs(pic.w / pic.h - 9 / 7) < 0.05);
+  // (The counters come every 2 s when they moved.)
+  if (onGpu) await T.until('…the host shared slots, nothing copied into a segment or read back', (p) => BH(p).host?.slots > 0 && BH(p).host?.gpu > 0 && BH(p).host?.copied === 0 && BH(p).host?.mode === 'gpu', 6000);
+  await T.act('activate', ta);
+  await T.until('…hidden behind another tab', (p) => tab(p, cs)?.paused, 5000);
+  await T.act('activate', cs);
+  await T.until('…shown again', (p) => !tab(p, cs)?.paused, 5000);
+  await rightPicture('…after a hide and show, the picture is right', cs);
+  const h0 = hits('/colors');
+  await T.act('reload', cs);
+  await T.until('…reloaded', () => hits('/colors') > h0, 20000);
+  await rightPicture('…after a reload, the picture is right', cs);
+
+  // Still and hidden (rule 2): a still page sends nothing and draws nothing;
+  // a moving page hidden behind it neither. (The host's counters come every
+  // 2 s, and a page just loaded may still draw a little: first nothing sent
+  // for 2.5 s.)
+  const settled = async () => { let a = BH(await T.state()).host?.sent; for (let i = 0; i < 6; i++) { await t.sleep(2500); const b = BH(await T.state()).host?.sent; if (b === a) return; a = b; } };
+  await settled();
+  {
+    const a = await T.state();
+    await t.sleep(3000);
+    const b = await T.state();
+    const d = rendersSince(a, b);
+    t.check(`a still page for 3 s (${gpuOf(b).mode}): nothing sent, nothing drawn`, BH(b).host?.sent === BH(a).host?.sent && !d.page && !d['chat-frame'] && !d['cru-frame'], { sent: [BH(a).host?.sent, BH(b).host?.sent], d });
+  }
+  const mv = (await T.act('new-tab', `${PAGE}/anim`)).id;
+  await T.until('a moving page loads', (p) => tab(p, mv)?.frames > 3, 30000);
+  await T.act('activate', cs);
+  await T.until('…hidden behind the still one', (p) => tab(p, mv)?.paused, 5000);
+  await settled();
+  {
+    const a = await T.state();
+    await t.sleep(3000);
+    const b = await T.state();
+    const d = rendersSince(a, b);
+    // (Its frames stay, or it was let go after the unload grace, which is no frames as well.)
+    t.check('…hidden, it sends nothing and nothing is drawn', BH(b).host?.sent === BH(a).host?.sent && (tab(b, mv)?.frames === tab(a, mv)?.frames || tab(b, mv)?.panel == null) && !d.page && !d['chat-frame'] && !d['cru-frame'], { host: [BH(a).host, BH(b).host], frames: [tab(a, mv)?.frames, tab(b, mv)?.frames], d });
+  }
+  await T.act('close-tab', mv);
+  await T.until('…its tab closed', (p) => !tab(p, mv));
+
+  // ─── The fallback (3.6): CRUNDI_TEST_GPU_FAIL at each point; the page shows
+  // the right colours in every case, unreloaded for import, late and lost ───
+  if (GPU && onGpu) {
+    const MOVEP = '/colors?anim=400';
+    const MOVE = PAGE + MOVEP;
+    const fm = (await T.act('new-tab', MOVE)).id;
+    await T.until('a page of four colours that moves a while loads', (p) => tab(p, fm)?.title === 'colors', 30000);
+    const gpuJson = `${T.configDir}/browser-gpu.json`;
+    /** A relaunch with the GPU path asked for and a failure at `fail`; the drawer opened on the moving page. */
+    const start = async (fail) => {
+      if (!T.exited) await T.act('activate', fm);
+      await relaunch(T, t, { ...ENV, CRUNDI_BROWSER_GPU: '1', CRUNDI_TEST_GPU_FAIL: fail });
+      const h = hits(MOVEP);
+      // (crash: the app ends while it opens the drawer, and that never answers.)
+      await Promise.race([T.act('drawer', 'true'), (async () => { while (!T.exited) await t.sleep(100); })()]);
+      if (fail === 'crash') { for (let i = 0; i < 300 && !T.exited; i++) await t.sleep(100); return h; }
+      await T.until(`${fail || 'no failure'}: the page loads`, (p) => tab(p, fm)?.panel != null && hits(MOVEP) > h, 60000);
+      return h;
+    };
+    const mode = (what, re, ms = 20000) => T.until(what, (p) => re.test(`${gpuOf(p).mode}: ${gpuOf(p).why}`), ms);
+    const report = (p) => console.log(`  (mode ${gpuOf(p).mode}: ${gpuOf(p).why})`);
+    const once = (h, what) => t.check(`${what}: the page was not loaded again`, hits(MOVEP) === h + 1, { loads: hits(MOVEP) - h });
+
+    // check: the app's comparison fails (a byte flipped).
+    await start('check');
+    p = await mode('check: the CPU path, the check named', /^cpu: the GPU check failed: the check's picture came back wrong/);
+    report(p);
+    await rightPicture('check: the picture is right', fm);
+
+    // crash: the app ends during the check; the next start finds "trying".
+    await start('crash');
+    t.check('crash: the app ended during the check', T.exited);
+    t.check('…browser-gpu.json says "trying"', JSON.parse(readFileSync(gpuJson, 'utf8')).state === 'trying', readFileSync(gpuJson, 'utf8'));
+    await start('');
+    p = await mode('…the next start: the CPU path, since the last check did not finish', /^cpu: the GPU check failed: the last check did not finish/);
+    report(p);
+    await rightPicture('…the picture is right', fm);
+    rmSync(gpuJson, { force: true });
+
+    // open: CEF's texture refused at the view's first frame: made again without shared textures.
+    await start('open');
+    p = await mode('open: the CPU path, browsers made without shared textures', /^cpu: CEF's texture could not be opened at a view's first frame/);
+    report(p);
+    await rightPicture('open: the picture is right', fm);
+
+    // import: the app cannot import a slot: new slots once, then the readback; the next host CPU.
+    let h = await start('import');
+    p = await mode('import: new slots once, then the readback', /^readback: slots kept failing/);
+    report(p);
+    await rightPicture('import: the picture is right', fm);
+    once(h, 'import');
+    t.check('…the app counted its failed imports', gpuOf(p).app?.importFailed >= 2, gpuOf(p).app);
+    {
+      const pid = BH(p).pid;
+      process.kill(pid, 'SIGKILL');
+      await T.until('…the host killed: the page crashed', (p) => tab(p, fm)?.crashed, 20000);
+      await T.act('reload', fm);
+      p = await mode('…the next host: the CPU path, as one fell back to the readback', /^cpu: a host fell back to the readback earlier this run/, 30000);
+      report(p);
+      await rightPicture('…the picture is right', fm);
+    }
+
+    // late: a copy fails once later: new slots, and the GPU path goes on.
+    h = await start('late');
+    p = await T.until('late: the copy failed once (the host says so)', (p) => /CRUNDI_TEST_GPU_FAIL=late/.test(BH(p).host?.error || ''), 30000);
+    await t.sleep(1500);
+    p = await T.state();
+    t.check(`late: still the GPU path after new slots (${gpuOf(p).mode})`, gpuOf(p).mode === 'gpu' && BH(p).host?.mode === 'gpu', { gpu: gpuOf(p), host: BH(p).host });
+    await rightPicture('late: the picture is right', fm);
+    once(h, 'late');
+
+    // lost: the app's device lost twice within a minute: re-imported once, then the readback.
+    h = await start('lost');
+    p = await mode('lost: re-imported once, then the readback', /^readback: the app's GPU device was lost twice within a minute/, 30000);
+    report(p);
+    t.check('…the app counted two losses', gpuOf(p).app?.lost >= 2, gpuOf(p).app);
+    await rightPicture('lost: the picture is right', fm);
+    once(h, 'lost');
+
+    // died: the host dies twice in GPU mode: the next one starts on the CPU path.
+    await start('died');
+    for (let n = 1; n <= 2; n++) {
+      await T.until(`died: the host died (${n})`, (p) => tab(p, fm)?.crashed, 30000);
+      await T.act('reload', fm);
+    }
+    p = await mode('…the third host: the CPU path', /^cpu: the browser host died twice within 10 minutes in GPU mode/, 30000);
+    report(p);
+    await T.until('…the page loaded', (p) => !tab(p, fm)?.crashed && tab(p, fm)?.title === 'colors', 30000);
+    await rightPicture('died: the picture is right', fm);
+
+    await T.act('close-tab', fm);
+    await relaunch(T, t, ENV);
+  } else console.log(`(the fallbacks: only with CRUNDI_BROWSER_GPU=1 on a GPU path; here ${gpuOf(await T.state()).mode})`);
+  await T.act('close-tab', cs);
+  await T.act('activate', ta);
+  await T.act('drawer', 'false');
 
   // A stale host from a crashed run, and a stale CEF lock: reaped at start.
   const stale = spawn(process.env.NATIVE_BIN, ['--browser-host'], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });

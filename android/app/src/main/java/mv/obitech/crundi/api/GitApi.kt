@@ -80,9 +80,9 @@ class GitApi internal constructor(private val rpc: Rpc) {
     suspend fun show(project: String, hash: String, repo: String? = null): GitCommitDetail =
         rpc.read(rpc.get("/api/git/show", q(project, repo, "hash" to hash)), "commit")
 
-    /** One commit without its patch (G7); a stash's hash works too. */
-    suspend fun commitInfo(project: String, repo: String?, hash: String): GitCommitInfo =
-        rpc.read(rpc.get("/api/git/show", q(project, repo, "hash" to hash, "parts" to "1")), "commit")
+    /** One commit without its patch (G7); a stash's hash works too. [against]: a merge's other parent, whose files are listed then (a server that knows it says so in the answer). */
+    suspend fun commitInfo(project: String, repo: String?, hash: String, against: String? = null): GitCommitInfo =
+        rpc.read(rpc.get("/api/git/show", q(project, repo, "hash" to hash, "parts" to "1", "against" to against)), "commit")
 
     /**
      * A page of the graph (G6): [limit] rows (at most 300) from [cursor]; [refs] only these; [search] a flat

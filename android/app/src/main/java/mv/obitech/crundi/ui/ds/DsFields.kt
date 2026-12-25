@@ -316,8 +316,8 @@ fun DsFieldLabel(text: String, modifier: Modifier = Modifier) {
 
 /** A field's note (the web's ds-field__note): 12 in --t3, at the field's end ("of 1M", "optional"). */
 @Composable
-fun DsFieldNote(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = DsType.Meta.copy(fontSize = DsPlanningDimens.FieldNote), maxLines = 1, softWrap = false, modifier = modifier)
+fun DsFieldNote(text: String, modifier: Modifier = Modifier, bad: Boolean = false) {
+    Text(text, style = DsType.Meta.copy(fontSize = DsPlanningDimens.FieldNote).let { if (bad) it.copy(color = DsColors.Bad) else it }, maxLines = 1, softWrap = false, modifier = modifier)
 }
 
 /**
@@ -396,19 +396,21 @@ fun DsTextArea(
 ) {
     val src = dsSource(interactionSource)
     val focused by src.collectIsFocusedAsState()
-    val able = dsEnabled(enabled)
-    val base = DsType.Desc.copy(color = DsColors.T1, fontSize = DsPlanningDimens.AreaText, lineHeight = DsPlanningDimens.AreaText * DsPlanningDimens.AreaLine)
+    val able = enabled && LocalDsEnabled.current
+    val readOnly = LocalDsReadOnly.current
+    val base = DsType.Desc.copy(color = if (readOnly) DsColors.T2 else DsColors.T1, fontSize = DsPlanningDimens.AreaText, lineHeight = DsPlanningDimens.AreaText * DsPlanningDimens.AreaLine)
     val style = if (mono) base.merge(DsType.Figures).copy(fontFamily = DsType.Mono) else base
     BasicTextField(
         value = value,
         onValueChange = onChange,
         enabled = able,
+        readOnly = readOnly,
         minLines = minLines,
         maxLines = maxLines,
         textStyle = style,
         cursorBrush = SolidColor(DsColors.T1),
         interactionSource = src,
-        modifier = modifier.alpha(dsFade(enabled)).dsFocusRing(focused && able, DsPlanningDimens.AreaShape),
+        modifier = modifier.alpha(if (able || !LocalDsEnabled.current) 1f else DsDimens.DisabledAlpha).dsFocusRing(focused && able, DsPlanningDimens.AreaShape),
         decorationBox = { inner ->
             Box(
                 Modifier

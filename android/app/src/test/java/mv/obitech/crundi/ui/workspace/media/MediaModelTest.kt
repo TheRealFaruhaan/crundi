@@ -46,8 +46,15 @@ class MediaModelTest {
     }
 
     @Test fun uploadWords() {
-        assertEquals("Uploading 2 of 5 to Harbour, the open project", mediaUploadWords(2, 5, mediaDestWords(true, "Harbour")))
-        assertEquals("Uploading 1 of 1", mediaUploadWords(1, 1, mediaDestWords(false, "Harbour")))
+        val name = { _: String -> "Harbour" }
+        assertEquals("Uploading 2 of 5 to Harbour, the open project", mediaUploadWords(2, 5, mediaUploadWhere("harbour", "harbour", true, name)))
+        assertEquals("Uploading 1 of 1", mediaUploadWords(1, 1, mediaUploadWhere("harbour", "harbour", false, name)))
+        // Another project was opened since they were picked: where they go is said, whichever is shown.
+        assertEquals("Uploading 1 of 2 to Harbour", mediaUploadWords(1, 2, mediaUploadWhere("harbour", "atlas", false, name)))
+        assertEquals("Uploading 1 of 2 to Harbour", mediaUploadWords(1, 2, mediaUploadWhere("harbour", null, true, name)))
+        assertEquals("Uploading 1 of 2, in no project", mediaUploadWords(1, 2, mediaUploadWhere(null, "atlas", false, name)))
+        assertEquals("", mediaUploadWhere(null, null, false, name))
+        assertEquals(" to Harbour, the open project", mediaDestWords(true, "Harbour")); assertEquals("", mediaDestWords(false, "Harbour"))
         assertEquals(", in no project", mediaDestWords(true, null))
         assertEquals("Could not upload x.png: too big", mediaFailWords(listOf("x.png" to "too big")))
         assertEquals("Could not upload 3 files: x.png, too big", mediaFailWords(listOf("x.png" to "too big", "y" to "a", "z" to "b")))

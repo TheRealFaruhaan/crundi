@@ -30,14 +30,56 @@ use crundi_core::attach as rules;
 use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::Sizable as _;
 use serde_json::{json, Value};
 use std::{cell::Cell as StdCell, collections::HashMap, rc::Rc, sync::{Arc, Mutex}, time::Duration};
 
 pub fn key_of(id: &str) -> String { format!("term:{id}") }
 pub fn id_of(key: &str) -> String { key.strip_prefix("term:").unwrap_or(key).to_string() }
 
-/// A pane's text size (A- / A+), as a chat's: 13 px and a pixel a step.
-pub fn scale(zoom: i32) -> f32 { (13.0 + zoom as f32) / 13.0 }
+/// A terminal's text size (A- / A+, the web's setTermFont): 14 px at first,
+/// a pixel a step from 8 to 28; Reset is 14 again.
+pub const FONT_BASE: i32 = 14;
+pub const FONT_LO: i32 = 8;
+pub const FONT_HI: i32 = 28;
+
+/// What the sizes are kept under, the web's own names: `crundi_term_font`
+/// (each terminal's size, pinned when it first shows, so a later default
+/// does not move it) and `crundi_font_default`'s `term` (the size a new
+/// terminal starts at: the last one set; its `chat` is the chats').
+pub mod fonts {
+    use serde_json::{json, Value};
+    fn path() -> std::path::PathBuf { crundi_core::store::config_dir().join("terminals.json") }
+    fn all() -> Value {
+        if cfg!(test) { return json!({}); }
+        std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or(json!({}))
+    }
+    fn ok(v: Option<&Value>) -> Option<i32> { v.and_then(Value::as_i64).map(|n| n as i32).filter(|n| (super::FONT_LO..=super::FONT_HI).contains(n)) }
+    /// Terminal `id`'s size: its own, else the default, else 14; and whether it was its own.
+    pub fn of(id: &str) -> (i32, bool) {
+        let a = all();
+        match ok(a.get("crundi_term_font").and_then(|m| m.get(id))) {
+            Some(n) => (n, true),
+            None => (ok(a.get("crundi_font_default").and_then(|d| d.get("term"))).unwrap_or(super::FONT_BASE), false),
+        }
+    }
+    /// Keep terminal `id` at `px`; `default`: the size new terminals start at too.
+    pub fn keep(id: &str, px: i32, default: bool) {
+        if cfg!(test) { return; }
+        let mut a = all();
+        if !a["crundi_term_font"].is_object() { a["crundi_term_font"] = json!({}); }
+        a["crundi_term_font"][id] = json!(px);
+        if default {
+            if !a["crundi_font_default"].is_object() { a["crundi_font_default"] = json!({}); }
+            a["crundi_font_default"]["term"] = json!(px);
+        }
+        let _ = std::fs::create_dir_all(crundi_core::store::config_dir());
+        if let Err(e) = std::fs::write(path(), a.to_string()) { log::warn!("terminals: the text size was not kept: {e}"); }
+    }
+}
+
+/// The size after A- (`d` < 0), A+ (`d` > 0) or Reset (0), as the web's.
+pub fn next_font(now: i32, d: i32) -> i32 { if d == 0 { FONT_BASE } else { (now + d.signum()).clamp(FONT_LO, FONT_HI) } }
 
 fn send(cx: &App, id: &str, data: &str) {
     if data.is_empty() { return; }
@@ -50,20 +92,25 @@ fn send(cx: &App, id: &str, data: &str) {
 /// as sent to the server, its text size.
 pub struct TermState {
     pub id: String,
+    /// The project it is in (a kept project's terminals stay alive while hidden).
+    pub project: String,
     pub term: vt::Term,
     pub back: usize,
     pub sized: bool,
     sent: (usize, usize),
-    pub zoom: i32,
+    /// The text size in px (`fonts`).
+    pub font: i32,
     /// The output batches fed (one per frame at most).
     pub batches: u64,
     /// A cell's size as last measured by the screen (the cursor reads it).
     pub cell: Rc<StdCell<(f32, f32)>>,
+    /// The screen's height as last laid out (the foot grows to 40% of the panel).
+    pub screen_h: Rc<StdCell<f32>>,
 }
 
 impl TermState {
-    fn new(id: &str) -> Self {
-        TermState { id: id.to_string(), term: vt::Term::new(80, 24), back: 0, sized: false, sent: (0, 0), zoom: 0, batches: 0, cell: Rc::new(StdCell::new((8., 16.))) }
+    fn new(id: &str, project: &str) -> Self {
+        TermState { id: id.to_string(), project: project.to_string(), term: vt::Term::new(80, 24), back: 0, sized: false, sent: (0, 0), font: FONT_BASE, batches: 0, cell: Rc::new(StdCell::new((8., 16.))), screen_h: Rc::new(StdCell::new(0.)) }
     }
 
     /// A frame's output, joined: fed once, one notify.
@@ -126,7 +173,8 @@ impl TermState {
     /// A picture's bytes to /api/clipboard/paste-image (in the open
     /// project); the path it was saved at goes to the terminal.
     pub fn paste_image(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
-        let project = crundi_shell::project(cx);
+        // (Its own project: a terminal of another project's panel saves there.)
+        let project = self.project.clone();
         if project.is_empty() { return; }
         use base64::Engine;
         let body = json!({ "project": project, "data": base64::engine::general_purpose::STANDARD.encode(&bytes) });
@@ -175,11 +223,11 @@ impl TermState {
 
     pub fn tool(&mut self, name: &str, cx: &mut Context<Self>) { if let Some(b) = tool_bytes(name) { send(cx, &self.id, b); } }
 
-    /// Send (and Ctrl+Enter): the text, then Enter as its own write 60 ms
-    /// later (an agent's interface takes a burst as a paste and would keep a
-    /// trailing CR in it).
+    /// Send: the text, then Enter as its own write 60 ms later (an agent's
+    /// interface takes a burst as a paste and would keep a trailing CR in
+    /// it); an empty Send is Enter, at once (the web's termSendInput).
     pub fn send_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        if text.is_empty() { return; }
+        if text.is_empty() { send(cx, &self.id, "\r"); self.bottom(cx); return; }
         send(cx, &self.id, text);
         let id = self.id.clone();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
@@ -190,8 +238,11 @@ impl TermState {
     }
 
     pub fn set_zoom(&mut self, d: i32, cx: &mut Context<Self>) {
-        let z = if d == 0 { 0 } else { (self.zoom + d).clamp(-4, 12) };
-        if z != self.zoom { self.zoom = z; cx.notify(); }
+        let f = next_font(self.font, d);
+        // (The web's applyCellFont: kept for this terminal, and the size new ones start at, reset too.)
+        let id = self.id.clone();
+        crundi_shell::run(cx, move || fonts::keep(&id, f, true), |_, _| {});
+        if f != self.font { self.font = f; cx.notify(); }
     }
 
     pub fn props(&self) -> Value {
@@ -199,7 +250,7 @@ impl TermState {
         json!({
             "id": self.id, "key": key_of(&self.id), "cols": self.term.cols, "rows": self.term.rows, "sized": self.sized,
             "screen": self.term.screen_text(), "cursor": [cx, cy], "alt": self.term.is_alt(), "back": self.back,
-            "scrollback": self.term.scrollback.len(), "title": self.term.title, "zoom": self.zoom, "batches": self.batches,
+            "scrollback": self.term.scrollback.len(), "title": self.term.title, "zoom": self.font - FONT_BASE, "font": self.font, "batches": self.batches,
         })
     }
 }
@@ -210,9 +261,9 @@ fn rgb3(r: u8, g: u8, b: u8) -> Hsla { rgb(((r as u32) << 16) | ((g as u32) << 8
 
 /// TERM_THEME's sixteen: black, red, green, yellow, blue, magenta, cyan,
 /// white, then the bright ones.
-fn named() -> [Hsla; 16] {
-    [T::bg_tertiary(), T::red(), T::green(), T::yellow(), T::accent(), T::ws_term_magenta(), T::ws_term_cyan(), T::text(),
-     T::text_muted(), T::ws_diff_del_text(), T::ws_diff_add_text(), T::amber(), T::accent_hover(), T::ws_term_magenta_hi(), T::ws_term_cyan_hi(), T::white()]
+pub(crate) fn named() -> [Hsla; 16] {
+    [T::bg2(), T::bad(), T::ok(), T::warn(), T::accent(), T::ws_term_magenta(), T::ws_term_cyan(), T::t1(),
+     T::t3(), T::ws_diff_del_text(), T::ws_diff_add_text(), T::brand_warm(), T::t1(), T::ws_term_magenta_hi(), T::ws_term_cyan_hi(), T::white()]
 }
 
 /// The xterm 256-colour palette's colour (16 named from the theme).
@@ -239,11 +290,11 @@ fn resolve(c: vt::Color, fallback: Hsla, bold: bool, named: &[Hsla]) -> Hsla {
 }
 
 /// A run's colours as drawn (inverse swapped, dim faded): fg, bg.
-fn run_colors(st: &vt::Style, named: &[Hsla]) -> (Hsla, Option<Hsla>) {
-    let mut fg = resolve(st.fg, T::text(), st.bold, named);
-    let bgc = if st.bg == vt::Color::Default { None } else { Some(resolve(st.bg, T::bg(), false, named)) };
+pub(crate) fn run_colors(st: &vt::Style, named: &[Hsla]) -> (Hsla, Option<Hsla>) {
+    let mut fg = resolve(st.fg, T::t1(), st.bold, named);
+    let bgc = if st.bg == vt::Color::Default { None } else { Some(resolve(st.bg, T::bg0(), false, named)) };
     let mut bg = bgc;
-    if st.inverse { let f = fg; fg = bgc.unwrap_or(T::bg()); bg = Some(f); }
+    if st.inverse { let f = fg; fg = bgc.unwrap_or(T::bg0()); bg = Some(f); }
     if st.dim { fg = fg.opacity(T::WS_TERM_DIM); }
     (fg, bg)
 }
@@ -298,7 +349,7 @@ type CharKey = (char, bool, bool);
 fn shape_char(c: char, bold: bool, italic: bool, fsize: Pixels, cw: f32, lh: Pixels, window: &Window) -> CharShape {
     let mut buf = [0u8; 4];
     let text = c.encode_utf8(&mut buf);
-    let tr = TextRun { len: text.len(), font: mono(bold, italic), color: T::text(), background_color: None, underline: None, strikethrough: None };
+    let tr = TextRun { len: text.len(), font: mono(bold, italic), color: T::t1(), background_color: None, underline: None, strikethrough: None };
     let layout = window.text_system().layout_line(text, fsize, &[tr], c.is_ascii().then_some(px(cw)));
     let glyphs = layout.runs.iter().flat_map(|sr| sr.glyphs.iter().map(move |g| (g.position.x, sr.font_id, g.id, g.is_emoji))).collect();
     CharShape { glyphs, base: (lh - layout.ascent - layout.descent) / 2. + layout.ascent, uy: underline_y_offset(lh, layout.ascent, layout.descent) }
@@ -469,8 +520,8 @@ pub fn key_text(key: &str, key_char: Option<&str>, ctrl: bool) -> Option<String>
 struct Sel { c0: usize, r0: usize, c1: usize, r1: usize, on: bool, screen: u64 }
 
 fn mono(bold: bool, italic: bool) -> Font {
-    let mut f = font(T::MONO);
-    if bold { f.weight = T::W_BOLD; }
+    let mut f = font(T::MONO_DS);
+    if bold { f.weight = T::W_700; }
     if italic { f.style = FontStyle::Italic; }
     f
 }
@@ -589,7 +640,7 @@ impl TermScreen {
     }
 
     fn cell_at(&self, p: Point<Pixels>) -> (usize, usize) {
-        let pad = f32::from(T::SP_4);
+        let pad = f32::from(T::S_1);
         let o = self.origin.get();
         let (cw, ch) = (self.cell.0.max(1.), self.cell.1.max(1.));
         let x = (f32::from(p.x - o.x) - pad).max(0.);
@@ -617,7 +668,7 @@ impl Render for TermScreen {
         crundi_core::driver::rendered("term-screen");
         let t0 = std::time::Instant::now();
         let st = self.state.read(cx);
-        let fsize = T::TEXT_13 * scale(st.zoom);
+        let fsize = px(st.font as f32);
         let sf = window.scale_factor();
         // The cell: the mono face's advance at this size, measured on a
         // shaped line of cells (a glyph's advance alone may be off by the
@@ -626,7 +677,7 @@ impl Render for TermScreen {
         // that scrolls moves by whole pixels; once per text size and scale.
         if self.cell_for != (fsize, sf.to_bits()) {
             const PROBE: &str = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
-            let run = TextRun { len: PROBE.len(), font: font(T::MONO), color: T::text(), background_color: None, underline: None, strikethrough: None };
+            let run = TextRun { len: PROBE.len(), font: font(T::MONO_DS), color: T::t1(), background_color: None, underline: None, strikethrough: None };
             let line = window.text_system().shape_line(PROBE.into(), fsize, &[run], None);
             let ch = (f32::from(fsize) * T::WS_TERM_LH * sf).floor().max(1.) / sf;
             self.cell = (f32::from(line.width) / PROBE.len() as f32, ch);
@@ -666,8 +717,9 @@ impl Render for TermScreen {
         let id = st.id.clone();
         let sel = sel_rows(self.sel, cols, st.term.view_top(back), self.shown.len(), st.term.switches);
         let origin = self.origin.clone();
+        let screen_h = st.screen_h.clone();
         let state = self.state.downgrade();
-        let pad = T::SP_4;
+        let pad = T::S_1;
         // What the screen paints itself: the rows under the selection (their
         // backgrounds, the selection, then their text) and a line twice on
         // show; every row while the screen is clipped.
@@ -692,6 +744,7 @@ impl Render for TermScreen {
         let grid = canvas(
             move |bounds, window, cx| {
                 origin.set(bounds.origin);
+                screen_h.set(f32::from(bounds.size.height));
                 // (What is shown: a wide clip's real clip; the paint below
                 // draws all its wider mask holds.)
                 let m = window.visible_mask();
@@ -729,7 +782,7 @@ impl Render for TermScreen {
             Some(v.clone().cached(StyleRefinement::default().absolute().top(pad + px(r as f32 * ch)).left(pad).w(width).h(px(ch))).into_any_element())
         }).collect();
         add_us(t0);
-        div().id(SharedString::from(format!("term-{id}"))).track_focus(&self.focus).relative().size_full().overflow_hidden().bg(T::bg()).cursor_text()
+        div().id(SharedString::from(format!("term-{id}"))).track_focus(&self.focus).relative().size_full().overflow_hidden().bg(T::bg0()).cursor_text()
             .child(grid)
             .children(line_views)
             .child(own_marks)
@@ -772,7 +825,7 @@ impl Render for TermScreen {
                 cx.stop_propagation();
             }))
             // Scrolled up: the jump to the bottom (.term-scroll-bottom).
-            .when(back > 0, |d| d.child(div().absolute().right(T::SP_12).bottom(T::SP_12)
+            .when(back > 0, |d| d.child(div().absolute().right(T::S_3).bottom(T::S_3)
                 .child(w::icon_button(SharedString::from(format!("term-bottom-{id}")), IconName::ArrowDown, "Scroll to bottom").on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |t, cx| t.bottom(cx)))))))
     }
 }
@@ -783,6 +836,9 @@ pub struct TermCursor {
     state: Entity<TermState>,
     focus: FocusHandle,
     blink_on: bool,
+    /// Drawn since the blink's last tick: a caret not on screen (its project
+    /// or tab hidden) stops; its next draw starts it again.
+    painted: Rc<StdCell<bool>>,
     _blink: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -795,69 +851,125 @@ impl TermCursor {
             // then; a blur stops it).
             cx.on_focus(&focus, window, |this, _, cx| { this.blink_on = true; this.blink(cx); cx.notify(); }),
             cx.on_blur(&focus, window, |this, _, cx| { this._blink = None; this.blink_on = true; cx.notify(); }),
+            // Another app in front: the caret stands still (the focus stays).
+            cx.observe_window_activation(window, |_, _, cx| cx.notify()),
         ];
-        TermCursor { state, focus, blink_on: true, _blink: None, _subs: subs }
+        TermCursor { state, focus, blink_on: true, painted: Rc::new(StdCell::new(true)), _blink: None, _subs: subs }
     }
 
     fn blink(&mut self, cx: &mut Context<Self>) {
+        let painted = self.painted.clone();
         self._blink = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
             cx.background_executor().timer(Duration::from_millis(T::WS_TERM_BLINK_MS)).await;
+            if !painted.replace(false) { let _ = this.update(cx, |c, _| { c._blink = None; c.blink_on = true; }); return; }
             if this.update(cx, |c, cx| { c.blink_on = !c.blink_on; cx.notify(); }).is_err() { return; }
         }));
     }
+
+    /// The caret blinks now (its timer runs).
+    pub fn blinking(&self) -> bool { self._blink.is_some() }
 }
 
 impl Render for TermCursor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("term-cursor");
+        // It blinks only drawn, with the keys, in the window in front, and
+        // with a caret to show (none while the program hides it or the view
+        // is scrolled back): else its timer stops, nothing redrawn for it.
+        let shown = { let st = self.state.read(cx); st.term.cursor_on && st.back == 0 };
+        if shown && self.focus.is_focused(window) && window.is_window_active() {
+            self.painted.set(true);
+            if self._blink.is_none() { self.blink(cx); }
+        } else if self._blink.is_some() { self._blink = None; self.blink_on = true; }
         let st = self.state.read(cx);
         let root = div().size_full();
-        if !st.term.cursor_on || st.back > 0 { return root; }
+        if !shown { return root; }
         let (cw, ch) = st.cell.get();
         let (x, y) = st.term.cursor();
-        let pad = T::SP_4;
+        let pad = T::S_1;
         let focused = self.focus.is_focused(window);
         // A block while the terminal has the keys, a frame when not.
         let c = div().absolute().top(pad + px(y as f32 * ch)).left(pad + px(x as f32 * cw)).w(px(cw)).h(px(ch));
-        root.child(if focused { c.when(self.blink_on, |d| d.bg(T::accent_edge())) } else { c.border_1().border_color(T::accent()) })
+        root.child(if focused { c.when(self.blink_on, |d| d.bg(T::line_2())) } else { c.border_1().border_color(T::accent()) })
     }
 }
 
-// ─── The input bar (a cached leaf; its height measured, as the composer's) ───
+// ─── The foot (a cached leaf; its height measured, as the composer's) ───
 
-/// An upload under way (the strip over the input).
+/// An upload under way (the row over the box).
 #[derive(Default, Clone)]
 struct Up { on: bool, busy: bool, name: String, label: String, frac: f32, hide_gen: u64 }
+
+/// The send hint by Settings' New line key (the web's termSendHint): Ctrl
+/// Enter is a new line, so Enter sends; else Ctrl Enter sends.
+pub fn send_hint(newline_ctrl: bool) -> &'static [&'static str] { if newline_ctrl { &["Enter"] } else { &["Ctrl", "Enter"] } }
+
+/// The field's line (mono 12/1.5).
+const LINE: f32 = 18.;
+
+/// How many lines the field grows to: 40% of the panel (the web's termGrow).
+pub fn max_rows(panel_h: f32) -> usize { ((panel_h * 0.4) / LINE).floor().max(1.) as usize }
+
+/// Every terminal's foot, for Settings' New line key.
+#[derive(Default)]
+struct Feet(Vec<WeakEntity<TermInput>>);
+impl Global for Feet {}
+
+/// Settings' New line key changed: every foot follows (its hint, its Enter).
+pub fn newline_changed(cx: &mut App) {
+    let ctrl = newline_ctrl();
+    let feet: Vec<Entity<TermInput>> = cx.try_global::<Feet>().map(|f| f.0.iter().filter_map(|w| w.upgrade()).collect()).unwrap_or_default();
+    for f in feet { f.update(cx, |t, cx| t.set_newline(ctrl, cx)); }
+}
 
 pub struct TermInput {
     state: Entity<TermState>,
     id: String,
-    zoom: i32,
-    tools: bool,
+    /// Settings' New line key is Ctrl Enter (then Enter sends).
+    ctrl: bool,
+    /// The lines the field grows to (40% of the panel).
+    rows: usize,
     pub input: Entity<w::TextareaState>,
     up: Up,
     pub height: Pixels,
     _subs: Vec<Subscription>,
 }
 
+/// Files copied in the system's file manager (Windows' CF_HDROP): their
+/// paths, a space between; None when the clipboard has words of its own
+/// (those are pasted as they are). Only its own words count as text: gpui's
+/// `ClipboardItem::text()` falls back to the paths run together, nothing
+/// between them.
+pub fn pasted_paths(item: &ClipboardItem) -> Option<String> {
+    if item.entries().iter().any(|e| matches!(e, ClipboardEntry::String(s) if !s.text().is_empty())) { return None; }
+    let paths: Vec<String> = item.entries().iter().filter_map(|e| if let ClipboardEntry::ExternalPaths(p) = e { Some(p.paths().iter().map(|x| x.to_string_lossy().to_string()).collect::<Vec<_>>()) } else { None }).flatten().collect();
+    (!paths.is_empty()).then(|| paths.join(" "))
+}
+
 impl TermInput {
     fn new(state: Entity<TermState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(1, 5).placeholder("Type here... (Ctrl+Enter or Send button)"));
-        let subs = vec![
-            // Only the text size redraws the bar (never the output).
-            cx.observe(&state, |this: &mut Self, s, cx| { let z = s.read(cx).zoom; if z != this.zoom { this.zoom = z; cx.notify(); } }),
+        let ctrl = newline_ctrl();
+        let input = cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(1, 5).submit_on_enter(ctrl).placeholder("Type to this terminal"));
+        let mut subs = vec![
             cx.subscribe_in(&input, window, |this, st, ev: &w::InputEvent, window, cx| {
-                if let w::InputEvent::PressEnter { secondary: true, .. } = ev {
-                    let t = st.read(cx).value().to_string();
-                    this.send(t.trim_end_matches('\n'), window, cx);
-                }
+                let w::InputEvent::PressEnter { secondary, shift } = ev else { return };
+                // The New line key (the web's keydown): with Ctrl Enter for a
+                // new line, Enter sends and Ctrl Enter puts one in; else Ctrl
+                // Enter sends (Enter and Shift Enter are new lines).
+                if this.ctrl {
+                    if *secondary { st.update(cx, |s, cx| s.insert("\n", window, cx)); }
+                    else if !*shift { this.send_box(window, cx); }
+                } else if *secondary { this.send_box(window, cx); }
             }),
         ];
-        let mut subs = subs;
         let focus = input.focus_handle(cx);
         subs.extend(w::watch_focus(&focus, window, cx));
-        let (id, zoom) = { let s = state.read(cx); (s.id.clone(), s.zoom) };
-        TermInput { state, id, zoom, tools: false, input, up: Up::default(), height: px(48.), _subs: subs }
+        let id = state.read(cx).id.clone();
+        let me = cx.entity().downgrade();
+        let feet = cx.default_global::<Feet>();
+        feet.0.retain(|w| w.upgrade().is_some());
+        feet.0.push(me);
+        TermInput { state, id, ctrl, rows: 5, input, up: Up::default(), height: px(76.), _subs: subs }
     }
 
     pub fn text(&self, cx: &App) -> String { self.input.read(cx).value().to_string() }
@@ -867,16 +979,32 @@ impl TermInput {
         self.input.update(cx, |st, cx| { st.set_value(t, window, cx); st.set_selected_range(n..n, cx); });
     }
 
-    /// Send (and Ctrl+Enter): the text to the terminal, the box empties.
-    pub fn send(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if text.is_empty() { return; }
-        let t = text.to_string();
-        self.state.update(cx, |s, cx| s.send_text(&t, cx));
-        self.set_text("", window, cx);
+    /// Settings' New line key: the hint and what Enter does.
+    pub fn set_newline(&mut self, ctrl: bool, cx: &mut Context<Self>) {
+        if self.ctrl == ctrl { return; }
+        self.ctrl = ctrl;
+        self.input.update(cx, |s, cx| s.set_submit_on_enter(ctrl, cx));
+        cx.notify();
     }
 
-    pub fn toggle_tools(&mut self, cx: &mut Context<Self>) { self.tools = !self.tools; cx.notify(); }
-    pub fn tools_open(&self) -> bool { self.tools }
+    pub fn newline_ctrl(&self) -> bool { self.ctrl }
+
+    /// Send (and its key): the box's text, then Enter on its own 60 ms
+    /// later; an empty Send is Enter. The box empties.
+    pub fn send_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let t = self.text(cx);
+        // The key's own new line is not part of what is sent.
+        let t = if self.ctrl { t } else { t.strip_suffix('\n').map(String::from).unwrap_or(t) };
+        self.send(&t, window, cx);
+    }
+
+    /// The text to the terminal (Enter after it; none: Enter alone), the box empties.
+    pub fn send(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let t = text.to_string();
+        self.state.update(cx, |s, cx| s.send_text(&t, cx));
+        if !self.text(cx).is_empty() { self.set_text("", window, cx); }
+    }
+
     pub fn uploading(&self) -> bool { self.up.on }
 
     /// Text into the box (insertIntoTermInput): at the caret when the box
@@ -894,7 +1022,7 @@ impl TermInput {
     /// Attach: the system's picker, then the file uploads.
     pub fn attach(&mut self, cx: &mut Context<Self>) {
         if self.up.busy { return; }
-        if crundi_shell::project(cx).is_empty() { return; }
+        if self.state.read(cx).project.is_empty() { return; }
         let me = cx.entity().downgrade();
         crundi_shell::run(cx, || crundi_core::driver::take_pick().or_else(|| rfd::FileDialog::new().pick_file()), move |p, cx| {
             let Some(path) = p else { return };
@@ -913,7 +1041,7 @@ impl TermInput {
     /// "N files added"); otherwise each uploads. `upload_anyway`: as from
     /// another machine (the driver's).
     pub fn drop_files(&mut self, paths: Vec<std::path::PathBuf>, upload_anyway: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if paths.is_empty() || crundi_shell::project(cx).is_empty() { return; }
+        if paths.is_empty() || self.state.read(cx).project.is_empty() { return; }
         let local = crundi_shell::api(cx).is_some_and(|a| rules::is_local(a.base()));
         if local && !upload_anyway {
             let joined = paths.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join(" ");
@@ -928,22 +1056,21 @@ impl TermInput {
     /// copied file's path goes in; anything else is the ordinary paste.
     fn paste_handler(cx: &mut Context<Self>) -> impl Fn(&ClipboardItem, &mut Window, &mut App) -> bool + 'static {
         let me = cx.entity().downgrade();
-        move |item, window, cx| {
-            let Some(t) = me.upgrade() else { return false };
-            if crundi_shell::project(cx).is_empty() { return false; }
-            if let Some(img) = clip_image(item) { t.update(cx, |t, cx| t.upload("image.png".into(), img, cx)); return true; }
-            if item.text().is_none_or(|x| x.is_empty()) {
-                let paths: Vec<String> = item.entries().iter().filter_map(|e| if let ClipboardEntry::ExternalPaths(p) = e { Some(p.paths().iter().map(|x| x.to_string_lossy().to_string()).collect::<Vec<_>>()) } else { None }).flatten().collect();
-                if !paths.is_empty() { t.update(cx, |t, cx| t.insert(&paths.join(" "), window, cx)); return true; }
-            }
-            false
-        }
+        move |item, window, cx| me.upgrade().is_some_and(|t| Self::paste_item(&t, item, window, cx))
+    }
+
+    /// What the box's paste does with a clipboard item; false: the ordinary paste.
+    pub fn paste_item(t: &Entity<Self>, item: &ClipboardItem, window: &mut Window, cx: &mut App) -> bool {
+        if t.read(cx).state.read(cx).project.is_empty() { return false; }
+        if let Some(img) = clip_image(item) { t.update(cx, |t, cx| t.upload("image.png".into(), img, cx)); return true; }
+        if let Some(line) = pasted_paths(item) { t.update(cx, |t, cx| t.insert(&line, window, cx)); return true; }
+        false
     }
 
     /// An upload to /api/attachments/upload in the project (the strip shows
     /// its progress), its path into the box, "Attached: <name>".
     pub fn upload(&mut self, name: String, bytes: Vec<u8>, cx: &mut Context<Self>) {
-        let project = crundi_shell::project(cx);
+        let project = self.state.read(cx).project.clone();
         if project.is_empty() { return; }
         let me = cx.entity().downgrade();
         let Some(api) = crundi_shell::api(cx) else { return };
@@ -995,48 +1122,16 @@ impl TermInput {
         });
     }
 
-    /// The key tools (.term-tool-panel): Esc / Tab / ⇧Tab in a column;
-    /// the Ctrl keys two a row and Space across both; Home and End over the
-    /// arrows round Enter, at the right. Narrow, the groups wrap.
-    fn tools_view(&self, cx: &mut Context<Self>) -> Div {
-        let id = self.id.clone();
-        let st = self.state.clone();
-        let _ = cx;
-        let key = |k: &'static str, label: &'static str, tip: &'static str| -> Stateful<Div> {
-            let st = st.clone();
-            let b = w::button(SharedString::from(format!("tk-{k}-{id}")), label).w_full().on_click(move |_, _, cx| st.update(cx, |t, cx| t.tool(k, cx)));
-            let b = if tip.is_empty() { b } else { b.tooltip(tip) };
-            div().id(SharedString::from(format!("tkc-{k}-{id}"))).min_w(T::WS_TERM_TOOL_W).child(b)
-        };
-        let kb = |k: &'static str, label: &'static str| key(k, label, "");
-        let col = || div().flex().flex_col().gap(T::SP_4);
-        let row = || div().flex().gap(T::SP_4);
-        let at = |c0: i16, c1: i16, r: i16, k: Stateful<Div>| k.col_start(c0).col_end(c1).row_start(r).row_end(r + 1);
-        div().mx(T::SP_8).my(T::SP_4).p(T::SP_10).rounded(T::R_CARD).border_1().border_color(T::border()).bg(T::bg_secondary()).shadow_lg()
-            .flex().flex_wrap().items_start().justify_between().gap(T::SP_16)
-            .child(col().child(kb("Escape", "Esc")).child(kb("Tab", "Tab")).child(key("shift+tab", "⇧Tab", "Shift+Tab")))
-            .child(col()
-                .child(row().child(kb("ctrl+c", "Ctrl+C")).child(kb("ctrl+z", "Ctrl+Z")))
-                .child(row().child(kb("ctrl+a", "Ctrl+A")).child(kb("ctrl+e", "Ctrl+E")))
-                .child(row().child(kb("ctrl+d", "Ctrl+D")).child(kb("ctrl+l", "Ctrl+L")))
-                .child(kb("Space", "Space")))
-            // The d-pad (.ttg-nav): three equal columns as wide as the
-            // widest key (minmax(40px, 1fr)), so Enter shows whole.
-            .child(div().ml_auto().grid().grid_cols_min_content(3).gap(T::SP_4)
-                .child(at(1, 3, 1, kb("Home", "Home"))).child(at(3, 4, 1, kb("End", "End")))
-                .child(at(2, 3, 2, kb("ArrowUp", "▲")))
-                .child(at(1, 2, 3, kb("ArrowLeft", "◀"))).child(at(2, 3, 3, kb("Enter", "Enter"))).child(at(3, 4, 3, kb("ArrowRight", "▶")))
-                .child(at(2, 3, 4, kb("ArrowDown", "▼"))))
-    }
-
-    fn upload_strip(&self) -> Option<Div> {
+    /// The upload's row over the box (the web's .term-upload): its name,
+    /// the bar, how far.
+    fn upload_row(&self) -> Option<Div> {
         let u = &self.up;
         if !u.on { return None; }
         let frac = u.frac.clamp(0.0, 1.0);
-        Some(div().flex().items_center().gap(T::SP_8).px(T::SP_2).pb(T::SP_6).text_size(T::TEXT_11).text_color(T::text_secondary())
-            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(u.name.clone()))
-            .child(div().flex_1().min_w_0().child(w::meter(frac, T::accent(), T::SP_6)))
-            .child(div().flex_none().font_family(T::MONO).text_color(T::text_muted()).child(u.label.clone())))
+        Some(div().flex().items_center().gap(T::S_2).mb(T::S_2).text_size(T::TX_META)
+            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(T::t3()).child(u.name.clone()))
+            .child(div().flex_grow(2.).min_w_0().child(w::meter(frac, T::t2(), px(4.))))
+            .child(div().flex_none().min_w(px(30.)).text_right().font_family(T::MONO_DS).line_height(relative(1.)).text_color(T::t3()).child(u.label.clone())))
     }
 }
 
@@ -1044,42 +1139,57 @@ impl Render for TermInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("term-input");
         let id = self.id.clone();
-        let fs = scale(self.zoom);
         let me = cx.entity();
         let measure = canvas(move |b, _, cx| {
             let h = b.size.height;
             // (After the frame: a notify while drawing would not draw again.)
             if (me.read(cx).height - h).abs() > px(0.5) { let me = me.clone(); cx.defer(move |cx| me.update(cx, |c, cx| { c.height = h; cx.notify(); })); }
         }, |_, _, _, _| {}).absolute().top_0().left_0().size_full();
-        // The input bar (.term-input-bar): tools, the box, attach, Send.
-        let bar = div().flex_none().flex().flex_col().px(T::SP_8).py(T::SP_6).bg(T::bg_secondary()).border_t_1().border_color(T::border())
-            .when_some(self.upload_strip(), |d, s| d.child(s))
-            // The buttons each in a paint layer (w::layer: the bar is replayed
-            // every frame); the box only while not focused (w::text_box: its caret).
-            .child(div().flex().items_end().gap(T::SP_6)
-                .child(w::layer(w::square_button(SharedString::from(format!("term-tools-{id}")), IconName::Settings, "Keyboard tools", if self.tools { w::SquareLook::On } else { w::SquareLook::Plain }, T::CONTROL, T::ICON_LG)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_tools(cx)))))
-                .child(div().flex_1().min_w_0().max_h(T::WS_TERM_INPUT_MAX).child({
-                    // The box in a paint layer only while it does not have the keys. Focused
-                    // from code (a drop, an upload), it is drawn as itself at once: in its
-                    // layer GPUI never sees it focused, and its blur (which stops the caret's
-                    // blink) would never come.
-                    let f = self.input.focus_handle(cx);
-                    let el = w::message_box(&self.input, fs).on_paste(Self::paste_handler(cx));
-                    if f.is_focused(window) { el.into_any_element() } else { w::text_box(&f, el, window, cx) }
-                }))
-                .child(w::layer(w::square_button(SharedString::from(format!("term-attach-{id}")), IconName::Paperclip, "Attach a file (uploads to crundi_attachments)", if self.up.busy { w::SquareLook::Busy } else { w::SquareLook::Plain }, T::CONTROL, T::ICON_LG)
-                    .when(!self.up.busy, |d| d.on_click(cx.listener(|this, _, _, cx| this.attach(cx))))))
-                .child(w::layer(w::send_button(SharedString::from(format!("term-send-{id}")), "Send", 1.0).tooltip("Send to terminal")
-                    .on_click(cx.listener(|this, _, window, cx| { let t = this.text(cx); this.send(&t, window, cx); })))));
+        // The field grows to 40% of the panel (the screen and the foot).
+        let rows = max_rows(self.state.read(cx).screen_h.get() + f32::from(self.height));
+        if rows != self.rows {
+            self.rows = rows;
+            let input = self.input.clone();
+            cx.defer(move |cx| input.update(cx, |s, cx| s.set_auto_grow(1, rows, cx)));
+        }
+        let f = self.input.focus_handle(cx);
+        let focused = f.contains_focused(window, cx);
+        // The field: no look of its own (the box is the look), mono 12/1.5.
+        // (XSmall: the kit pads a multi-line field by its size, 4 px at the
+        // sides and none above and below at this one; the box's S_2 and these
+        // 4 put the text the web's s-3 in.)
+        let field = gpui_component::input::Textarea::new(&self.input).appearance(false).bordered(false)
+            .with_size(gpui_component::Size::XSmall).p_0().font_family(T::MONO_DS).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t1())
+            .on_paste(Self::paste_handler(cx));
+        let field = if focused { field.into_any_element() } else { w::text_box(&f, field, window, cx) };
+        let hint = div().flex().flex_none().items_center().gap(T::S_05).text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap()
+            .children(send_hint(self.ctrl).iter().map(|k| w::kbd(*k)))
+            .child(div().ml(T::S_05).child("sends"));
+        let attach = w::icon_button(SharedString::from(format!("term-attach-{id}")), IconName::Paperclip, "Attach a file (uploads to crundi_attachments)")
+            .when(self.up.busy, |b| gpui_component::Disableable::disabled(b, true))
+            .on_click(cx.listener(|this, _, _, cx| this.attach(cx)));
+        let send = w::split("term-send", IconName::Send, "Send to terminal").only(true).main_w(T::H_CTL)
+            .on_main(cx.listener(|this, _, window, cx| this.send_box(window, cx)));
+        // A press anywhere in the box puts the caret in the field.
+        let fh = f.clone();
+        let boxed = div().relative().flex().flex_col().pt(T::S_2).pr(T::S_1).pb(T::S_1).pl(T::S_2)
+            .rounded(T::R_CARD).border_1().border_color(T::line_2()).bg(T::bg2())
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| if !fh.contains_focused(window, cx) { window.focus(&fh, cx); })
+            .child(div().w_full().min_h(T::S_5).mb(T::S_1).child(field))
+            .child(div().flex().items_center().gap(T::S_15)
+                .child(w::layer(attach))
+                .child(div().flex_1().min_w_0())
+                .child(hint)
+                .child(w::layer(send)))
+            .when(focused, |d| d.child(w::looks::ring_box(T::R_CARD)));
         let me = cx.entity().downgrade();
-        // A dragged reference: into this terminal's input (insertIntoTermInput).
+        // A dragged reference: into this terminal's box (insertIntoTermInput).
         w::ref_target(div().id(SharedString::from(format!("term-drop-{id}"))), move |text, window, cx| {
             let _ = me.update(cx, |t, cx| t.insert(text, window, cx));
         })
-            .relative().w_full().flex().flex_col().bg(T::bg())
-            .when(self.tools, |d| d.child(self.tools_view(cx)))
-            .child(bar)
+            .relative().w_full().flex().flex_col().flex_none().p(T::S_2).border_t_1().border_color(T::line()).bg(T::bg1())
+            .when_some(self.upload_row(), |d, r| d.child(r))
+            .child(boxed)
             .child(measure)
     }
 }
@@ -1116,7 +1226,7 @@ impl TermParts {
         });
         // Files from the system dropped anywhere on the terminal: into its box.
         let input = self.input.clone();
-        div().id(SharedString::from(format!("term-files-{id}"))).flex().flex_col().size_full().min_h_0().bg(T::bg())
+        div().id(SharedString::from(format!("term-files-{id}"))).flex().flex_col().size_full().min_h_0().bg(T::bg0())
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_color(T::accent()))
             .on_drop(move |p: &ExternalPaths, window, cx| { let v = p.paths().to_vec(); input.update(cx, |t, cx| t.drop_files(v, false, window, cx)); cx.stop_propagation(); })
             .child(screen.relative().w_full().flex_1().min_h_0().overflow_hidden()
@@ -1139,7 +1249,14 @@ pub fn find(cx: &App, id: &str) -> Option<TermParts> { cx.try_global::<Terms>()?
 /// The terminal's parts, made (and subscribed) the first time.
 pub fn ensure(id: &str, window: &mut Window, cx: &mut App) -> TermParts {
     if let Some(p) = find(cx, id) { return p; }
-    let state = cx.new(|_| TermState::new(id));
+    let project = {
+        let p = crundi_shell::stores(cx).projects.read(cx);
+        p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).and_then(|t| t.get("project").and_then(|x| x.as_str())).map(String::from).unwrap_or_else(|| p.open.clone())
+    };
+    // Its size: its own, else the default, pinned to it now (the web's cellFont on first mount).
+    let (font, own) = fonts::of(id);
+    if !own { let id = id.to_string(); crundi_shell::run(cx, move || fonts::keep(&id, font, false), |_, _| {}); }
+    let state = cx.new(|_| { let mut s = TermState::new(id, &project); s.font = font; s });
     let screen = cx.new(|cx| TermScreen::new(state.clone(), cx));
     let focus = screen.read(cx).focus.clone();
     let cursor = cx.new(|cx| TermCursor::new(state.clone(), focus, window, cx));
@@ -1156,6 +1273,12 @@ fn drop_term(cx: &mut App, id: &str) {
 
 pub fn clear(cx: &mut App) {
     let ids: Vec<String> = cx.default_global::<Terms>().0.keys().cloned().collect();
+    for id in ids { drop_term(cx, &id); }
+}
+
+/// A kept project let go (P2d): its terminals are let go too.
+pub fn release(project: &str, cx: &mut App) {
+    let ids: Vec<String> = cx.try_global::<Terms>().map(|t| t.0.iter()).into_iter().flatten().filter(|(_, p)| p.state.read(cx).project == project).map(|(id, _)| id.clone()).collect();
     for id in ids { drop_term(cx, &id); }
 }
 
@@ -1179,7 +1302,15 @@ pub fn sync(stores: &crundi_shell::Stores, cx: &mut App) {
         for id in &ids { w.place(&key_of(id), cx); }
         w.keys()
     });
-    let gone: Vec<String> = cx.default_global::<Terms>().0.keys().filter(|id| !keys.contains(&key_of(id))).cloned().collect();
+    // A kept project's terminals stay alive and quiet while hidden (P2d: its
+    // panes stay as they stand); the rest of the hidden ones go.
+    let open = stores.projects.read(cx).open.clone();
+    let kept = crundi_shell::keep::kept(cx);
+    let all: Vec<(String, String)> = cx.try_global::<Terms>().map(|t| t.0.iter()).into_iter().flatten().map(|(id, p)| (id.clone(), p.state.read(cx).project.clone())).collect();
+    let gone: Vec<String> = all.into_iter().filter(|(id, project)| {
+        if *project == open || project.is_empty() { return !keys.contains(&key_of(id)); }
+        !(kept.contains(project) && wb.read(cx).keys_in(project).contains(&key_of(id)))
+    }).map(|(id, _)| id).collect();
     for id in gone { drop_term(cx, &id); }
 }
 
@@ -1221,33 +1352,42 @@ pub fn head_info(stores: &crundi_shell::Stores, id: &str, cx: &App) -> crundi_wo
     crundi_workbench::HeadInfo { title, long: String::new(), state: if st.is_empty() { "idle".into() } else { st } }
 }
 
-/// Start a terminal in a launcher's pane (the launcher's Empty Shell,
-/// Terminal and its Skip Permissions): Terminal asks the resume picker
-/// first, as the web's openSessionChooser.
-pub fn launch(key: &str, mode: &str, cx: &mut App) {
-    let project = crundi_shell::project(cx);
+/// Start a terminal in a launcher's pane (Empty shell or Terminal, on the
+/// launcher's Runs on): Terminal asks the resume picker first, as the web's
+/// openSessionChooser.
+pub fn launch(l: &crundi_workbench::launcher::Launch, cx: &mut App) {
+    use crundi_workbench::launcher::LaunchKind;
+    // (The launcher's pane's project, not the one open now.)
+    let project = l.id.project.clone();
     if project.is_empty() { return crate::toast(cx, "Select a project first".into(), w::Toast::Error); }
-    let key = key.to_string();
-    if mode == "shell" { return create(&key, false, true, "", "", cx); }
-    let skip = mode == "skip";
+    let (key, place) = (l.id.key.clone(), l.place.clone().unwrap_or_default());
+    if l.kind == LaunchKind::Shell { return create(&project, &key, true, "", "", &place, cx); }
     if let Some(choose) = crundi_workbench::launcher::chooser(cx) {
-        let k = key.clone();
-        let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |m, id, cx| create(&k, skip, false, m, &id, cx));
-        return choose(&project, skip, true, cx, go);
+        let (k, p, pr) = (key.clone(), place.clone(), project.clone());
+        let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |m, id, cx| create(&pr, &k, false, m, &id, &p, cx));
+        return choose(&project, false, true, cx, go);
     }
-    create(&key, skip, false, "new", "", cx);
+    create(&project, &key, false, "new", "", &place, cx);
+}
+
+/// POST /api/terminals/create's body (the web's launchTerminal): the
+/// project, shell or Claude, the PC it runs on, the conversation (not for a
+/// shell). No `skipPermissions` and no `permissionMode` (9.6).
+pub fn create_body(project: &str, shell: bool, mode: &str, resume_id: &str, place: &str) -> Value {
+    let mut body = json!({ "project": project, "shell": shell });
+    if !place.is_empty() { body["where"] = json!(place); }
+    if !shell && !mode.is_empty() { body["sessionMode"] = json!(mode); body["resumeId"] = json!(resume_id); }
+    body
 }
 
 /// POST /api/terminals/create; the terminal takes the launcher's place;
 /// refused or failed, a toast.
-fn create(key: &str, skip: bool, shell: bool, mode: &str, resume_id: &str, cx: &mut App) {
-    let project = crundi_shell::project(cx);
-    let mut body = json!({ "project": project, "skipPermissions": skip, "shell": shell });
-    if !shell && !mode.is_empty() { body["sessionMode"] = json!(mode); body["resumeId"] = json!(resume_id); }
-    let key = key.to_string();
+fn create(project: &str, key: &str, shell: bool, mode: &str, resume_id: &str, place: &str, cx: &mut App) {
+    let body = create_body(project, shell, mode, resume_id, place);
+    let (key, project) = (key.to_string(), project.to_string());
     // The pressed button is busy until the server answers. (Deferred: a
     // click on it runs this inside the launcher's own update.)
-    let (k, busy) = (key.clone(), if shell { 3 } else if skip { 5 } else { 4 });
+    let (k, busy) = (key.clone(), if shell { 3 } else { 4 });
     cx.defer(move |cx| crundi_workbench::launcher::set_busy(cx, &k, busy));
     crundi_shell::call(cx, move |api| api.post("/api/terminals/create", &body), move |r, cx| {
         crundi_workbench::launcher::set_busy(cx, &key, 0);
@@ -1260,7 +1400,8 @@ fn create(key: &str, skip: bool, shell: bool, mode: &str, resume_id: &str, cx: &
             Err(e) => return crate::toast(cx, format!("Failed to launch terminal: {e}"), w::Toast::Error),
         };
         let Some(id) = v.get("id").and_then(|i| i.as_str()).map(String::from) else { return };
-        if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| w.replace(&key, &key_of(&id), cx)); }
+        // (In the launcher's own project: the open one's workbench, or a kept project's layout.)
+        if let Some(wb) = crundi_workbench::workbench(cx) { let p = project.clone(); wb.update(cx, |w, cx| w.replace_in(&p, &key, &key_of(&id), cx)); }
     });
 }
 
@@ -1281,10 +1422,10 @@ pub fn act(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Optio
     let Some(p) = find(cx, &id_of(&s(0))) else { return Some(json!({ "ok": false, "error": "no such terminal" })) };
     let (st, input) = (p.state.clone(), p.input.clone());
     match name {
-        "term-send" => { let t = s(1); input.update(cx, |x, cx| x.send(&t, window, cx)); }
+        // Send as pressed (the box's text; empty: Enter), or the given text.
+        "term-send" => { if a.len() > 1 { let t = s(1); input.update(cx, |x, cx| x.send(&t, window, cx)); } else { input.update(cx, |x, cx| x.send_box(window, cx)); } }
         "term-input" => { let t = s(1); input.update(cx, |x, cx| x.set_text(&t, window, cx)); }
         "term-tool" => { let t = s(1); st.update(cx, |x, cx| x.tool(&t, cx)); }
-        "term-tools" => input.update(cx, |x, cx| x.toggle_tools(cx)),
         "term-attach" => input.update(cx, |x, cx| x.attach(cx)),
         "term-bottom" => st.update(cx, |x, cx| x.bottom(cx)),
         "term-paste" => st.update(cx, |x, cx| x.paste(cx)),
@@ -1292,6 +1433,12 @@ pub fn act(name: &str, a: &[String], window: &mut Window, cx: &mut App) -> Optio
         "term-paste-image" | "term-input-paste-image" => {
             let b = match std::fs::read(s(1)) { Ok(b) => b, Err(e) => return Some(json!({ "ok": false, "error": e.to_string() })) };
             if name == "term-paste-image" { st.update(cx, |x, cx| x.paste_image(b, cx)); } else { input.update(cx, |x, cx| x.upload("image.png".into(), b, cx)); }
+        }
+        // Files copied in the system's file manager, pasted in the box (Ctrl+V): the clipboard as Windows gives it.
+        "term-input-paste-files" => {
+            let paths: Vec<std::path::PathBuf> = a.iter().skip(1).filter(|x| !x.is_empty()).map(Into::into).collect();
+            let item = ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(paths.into()))] };
+            if !TermInput::paste_item(&input, &item, window, cx) { return Some(json!({ "ok": false, "error": "not taken" })); }
         }
         // Files from the system dropped on the terminal ("upload" first: as from another machine).
         "term-drop-files" => {
@@ -1335,7 +1482,11 @@ pub fn props(cx: &App) -> Value {
         let mut v = p.state.read(cx).props();
         let i = p.input.read(cx);
         v["text"] = json!(i.text(cx));
-        v["tools"] = json!(i.tools_open());
+        // The foot: its hint by Settings' New line key, the field's lines at most.
+        v["hint"] = json!(send_hint(i.newline_ctrl()).join(" "));
+        v["inputRows"] = json!(i.rows);
+        v["project"] = json!(p.state.read(cx).project);
+        v["blinking"] = json!(p.cursor.read(cx).blinking());
         v["upload"] = json!(i.uploading());
         v["inputH"] = json!(f32::from(i.height));
         // The rows the screen derived and shaped so far (a batch: the lines it wrote).
@@ -1344,7 +1495,7 @@ pub fn props(cx: &App) -> Value {
         v["sel"] = sc.sel_props(cx);
         // Where the screen's first cell is drawn, and a cell's size (the
         // driver's mouse drags over it).
-        let o = sc.origin.get() + point(T::SP_4, T::SP_4);
+        let o = sc.origin.get() + point(T::S_1, T::S_1);
         v["grid"] = json!({ "x": f32::from(o.x), "y": f32::from(o.y), "cw": sc.cell.0, "ch": sc.cell.1 });
         v["screenUs"] = json!(SCREEN_US.load(std::sync::atomic::Ordering::Relaxed));
         v["screenPaints"] = json!(SCREEN_PAINTS.load(std::sync::atomic::Ordering::Relaxed));
@@ -1354,12 +1505,26 @@ pub fn props(cx: &App) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{join_output, key_text, palette, resolve, rgb3, selection_text, split_runs, tool_bytes, with_path, TermState};
+    use super::{join_output, key_text, palette, pasted_paths, resolve, rgb3, selection_text, split_runs, tool_bytes, with_path, TermState};
     use crate::vt;
     use crundi_core::live::Event;
     use gpui::{AppContext as _, Hsla};
     use serde_json::json;
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn copied_files_paste_as_their_paths_a_space_between() {
+        use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths};
+        let files = |v: &[&str]| ClipboardEntry::ExternalPaths(ExternalPaths(v.iter().map(Into::into).collect()));
+        let two = ClipboardItem { entries: vec![files(&["/tmp/a/shot.png", "/tmp/a/notes one.txt"])] };
+        assert_eq!(pasted_paths(&two).as_deref(), Some("/tmp/a/shot.png /tmp/a/notes one.txt"));
+        // gpui's own text() runs them together: the reason the box does not use it.
+        assert_eq!(two.text().as_deref(), Some("/tmp/a/shot.png/tmp/a/notes one.txt"));
+        // Words of its own: pasted as they are.
+        let words = ClipboardItem { entries: vec![ClipboardEntry::String(gpui::ClipboardString::new("ls -la".into())), files(&["/tmp/x"])] };
+        assert_eq!(pasted_paths(&words), None);
+        assert_eq!(pasted_paths(&ClipboardItem::new_string(String::new())), None);
+    }
 
     #[test]
     fn a_frames_output_is_joined() {
@@ -1377,7 +1542,7 @@ mod tests {
     /// terminal's state: its views redraw once.
     #[gpui::test]
     fn a_frames_output_is_one_update(cx: &mut gpui::TestAppContext) {
-        let st = cx.new(|_| TermState::new("t"));
+        let st = cx.new(|_| TermState::new("t", "demo"));
         let n = Rc::new(Cell::new(0));
         let n2 = n.clone();
         let _sub = cx.update(|cx| cx.observe(&st, move |_, _| n2.set(n2.get() + 1)));
@@ -1386,6 +1551,46 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(n.get(), 1);
         st.read_with(cx, |t, _| { assert_eq!(t.batches, 1); assert!(t.term.scrollback.len() > 150); });
+    }
+
+    #[test]
+    fn text_size_as_the_webs() {
+        // 14 at first; a pixel a step from 8 to 28; Reset is 14 whatever it was.
+        assert_eq!(super::FONT_BASE, 14);
+        assert_eq!(super::next_font(14, 1), 15);
+        assert_eq!(super::next_font(14, -1), 13);
+        assert_eq!(super::next_font(28, 1), 28);
+        assert_eq!(super::next_font(8, -1), 8);
+        assert_eq!(super::next_font(20, 0), 14);
+        assert_eq!(super::next_font(14, 5), 15, "a step, however far the driver says");
+        // (No file in tests: the default.)
+        assert_eq!(super::fonts::of("t1"), (14, false));
+    }
+
+    #[test]
+    fn the_foot_as_the_webs() {
+        // Create: no skipPermissions, no permissionMode; where for a PC; no conversation for a shell.
+        let b = super::create_body("demo", false, "resume", "abc", "worker:w1");
+        assert_eq!(b, json!({ "project": "demo", "shell": false, "where": "worker:w1", "sessionMode": "resume", "resumeId": "abc" }));
+        assert_eq!(super::create_body("demo", true, "new", "", ""), json!({ "project": "demo", "shell": true }));
+        for b in [b, super::create_body("demo", false, "new", "", "")] { assert!(b.get("skipPermissions").is_none() && b.get("permissionMode").is_none()); }
+        // The hint by Settings' New line key.
+        assert_eq!(super::send_hint(false), &["Ctrl", "Enter"]);
+        assert_eq!(super::send_hint(true), &["Enter"]);
+        // The field grows to 40% of the panel, a line at least.
+        assert_eq!(super::max_rows(450.), 10);
+        assert_eq!(super::max_rows(20.), 1);
+    }
+
+    #[gpui::test]
+    fn send_is_the_text_then_enter_and_empty_is_enter(cx: &mut gpui::TestAppContext) {
+        // (No socket in a test: what would go is the same call; here the
+        // text's Enter comes 60 ms later and an empty Send is Enter at once.)
+        let st = cx.new(|_| TermState::new("t", "demo"));
+        st.update(cx, |t, cx| { t.back = 3; t.send_text("", cx); assert_eq!(t.back, 0); });
+        st.update(cx, |t, cx| { t.back = 2; t.send_text("ls", cx); assert_eq!(t.back, 0); });
+        cx.executor().advance_clock(std::time::Duration::from_millis(60));
+        cx.run_until_parked();
     }
 
     #[test]

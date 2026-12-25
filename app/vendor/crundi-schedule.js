@@ -73,8 +73,8 @@
   function whenWords(w) {
     if (w && w.mode === 'webhook') return 'When called';
     if (!w || !w.time) return 'No time set';
-    if (w.mode === 'once') return w.date ? 'Once, ' + dateWords(w.date) + ' at ' + w.time + (past(w) ? ', past' : '') : 'Once, no date set';
-    var days = (Array.isArray(w.days) ? w.days : []).map(Number).filter(function (d, i, a) { return d >= 0 && d < 7 && a.indexOf(d) === i; }).sort();
+    if (w.mode === 'once') return dateWords(w.date) ? 'Once, ' + dateWords(w.date) + ' at ' + w.time + (past(w) ? ', past' : '') : 'Once, no date set';
+    var days = (Array.isArray(w.days) ? w.days : []).map(Number).filter(function (d, i, a) { return d >= 0 && d < 7 && d % 1 === 0 && a.indexOf(d) === i; }).sort();
     var at = ' at ' + w.time, key = days.join('');
     if (!days.length) return 'No days chosen';
     if (days.length === 7) return 'Every day' + at;
@@ -88,7 +88,7 @@
     var bits;
     if (a.kind === 'agent') {
       bits = ['Agent', a.model, a.effort ? a.effort + ' effort' : '', a.mode === 'skip' ? 'skips permissions' : '',
-        a.session === 'continue' ? 'continues the last session' : a.session === 'resume' ? 'resumes ' + String(a.sessionId || '').slice(0, 8) : ''];
+        a.session === 'continue' ? 'continues the last session' : a.session === 'resume' ? 'resumes ' + (String(a.sessionId || '').slice(0, 8) || 'a session') : ''];
       return bits.filter(Boolean).join(' · ');
     }
     if (a.kind === 'chat') {
@@ -98,7 +98,7 @@
     if (a.kind === 'command') return 'Runs ' + (a.command || 'a command');
     if (a.kind === 'service') {
       var s = (services || []).filter(function (x) { return x.key === a.serviceKey; })[0];
-      var name = s ? s.name : String(a.serviceKey || '').split(':').pop() || 'a service';
+      var name = (s && s.name) || String(a.serviceKey || '').split(':').pop() || 'a service';
       return a.op === 'stop' ? 'Stops ' + name + ' if it is running' : a.op === 'toggle' ? 'Starts or stops ' + name : 'Starts ' + name + ' if it is stopped';
     }
     return '';
@@ -107,7 +107,7 @@
     var op = { below: 'below', above: 'above', equal: 'at' }[c.op] || 'below';
     if (c.type === 'usage') return (c.metric === 'week' ? 'weekly' : '5h') + ' usage ' + op + ' ' + (c.value || 0) + '%';
     if (c.type === 'terminals') return 'open terminals ' + op + ' ' + (c.value || 0);
-    if (c.type === 'kanban') return c.todoId ? 'a subtask is ' + (c.status || 'done') : 'a card is ' + String(statusLabel ? statusLabel(c.status) : c.status || '').toLowerCase();
+    if (c.type === 'kanban') return c.todoId ? 'a subtask is ' + (c.status || 'done') : c.status ? 'a card is ' + String((statusLabel && statusLabel(c.status)) || c.status).toLowerCase() : 'a card, no status chosen';
     return '';
   }
   // A schedule's time, from the condition of the older form when it has no `when` of its own.
@@ -463,7 +463,6 @@
         d.action.serviceKey = '';
         firstService();
         board = null;
-        d.conditions.forEach(function (x) { if (x.type === 'kanban') { x.taskId = ''; x.todoId = ''; } });
         drawDoes(); drawConds(); loadBoard();
       });
       field(top, pl, pick, { key: 'project' });
@@ -803,9 +802,12 @@
     }
     function refuse(text) {
       if (!ed) return;
+      var was = ed.refusal.offsetHeight;
       clear(ed.refusal);
       ed.refusal.hidden = !text;
       if (text) ed.refusal.appendChild(D().notice({ tone: 'bad', text: text }));
+      // What stood just over it still does.
+      if (ed.refusal.offsetHeight > was) ed.page.scrollTop += ed.refusal.offsetHeight - was;
     }
     function busy(on, words) {
       saving = on;
@@ -846,9 +848,9 @@
         // A new webhook stays open: its address exists only now.
         if (wasNew && d.when.mode === 'webhook') {
           saidNote = 'Saved. Its address is below.';
-          var y = ed.page.scrollTop;
           drawEditor();
-          ed.page.scrollTop = y;
+          // Saved from down at the prompt: the notice and the address are at the top.
+          ed.page.scrollTop = 0;
           return;
         }
         close();

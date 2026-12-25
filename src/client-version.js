@@ -440,6 +440,11 @@ export const CAPABILITIES = Object.freeze([
   // git-op) that can be cancelled while a hook runs, answering busy behind it like the others. Writes stop
   // after 30 minutes. Without it a client commits by POST /api/git/commit, as before, with no Cancel.
   'git-commit-act',
+  // The branch an act was asked on, and a merge's other parent. POST /api/git/do cherry-pick and revert take an optional
+  // `on` (the branch checked out when the person was asked, '' for none): another one now is a question with code
+  // 'stale', like merge's `into`. GET /api/git/show?parts=1&against=<a parent> lists the files against that parent and
+  // answers commit.against. An older server ignores both: a client that gets no `against` back asks compare instead.
+  'git-asked-on',
   // Files guarded on the server (contract 1): GET /api/files/read
   // answers rev (16 hex of the sha-256 of the bytes); POST /api/files/write takes base (that rev,
   // or 'none' for a new file only) and answers 409 code 'stale' or 'gone' instead of writing over
@@ -634,6 +639,15 @@ export const CAPABILITIES = Object.freeze([
   // value) a step's art may use, so a client that draws the art itself does
   // not keep its own copy. An older server has none and the client's own are used.
   'whatsnew-palette',
+  // POST /api/forwards takes replace: true: the forward of that name, if there
+  // is one, becomes the one asked for in one step (its watch goes with it, and
+  // its project and description where the body names none). Refused, it is as it
+  // was. A collaborator's public one answers 202 pendingApproval as before, and
+  // the old one stands until the owner approves, which makes the change. An
+  // older server ignores the field and answers that the name is in use: there
+  // the old one is removed first and made again when the new one is refused or
+  // waits for the owner.
+  'forward-replace',
   // (widgets-native comes after widget-meta: NATIVE_CAPABILITY below, named only while native widgets are on.)
 ]);
 

@@ -97,6 +97,7 @@ import mv.obitech.crundi.ui.ds.DsListRow
 import mv.obitech.crundi.ui.ds.DsLoading
 import mv.obitech.crundi.ui.ds.DsMenu
 import mv.obitech.crundi.ui.ds.DsMenuItem
+import mv.obitech.crundi.ui.ds.DsFieldError
 import mv.obitech.crundi.ui.ds.DsNote
 import mv.obitech.crundi.ui.ds.DsOption
 import mv.obitech.crundi.ui.ds.DsPill
@@ -117,6 +118,7 @@ import mv.obitech.crundi.ui.ds.DsValueTile
 import mv.obitech.crundi.ui.ds.dsFigures
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsType
@@ -264,6 +266,7 @@ object FactoryRunRows {
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
     private val DM = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val DAY_HM = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)
 
     fun hm(ms: Long): String = HM.withZone(zone).format(Instant.ofEpochMilli(ms))
 
@@ -275,6 +278,13 @@ object FactoryRunRows {
             ms >= start - 86_400_000L -> "Yesterday"
             else -> DM.withZone(zone).format(Instant.ofEpochMilli(ms))
         }
+    }
+
+    /** A time to come within the week: "02:00" today, else with its day, "Fri 02:00". */
+    fun nextTime(ms: Long, now: Long): String {
+        val d = ZonedDateTime.ofInstant(Instant.ofEpochMilli(ms), zone)
+        val today = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone).toLocalDate()
+        return (if (d.toLocalDate() == today) HM else DAY_HM).format(d)
     }
 
     /** "Today 19:42" / "12 Dec 03:10" (empty for no time). */
@@ -317,7 +327,7 @@ fun RunRow(
     DsListRow(
         r.factoryName.ifEmpty { "Factory" }, modifier.testTag("fac-run-row"), id = FactoryWords.short(r).ifEmpty { null },
         note = FactoryRunRows.note(r).ifEmpty { null },
-        sub = (if (project && r.project.isNotEmpty()) r.project + " · " else "") + line, subTone = tone,
+        sub = (if (project && r.project.isNotEmpty()) projectName(r.project) + " · " else "") + line, subTone = tone,
         lead = { DsStatusDot(kind, live = pulse, label = FactoryRunRows.statusWord(r)) },
         rt = rt, selected = selected, divider = phone, onClick = onClick,
     )
@@ -359,11 +369,11 @@ object TriggerRows {
         return null
     }
 
-    /** "Paused", "Next 02:00" (or "Next Tomorrow"), "Last 08:06", or "Never fired". */
+    /** "Paused", "Next 02:00" (on another day "Next Fri 02:00"), "Last 08:06" (or its day), or "Never fired". */
     fun right(t: FactoryTrigger, now: Long): AnnotatedString {
         if (!t.enabled) return AnnotatedString("Paused")
         fun day(ms: Long) = FactoryRunRows.dayWord(ms, now).let { if (it == "Today") FactoryRunRows.hm(ms) else it }
-        nextAt(t, now)?.let { return dsFigures("Next ", day(it)) }
+        nextAt(t, now)?.let { return dsFigures("Next ", FactoryRunRows.nextTime(it, now)) }
         val last = t.history.firstOrNull()?.let { jsonMs(it.at) }?.takeIf { it > 0 }
         if (last != null) return dsFigures("Last ", day(last))
         return AnnotatedString("Never fired")
@@ -1632,13 +1642,16 @@ fun TriggerEditScreen(
     val ready = load.valueOrNull
     // Kept across a new key or secret: the address below reads the saved trigger, the fields keep what is typed.
     var t by remember(ready?.first?.id) { mutableStateOf(ready?.first ?: FactoryTrigger()) }
+    // A factory that is gone (deleted, or no longer this server's) stays chosen in those words, and Save asks for another.
+    val gone = t.factoryId.isNotEmpty() && ready?.second?.none { it.id == t.factoryId } == true
+    var pickAnother by remember(ready?.first?.id) { mutableStateOf(false) }
     val saved = ready?.first
     val isNew = saved == null || saved.id.isEmpty()
     SheetPage(if (isNew) "New trigger" else "Trigger", onBack, foot = if (ready == null) null else ({
         if (!isNew) DsButton("Delete", onDelete, variant = DsButtonVariant.GhostDanger, icon = "trash")
         Spacer(Modifier.weight(1f))
         if (!isNew) DsButton("Run now", { onRun(t) }, icon = "play")
-        DsButton("Save", { onSave(t) }, variant = DsButtonVariant.Primary, icon = "check", enabled = t.factoryId.isNotEmpty())
+        DsButton("Save", { if (gone) pickAnother = true else onSave(t) }, variant = DsButtonVariant.Primary, icon = "check", enabled = t.factoryId.isNotEmpty())
     })) {
         when (load) {
             is Load.Loading -> DsLoading(fill = false)
@@ -1650,9 +1663,10 @@ fun TriggerEditScreen(
                 Field("Name") { DsTextField(t.name, { t = t.copy(name = it) }, Modifier.fillMaxWidth(), placeholder = "Cards to the team") }
                 Field("Factory") {
                     DsSelect(
-                        t.factoryId, factories.filter { it.runnable || it.id == t.factoryId }.map { DsOption(it.id, it.name, icon = if (it.departments.isNullOrEmpty()) "factory" else "crown") },
+                        t.factoryId, (if (gone) listOf(DsOption(t.factoryId, FactoryWords.NO_LONGER_THERE)) else emptyList()) + factories.filter { it.runnable || it.id == t.factoryId }.map { DsOption(it.id, it.name, icon = if (it.departments.isNullOrEmpty()) "factory" else "crown") },
                         { t = t.copy(factoryId = it) }, Modifier.fillMaxWidth(), label = "Factory", icon = "crown", iconTint = DsColors.Warn,
                     )
+                    if (gone && pickAnother) DsFieldError(FactoryWords.PICK_ANOTHER)
                 }
                 if (isNew && projects.size > 1) Field("Project") { DsSelect(t.project, projects.map { DsOption(it, it, icon = "folder") }, { t = t.copy(project = it) }, Modifier.fillMaxWidth(), label = "Project", icon = "folder") }
 

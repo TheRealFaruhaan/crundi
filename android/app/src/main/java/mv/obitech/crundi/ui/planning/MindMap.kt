@@ -1,6 +1,8 @@
 package mv.obitech.crundi.ui.planning
 
 import mv.obitech.crundi.ui.ds.dsCouldNotLoad
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +87,7 @@ import mv.obitech.crundi.ui.theme.DsTheme
 import mv.obitech.crundi.ui.theme.DsType
 import mv.obitech.crundi.ui.workspace.media.MediaDialog
 import mv.obitech.crundi.ui.workspace.media.MediaViewer
+import mv.obitech.crundi.ui.workbench.PaneDrop
 import kotlin.math.max
 
 /*
@@ -113,6 +116,8 @@ class MindMapCallbacks(
     val onRetry: () -> Unit = {},
     /** Its reference into a chat's message box (the chats are asked for then). */
     val onSend: (MindNode) -> Unit = {},
+    /** Why it cannot go to a chat now (its project has none open); null when it can. */
+    val sendWhy: (MindNode) -> String? = { null },
     val onRetryMedia: () -> Unit = {},
     /** The linked card on its board, its project opened first. */
     val onOpenCard: (project: String, taskId: String) -> Unit = { _, _ -> onOpenKanban() },
@@ -172,7 +177,9 @@ fun MindMapRoute() {
         MindIdeaSaver({ t, p -> api.mindmap.add(t, p).id }, { id, p, i -> api.mindmap.move(id, p, i) }) { e -> refused("An idea was not added", e) }
     }
     var sendFor by remember { mutableStateOf<MindNode?>(null) }
-    val cb = remember {
+    val chatHomes = remember(api) { api.events.state.map { SendToChat.homes(it) }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(SendToChat.homes(api.events.lastState))
+    val cb = remember(chatHomes) {
         MindMapCallbacks(
             onAdd = { t, p -> actions.run { api.mindmap.add(t, p) } },
             onSave = { n, t, notes, done ->
@@ -180,7 +187,7 @@ fun MindMapRoute() {
                     if (e == null) { done(null); if (here.shown) loader.refresh() } else { refused("An idea was not saved", e); done(errorText(e)) }
                 }
             },
-            onDelete = { n -> actions.run { api.mindmap.delete(n.id) } },
+            onDelete = { n -> actions.run { api.mindmap.delete(n.id); kept.deleted(n.id) } },
             onMove = { n, p, i -> actions.run { api.mindmap.move(n.id, p, i) } },
             onScope = { n, p -> actions.run { api.mindmap.scope(n.id, p) } },
             onLink = { n, p, t, d -> actions.run { api.mindmap.link(n.id, p, t, d) } },
@@ -195,6 +202,7 @@ fun MindMapRoute() {
             onOpenKanban = { nav.area(Area.Kanban) },
             onRetry = { loader.refresh() },
             onSend = { sendFor = it },
+            sendWhy = { SendToChat.whyAmong(chatHomes.value, it.effectiveProject) },
             onRetryMedia = { media.refresh() },
             onOpenCard = { p, task ->
                 val s = services.shell.state.value
@@ -210,7 +218,7 @@ fun MindMapRoute() {
         MindMapScreen(loader.load, shell.projects, shell.currentProject, cb, boards, media.load, initialSelected = focus, kept = kept)
         ActionError(actions)
     }
-    sendFor?.let { MindSendSheet(it) { sendFor = null } }
+    sendFor?.let { SendToChatSheet(it.effectiveProject, PaneDrop.formatRef("mindmap", it.id), " ") { sendFor = null } }
 }
 
 /** Whether the Mindmap is still on screen (an idea refused after leaving is said in a toast, not on the page). */
@@ -239,6 +247,42 @@ class MindKept {
 
     fun nextId() = "tmp" + (seq++)
 
+    private val lines = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    /** One save at a time for idea [id]: words changed twice in a row arrive in the order they were written. */
+    internal fun line(id: String): Mutex = lines.getOrPut(id) { Mutex() }
+
+    /**
+     * The server's map has the ideas [have] (each with the idea above it): a new idea typed under one deleted elsewhere
+     * can never be added there, so it hangs from the nearest above that is still there, or stands at the top, with its
+     * words and what is under it, to be tried again.
+     */
+    fun moveOrphans(have: Map<String, String?>) {
+        val mine = pending.mapTo(HashSet()) { it.id }
+        for (i in pending.indices) {
+            val p = pending[i].parentId ?: continue
+            if (p in have || p in mine) continue
+            var up: String? = above[p]
+            while (up != null && up !in have) up = above[up]
+            pending[i] = pending[i].copy(parentId = up)
+            pendingAfter[pending[i].id] = null
+        }
+        above = have
+    }
+    /** The idea above each on the server's map as last seen. */
+    private var above: Map<String, String?> = emptyMap()
+
+    /** Idea [id] is deleted, and the new ideas under it that the server does not have yet with it. */
+    fun deleted(id: String) {
+        val under = pending.associate { it.id to it.parentId }
+        val gone = pending.filter { n ->
+            var up = n.parentId
+            while (up != null && up != id) up = if (up in under) under[up] else above[up]
+            up == id
+        }
+        pending.removeAll(gone)
+        for (n in gone) pendingAfter.remove(n.id)
+    }
+
     /** The page opens and reads the map anew: ideas the server has taken since are in it, or deleted. */
     fun opened() {
         val there = pending.filter { !it.id.startsWith("tmp") }.map { it.id }.toSet()
@@ -255,7 +299,8 @@ object MindKepts {
 
 /**
  * Save an idea's words in [scope], which outlives the page, so leaving the tab does not end it. Refused after the page
- * was left ([shown] false), the words, and the notes when they were changed, stay in [kept], marked "Not saved".
+ * was left ([shown] false), the words, and the notes when they were changed, stay in [kept], marked "Not saved". One
+ * save at a time for an idea ([MindKept.line]), so of two quick edits the newer is always the last to arrive.
  */
 internal fun saveIdea(
     kept: MindKept, n: MindNode, text: String, notes: List<String>, send: suspend () -> Unit, shown: () -> Boolean,
@@ -263,7 +308,7 @@ internal fun saveIdea(
     on: kotlin.coroutines.CoroutineContext = kotlinx.coroutines.Dispatchers.Main.immediate,
     done: (ApiException?) -> Unit,
 ) = scope.launch(on) {
-    val why = try { send(); null } catch (e: ApiException) { e }
+    val why = kept.line(n.id).withLock { try { send(); null } catch (e: ApiException) { e } }
     val before = kept.unsaved[n.id]
     if (why == null) kept.unsaved.remove(n.id)
     done(why)
@@ -492,6 +537,7 @@ fun MindMapScreen(
         server?.let { s ->
             val have = s.nodes.associateBy { it.id }
             pending.removeAll { it.id in have }
+            kept.moveOrphans(have.mapValues { it.value.parentId })
             // Words someone else saved meanwhile are not "Not saved" any more.
             for ((id, w) in unsaved.toMap()) if (have[id]?.let { it.text == w.text && (w.notes == null || it.notes == w.notes) } == true) unsaved.remove(id)
         }
@@ -511,7 +557,7 @@ fun MindMapScreen(
     }
     val shown: (MindNode) -> Boolean = { n -> mindPasses(n, byId, hidden, showFinished) }
     val hiddenCount = remember(m, hidden, showFinished) { m?.nodes?.count { !mindPasses(it, byId, hidden, showFinished) } ?: 0 }
-    val found = if (query.isEmpty() || m == null) 0 else m.nodes.count { shown(it) && it.matches(query) }
+    val found = if (query.isEmpty() || m == null) 0 else m.nodes.count { shown(it) && it.matches(query, ::name) }
     // The projects the ideas are in, by name, General (the ideas in none) last.
     val keys = remember(m, projects) {
         val ps = m?.nodes?.map { it.effectiveProject ?: MindFilter.GENERAL }?.distinct().orEmpty()

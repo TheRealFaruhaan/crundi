@@ -58,6 +58,7 @@ import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.nav.Navigator
 import mv.obitech.crundi.ui.nav.Routes
 import mv.obitech.crundi.ui.operations.BackupDueRoute
+import mv.obitech.crundi.ui.operations.SettingsOpen
 import mv.obitech.crundi.ui.operations.LocalWhatsNew
 import mv.obitech.crundi.ui.operations.SecretPromptRoute
 import mv.obitech.crundi.ui.operations.SettingsPage
@@ -188,7 +189,9 @@ fun CrundiApp(
             if (e.type == KeyEventType.KeyDown && e.key == Key.K && (e.isCtrlPressed || e.isMetaPressed)) { jumpOpen = true; true } else false
         },
     ) {
-    CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalNavigator provides navigator, LocalWorkbench provides wb, LocalWhatsNew provides tour, mv.obitech.crundi.ui.panels.LocalWidgetLists provides widgetLists) {
+    // One lambda for as long as the app is up: a new one would draw everything under it again.
+    val openApprovals = remember { { approvalsOpen = true } }
+    CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalNavigator provides navigator, LocalWorkbench provides wb, LocalWhatsNew provides tour, LocalOpenApprovals provides openApprovals, LocalProjectNames provides remember(data.projects) { data.projects.names() }, mv.obitech.crundi.ui.panels.LocalWidgetLists provides widgetLists) {
         ShellScaffold(
             data = data,
             current = Routes.areaOf(route),
@@ -236,10 +239,12 @@ fun CrundiApp(
                 onFit = wb::fit,
                 onPreset = { navigator.area(Area.Workbench); wb.preset(it) },
             ),
-            overlay = {
+            notices = {
                 // Kid mode on (on the PC): the parent's card, on the front pages (capability "voice-kid").
-                KidCardRoute(visible = atRoot && !approvalsOpen, onAsk = { approvalsOpen = true })
-                BackupDueRoute(visible = atRoot && !approvalsOpen)
+                KidCardRoute(visible = atRoot && !SettingsOpen.saysKid, onAsk = openApprovals)
+                BackupDueRoute(visible = atRoot && !SettingsOpen.saysBackup)
+            },
+            overlay = {
                 // Cru's background-listening order confirmed on another device: done here too.
                 PhoneActionsRoute()
                 if (approvalsOpen && atRoot) ApprovalsDropdownRoute { approvalsOpen = false }

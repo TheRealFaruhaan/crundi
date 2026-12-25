@@ -7,6 +7,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Icon } from './icons.jsx';
+import { whyNot } from './saver.js';
 import { cx, IB, Alert } from './ui.jsx';
 
 // Lines drawn at a time: a long diff shows its start and a button for the next lot.
@@ -29,7 +30,7 @@ function DiffBody({ branch, load, close, titleId }) {
   const [shown, setShown] = useState(DIFF_STEP);
   useEffect(() => {
     let gone = false;
-    Promise.resolve().then(load).then((v) => { if (!gone) setS(v || { error: 'The diff could not be read' }); }, (e) => { if (!gone) setS({ error: String((e && e.message) || e) }); });
+    Promise.resolve().then(load).then((v) => { if (!gone) setS(v || { error: 'The diff could not be read' }); }, (e) => { if (!gone) setS({ error: whyNot(e) }); });
     return () => { gone = true; };
   }, []);
   const lines = useMemo(() => diffLines(s.text), [s.text]);

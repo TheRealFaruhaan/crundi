@@ -1807,6 +1807,74 @@ pub trait PlatformAtlas {
     fn contains(&self, _key: &AtlasKey) -> bool {
         false
     }
+
+    // crundi patch (h): page textures (page_texture.rs). Each answers "not supported" here;
+    // the wgpu, Direct3D 11 and Metal atlases implement them.
+    /// A colour texture of its own, `size` device pixels, as one tile. None: not supported.
+    fn new_page_texture(&self, _size: Size<DevicePixels>) -> Result<Option<crate::PageTile>> {
+        Ok(None)
+    }
+    /// `rect` of `bytes` (rows of `stride` bytes, the whole picture, in `format`) into the
+    /// same rectangle of the page texture. No other copy than the renderer's own staging.
+    fn write_page_texture(
+        &self,
+        _page: &crate::PageTile,
+        _rect: Bounds<DevicePixels>,
+        _stride: usize,
+        _bytes: &[u8],
+        _format: crate::PageFormat,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+    /// Let the texture go (the renderer keeps it for a frame already submitted).
+    fn drop_page_texture(&self, _page: &crate::PageTile) {}
+    /// The texture is still the renderer's (not lost with its device or a cleared atlas).
+    fn page_texture_live(&self, _page: &crate::PageTile) -> bool {
+        false
+    }
+    /// The texture's pixels, BGRA, rows of 4 x width bytes (screenshots, the self-check,
+    /// tests). None: not supported.
+    fn read_page_texture(&self, _page: &crate::PageTile) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    /// Which GPU the atlas's device is (step 4). None: pages come as pixels.
+    fn page_gpu(&self) -> Option<crate::GpuIdentity> {
+        None
+    }
+    /// A page texture of `size` in `format` (a slot is copied into a texture of its own
+    /// format). The default ignores the format.
+    fn new_page_texture_as(&self, size: Size<DevicePixels>, _format: crate::PageFormat) -> Result<Option<crate::PageTile>> {
+        self.new_page_texture(size)
+    }
+    /// `rect` of the page texture's pixels, BGRA, rows of 4 x its width (the measure's
+    /// strip). The default reads all of it and cuts.
+    fn read_page_texture_part(&self, page: &crate::PageTile, rect: Bounds<DevicePixels>) -> Result<Option<Vec<u8>>> {
+        let Some(all) = self.read_page_texture(page)? else { return Ok(None) };
+        let w = page.tile.bounds.size.width.0 as usize;
+        let (x, y, rw, rh) = (rect.origin.x.0 as usize, rect.origin.y.0 as usize, rect.size.width.0 as usize, rect.size.height.0 as usize);
+        let mut out = Vec::with_capacity(rw * rh * 4);
+        for r in y..y + rh {
+            out.extend_from_slice(all.get((r * w + x) * 4..(r * w + x + rw) * 4).unwrap_or_default());
+        }
+        Ok(Some(out))
+    }
+    /// Another process's image (the browser host's slot) on this device. None: not
+    /// supported here; Err: refused (its layout, a failed import).
+    fn import_page_slot(&self, _desc: &crate::PageSlotDesc, _handle: crate::PageSlotHandle) -> Result<Option<crate::PageSlot>> {
+        Ok(None)
+    }
+    /// Let an imported slot go (after the copies already submitted).
+    fn drop_page_slot(&self, _slot: crate::PageSlot) {}
+    /// The slot is still imported (not lost with the device).
+    fn page_slot_live(&self, _slot: crate::PageSlot) -> bool {
+        false
+    }
+    /// A GPU copy of `rect` of `slot` into the same rectangle of the page texture, submitted
+    /// now; `done` runs once the GPU has finished it (the slot may then be given back).
+    /// False: not copied (`done` is not called).
+    fn copy_page_slot(&self, _page: &crate::PageTile, _slot: crate::PageSlot, _rect: Bounds<DevicePixels>, _done: crate::PageCopyDone) -> Result<bool> {
+        Ok(false)
+    }
 }
 
 #[doc(hidden)]

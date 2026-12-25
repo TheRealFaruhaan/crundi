@@ -149,7 +149,7 @@
         note('Signed out', 'Sign in to Crundi to see this chat.', 'Sign in', function () { openMain('/'); });
         return res;
       });
-    });
+    }, function (err) { throw window.CrundiDS.unreached(err); });
   }
   // fetch cannot report how much of an upload has gone; attachments use XHR.
   function apiUpload(path, payload, onProgress) {

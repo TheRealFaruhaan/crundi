@@ -114,7 +114,7 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
   // The Services tab is its own module since phase 7c (app/vendor/crundi-services.js), mounted by the page.
   const svcTab = readFileSync(join(here, '..', 'app', 'vendor', 'crundi-services.js'), 'utf8');
   const fwdForm = readFileSync(join(here, '..', 'app', 'vendor', 'crundi-forward-form.js'), 'utf8').replace(/\r\n/g, '\n');
-  check('forwards record their project', /project: String\(project \|\| ''\)\.toLowerCase\(\)\.trim\(\),/.test(fw) && /export function setProject\(host, project\)/.test(fw));
+  check('forwards record their project', /project: String\(\(project \?\? had\?\.project\) \|\| ''\)\.toLowerCase\(\)\.trim\(\),/.test(fw) && /export function setProject\(host, project\)/.test(fw));
   check('owner can assign a forward\'s project (real projects only)',
     /fwdDel && req\.method === 'PATCH'\)[\s\S]{0,1400}if \(want && !getProjectUnscoped\(want\)\)[\s\S]{0,200}forwards\.setProject\(fwdDel\[1\], want\)/.test(web));
   check('forwards made from a service or a project chat carry that project',
@@ -127,7 +127,7 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
   check('Services tab lists forwards not tied to a service, owner only',
     /function drawForwards\(\) \{\s*if \(!owner\(\) \|\| !st\.list\) return put\(R\.fwds, ''\);/.test(svcTab)
     && /var fs = loose\(st\.forwards, st\.list, p\);/.test(svcTab)
-    && /label: 'Project…', icon: 'folder', value: f\.project \|\| 'None', run: function \(\) \{ forwardProject\(f\); \}/.test(svcTab)
+    && /label: 'Project…', icon: 'folder', value: projName\(f\.project\) \|\| 'None', run: function \(\) \{ forwardProject\(f\); \}/.test(svcTab)
     && /CrundiServices\.mount\(document\.getElementById\('services-panel'\)/.test(html));
 }
 
@@ -169,13 +169,13 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
   check('a collaborator exposes only a service they created, on its port',
     /sv\.createdBy === principal\.collabKey\);\s*if \(!ownsIt\) return json\(res, \{ ok: false, error: 'You can only expose a service you created, on its port\.' \}, 403\);/.test(web));
   check('a collaborator\'s public forward goes to the owner; private is created with the project',
-    /if \(body\.public\) \{[\s\S]{0,600}kind: 'forward'/.test(web)
-    && /forwards\.add\(\{ name: body\.name, port, mode: body\.mode, isPublic: false, description: body\.description, project: proj \}\)/.test(web));
+    /if \(body\.public\) \{[\s\S]{0,700}kind: 'forward'/.test(web)
+    && /forwards\.add\(\{ name: body\.name, port, mode: body\.mode, isPublic: false, description: body\.description, project: proj, replace \}\)/.test(web));
   check('a collaborator removes only forwards of their own services; project assignment stays owner-only',
     /You can only remove forwards for services you created\./.test(web) && /Only the owner can change which project a forward serves\./.test(web));
   check('a collaborator\'s tunnel goes to the owner', /isConfined\(principal\) && \(body\.enabled \|\| [^\n]*\)\) \{[\s\S]{0,600}kind: 'tunnel'/.test(web));
   check('approving creates the public forward / turns the tunnel on',
-    /r\.request\.kind === 'forward' && r\.request\.payload\) \{[\s\S]{0,200}forwards\.add\(\{ name: p\.name, port: p\.port, mode: p\.mode, isPublic: true, project: p\.project \}\)/.test(web)
+    /r\.request\.kind === 'forward' && r\.request\.payload\) \{[\s\S]{0,600}forwards\.add\(\{ name: p\.name, port: p\.port, mode: p\.mode, isPublic: true, description: p\.description, project: p\.project, replace: !!p\.replace \}\)/.test(web)
     && /r\.request\.kind === 'tunnel' && r\.request\.payload\) \{[\s\S]{0,500}updateRegistered\(p\.key, \{ tunnelPort: p\.port, tunnelEnabled: true \}\)/.test(web));
   check('policy opens the forward routes collaborators need (scoped in the routes)',
     /\['GET', '\/api\/forwards'\],/.test(policy) && /\['POST', '\/api\/forwards'\],/.test(policy)
@@ -185,7 +185,7 @@ check('policy opens delete/tunnel routes and the delete tool (ownership enforced
     /function canEdit\(s\) \{ return owner\(\) \|\| !!s\.mine; \}/.test(svcTab)
     && /if \(port && \(edit \|\| x\.mode\)\)/.test(svcTab)
     // The address, the tunnel and a registered service each say it waits for the owner (a note, never an error).
-    && (svcTab.match(/note\('Sent to the owner to approve/g) || []).length >= 3);
+    && (svcTab.match(/'Sent to the owner to approve/g) || []).length >= 3);
 }
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

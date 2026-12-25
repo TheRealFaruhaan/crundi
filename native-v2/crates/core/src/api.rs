@@ -9,14 +9,47 @@
 
 use serde_json::{json, Value};
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
-/// How the server recognises this client (src/client-version.js). Not sent
-/// as "desktop" yet: that would hold the prototype to the Electron client's
-/// minimum version.
+/// The User-Agent: it stays as it was. The server knows the PC app by its
+/// tag (`client_tag`), not by this.
 pub const USER_AGENT: &str = concat!("CrundiNative/", env!("CARGO_PKG_VERSION"));
+
+/// This build's version as the server is told it: the desktop's own (shell
+/// lifecycle::version, the staged release's), set at its start; before
+/// that, the one given at build time (tools/build.sh: the root package.json's).
+static VERSION: OnceLock<String> = OnceLock::new();
+
+/// The desktop's version, once at start (`client_tag` follows it).
+pub fn set_version(v: &str) { let _ = VERSION.set(v.trim().trim_start_matches('v').to_string()); }
+
+fn version() -> String {
+    VERSION.get().cloned().unwrap_or_else(|| option_env!("CRUNDI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")).trim().trim_start_matches('v').to_string())
+}
+
+/// How the server knows this client is the PC app (src/client-version.js
+/// parseClientTag, D11): "desktop/<version>", on every request as
+/// X-Crundi-Client and on /ws and /api/voice/listen as `client=`. With it the
+/// server hands the PC Cru's messages while she is closed, says "PC app" for
+/// a turn from here, and applies its minimum version. A development build
+/// (a version starting "0.") sends none: MIN_CLIENT would turn it away.
+pub fn client_tag() -> Option<String> { tag_for(&version()) }
+
+fn tag_for(v: &str) -> Option<String> {
+    let ok = !v.is_empty() && v.len() <= 40 && !v.starts_with("0.") && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-'));
+    ok.then(|| format!("desktop/{v}"))
+}
+
+/// The tag for a socket's address: "&client=desktop/1.21.10", or nothing.
+pub fn client_param() -> String { client_tag().map(|t| format!("&client={t}")).unwrap_or_default() }
+
+/// Every request says it is the PC app (`client_tag`).
+fn tagged(mut req: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    if let Some(v) = client_tag().and_then(|t| ureq::http::HeaderValue::from_str(&t).ok()) { req.headers_mut().insert("X-Crundi-Client", v); }
+    next.handle(req)
+}
 
 #[derive(Debug)]
 pub enum ApiError {
@@ -35,7 +68,7 @@ impl std::fmt::Display for ApiError {
             ApiError::Status(404, _) => write!(f, "Not supported by this server"),
             ApiError::Status(code, msg) if msg.is_empty() => write!(f, "The server answered {code}"),
             ApiError::Status(_, msg) => write!(f, "{msg}"),
-            ApiError::Net(e) => write!(f, "Cannot reach the server: {e}"),
+            ApiError::Net(_) => f.write_str(crate::reach::CANNOT_REACH),
         }
     }
 }
@@ -64,8 +97,18 @@ fn agent(timeout: Option<Duration>) -> ureq::Agent {
         .http_status_as_error(false)
         .timeout_global(timeout)
         .user_agent(USER_AGENT)
+        .middleware(tagged)
         .build()
         .into()
+}
+
+/// For what may take long: a file up or down, speech as it is made. The
+/// connect and the answer's head are bounded, the bytes are not cut at a
+/// minute (an hour bounds a link that died in the middle).
+fn long_agent() -> ureq::Agent {
+    ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT).middleware(tagged)
+        .timeout_global(Some(Duration::from_secs(3600)))
+        .timeout_connect(Some(Duration::from_secs(10))).timeout_recv_response(Some(Duration::from_secs(120))).build().into()
 }
 
 /// The server's base URL, tidied: a scheme, no trailing slash, no path.
@@ -82,20 +125,26 @@ pub fn normalize_base(input: &str) -> String {
     }
 }
 
+/// An answer's body as JSON (crate::json: half an emoji in it is U+FFFD,
+/// not the whole answer lost); Null when it is none.
+fn body_json(body: &str) -> Value { crate::json::parse(body.as_bytes()).unwrap_or(Value::Null) }
+
 fn read(resp: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> (u16, ApiResult) {
     match resp {
         Ok(mut r) => {
             let status = r.status().as_u16();
             let body = r.body_mut().with_config().limit(256 * 1024 * 1024).read_to_string().unwrap_or_default();
-            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let v = body_json(&body);
             if (200..300).contains(&status) {
                 (status, Ok(v))
             } else {
+                // This client too old for the server: the window is covered (outdated.rs).
+                if crate::outdated::is_refusal(status, &v) { crate::outdated::seen(&v); }
                 let msg = v.get("error").and_then(|e| e.as_str()).unwrap_or("").to_string();
                 (status, Err(ApiError::Status(status, msg)))
             }
         }
-        Err(e) => (0, Err(ApiError::Net(e.to_string()))),
+        Err(e) => (0, Err(crate::reach::net(e))),
     }
 }
 
@@ -127,13 +176,36 @@ pub struct SignedIn {
     pub base: String,
     pub tokens: Tokens,
     pub username: String,
+    /// Who signed in: "owner", "collab:<name>", or "" when the way in does
+    /// not say (the server is asked: `who_of`).
+    pub who: String,
+}
+
+/// Who a session is, from the server (GET /api/collab/me): "collab:<name>"
+/// for a collaborator, "owner" for anyone else (an owner's session is
+/// refused there; an older server has no collaborators), "" with no answer.
+pub fn who_of(base: &str, access: &str) -> String {
+    let a = agent(Some(Duration::from_secs(10)));
+    let r = a.get(&format!("{base}/api/collab/me")).header("Authorization", &format!("Bearer {access}")).call();
+    who_from(read(r))
+}
+
+fn who_from(r: (u16, ApiResult)) -> String {
+    match r {
+        (_, Ok(v)) => match v.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()) {
+            Some(n) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => format!("collab:{n}"),
+            _ => String::new(),
+        },
+        (400, _) | (404, _) => "owner".into(),
+        _ => String::new(),
+    }
 }
 
 /// Password and the authenticator's 6-digit code.
 pub fn password_login(base: &str, password: &str, code: &str) -> ApiResult<SignedIn> {
     let v = open_call(base, "POST", "/api/auth/password", Some(&json!({ "password": password, "code": code.trim() })))?;
     let tokens = Tokens::from_answer(&v).ok_or(ApiError::Status(0, "The server sent no session".into()))?;
-    Ok(SignedIn { base: base.to_string(), tokens, username: String::new() })
+    Ok(SignedIn { base: base.to_string(), tokens, username: String::new(), who: "owner".into() })
 }
 
 /// A pairing link from a signed-in device: "<server>/pair#<code>". Claims it
@@ -144,7 +216,7 @@ pub fn pair_claim(link: &str) -> ApiResult<SignedIn> {
     let v = open_call(&base, "POST", "/api/pair/claim", Some(&json!({ "code": code, "device": { "name": name, "platform": "desktop" } })))?;
     let tokens = v.pointer("/sessions/page").and_then(Tokens::from_answer).ok_or(ApiError::Status(0, "The server sent no session".into()))?;
     let username = v.get("username").and_then(|u| u.as_str()).unwrap_or("").to_string();
-    Ok(SignedIn { base, tokens, username })
+    Ok(SignedIn { base, tokens, username, who: String::new() })
 }
 
 pub fn split_pair_link(link: &str) -> Option<(String, String)> {
@@ -214,24 +286,36 @@ impl std::io::Read for Counting<'_> {
 struct Inner {
     base: String,
     agent: ureq::Agent,
+    /// Files and speech (`long_agent`).
+    long: ureq::Agent,
     tokens: Mutex<Tokens>,
     /// One refresh at a time (a refresh token is spent by its use).
     refresh_lock: Mutex<()>,
     /// Told about every new pair of tokens (to save the refresh token).
     on_tokens: Box<dyn Fn(&Tokens) + Send + Sync>,
+    /// keep_fresh's thread runs (one for each Api).
+    kept_fresh: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone)]
 pub struct Api(Arc<Inner>);
+
+/// How long before its end the access token is refreshed (keep_fresh).
+const REFRESH_AHEAD: Duration = Duration::from_secs(300);
+
+/// How long before its end a token with `left` to live is refreshed: five minutes, half its life for a shorter one.
+fn refresh_ahead(left: Duration) -> Duration { REFRESH_AHEAD.min(left / 2) }
 
 impl Api {
     pub fn new(base: &str, tokens: Tokens, on_tokens: impl Fn(&Tokens) + Send + Sync + 'static) -> Api {
         Api(Arc::new(Inner {
             base: base.to_string(),
             agent: agent(Some(Duration::from_secs(60))),
+            long: long_agent(),
             tokens: Mutex::new(tokens),
             refresh_lock: Mutex::new(()),
             on_tokens: Box::new(on_tokens),
+            kept_fresh: std::sync::atomic::AtomicBool::new(false),
         }))
     }
 
@@ -241,6 +325,30 @@ impl Api {
 
     pub fn access(&self) -> String {
         self.0.tokens.lock().unwrap().access.clone()
+    }
+
+    /// The access token refreshed ahead of its end (5.4 step 5), on a thread
+    /// that sleeps until five minutes before then: a socket about to connect
+    /// (Cru waking) never waits for a refresh. It ends with the Api, or when
+    /// the login is gone; a failed refresh (offline) is tried again in 30 s.
+    pub fn keep_fresh(&self) {
+        if self.0.kept_fresh.swap(true, std::sync::atomic::Ordering::Relaxed) { return; }
+        let weak = Arc::downgrade(&self.0);
+        std::thread::spawn(move || { let (mut seen, mut ahead): (Option<String>, Duration) = (None, REFRESH_AHEAD); loop {
+            let Some(inner) = weak.upgrade() else { return };
+            let (access, left) = {
+                let t = inner.tokens.lock().unwrap_or_else(|p| p.into_inner());
+                (t.access.clone(), t.expires_at.saturating_duration_since(Instant::now()))
+            };
+            // How far ahead, once per token: five minutes, or half its life for a shorter one (never a refresh loop).
+            if seen.as_ref() != Some(&access) { seen = Some(access.clone()); ahead = refresh_ahead(left); }
+            if left > ahead { drop(inner); std::thread::sleep(left - ahead); continue; }
+            match Api(inner).refresh_after(&access) {
+                Ok(()) => {}
+                Err(ApiError::SignedOut) => return,
+                Err(_) => std::thread::sleep(Duration::from_secs(30)),
+            }
+        } });
     }
 
     /// A fresh access token if this one is near its end (for a socket about to connect).
@@ -309,20 +417,8 @@ impl Api {
         self.call("POST", path, Some(body))
     }
 
-    #[allow(dead_code)]
-    pub fn put(&self, path: &str, body: &Value) -> ApiResult {
-        self.call("PUT", path, Some(body))
-    }
-
-    #[allow(dead_code)]
     pub fn patch(&self, path: &str, body: &Value) -> ApiResult {
         self.call("PATCH", path, Some(body))
-    }
-
-    /// Any method, with or without a JSON body (DELETE with a body, say).
-    #[allow(dead_code)]
-    pub fn request(&self, method: &str, path: &str, body: Option<&Value>) -> ApiResult {
-        self.call(method, path, body)
     }
 
     /// POST a JSON body, telling `progress(sent, total)` as it goes out (the
@@ -333,11 +429,40 @@ impl Api {
         let mut access = self.access();
         for attempt in 0..2 {
             let mut reader = Counting { data: body, at: 0, progress };
-            let r = self.0.agent.post(&url)
+            let r = self.0.long.post(&url)
                 .header("Authorization", &format!("Bearer {access}"))
                 .header("Content-Type", "application/json")
                 .header("Content-Length", &body.len().to_string())
                 .send(ureq::SendBody::from_reader(&mut reader));
+            let (status, text) = match r {
+                Ok(mut resp) => (resp.status().as_u16(), resp.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string().unwrap_or_default()),
+                Err(_) => (0, String::new()),
+            };
+            if status == 401 && attempt == 0 {
+                self.refresh_after(&access)?;
+                access = self.access();
+                continue;
+            }
+            if status == 401 { return Err(ApiError::SignedOut); }
+            return Ok((status, text));
+        }
+        unreachable!()
+    }
+
+    /// A request with a raw body of `content_type` (a picture: PUT
+    /// /api/project-icon/own), or none (an empty DELETE); the answer raw, as
+    /// (status, body), for the caller to read: an older server's 404 or 405
+    /// is an answer too. Status 0: no answer at all.
+    pub fn send_raw(&self, method: &str, path: &str, content_type: &str, body: &[u8]) -> ApiResult<(u16, String)> {
+        let url = format!("{}{}", self.0.base, path);
+        let mut access = self.access();
+        for attempt in 0..2 {
+            let auth = format!("Bearer {access}");
+            let r = match method {
+                "DELETE" => self.0.agent.delete(&url).header("Authorization", &auth).call(),
+                "POST" => self.0.long.post(&url).header("Authorization", &auth).header("Content-Type", content_type).send(body),
+                _ => self.0.long.put(&url).header("Authorization", &auth).header("Content-Type", content_type).send(body),
+            };
             let (status, text) = match r {
                 Ok(mut resp) => (resp.status().as_u16(), resp.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string().unwrap_or_default()),
                 Err(_) => (0, String::new()),
@@ -361,8 +486,8 @@ impl Api {
         let url = format!("{}{}", self.0.base, path);
         let mut access = self.access();
         for attempt in 0..2 {
-            let r = self.0.agent.get(&url).header("Authorization", &format!("Bearer {access}")).call();
-            let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(ApiError::Net(e.to_string())) };
+            let r = self.0.long.get(&url).header("Authorization", &format!("Bearer {access}")).call();
+            let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(crate::reach::net(e)) };
             let status = resp.status().as_u16();
             if status == 401 && attempt == 0 { self.refresh_after(&access)?; access = self.access(); continue; }
             if status == 401 { return Err(ApiError::SignedOut); }
@@ -371,7 +496,7 @@ impl Api {
             let mut rd = resp.body_mut().with_config().limit(u64::MAX).reader();
             let mut buf = vec![0u8; 64 * 1024];
             loop {
-                let n = rd.read(&mut buf).map_err(|e| ApiError::Net(e.to_string()))?;
+                let n = rd.read(&mut buf).map_err(|e| crate::reach::net(e))?;
                 if n == 0 { break; }
                 if !sink(&buf[..n], total) { return Ok((499, String::new())); }
             }
@@ -389,12 +514,12 @@ impl Api {
         let bytes = serde_json::to_vec(body).unwrap_or_default();
         let mut access = self.access();
         for attempt in 0..2 {
-            let r = self.0.agent.post(&url)
+            let r = self.0.long.post(&url)
                 .header("Authorization", &format!("Bearer {access}"))
                 .header("Content-Type", "application/json")
                 .header("Accept", accept)
                 .send(&bytes[..]);
-            let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(ApiError::Net(e.to_string())) };
+            let mut resp = match r { Ok(resp) => resp, Err(e) => return Err(crate::reach::net(e)) };
             let status = resp.status().as_u16();
             if status == 401 && attempt == 0 { self.refresh_after(&access)?; access = self.access(); continue; }
             if status == 401 { return Err(ApiError::SignedOut); }
@@ -405,7 +530,7 @@ impl Api {
             let mut rd = resp.body_mut().with_config().limit(u64::MAX).reader();
             let mut buf = vec![0u8; 16 * 1024];
             loop {
-                let n = rd.read(&mut buf).map_err(|e| ApiError::Net(e.to_string()))?;
+                let n = rd.read(&mut buf).map_err(|e| crate::reach::net(e))?;
                 if n == 0 { break; }
                 if !sink(&buf[..n]) { return Ok((499, String::new())); }
             }
@@ -425,7 +550,7 @@ impl Api {
     pub fn ws_url(&self) -> ApiResult<String> {
         let token = self.fresh_access()?;
         let ws_base = self.0.base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
-        Ok(format!("{ws_base}/ws?token={token}"))
+        Ok(format!("{ws_base}/ws?token={token}{}", client_param()))
     }
 
     /// The server's event stream (/api/events): calls [on_event](name, data)
@@ -434,12 +559,12 @@ impl Api {
     pub fn events(&self, mut on_event: impl FnMut(&str, &str) -> bool) -> ApiResult<()> {
         use std::io::BufRead;
         let token = self.fresh_access()?;
-        let url = format!("{}/api/events?token={}", self.0.base, token);
+        let url = format!("{}/api/events?token={}{}", self.0.base, token, client_param());
         // No global timeout (the stream stays open), but the connect and the
         // response's head are bounded: a restarting server never holds it (T14).
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT)
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).user_agent(USER_AGENT).middleware(tagged)
             .timeout_connect(Some(Duration::from_secs(10))).timeout_recv_response(Some(Duration::from_secs(30))).build().into();
-        let resp = a.get(&url).header("Accept", "text/event-stream").call().map_err(|e| ApiError::Net(e.to_string()))?;
+        let resp = a.get(&url).header("Accept", "text/event-stream").call().map_err(|e| crate::reach::net(e))?;
         let status = resp.status().as_u16();
         if status == 401 {
             self.refresh_after(&token)?;
@@ -449,7 +574,7 @@ impl Api {
         let reader = std::io::BufReader::new(resp.into_body().into_reader());
         let (mut name, mut data) = (String::new(), String::new());
         for line in reader.lines() {
-            let line = line.map_err(|e| ApiError::Net(e.to_string()))?;
+            let line = line.map_err(|e| crate::reach::net(e))?;
             if line.is_empty() {
                 if !data.is_empty() && !on_event(if name.is_empty() { "message" } else { &name }, &data) { return Ok(()); }
                 name.clear();
@@ -468,7 +593,49 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_token_is_refreshed_ahead_and_a_short_one_never_in_a_loop() {
+        use super::refresh_ahead;
+        use std::time::Duration;
+        let s = Duration::from_secs;
+        assert_eq!(refresh_ahead(s(900)), s(300));
+        // A two-minute token: at half its life, so the next one is not refreshed at once.
+        assert_eq!(refresh_ahead(s(120)), s(60));
+        assert_eq!(refresh_ahead(s(0)), s(0));
+    }
+
+    #[test]
+    fn the_client_says_it_is_the_pc_app_but_a_development_build_does_not() {
+        use super::tag_for;
+        assert_eq!(tag_for("1.21.10").as_deref(), Some("desktop/1.21.10"));
+        assert_eq!(tag_for("1.22.0-beta.1").as_deref(), Some("desktop/1.22.0-beta.1"));
+        // A development build calls itself 0.1.0: the server's MIN_CLIENT would refuse it.
+        assert_eq!(tag_for("0.1.0"), None);
+        assert_eq!(tag_for(""), None);
+        assert_eq!(tag_for("1.2 3"), None);
+        assert_eq!(tag_for(&"9".repeat(41)), None);
+    }
+
     use super::*;
+
+    /// Job K: an answer with half an emoji is read, the half as U+FFFD.
+    #[test]
+    fn an_answer_with_half_an_emoji_is_not_lost() {
+        assert_eq!(body_json(r#"{"ok":true,"title":"cut \ud83d"}"#)["title"], "cut \u{fffd}");
+        assert_eq!(body_json(r#"{"ok":true}"#)["ok"], true);
+        assert_eq!(body_json("<html>"), Value::Null);
+    }
+
+    /// A1: who a session is, from /api/collab/me.
+    #[test]
+    fn who_a_session_is() {
+        assert_eq!(who_from((200, Ok(json!({ "ok": true, "name": "Sam" })))), "collab:Sam");
+        assert_eq!(who_from((400, Err(ApiError::Status(400, "Not a collaborator session".into())))), "owner");
+        assert_eq!(who_from((404, Err(ApiError::Status(404, String::new())))), "owner");
+        assert_eq!(who_from((0, Err(ApiError::Net("down".into())))), "");
+        assert_eq!(who_from((500, Err(ApiError::Status(500, String::new())))), "");
+        assert_eq!(who_from((200, Ok(json!({ "ok": true })))), "");
+    }
 
     #[test]
     fn bases_and_pair_links() {

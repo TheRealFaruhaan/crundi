@@ -1,5 +1,5 @@
 {
-  "$comment": "A file's name as a capture keeps it and a download saves it: one rule for the server (safeFileName), the web (safeName) and Android (Capture.safeName, NativeDownload.fileName); spec 4.7, UAT 6b F236 and F253. Letters and digits of any script, '.', '-' and '_' stay; anything else becomes '_'. At most 80 characters (UTF-16 units); a longer name is cut before its extension (the last '.' and at most 15 characters after it), so the extension stays. An empty name, or one of only dots, is 'file'. The download row shows the name as written; only the file saved takes this form.",
+  "$comment": "A file's name as a capture keeps it and a download saves it: one rule for the server (safeFileName), the web (safeName) and Android (Capture.safeName, NativeDownload.fileName); spec 4.7, UAT 6b F236 and F253. Letters, their combining marks (\\p{M}: vowel signs, accents) and digits of any script, '.', '-' and '_' stay; anything else becomes '_', a separator, a control and a direction character too. At most 80 characters (UTF-16 units); a longer name is cut before its extension (the last '.' and at most 15 characters after it), so the extension stays. An empty name, or one of only dots, is 'file'. The download row shows the name as written; only the file saved takes this form.",
   "names": [
     {
       "in": "report.pdf",
@@ -16,6 +16,30 @@
     {
       "in": "数据-导出_1.json",
       "out": "数据-导出_1.json"
+    },
+    {
+      "in": "ދިވެހި ލިޔުން.pdf",
+      "out": "ދިވެހި_ލިޔުން.pdf"
+    },
+    {
+      "in": "हिन्दी रिपोर्ट.pdf",
+      "out": "हिन्दी_रिपोर्ट.pdf"
+    },
+    {
+      "in": "résumé.pdf",
+      "out": "résumé.pdf"
+    },
+    {
+      "in": "ިެު.png",
+      "out": "ިެު.png"
+    },
+    {
+      "in": "../../ދިވެ/..\\ހި.pdf",
+      "out": ".._.._ދިވެ_.._ހި.pdf"
+    },
+    {
+      "in": "a\u202egpj.exe\u0000\n.txt",
+      "out": "a_gpj.exe__.txt"
     },
     {
       "in": "a/b\\c:d*e?.txt",

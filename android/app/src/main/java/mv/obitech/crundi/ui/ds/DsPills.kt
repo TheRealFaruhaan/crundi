@@ -116,7 +116,7 @@ fun DsPill(
         if (onRemove != null) Box(
             Modifier.offset(x = DsPlanningDimens.PillXPull).size(DsPlanningDimens.PillX)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(DsDimens.RKbd))
-                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = removeLabel, onClick = onRemove)
+                .clickable(enabled = dsEnabled(true), role = androidx.compose.ui.semantics.Role.Button, onClickLabel = removeLabel, onClick = onRemove)
                 .semantics { contentDescription = "$removeLabel $text" },
             contentAlignment = Alignment.Center,
         ) { DsIcon("x", size = DsPlanningDimens.PillIcon, tint = DsColors.T3) }
@@ -223,7 +223,7 @@ fun DsSegmented(
         options.forEachIndexed { i, text ->
             val off = disabled.getOrElse(i) { false }
             val ok = able && !off
-            DsSegItem(text, on = i == selected, able = ok, source = itemSource(i), count = counts.getOrNull(i), icon = icons.getOrNull(i), tall = tall, iconOnly = iconOnly && icons.getOrNull(i) != null, modifier = Modifier.alpha(if (off && enabled) dsFade(false) else 1f)) { src ->
+            DsSegItem(text, on = i == selected, able = ok, source = itemSource(i), count = counts.getOrNull(i), icon = icons.getOrNull(i), tall = tall, iconOnly = iconOnly && icons.getOrNull(i) != null, modifier = Modifier.alpha(if (off && enabled && !LocalDsReadOnly.current) dsFade(false) else 1f)) { src ->
                 selectable(selected = i == selected, interactionSource = src, indication = null, enabled = ok, role = Role.RadioButton, onClick = { if (ok) onSelect(i) })
             }
         }
@@ -528,6 +528,8 @@ fun DsIssuesPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** False in a narrow bar: the signs and their counts alone. */
+    words: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
 ) {
     if (errors <= 0 && warnings <= 0) return
@@ -552,8 +554,8 @@ fun DsIssuesPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.IssuesGroupGap),
     ) {
-        if (errors > 0) IssueGroup("alert-circle", errors, dsIssueWord(errors, true), DsColors.Bad)
-        if (warnings > 0) IssueGroup("alert-triangle", warnings, dsIssueWord(warnings, false), DsColors.Warn)
+        if (errors > 0) IssueGroup("alert-circle", errors, if (words) dsIssueWord(errors, true) else "", DsColors.Bad)
+        if (warnings > 0) IssueGroup("alert-triangle", warnings, if (words) dsIssueWord(warnings, false) else "", DsColors.Warn)
     }
 }
 
@@ -562,6 +564,6 @@ private fun IssueGroup(icon: String, n: Int, word: String, colour: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsPlanningDimens.IssuesPartGap)) {
         DsIcon(icon, size = DsPlanningDimens.IssuesIcon, tint = colour)
         Text(n.toString(), style = DsType.Pill.merge(DsType.Figures).copy(fontFamily = DsType.Mono, color = colour), maxLines = 1, softWrap = false)
-        Text(word, style = DsType.Pill.copy(color = colour), maxLines = 1, softWrap = false)
+        if (word.isNotEmpty()) Text(word, style = DsType.Pill.copy(color = colour), maxLines = 1, softWrap = false)
     }
 }

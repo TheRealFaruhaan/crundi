@@ -22,8 +22,11 @@ const DRAWER_STUB = 'window.api = Object.assign(window.api || {}, { wbrowser: { 
 const IDLE_PROBE = 'window.__raf = 0; (function () { var r = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = function (f) { return r(function (t) { window.__raf++; f(t); }); }; })();';
 // A stand-in microphone (a silent stream), voice settings that say voice works and a listening stream that stays open,
 // so Cru opens listening (out of keyboard mode, not Unavailable or Offline) on a machine with no microphone and no
-// Deepgram or Claude key (this server's headless browser).
-const VOICE_STUB = '(function () { var md = navigator.mediaDevices || (navigator.mediaDevices = {}); md.getUserMedia = function () { var C = window.AudioContext || window.webkitAudioContext; return Promise.resolve(new C().createMediaStreamDestination().stream); }; var f = window.fetch.bind(window); window.fetch = function (u, o) { var p = f(u, o); if (!/\\/api\\/voice\\/settings$/.test(String(u && u.url || u)) || (o && o.method && o.method !== "GET")) return p; return p.then(function (r) { return r.clone().json().then(function (j) { if (j && typeof j === "object") { j.deepgramKeySet = true; j.anthropicKeySet = true; } return new Response(JSON.stringify(j), { status: r.status, headers: { "Content-Type": "application/json" } }); }, function () { return r; }); }); }; var W = window.WebSocket; window.WebSocket = function (u, pr) { if (!/\\/api\\/voice\\/listen/.test(String(u))) return pr === undefined ? new W(u) : new W(u, pr); return { url: String(u), readyState: 1, binaryType: "arraybuffer", send: function () {}, close: function () { this.readyState = 3; }, addEventListener: function () {}, removeEventListener: function () {} }; }; window.WebSocket.prototype = W.prototype; window.WebSocket.OPEN = 1; window.WebSocket.CLOSED = 3; window.WebSocket.CONNECTING = 0; window.WebSocket.CLOSING = 2; })();';
+// Deepgram or Claude key (this server's headless browser). window.__cut: every new stream fails; __realVoice: keyboard
+// mode's socket goes to the server itself.
+const VOICE_STUB = '(function () { var md = navigator.mediaDevices || (navigator.mediaDevices = {}); md.getUserMedia = function () { var C = window.AudioContext || window.webkitAudioContext; return Promise.resolve(new C().createMediaStreamDestination().stream); }; var f = window.fetch.bind(window); window.fetch = function (u, o) { var p = f(u, o); if (!/\\/api\\/voice\\/settings$/.test(String(u && u.url || u)) || (o && o.method && o.method !== "GET")) return p; return p.then(function (r) { return r.clone().json().then(function (j) { if (j && typeof j === "object") { j.deepgramKeySet = true; j.anthropicKeySet = true; } return new Response(JSON.stringify(j), { status: r.status, headers: { "Content-Type": "application/json" } }); }, function () { return r; }); }); }; var W = window.WebSocket; window.WebSocket = function (u, pr) { if (!/\\/api\\/voice\\/listen/.test(String(u)) || (window.__realVoice && !window.__cut)) return pr === undefined ? new W(u) : new W(u, pr); var w = { url: String(u), readyState: 0, binaryType: "arraybuffer", send: function () {}, close: function () { this.readyState = 3; }, addEventListener: function () {}, removeEventListener: function () {} }; (window.__voiceWs = window.__voiceWs || []).push(w); setTimeout(function () { if (w.readyState) return; if (window.__cut) { w.readyState = 3; if (w.onclose) w.onclose(); return; } w.readyState = 1; if (w.onopen) w.onopen(); if (w.onmessage) w.onmessage({ data: JSON.stringify({ type: "ready", echoFilter: true }) }); }, 5); return w; }; window.WebSocket.prototype = W.prototype; window.WebSocket.OPEN = 1; window.WebSocket.CLOSED = 3; window.WebSocket.CONNECTING = 0; window.WebSocket.CLOSING = 2; })();';
+// Cru's live screen without a voice server: what window.__screen holds is what GET /api/voice/screen answers.
+const SCREEN_STUB = 'window.__screen = null; (function () { var f = window.fetch.bind(window); window.fetch = function (u, o) { var p = String(u && u.url || u); if (/\\/api\\/voice\\/screen(\\/|$)/.test(p)) { (window.__screenPosts = window.__screenPosts || []).push(p.replace(/^.*screen/, "")); return Promise.resolve(new Response(JSON.stringify({ ok: true, screen: window.__screen }), { status: 200, headers: { "Content-Type": "application/json" } })); } return f(u, o); }; })();';
 // Counts Cru's opens and setForm's moves, so a dock or float is seen to move the live session, not reopen it.
 const MOVE_PROBE = 'window.addEventListener("crundi-voice-open", function () { window.__cruOpens = (window.__cruOpens || 0) + 1; }); document.addEventListener("DOMContentLoaded", function () { var V = window.CrundiVoice; if (V && V.setForm) { var f = V.setForm; V.setForm = function () { window.__cruMoves = (window.__cruMoves || 0) + 1; return f.apply(V, arguments); }; } });';
 
@@ -60,7 +63,7 @@ export async function runCruSet({ h, base, apiKey, project, out = '' }) {
       const me = await signIn();
       await ev('localStorage.clear(); localStorage.setItem("crundi_token", ' + JSON.stringify(me.token) + '); localStorage.setItem("crundi_refresh", ' + JSON.stringify(me.refreshToken) + '); localStorage.setItem("crundi_last_project", ' + JSON.stringify(project.toLowerCase()) + ');'
         + (dock ? ' localStorage.setItem("crundi_cru_dock", "1");' : '') + ' "ok"');
-      const head = '<script>' + IDLE_PROBE + VOICE_STUB + (drawer ? DRAWER_STUB : '') + MOVE_PROBE + '</scr' + 'ipt>';
+      const head = '<script>' + IDLE_PROBE + VOICE_STUB + SCREEN_STUB + (drawer ? DRAWER_STUB : '') + MOVE_PROBE + '</scr' + 'ipt>';
       await ev('fetch("/").then(function (r) { return r.text(); }).then(function (html) {'
         + ' html = html.replace("<head>", "<head>" + ' + JSON.stringify(head) + ');'
         + ' document.open(); document.write(html); document.close(); return "ok"; })');
@@ -258,6 +261,87 @@ export async function runCruSet({ h, base, apiKey, project, out = '' }) {
     const c = await ev(state);
     push('1440 floating: Esc closes Cru and focus goes back to the mark', !c.float && !c.open && (await ev('document.activeElement && document.activeElement.id')) === 'shl-mark', String(await ev(focusIs)));
   });
+
+  // ─── A live screen's Full view and its way back, floating, docked and on the phone ───
+  for (const [w, hgt, dock] of [[1440, 900, false], [1440, 900, true], [1024, 768, false], [641, 900, false], [390, 844, false], [320, 700, false]]) {
+    await page(w, hgt, { dock }, async ({ ev, k }) => {
+      const at = w + (dock ? ' docked' : '') + ': ';
+      await ev('window.__screen = { title: "Tide times", blocks: [{ type: "heading", text: "Harbour, today" }, { type: "table", headers: ["Tide", "Time"], rows: [["High", "06:12"], ["Low", "12:31"], ["High", "18:40"]] }] }; "ok"');
+      await openCru(ev); await sleep(400);
+      const look = '(function () { var o = document.querySelector(".shl-cru:not([hidden]) .crv"), n = o.querySelector(".crv-fullx"), f = o.querySelector(".crv-scr-full"), h = o.querySelector(".crv-head").getBoundingClientRect(), r = n.getBoundingClientRect(); var kids = Array.prototype.filter.call(o.querySelector(".crv-head").children, function (c) { return c.getClientRects().length && getComputedStyle(c).position !== "absolute"; }).map(function (c) { return c.getBoundingClientRect(); }); var hit = r.width ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;'
+        + ' return { full: o.classList.contains("full"), way: !!r.width && !!hit && n.contains(hit), words: n.textContent, inside: r.left >= h.left && r.right <= h.right, clear: kids.every(function (a, i) { return !i || a.left >= kids[i - 1].right - 0.5; }), focus: document.activeElement === n ? "back" : document.activeElement === f ? "full" : "", expand: !!f.getClientRects().length }; })()';
+      const a = await ev(look);
+      push(at + 'a live screen offers Full view, and no way back yet', !a.full && !a.way && a.expand, JSON.stringify(a));
+      await ev('(function (b) { b.focus(); b.click(); })(document.querySelector(".shl-cru:not([hidden]) .crv-scr-full")); "ok"'); await sleep(400);
+      const b = await ev(look);
+      push(at + 'in Full view the header has "Normal view", whole, on nothing else, with the focus', b.full && b.way && b.words === 'Normal view' && b.inside && b.clear && b.focus === 'back', JSON.stringify(b));
+      await shot(k, 'cru-full-view-' + w + (dock ? '-docked' : '') + '.png');
+      await ev('document.activeElement.click(); "ok"'); await sleep(300);
+      const c = await ev(look);
+      push(at + '"Normal view" goes back to the panel, its content still there', !c.full && !c.way && c.expand && c.focus === 'full' && (await ev('window.__screenPosts.slice(-2).join()')) === '/full,/normal' && (await ev('/06:12/.test(document.querySelector(".shl-cru:not([hidden]) .crv-scr-b").textContent)')) === true, JSON.stringify(c));
+    });
+  }
+
+  // ─── Floating Cru over a question of the page's: used by mouse and keys, and closed alone ───
+  for (const w of [1440, 1024]) {
+    await page(w, 900, {}, async ({ ev, k, until }) => {
+      const at = w + ': ';
+      await openCru(ev); await sleep(300);
+      const cruUp = '(window.CrundiVoice.isOpen === true)', dlgUp = '!!document.querySelector(".ds-dlg.is-open")';
+      const askIt = async () => { await ev('window.__answer = null; window.CrundiDS.ask({ title: "Close this chat?", body: "The Claude session stops. The conversation stays in the list of sessions.", confirm: "Close the chat", danger: true }).then(function (a) { window.__answer = String(a); }); "ok"'); await until(dlgUp, 'the question', 5000); await sleep(350); };
+      const top = (sel) => ev('(function () { var n = document.querySelector(' + JSON.stringify(sel) + '); if (!n) return "none"; var r = n.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === n || n.contains(h)); })()');
+      const press = async (sel) => { const p = await ev('(function (r) { return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })(document.querySelector(' + JSON.stringify(sel) + ').getBoundingClientRect())'); await h.handle({ type: 'browserMouse', key: k, action: 'click', ...p }); await sleep(300); };
+      const both = async () => [await ev(cruUp), await ev(dlgUp)].join();
+      const inDlg = 'document.querySelector(".ds-dlg.is-open").contains(document.activeElement)';
+      await askIt();
+      push(at + 'a question of the page\'s opens under floating Cru: her mic, her menu and her close are on top', [await top('#shl-cru-float .crv-mic'), await top('#shl-cru-float .crv-menub'), await top('#shl-cru-float .crv-close')].join() === 'true,true,true' && (await ev(inDlg)) === true);
+      await shot(k, 'cru-over-dialog-' + w + '.png');
+      await press('#shl-cru-float .crv-menub');
+      push('  her menu opens over her, and Esc closes that menu alone', (await top('.crv-menu .ds-mi')) === true && (await ev(key('Escape')), await sleep(250), (await ev('!!document.querySelector(".crv-menu.is-open")')) === false) && (await both()) === 'true,true', await both());
+      await press('#shl-cru-float .crv-kbb');
+      await ev('document.querySelector("#shl-cru-float .crv-type").focus(); "ok"');
+      push('  she is typed to, the question still open', (await ev('document.activeElement.classList.contains("crv-type")')) === true && (await both()) === 'true,true');
+      await ev(key('Escape')); await sleep(300);
+      push('  Esc in her closes her alone, and the keys go into the question', (await both()) === 'false,true' && (await ev(inDlg)) === true, (await both()) + ' ' + await ev(focusIs));
+      await ev(key('Escape')); await sleep(300);
+      push('  the next Esc is the question\'s', (await both()) === 'false,false' && String(await ev('window.__answer')) === 'false', String(await ev('window.__answer')));
+      await openCru(ev); await askIt();
+      await ev(key('Escape')); await sleep(300);
+      push('  with the focus in the question, Esc is the question\'s and Cru stays', (await both()) === 'true,false', await both());
+      await askIt(); await press('#shl-cru-float .crv-close');
+      push('  her close button closes her alone', (await both()) === 'false,true' && (await ev(inDlg)) === true, (await both()) + ' ' + await ev(focusIs));
+      await ev('document.querySelector(".ds-dlg.is-open [data-ds-dlg=cancel]").click(); "ok"'); await sleep(250);
+      // The usage from the top bar is the page's; from her rings it is hers (checked above).
+      await openCru(ev); await ev('window.openUsageModal ? window.openUsageModal() : document.querySelector("[data-action=usage-open]").click(); "ok"'); await sleep(300);
+      const um = await ev('({ shown: document.getElementById("usage-modal").classList.contains("visible"), cru: window.CrundiVoice.isOpen === true, hers: document.getElementById("usage-modal").classList.contains("is-over-cru") })');
+      push('  the usage opened from the top bar is under her', um.shown && um.cru && !um.hers && (await top('#shl-cru-float .crv-menub')) === true, JSON.stringify([um, await top('#shl-cru-float .crv-menub')]));
+    });
+  }
+
+  // ─── Her socket lost and back (round 10) ───
+  for (const w of [1440, 390]) {
+    await page(w, w === 390 ? 844 : 900, {}, async ({ ev, k, until }) => {
+      const at = w + ': ';
+      await openCru(ev); await sleep(500);
+      const word = '(document.querySelector(".shl-cru:not([hidden]) .crv-st") || {}).textContent', up = '(window.CrundiVoice._test.peek().ws || {}).readyState === 1';
+      push(at + 'Cru listens on her socket', (await ev(word)) === 'Listening' && (await ev(up)) === true, String(await ev(word)));
+      await ev('window.__cut = true; (function (x) { x.readyState = 3; x.onclose(); })(window.CrundiVoice._test.peek().ws); "ok"');
+      await until(word + ' === "Offline"', 'Offline', 5000);
+      push('  lost: Offline, no notice line', (await ev('window.CrundiVoice._test.peek().notice')) === '');
+      await shot(k, 'cru-socket-lost-' + w + '.png');
+      const i = await idle(ev), tries = await ev('window.__voiceWs.length');
+      push('  nothing drawn while it waits and tries', i.frames === 0 && !i.anims && tries >= 3 && tries <= 6, JSON.stringify([i, tries]));
+      await ev('window.__cut = false; window.dispatchEvent(new Event("crundi-connected")); "ok"'); await sleep(400);
+      push('  the page\'s connection back: hers too, at once', (await ev(up)) === true && (await ev(word)) !== 'Offline', String(await ev(word)));
+      // Keyboard mode, on the server's own socket: closed, and open again by itself.
+      await ev('window.__realVoice = true; document.querySelector(".shl-cru:not([hidden]) .crv-kbb").click(); "ok"');
+      await until(up, 'the keyboard socket', 5000); await sleep(200);
+      await ev('window.__was = window.CrundiVoice._test.peek().ws; window.__was.close(); "ok"');
+      await until('window.CrundiVoice._test.peek().ws !== window.__was && ' + up, 'the keyboard socket back', 6000);
+      push('  typing: the server\'s own socket, closed, is open again', (await ev(word)) === 'Ready', String(await ev(word)));
+      await shot(k, 'cru-socket-back-' + w + '.png');
+    });
+  }
 
   // ─── Closed and hidden: nothing drawn ───
   await page(1440, 900, {}, async ({ ev }) => {

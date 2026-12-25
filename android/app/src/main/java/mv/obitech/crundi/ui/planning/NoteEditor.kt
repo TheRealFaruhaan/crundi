@@ -109,6 +109,12 @@ class NoteEditor(page: NotePage) {
         saved = changes
     }
 
+    /** These words are [page]'s now, as they were at [mark] (theirs was deleted for good): what was typed since stays unsaved. */
+    fun moveTo(page: NotePage, mark: Int) {
+        id = page.id; version = page.version; updatedAt = page.updatedAt; saved = mark; error = null
+        status = if (dirty) SaveStatus.Editing else SaveStatus.Saved
+    }
+
     fun touched() { if (!deleted) { changes++; if (status != SaveStatus.Saving) status = SaveStatus.Editing } }
 
     fun index(id: String) = blocks.indexOfFirst { it.id == id }

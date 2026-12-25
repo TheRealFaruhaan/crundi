@@ -21,6 +21,10 @@
 #            /tmp/crundi-devtest-<port>/session.json ({password, secret, chat})
 #            for tools/web-session.mjs <port> and test/look.mjs <port>.
 #
+# CRUNDI_TEST_SEED=<script.mjs>: run as `node <script> <folder>` once the test
+# server's folders are made and before it starts (it reads some of its data
+# once, at boot), with DATA_DIR and DOTENV_PATH set (test/tools/shots-server.mjs).
+#
 # It stops the previous test server on the same port first (only one this
 # script started there: its PID is in /tmp/crundi-devtest-<port>/server.pid),
 # and refuses a port held by anything else. Stop it with
@@ -47,6 +51,9 @@ fi
 
 rm -rf "$D"; mkdir -p "$D/data" "$D/config/crundi" "$D/proj"
 printf 'TELEGRAM_BOT_TOKEN=\nALLOWED_USERNAME=\nPROJECTS_DIR=\n' > "$D/config/crundi/.env"
+if [ -n "${CRUNDI_TEST_SEED:-}" ]; then
+  env -u TELEGRAM_BOT_TOKEN -u ALLOWED_USERNAME -u PROJECTS_DIR XDG_CONFIG_HOME="$D/config" DATA_DIR="$D/data" DOTENV_PATH="$D/config/crundi/.env" CRUNDI_DEV=1 node "$CRUNDI_TEST_SEED" "$D"
+fi
 # Nothing of the caller's Crundi or Claude Code session reaches the test server
 # or its chats: no live API URL or key, chat or factory-run id, session id or
 # messaging socket.

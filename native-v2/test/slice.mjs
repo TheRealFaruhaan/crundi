@@ -170,22 +170,28 @@ t.check('a mouse wheel over the log moves its content', T.diff(before3, after3, 
 for (let i = 0; i < 60; i++) { await T.mouse('wheel', 800, 400, { dy: -80 }); await t.sleep(16); }
 await T.until('back at the end, the log follows it again', (s) => s.logFollowing, 5000);
 
-// 3c. Hover follows the pointer: over "+ Add project", then away.
+// 3c. Hover follows the pointer: over "+ Add project", then away. Its place
+// comes from the driver (the rail's "+" by its tip, the names list's row by
+// its words), not a fixed point: the sidebar's layout is the design's.
+const addAt = await T.ui('find', 'Add project');
+t.check('"+ Add project" is on screen (driver)', addAt?.ok === true, addAt);
+const ax = Math.round(addAt?.x ?? 0), ay = Math.round(addAt?.y ?? 0), aw = Math.round(addAt?.w ?? 1), ah = Math.round(addAt?.h ?? 1);
+const addBox = `${aw + 4}x${ah + 4}+${Math.max(0, ax - 2)}+${Math.max(0, ay - 2)}`;
 const away = join(T.OUT, 'hover-away.png'), over = join(T.OUT, 'hover-over.png');
 await T.mouse('move', 800, 600); await t.sleep(300);
 await T.d.send({ cmd: 'snapshot', path: away });
 const hoverFrom = T.frames.mark();
-await T.mouse('move', 120, 790); await t.sleep(300);
+await T.mouse('move', ax + aw / 2, ay + ah / 2); await t.sleep(300);
 const hov = T.frames.since(hoverFrom);
 await T.d.send({ cmd: 'snapshot', path: over });
 await T.snap('shell', 'hover-add-project');
-const hdiff = T.diff(away, over, '232x40+4+770');
+const hdiff = T.diff(away, over, addBox);
 t.check('hover: moving onto "+ Add project" redraws by itself', hov.frames > 0, hov);
 t.check('hover: "+ Add project" shows its hover state', hdiff > 50, { px: hdiff });
 await T.mouse('move', 800, 600); await t.sleep(300);
 const back = join(T.OUT, 'hover-back.png');
 await T.d.send({ cmd: 'snapshot', path: back });
-t.check('hover: leaving it clears the hover state', T.diff(away, back, '232x40+4+770') < 20, { px: T.diff(away, back, '232x40+4+770') });
+t.check('hover: leaving it clears the hover state', T.diff(away, back, addBox) < 20, { px: T.diff(away, back, addBox) });
 
 if (budget) {
   t.check('budget: 95% of frames ≤ 7 ms while streaming', streaming.share7 >= 0.95, streaming);

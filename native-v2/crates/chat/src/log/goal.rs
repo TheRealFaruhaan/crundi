@@ -1,10 +1,11 @@
-//! 2.19: the goal bar (`.cc-goalbar`, the web's renderGoal) and the plan
+//! 2.19: the goal card (`.cc-goal`, the web's renderGoal) and the plan
 //! (renderPlan, togglePlan).
 //!
-//! The goal (`conv.goal`: {condition, verdicts, looping}) is a bar under the
-//! log, above the composer: GOAL (a spinner while looping), the condition,
-//! the count, "clear" (sends `/goal clear`), and the stopped line. Each check
-//! that found it not yet met is a card in the log (`goal-verdict`). The plan
+//! The goal (`conv.goal`: {condition, verdicts, looping}) is a card in the
+//! band over the log's foot (band.rs; `.cc-goal`): "Goal", the condition, a
+//! spinner while looping, the count, Clear (sends `/goal clear`), and the
+//! stopped line. Each check that found it not yet met is a card in the log
+//! (`goal-verdict`, `.cc-gv`). The plan
 //! (`conv.plan`: {text, status}) has its PLAN pill in the pane's head and a
 //! panel over the log that the pill toggles (`toggle`; the head's pill is
 //! the workbench's to draw: `plan_pill`); the plan going closes it.
@@ -21,9 +22,9 @@ pub struct View { pub plan_open: bool }
 
 fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
 
-/// The bar's count: "1 check" / "N checks"; else "running" (looping) or "set".
+/// The card's count: "check N"; else "running" (looping) or "set".
 pub fn count(verdicts: u64, looping: bool) -> String {
-    if verdicts > 0 { format!("{verdicts} check{}", if verdicts == 1 { "" } else { "s" }) } else if looping { "running".into() } else { "set".into() }
+    if verdicts > 0 { format!("check {verdicts}") } else if looping { "running".into() } else { "set".into() }
 }
 
 /// The plan's status ("proposed" when none is given).
@@ -71,41 +72,43 @@ pub fn act(name: &str, v: &mut LogView, cx: &mut Context<LogView>) -> Option<Val
     Some(json!({ "ok": true }))
 }
 
-/// GOAL / PLAN: the mono tag of the bar and the panel.
-fn tag(text: &'static str, fs: f32) -> Div {
-    div().flex_none().font_family(T::MONO).text_size(T::TEXT_10 * fs).font_weight(T::W_BOLD).text_color(T::accent_hover()).child(text)
-}
-
-/// Under the log, above the composer: the goal bar (None: no goal).
-pub fn bar(v: &mut LogView, cx: &mut Context<LogView>) -> Option<AnyElement> {
+/// In the band over the log's foot: the goal's card (None: no goal).
+pub fn card(v: &mut LogView, cx: &mut Context<LogView>) -> Option<AnyElement> {
     let fs = v.fs();
     let g = v.store.read(cx).conv.goal.clone()?;
     let (n, looping) = parts(&g);
-    Some(div().flex().flex_col().flex_none().px(T::SP_10).py(T::SP_6).border_t_1().border_color(T::border_subtle()).bg(T::accent_dim()).text_size(T::TEXT_12 * fs)
-        .child(div().flex().items_center().gap(T::SP_8)
-            .child(div().flex().items_center().gap(T::SP_4).when(looping, |d| d.child(w::spinner(T::ICON_SM * fs))).child(tag("GOAL", fs)))
-            .child(div().flex_1().min_w_0().truncate().text_color(T::text()).child(s(&g, "condition")))
-            .child(div().flex_none().font_family(T::MONO).text_size(T::TEXT_10 * fs).text_color(T::text_muted()).child(count(n, looping)))
-            .child(w::button("goal-clear", "clear").tooltip("Stop working towards this goal (/goal clear)").on_click(cx.listener(|v, _, _, cx| clear(v, cx)))))
-        .when(!looping && n > 0, |d| d.child(div().mt(T::SP_4).text_color(T::text_muted()).child("The goal loop has stopped. Send /goal to ask for its current verdict.")))
+    Some(div().id("goal").occlude().flex().flex_col().w_full().px(T::S_3).py(T::S_2).rounded(T::R_CTL).bg(T::bg2())
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(div().flex().items_center().gap(T::S_2).min_h(T::S_6)
+            .child(div().flex_none().text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3()).child("Goal"))
+            .child(div().flex_1().min_w_0().truncate().text_size(T::TX * fs).line_height(relative(T::LH)).text_color(T::t1()).child(s(&g, "condition")))
+            .when(looping, |d| d.child(w::spinner(T::IC_ROW)))
+            .child(div().flex_none().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(count(n, looping)))
+            .child(w::small_button("goal-clear", "Clear", None, w::Kind::Ghost).tooltip("Stop working towards this goal (/goal clear)")
+                .on_click(cx.listener(|v, _, _, cx| clear(v, cx)))))
+        .when(!looping && n > 0, |d| d.child(div().mt(T::S_05).text_size(T::TX_META).line_height(relative(T::LH)).text_color(T::t3())
+            .child("The goal loop has stopped. Send /goal to ask for its current verdict.")))
         .into_any_element())
 }
 
 /// Over the log: the plan panel while open (None: closed or no plan).
+/// `.cc-plan`: 8 in from the log's edges, `line_2`, radius 12, `bg2`, the
+/// floating shadow; a 44 head ("Plan" 14/600, its state 12 `t3`, Close).
 pub fn panel(v: &mut LogView, _window: &mut Window, cx: &mut Context<LogView>) -> Option<AnyElement> {
     if !open(v, cx) { return None; }
     let fs = v.fs();
     let p = v.store.read(cx).conv.plan.clone()?;
     let st = status_of(&p);
     let blocks = v.ui.md.blocks("plan", &s(&p, "text"));
-    Some(div().id("plan").occlude().absolute().inset_0().flex().flex_col().bg(T::bg())
+    Some(div().id("plan").occlude().absolute().inset(T::S_2).flex().flex_col().overflow_hidden()
+        .rounded(T::R_CARD).border_1().border_color(T::line_2()).bg(T::bg2()).shadow(T::shadow_float())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().flex().flex_none().items_center().gap(T::SP_8).px(T::SP_10).py(T::SP_6).bg(T::bg_secondary()).border_b_1().border_color(T::border())
-            .child(tag("PLAN", fs))
-            .child(div().flex_1().min_w_0().truncate().text_size(T::TEXT_11 * fs).text_color(T::text_muted()).child(plan_state(&st)))
-            .child(w::button("plan-close", "Close").on_click(cx.listener(|v, _, _, cx| { v.ui.goal.plan_open = false; cx.notify(); }))))
+        .child(div().flex().flex_none().items_center().gap(T::S_2).h(px(44.)).pl(T::S_4).pr(T::S_2).border_b_1().border_color(T::line())
+            .child(div().flex_none().text_size(T::TX_TITLE).font_weight(T::W_600).text_color(T::t1()).child("Plan"))
+            .child(div().flex_1().min_w_0().truncate().text_size(T::TX_META).text_color(T::t3()).child(plan_state(&st)))
+            .child(w::small_button("plan-close", "Close", None, w::Kind::Ghost).on_click(cx.listener(|v, _, _, cx| { v.ui.goal.plan_open = false; cx.notify(); }))))
         .child(div().id("plan-body").flex_1().min_w_0().min_h_0().overflow_y_scroll()
-            .child(div().flex().flex_col().px(T::SP_16).py(T::SP_12).children(super::md::draw(&blocks, fs, T::text()))))
+            .child(div().flex().flex_col().px(T::S_4).py(T::S_3).children(super::md::draw(&blocks, fs, T::t1()))))
         .into_any_element())
 }
 
@@ -136,7 +139,7 @@ pub fn open_plan(chat: &str, _window: &mut Window, cx: &mut App) {
 pub fn plan_pill(log: &Entity<LogView>, cx: &App) -> Option<AnyElement> {
     let v = log.read(cx);
     let st = status_of(v.store.read(cx).conv.plan.as_ref()?);
-    let (fg, edge) = match st.as_str() { "executing" => (T::green(), T::green()), "rejected" => (T::text_muted(), T::border()), _ => (T::yellow(), T::yellow()) };
+    let (fg, edge) = match st.as_str() { "executing" => (T::ok(), T::ok()), "rejected" => (T::t3(), T::line_2()), _ => (T::warn(), T::warn()) };
     let log = log.clone();
     Some(w::tone_pill("plan-pill", "PLAN", fg, edge)
         .tooltip(w::tooltip(pill_tip(&st)))
@@ -144,13 +147,17 @@ pub fn plan_pill(log: &Entity<LogView>, cx: &App) -> Option<AnyElement> {
         .into_any_element())
 }
 
-/// A check that found the goal not yet met: its card in the log.
+/// A check that found the goal not yet met: its card in the log (`.cc-gv`:
+/// 8 x 12 in, radius 8, `warn_dim`; "Goal not yet met · check N" 12/500
+/// `warn`, the check's words 12.5 `t2` under it).
 pub fn verdict(r: &Row, fs: f32) -> AnyElement {
     let e = &r.shown;
-    div().flex().flex_col().gap(T::SP_2).px(T::SP_10).py(T::SP_6).border_l_2().border_color(T::accent()).bg(T::bg_secondary()).rounded_r(T::R_CONTROL)
-        .child(div().flex().items_center().gap(T::SP_6).text_size(T::TEXT_11 * fs).font_weight(T::W_SEMIBOLD).text_color(T::accent_hover())
-            .child(w::dot(T::accent()).size(T::SP_6)).child(e.detail.clone()))
-        .child(div().text_size(T::TEXT_12 * fs).text_color(T::text_secondary()).child(e.text.clone()))
+    // (The check's number ends the store's detail; none given is the first, as the web's `e.n || 1`.)
+    let n = e.detail.rsplit(' ').next().filter(|x| !x.is_empty() && *x != "0").unwrap_or("1");
+    div().flex().flex_col().px(T::S_3).py(T::S_2).rounded(T::R_CTL).bg(T::warn_dim())
+        .child(div().flex().text_size(T::TX_META).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::warn())
+            .child("Goal not yet met · ").child(div().font_family(T::MONO_DS).child(format!("check {n}"))))
+        .child(div().mt(T::S_05).text_size(T::TX_DESC * fs).line_height(relative(T::LH)).text_color(T::t2()).child(e.text.clone()))
         .into_any_element()
 }
 
@@ -161,8 +168,8 @@ mod tests {
     #[::core::prelude::v1::test]
     fn wording() {
         assert_eq!(count(0, true), "running");
-        assert_eq!(count(1, false), "1 check");
-        assert_eq!(count(3, true), "3 checks");
+        assert_eq!(count(1, false), "check 1");
+        assert_eq!(count(3, true), "check 3");
         assert_eq!(status_of(&json!({ "text": "x" })), "proposed");
         assert_eq!(plan_state("executing"), "approved — being worked through");
     }

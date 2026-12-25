@@ -2658,7 +2658,7 @@ export function createFactoryRunner({
       if (t.status === 'join') return { employee: '', what: `a branch was waiting at "${n?.label || 'Join'}"` };
       if (t.status === 'wait') return { employee: '', what: `the flow is waiting at "${n?.label || 'Wait'}" (it carries on by itself)` };
       if (t.status === 'idle') return { employee: roster.get(Engine.rosterOf(n)), what: 'was waiting for its branches to come back' };
-      return { employee: roster.get(Engine.rosterOf(n)), what: `was working on "${n?.label || n?.type}"` };
+      return { employee: roster.get(Engine.rosterOf(n)), what: n?.label ? `was working on "${n.label}"` : 'was working on their step' };
     };
     let w = { status: '', diffStat: '' };
     try { w = await git.workSummary(r.worktree, r.baseCommit); } catch { /* best effort */ }

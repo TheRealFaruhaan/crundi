@@ -88,6 +88,9 @@ import mv.obitech.crundi.ui.ds.dsEdge
 import mv.obitech.crundi.ui.ds.dsFigures
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.LocalProjectNames
+import mv.obitech.crundi.ui.shell.nameOf
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
 import mv.obitech.crundi.ui.theme.DsTheme
@@ -581,7 +584,7 @@ internal fun KeyRow(k: HpKey, ov: HomepoolOverview, state: HomepoolState, events
     var menu by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<String?>(null) }
     DsListRow(
-        k.name.ifEmpty { k.id }, note = keyWho(k), sub = keyLine(k, ov, state.now), off = !k.enabled, divider = divider,
+        k.name.ifEmpty { k.id }, note = keyWho(k, LocalProjectNames.current::nameOf), sub = keyLine(k, ov, state.now), off = !k.enabled, divider = divider,
         lead = { DsStatusDot(keyDot(k), label = keyState(k).ifEmpty { null }) },
         rt = listOf(dsFigures("", Fmt.bytes(k.usage.bytes), " today"), AnnotatedString(if (k.usage.lastUsedAt > 0) "used " + SettingsWhen.at(k.usage.lastUsedAt, state.now) else "never used")),
         onClick = onOpen, onLongClick = { menu = true }, onClickLabel = "Open",
@@ -647,12 +650,12 @@ private fun KeyPage(k: HpKey, ov: HomepoolOverview, state: HomepoolState, events
             DsStatusDot(keyDot(k))
             Column(Modifier.weight(1f)) {
                 Text(k.name.ifEmpty { k.id }, style = DsType.PhTitlePhone, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                Text(keyWho(k) + if (word.isEmpty()) "" else " · exit $word", style = DsType.Desc)
+                Text(keyWho(k, LocalProjectNames.current::nameOf) + if (word.isEmpty()) "" else " · exit $word", style = DsType.Desc)
             }
             DsSwitch(k.enabled, { events.onKeyEnabled(k, it) }, if (k.enabled) "Switch off: its connections are cut at once" else "Switch on", enabled = state.busy != k.id)
         }
         DsListCard(null) {
-            DsKeyValue("For", keyWho(k), mono = false)
+            DsKeyValue("For", keyWho(k, LocalProjectNames.current::nameOf), mono = false)
             DsKeyValue("Networks", k.networks.joinToString(", ") { ov.networkName(it) }.ifEmpty { "none" }, mono = false)
             // An older server sends no status: no exit word to show.
             if (word.isNotEmpty()) DsKeyValue("Exit now", word + if (k.enabled && k.status?.fallbackInUse == true) " (no home exit is up)" else "", mono = false)
@@ -671,7 +674,7 @@ private fun KeyPage(k: HpKey, ov: HomepoolOverview, state: HomepoolState, events
         }
         if (!software) Column {
             DsSectionHead("What it is for")
-            Text(keyPurpose(k), style = DsType.Desc.copy(color = DsColors.T2))
+            Text(keyPurpose(k, LocalProjectNames.current::nameOf), style = DsType.Desc.copy(color = DsColors.T2))
         }
         k.use?.let { use ->
             var lines by rememberSaveable(k.id) { mutableStateOf(software) }
@@ -734,8 +737,9 @@ private fun answerWord(r: HpRequest) = if (r.status == "approved") "Approved" el
 
 private fun requestTitle(r: HpRequest) = hpKindWord(r.kind) + if (r.name.isNotEmpty()) " “${r.name}”" else ""
 
+@Composable
 private fun requestFrom(r: HpRequest, now: Long) =
-    "From " + (if (r.chatTitle.isNotEmpty()) "the chat " else "") + chatName(r.chatTitle, r.chatId) + (if (r.project.isNotEmpty()) " in ${r.project}" else "") + (if (r.createdAt > 0) ", at " + SettingsWhen.at(r.createdAt, now) else "")
+    "From " + (if (r.chatTitle.isNotEmpty()) "the chat " else "") + chatName(r.chatTitle, r.chatId) + (if (r.project.isNotEmpty()) " in ${projectName(r.project)}" else "") + (if (r.createdAt > 0) ", at " + SettingsWhen.at(r.createdAt, now) else "")
 
 @Composable
 private fun RequestsView(ov: HomepoolOverview, state: HomepoolState, events: HomepoolEvents, phone: Boolean, onChange: (HpRequest) -> Unit) {
@@ -783,41 +787,48 @@ private fun AnsweredRow(r: HpRequest, now: Long, divider: Boolean) = DsListRow(
 
 // ─── Activity ───
 
-/** A log line in words, with names for the ids it carries. */
-fun logWords(e: HpLogEntry, ov: HomepoolOverview): String {
-    val f = e.fields
+/**
+ * A log line in words, with names for the ids it carries ([project]: a project's name by its alias). What an entry does
+ * not say is left out ("A node connected", "Network removed"), never "null" or a gap. The web's logWords.
+ */
+fun logWords(e: HpLogEntry, ov: HomepoolOverview, project: (String) -> String = { it }): String {
+    val f = e.fields.filterValues { it.isNotEmpty() }
     val node = f["node"]?.let { ov.nodeName(it) }
+    val n = node ?: "A node"
+    val nd = if (node == null) "A node" else "Node $node"
     val key = f["key"]?.let { ov.keyName(it) }
+    val k = "Access" + if (key == null) "" else " $key"
     val net = f["network"]?.let { ov.networkName(it) }
+    val nw = "Network" + if (net == null) "" else " $net"
     return when (e.what) {
-        "network-added" -> "Network $net added"
-        "network-renamed" -> "Network $net renamed"
-        "network-removed" -> "Network ${f["network"]} removed"
-        "node-added" -> "Node $node added" + if (!f["network"].isNullOrEmpty()) " to $net" else ""
-        "node-up" -> "$node connected"
-        "node-down" -> "$node disconnected"
-        "node-moved" -> "$node moved" + (f["from"]?.takeIf { it.isNotEmpty() }?.let { " from ${ov.networkName(it)}" } ?: "") + " to " + (f["to"]?.takeIf { it.isNotEmpty() }?.let { ov.networkName(it) } ?: "no network")
-        "node-enabled" -> "$node switched on"
-        "node-disabled" -> "$node switched off"
-        "node-key-reissued" -> "$node given a new key"
-        "node-removed" -> "Node ${f["node"]} removed"
-        "key-added" -> "Access $key granted" + (f["by"]?.let { " by $it" } ?: "") + (f["networks"]?.takeIf { it.isNotEmpty() }?.let { n -> " through " + n.split(", ").joinToString(", ") { ov.networkName(it) } } ?: "")
-        "key-changed" -> "Access $key changed"
-        "key-reissued" -> "Access $key given a new secret"
-        "key-revoked" -> "Access ${f["key"]} revoked"
+        "network-added" -> "$nw added"
+        "network-renamed" -> "$nw renamed"
+        "network-removed" -> "Network " + (f["network"]?.let { "$it " } ?: "") + "removed"
+        "node-added" -> "$nd added" + if (net == null) "" else " to $net"
+        "node-up" -> "$n connected"
+        "node-down" -> "$n disconnected"
+        "node-moved" -> "$n moved" + (f["from"]?.let { " from ${ov.networkName(it)}" } ?: "") + " to " + (f["to"]?.let { ov.networkName(it) } ?: "no network")
+        "node-enabled" -> "$n switched on"
+        "node-disabled" -> "$n switched off"
+        "node-key-reissued" -> "$n given a new key"
+        "node-removed" -> "$nd removed"
+        "key-added" -> "$k granted" + (f["by"]?.let { " by $it" } ?: "") + (f["networks"]?.let { l -> " through " + l.split(", ").joinToString(", ") { ov.networkName(it) } } ?: "")
+        "key-changed" -> "$k changed"
+        "key-reissued" -> "$k given a new secret"
+        "key-revoked" -> "$k revoked"
         "browser-revoked" -> "Access to the PC browser taken back"
-        "request" -> "A chat" + (f["project"]?.takeIf { it.isNotEmpty() }?.let { " in $it" } ?: "") + " asked for ${f["kind"] ?: "chat"} access"
+        "request" -> "A chat" + (f["project"]?.let { " in ${project(it)}" } ?: "") + " asked for ${f["kind"] ?: "chat"} access"
         "request-approved" -> "Request approved" + (key?.let { ": $it" } ?: "")
         "request-refused" -> "Request refused"
         "settings-changed" -> "Settings changed"
         "refused-login" -> "Refused a proxy login" + (f["user"]?.let { " as $it" } ?: "") + (f["from"]?.let { " from $it" } ?: "")
-        else -> e.what.replace('-', ' ').replaceFirstChar { it.uppercase() } + if (f.isNotEmpty()) " (" + f.entries.joinToString(", ") { "${it.key} ${it.value}" } + ")" else ""
+        else -> e.what.ifEmpty { "an event" }.replace('-', ' ').replaceFirstChar { it.uppercase() } + if (f.isNotEmpty()) " (" + f.entries.joinToString(", ") { "${it.key} ${it.value}" } + ")" else ""
     }
 }
 
 /** The log as an output box's lines, newest first: the time, then the words; a refused login in --bad. */
-fun hpLogLines(ov: HomepoolOverview, now: Long): List<DsOutLine> = ov.entries.map { e ->
-    DsOutLine(AnnotatedString(SettingsWhen.at(e.at, now) + "  " + logWords(e, ov)), bad = e.what == "refused-login")
+fun hpLogLines(ov: HomepoolOverview, now: Long, project: (String) -> String = { it }): List<DsOutLine> = ov.entries.map { e ->
+    DsOutLine(AnnotatedString(SettingsWhen.at(e.at, now) + "  " + logWords(e, ov, project)), bad = e.what == "refused-login")
 }
 
 /** The requests answered (where and when), then the change log, newest first. */
@@ -832,7 +843,7 @@ private fun ActivityView(ov: HomepoolOverview, now: Long, phone: Boolean) {
         }
         Column {
             DsSectionHead("Changes", count = "${ov.entries.size}")
-            DsOutputBox(hpLogLines(ov, now), follow = false, empty = "Nothing yet. Every grant and every change is written here.")
+            DsOutputBox(hpLogLines(ov, now, LocalProjectNames.current::nameOf), follow = false, empty = "Nothing yet. Every grant and every change is written here.")
         }
     }
 }

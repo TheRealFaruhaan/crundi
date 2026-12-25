@@ -5,22 +5,24 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.jsx';
+import { useHeld, heldOff } from './held.jsx';
 
 export const cx = (...a) => a.filter(Boolean).join(' ');
 
-/** A button: v '' (default), 'primary' or 'ghost'; sm; danger (ghost danger is the boxless Stop and Deny). */
-export function Btn({ v = '', sm = false, danger = false, icon = '', children, className = '', type = 'button', ...rest }) {
+/** A button: v '' (default), 'primary' or 'ghost'; sm; danger (ghost danger is the boxless Stop and Deny); live: it only opens something (held.jsx). */
+export function Btn({ v = '', sm = false, danger = false, icon = '', children, className = '', type = 'button', disabled = false, title, live = false, ...rest }) {
+  const cls = cx('ds-btn', v === 'primary' && 'ds-btn--primary', v === 'ghost' && 'ds-btn--ghost', danger && 'ds-btn--danger', sm && 'ds-btn--sm', className);
   return (
-    <button type={type} className={cx('ds-btn', v === 'primary' && 'ds-btn--primary', v === 'ghost' && 'ds-btn--ghost', danger && 'ds-btn--danger', sm && 'ds-btn--sm', className)} {...rest}>
-      {icon ? <Icon name={icon} size={14} /> : null}{children}
+    <button type={type} {...rest} {...heldOff(useHeld(live), { disabled, title, className: cls })}>
+      {icon ? <Icon name={icon} size={14} /> : null}{icon && children ? <span className="ff-btn__t">{children}</span> : children}
     </button>
   );
 }
 
 /** An icon button, its label as its title and name; row: the 24 one that sits in a row or a frame. */
-export function IB({ icon, label, row = false, className = '', ...rest }) {
+export function IB({ icon, label, row = false, className = '', disabled = false, live = false, ...rest }) {
   return (
-    <button type="button" className={cx('ds-ib', row && 'ds-ib--row', className)} title={label} aria-label={label} {...rest}>
+    <button type="button" aria-label={label} {...rest} {...heldOff(useHeld(live), { disabled, title: label, className: cx('ds-ib', row && 'ds-ib--row', className) })}>
       <Icon name={icon} size={row ? 13 : 14} />
     </button>
   );
@@ -28,6 +30,7 @@ export function IB({ icon, label, row = false, className = '', ...rest }) {
 
 /** A segmented control: items [{ id, label, icon?, n? }]; full shares the width. */
 export function Seg({ items, value, onChange, full = false, label = '', className = '' }) {
+  const held = useHeld();
   const keys = (e, i) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
@@ -40,7 +43,7 @@ export function Seg({ items, value, onChange, full = false, label = '', classNam
     <div className={cx('ds-seg', full && 'ds-seg--full', className)} role="radiogroup" aria-label={label}>
       {items.map((it, i) => (
         <button key={it.id} type="button" role="radio" aria-checked={value === it.id} tabIndex={value === it.id ? 0 : -1}
-          className={cx('ds-seg__item', !it.label && it.icon && 'ds-seg__item--icon')} title={it.title || ''} disabled={!!it.disabled}
+          {...heldOff(held, { disabled: !!it.disabled, title: it.title || '', className: cx('ds-seg__item', !it.label && it.icon && 'ds-seg__item--icon') })}
           onClick={() => { if (value !== it.id) onChange(it.id); }} onKeyDown={(e) => keys(e, i)}>
           {it.icon ? <Icon name={it.icon} size={13} className="ds-seg__ic" /> : null}{it.label}
           {it.n != null ? <span className="ds-seg__n">{it.n}</span> : null}
@@ -78,10 +81,11 @@ export function Field({ label, hint = '', children, className = '', id }) {
   );
 }
 
-export function TextField({ value, onChange, placeholder = '', mono = false, size = 32, note = '', id, className = '', ...rest }) {
+export function TextField({ value, onChange, placeholder = '', mono = false, size = 32, note = '', id, className = '', readOnly = false, ...rest }) {
+  const held = useHeld();
   return (
     <label className={cx('ds-field', size === 28 ? 'ds-field--28' : 'ds-field--32', className)}>
-      <input id={id} className={cx('ds-field__input', mono && 'ds-mono')} value={value ?? ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} {...rest} />
+      <input id={id} className={cx('ds-field__input', mono && 'ds-mono')} value={value ?? ''} placeholder={placeholder} readOnly={readOnly || !!held} onChange={e => onChange(e.target.value)} {...rest} />
       {note ? <span className="ds-field__note">{note}</span> : null}
     </label>
   );
@@ -114,10 +118,11 @@ export function SelectField({ value, onChange, options, size = 32, id, label = '
 /** A select field that opens a menu (the model, Auto-compact, Finish goes to): a button with its value. */
 // keys false: a field that only jumps (Reports to, F251): Enter, Space or a press, never Down, Up or a letter.
 export function MenuField({ value, icon = '', mono = false, size = 32, onOpen, open = false, label = '', disabled = false, className = '', id, keys = true }) {
+  const off = heldOff(useHeld(!keys), { disabled, className: cx('ds-field', size === 28 ? 'ds-field--28' : 'ds-field--32', 'ds-field--select', className) });
   return (
-    <button id={id} type="button" className={cx('ds-field', size === 28 ? 'ds-field--28' : 'ds-field--32', 'ds-field--select', className)} aria-haspopup={keys ? 'menu' : undefined} aria-expanded={keys ? open : undefined}
+    <button id={id} type="button" {...off} aria-haspopup={keys ? 'menu' : undefined} aria-expanded={keys ? open : undefined}
       aria-label={label ? (typeof value === 'string' || typeof value === 'number' ? label + ': ' + value : label) : undefined}
-      disabled={disabled} onClick={(e) => onOpen(e.currentTarget)}
+      onClick={(e) => onOpen(e.currentTarget)}
       onKeyDown={(e) => {
         // Closed, Down, Up or a letter opens it (design-system.md, Select; F241); a letter then goes to the first item it starts.
         if (!keys || open || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -131,9 +136,10 @@ export function MenuField({ value, icon = '', mono = false, size = 32, onOpen, o
 }
 
 export function Check({ checked, onChange, label, disabled = false, className = '' }) {
+  const { disabled: isOff, ...off } = heldOff(useHeld(), { disabled, className: cx('ds-check', className) });
   return (
-    <label className={cx('ds-check', className)}>
-      <input className="ds-check__input" type="checkbox" checked={!!checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+    <label {...off}>
+      <input className="ds-check__input" type="checkbox" checked={!!checked} disabled={isOff} onChange={e => onChange(e.target.checked)} />
       <span className="ds-check__box"><Icon name="check" size={12} /></span>
       <span className="ds-check__t">{label}</span>
     </label>
@@ -142,9 +148,10 @@ export function Check({ checked, onChange, label, disabled = false, className = 
 
 /** A still pill with an edge: kind 'edge' (default), 'branch', 'off' (dashed, not given) or 'dash' (a factory's departments). */
 export function Pill({ icon = '', kind = '', children, onClick = null, title = '', pressed, className = '' }) {
+  const held = useHeld();
   const cls = cx('ds-pill', 'ds-pill--edge', kind === 'branch' && 'ds-pill--branch', kind === 'off' && 'ds-pill--off', kind === 'dash' && 'ds-pill--dash', onClick && 'ff-pill-btn', className);
   const body = <>{icon ? <Icon name={icon} size={12} /> : null}{children}</>;
-  if (onClick) return <button type="button" className={cls} title={title} aria-pressed={pressed} onClick={onClick}>{body}</button>;
+  if (onClick) return <button type="button" {...heldOff(held, { title, className: cls })} aria-pressed={pressed} onClick={onClick}>{body}</button>;
   return <span className={cls} title={title}>{body}</span>;
 }
 
@@ -184,7 +191,7 @@ export function Alert({ tone = 'bad', icon = '', children, action = null, onClos
       <Icon name={icon || (tone === 'warn' ? 'alert-triangle' : tone === 'info' ? 'help-circle' : 'alert-circle')} size={14} className="ds-alert__ic" />
       <span className="ds-alert__t">{children}</span>
       {action ? <span className="ds-alert__act">{action}</span> : null}
-      {onClose ? <IB icon="x" label="Dismiss" onClick={onClose} className="ds-alert__x" /> : null}
+      {onClose ? <IB live icon="x" label="Dismiss" onClick={onClose} className="ds-alert__x" /> : null}
     </div>
   );
 }
@@ -215,8 +222,8 @@ export function IssuesPill({ errors, warnings, onClick, pressed = false }) {
   if (!errors && !warnings) return null;
   return (
     <button type="button" className="ds-issues" aria-pressed={pressed} onClick={onClick} title="The problems the factory has (checked by the server each time it saves)">
-      {errors ? <span className="ds-issues__bad"><Icon name="alert-circle" size={13} /><span className="ds-mono">{errors}</span> {errors === 1 ? 'error' : 'errors'}</span> : null}
-      {warnings ? <span className="ds-issues__warn"><Icon name="alert-triangle" size={13} /><span className="ds-mono">{warnings}</span> {warnings === 1 ? 'warning' : 'warnings'}</span> : null}
+      {errors ? <span className="ds-issues__bad"><Icon name="alert-circle" size={13} /><span className="ds-mono">{errors}</span> <span className="ff-issues__w">{errors === 1 ? 'error' : 'errors'}</span></span> : null}
+      {warnings ? <span className="ds-issues__warn"><Icon name="alert-triangle" size={13} /><span className="ds-mono">{warnings}</span> <span className="ff-issues__w">{warnings === 1 ? 'warning' : 'warnings'}</span></span> : null}
     </button>
   );
 }
@@ -437,16 +444,16 @@ export function Tree({ rows, fold, onFold, onPick = null, label = 'Tree', rt = n
 export function PanelHead({ icon, name, role = '', roleTone = 'accent', onCopy = null, onDelete = null, deleteLabel = 'Delete', onClose = null, onBack = null }) {
   return (
     <div className="ds-ph ff-ph">
-      {onBack ? <IB icon="chevron-left" label="Back" onClick={onBack} /> : null}
+      {onBack ? <IB live icon="chevron-left" label="Back" onClick={onBack} /> : null}
       <span className={cx('ds-ph__ic', 'ff-ph__ic--' + roleTone)}><Icon name={icon} size={15} /></span>
       <span className="ds-ph__title ff-ph__title">{name}</span>
       {/* The role word, unless the name already says it ("Director", not "Director Director", F30). */}
       {role && String(role).trim().toLowerCase() !== String(typeof name === 'string' ? name : '').trim().toLowerCase() ? <span className={cx('ff-ph__role', 'ff-ph__role--' + roleTone)}>{role}</span> : null}
       <span className="ds-ph__sp" />
       <span className="ds-ph__tools">
-        {onCopy ? <IB icon="copy" label="Copy as JSON" onClick={onCopy} /> : null}
+        {onCopy ? <IB live icon="copy" label="Copy as JSON" onClick={onCopy} /> : null}
         {onDelete ? <IB icon="trash" label={deleteLabel} onClick={onDelete} className="ff-ib--danger" /> : null}
-        {onClose ? <IB icon="x" label="Close" onClick={onClose} /> : null}
+        {onClose ? <IB live icon="x" label="Close" onClick={onClose} /> : null}
       </span>
     </div>
   );
@@ -501,7 +508,7 @@ export function ask(o) {
     const close = () => { if (D && D.closeSheet && !d.hidden) D.closeSheet(); else { d.hidden = true; } };
     const mo = new MutationObserver(() => { if (d.hidden) finish(); });
     mo.observe(d, { attributes: true, attributeFilter: ['hidden'] });
-    if (!o.ok) { const no = el('button', 'ds-btn', foot, 'Cancel'); no.type = 'button'; no.addEventListener('click', close); }
+    if (!o.ok) { const no = el('button', 'ds-btn', foot, o.no || 'Cancel'); no.type = 'button'; no.addEventListener('click', close); }
     const yes = el('button', 'ds-btn ' + (o.danger ? 'ds-btn--danger' : 'ds-btn--primary'), foot, o.yes || 'OK'); yes.type = 'button';
     const go = () => { answer = o.input ? input.value : true; close(); };
     yes.addEventListener('click', go);

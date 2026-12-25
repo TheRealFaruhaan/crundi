@@ -84,7 +84,10 @@
 }
 .shl-search > .ic { width: 14px; height: 14px; flex: none; }
 .shl-search__t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shl-search > .ds-kbd { flex: none; }
+.shl-search > .ds-kbd { flex: none; margin-left: auto; }
+/* Its words whole or not at all: under their width (160 at 12 px, with the icon and Ctrl K 242) the icon and the keys alone, never "Ju…". */
+.shl-search { container-type: inline-size; }
+@container (max-width: 243px) { .shl-search__t { display: none; } }
 @media (hover: hover) { .shl-search:hover { background: var(--bg2); border-color: var(--line-2); } }
 .shl-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .shl-fill { flex: 1 1 0; min-width: 0; }
@@ -204,6 +207,23 @@
 .shl-mk--warn { color: var(--warn); }
 .shl-mk--ok { color: var(--ok); }
 .shl-mk--svc .ds-mono { font-size: 12px; color: var(--t3); }
+
+/* ─── What is said over every tab ───────────────────────────────────────── */
+/* Kid mode's card and "A backup is due" have a place of their own between the tab bar and the page: they never lie over a
+   control. Empty it is not there, and neither is a card while the Settings page that says the same is open. */
+.shl-notices { flex: none; min-width: 0; padding: 0 var(--s-3); container: shl-notices / inline-size; }
+.shl-notices > .kid-card, .shl-notices > .st-due { margin-top: var(--s-2); margin-bottom: var(--s-2); }
+.shl-notices[data-page="kid"] > .kid-card, .shl-notices[data-page="backup"] > .st-due { display: none; }
+/* Where there is room the kid mode card is one line: what, how long, its buttons, the fold; a question or a refusal has a line of its own. */
+@container shl-notices (min-width: 720px) {
+  .shl-notices > .kid-card { max-width: 720px; }
+  .shl-notices > .kid-card > .kid-box:not([hidden]) { flex-flow: row wrap; align-items: center; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  .shl-notices > .kid-card .kid-top { display: contents; }
+  .shl-notices > .kid-card .kid-name { flex: none; }
+  .shl-notices > .kid-card .kid-line { flex: 1 1 0; min-width: 160px; }
+  .shl-notices > .kid-card .kid-top > .ds-ib { order: 1; }
+  .shl-notices > .kid-card .kid-ask, .shl-notices > .kid-card .kid-err { order: 2; flex: 1 0 100%; }
+}
 
 /* ─── Tabs (3.5) ────────────────────────────────────────────────────────── */
 
@@ -385,8 +405,9 @@
 
 /* The scrim alone, no blur over the page (F160). The bordered box does not scroll, its body does, and only when it
    must: no scrollbar track along the box's rounded edge (F161). */
-/* It opens from Cru's rings too (O5): above floating Cru (900), its scrim over Cru as well, at the shared scrim's level. */
+/* At the shared scrim's level; opened from Cru's rings (O5) it stands over floating Cru (1900), its scrim over her as well. */
 .shl-usage { display: none; position: fixed; inset: 0; z-index: 1000; box-sizing: border-box; align-items: center; justify-content: center; padding: var(--s-5); background: var(--scrim); }
+.shl-usage.is-over-cru { z-index: 1901; }
 .shl-usage.visible { display: flex; }
 .shl-usage .shl-usage__box { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 680px; max-height: calc(100vh - 40px); overflow: hidden; padding: var(--s-5) 0; border: 1px solid var(--line-2); border-radius: var(--r-panel); background: var(--bg2); box-shadow: var(--shadow-float); }
 .shl-usage .shl-usage__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--s-5); }
@@ -519,9 +540,11 @@
 .shl-cru { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; color: var(--t1); }
 .shl-cru__host { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
 
-/* Floating (3.2): 400 x 600 under the top bar, left 10; the 180 ms fade with a 4 px drop as it opens. */
+/* Floating (3.2): 400 x 600 under the top bar, left 10; the 180 ms fade with a 4 px drop as it opens. Over the page's
+   dialogs, menus and pictures (1000 to 1300), so she can be talked to and pressed while a question is open; under a toast
+   (2000). What is opened from her stands over her (is-over-cru, 1901 to 1904). */
 .shl-cru-float {
-  position: fixed; z-index: 900; left: 10px; top: 52px; width: 400px; height: min(600px, calc(100vh - 60px));
+  position: fixed; z-index: 1900; left: 10px; top: 52px; width: 400px; height: min(600px, calc(100vh - 60px));
   border: 1px solid var(--line-2); border-radius: var(--r-sheet); background: var(--bg0); box-shadow: var(--shadow-cru);
 }
 /* While the PC lock is up (kid.css, 8990) Cru floats over it: Hey Cru still answers. */

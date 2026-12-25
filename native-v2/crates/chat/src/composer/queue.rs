@@ -40,8 +40,11 @@ pub fn on_state(c: &mut Composer, st: &str, cx: &mut Context<Composer>) {
     if st == "exited" { c.give_back(&text, cx); } else { c.post(text, true, cx); }
 }
 
+/// Each message that can still be taken back, once by its server id.
 fn recallable(c: &Composer) -> Vec<(String, String)> {
-    c.meta.slots.iter().filter(|x| !x.uuid.is_empty() && x.state == "queued").map(|x| (x.uuid.clone(), x.text.clone())).collect()
+    let mut conv = cchat::Conversation::default();
+    conv.slots = c.meta.slots.clone();
+    conv.recallable()
 }
 
 fn handed(c: &Composer) -> Option<(Handed, String)> {
@@ -128,16 +131,19 @@ fn trimmed(body: &str) -> bool { body.lines().count() > 4 }
 /// The two drawers above the box: handed over on top, held under it.
 pub fn render(c: &mut Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
     let h = handed(c);
-    if h.is_none() && c.queue.held.is_empty() { return None; }
+    if h.is_none() && c.queue.held.is_empty() && c.held_cmd.is_none() { return None; }
     let fs = c.fs();
-    // (Where the first one is, for Mini: it walks along its top.)
-    let mut spot = c.spot("queue", cx);
-    let mut col = div().flex().flex_col().gap(crundi_theme::T::SP_6).w_full();
+    let mut col = div().flex().flex_col().gap(crundi_theme::T::S_1).w_full();
+    // A typed /autocompact the server holds (F73): not taken back, the server has it.
+    if let Some(cmd) = &c.held_cmd {
+        col = col.child(w::queue_drawer("q-cmd", w::Drawer { held: false, label: "Held".into(), note: "until this turn ends".into(), body: cmd.clone().into(),
+            hint: "Auto-compact, from the end of this turn".into(), tip: "Claude Code applies it when this turn ends".into(), clickable: false }, fs));
+    }
     if let Some((h, body)) = h {
         let (label, note, hint, tip, _) = handed_words(&h);
         let hint = if trimmed(&body) { format!("Shown trimmed · {hint}") } else { hint.to_string() };
         let recallable = h == Handed::Recallable;
-        let d = w::queue_drawer("q-sent", w::Drawer { held: false, label: label.into(), note: note.into(), body: body.into(), hint: hint.into(), tip: tip.into(), clickable: recallable }, fs).relative().children(spot.take());
+        let d = w::queue_drawer("q-sent", w::Drawer { held: false, label: label.into(), note: note.into(), body: body.into(), hint: hint.into(), tip: tip.into(), clickable: recallable }, fs).relative();
         col = col.child(if recallable { d.on_click(cx.listener(|this, _, window, cx| { take_back(this, window, cx); })) } else { d });
     }
     if !c.queue.held.is_empty() {
@@ -147,20 +153,10 @@ pub fn render(c: &mut Composer, cx: &mut Context<Composer>) -> Option<AnyElement
         let note = if n == 1 { "1 line · as one message, at the next tool call".to_string() } else { format!("{n} lines · as one message, at the next tool call") };
         col = col.child(w::queue_drawer("q-held", w::Drawer { held: true, label: "Sending".into(), note: note.into(), body: body.into(), hint: hint.into(),
             tip: "Click to edit — brings every queued line back to the message box".into(), clickable: true }, fs)
-            .relative().children(spot.take())
+            .relative()
             .on_click(cx.listener(|this, _, window, cx| { take_back(this, window, cx); })));
     }
     Some(w::layer(col).into_any_element())
-}
-
-/// The drawers as Mini counts them (the web's queueSig): how many, their
-/// text's length, its lines.
-pub(crate) fn sig(c: &Composer) -> (usize, usize, usize) {
-    let mut out = (0, 0, 0);
-    let mut add = |t: &str| { out.0 += 1; out.1 += t.chars().count(); out.2 += if t.is_empty() { 0 } else { t.split('\n').count() }; };
-    if let Some((_, body)) = handed(c) { add(&body); }
-    if !c.queue.held.is_empty() { add(&c.queue.held.join("\n")); }
-    out
 }
 
 /// take-back: as a click on a drawer.
@@ -174,5 +170,5 @@ pub fn test_ui(c: &mut Composer, name: &str, _args: &[String], window: &mut Wind
 /// qSent, qSentKind (recallable | started | waiting), qHeld, qHeldN.
 pub fn state(c: &Composer, _cx: &App) -> Value {
     let (sent, kind) = handed(c).map(|(h, b)| (b, handed_words(&h).4)).unwrap_or_default();
-    json!({ "qSent": sent, "qSentKind": kind, "qHeld": c.queue.held.join("\n"), "qHeldN": c.queue.held.len() })
+    json!({ "qSent": sent, "qSentKind": kind, "qHeld": c.queue.held.join("\n"), "qHeldN": c.queue.held.len(), "heldCmd": c.held_cmd })
 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import android.content.res.Configuration
 import android.graphics.BlurMaskFilter
 import android.os.Build
 import androidx.compose.ui.draw.drawWithCache
@@ -92,9 +93,16 @@ internal fun dsPressScale(pressed: Boolean): Modifier {
  */
 internal val LocalDsEnabled = compositionLocalOf { true }
 
+/**
+ * True inside a container whose controls can be read but not changed now (the factory editor's panels during a dry
+ * run): every Ds control in it is disabled and faded each by itself, and a text field keeps its words whole, to read
+ * and select, not to edit. What only opens or goes somewhere is given false again.
+ */
+internal val LocalDsReadOnly = compositionLocalOf { false }
+
 /** A control's `enabled`, and its container's. */
 @Composable
-internal fun dsEnabled(own: Boolean): Boolean = own && LocalDsEnabled.current
+internal fun dsEnabled(own: Boolean): Boolean = own && LocalDsEnabled.current && !LocalDsReadOnly.current
 
 /**
  * How strong a control is drawn: 40% when it is disabled, whole otherwise.
@@ -104,7 +112,7 @@ internal fun dsEnabled(own: Boolean): Boolean = own && LocalDsEnabled.current
  * does not fade a second time.
  */
 @Composable
-internal fun dsFade(enabled: Boolean): Float = if (enabled || !LocalDsEnabled.current) 1f else DsDimens.DisabledAlpha
+internal fun dsFade(enabled: Boolean): Float = if ((enabled && !LocalDsReadOnly.current) || !LocalDsEnabled.current) 1f else DsDimens.DisabledAlpha
 
 /**
  * A control's handler, or nothing while the control is disabled: a disabled
@@ -114,6 +122,10 @@ internal fun dsFade(enabled: Boolean): Float = if (enabled || !LocalDsEnabled.cu
 internal fun dsGuard(able: Boolean, action: () -> Unit): () -> Unit = if (able) action else NoAction
 
 private val NoAction: () -> Unit = {}
+
+/** Is a keyboard with letters attached and open (a tablet's, a phone's over Bluetooth)? A search that opens with a dialog takes the keys then. */
+@Composable
+internal fun dsHardKeyboard(): Boolean = LocalConfiguration.current.let { it.keyboard == Configuration.KEYBOARD_QWERTY && it.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES }
 
 /** Is the screen a phone's (at most 640 wide, the web's breakpoint)? */
 @Composable

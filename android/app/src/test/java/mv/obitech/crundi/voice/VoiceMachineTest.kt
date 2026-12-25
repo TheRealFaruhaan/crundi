@@ -279,6 +279,26 @@ class VoiceMachineTest {
         assertEquals(1, fx.count { it == VoiceEffect.UseFallback })
     }
 
+    @Test fun theLineBackIsNoLongerOfflineAndHalfHeardWordsGo() {
+        val (lost, _) = run(*listening(), VoiceEvent.Interim("turn the", 20), VoiceEvent.StreamLost("closed", 30))
+        assertEquals("", lost.heard); assertEquals(0L, lost.speechAt)
+        val (back, fx) = m.on(lost, VoiceEvent.LineBack(40))
+        assertFalse(back.offline); assertTrue(fx.isEmpty())
+        assertTrue("the new stream takes barge-in again", m.on(back, VoiceEvent.Ready(41, live = true, again = true)).first.live)
+        // A blip, never said: the same words go with the old stream; what is queued stays.
+        val (thinking, _) = run(*listening(), VoiceEvent.Typed("first", 20), VoiceEvent.Utterance("then this", 30), VoiceEvent.Interim("and", 35))
+        assertEquals("then this", m.on(thinking, VoiceEvent.Ready(40, live = true, again = true)).first.heard)
+    }
+
+    @Test fun missedNewsIsShownNeverSaid() {
+        val (s, fx) = run(*listening(), VoiceEvent.Missed("The build passed.", "12 of 12", 20))
+        assertEquals("The build passed.", s.reply); assertEquals("12 of 12", s.detail)
+        assertEquals(Phase.Listening, s.phase); assertTrue(fx.isEmpty())
+        // Not over what is going on.
+        val (busy, _) = run(*listening(), VoiceEvent.Typed("hi", 20), VoiceEvent.Missed("Old news.", "", 30))
+        assertEquals("", busy.reply)
+    }
+
     @Test fun noAnswerFromTheServerWhileStartingAlsoFallsBack() {
         val (s, fx) = run(VoiceEvent.Opened(false, 0), VoiceEvent.Tick(8_500))
         assertTrue(s.offline)

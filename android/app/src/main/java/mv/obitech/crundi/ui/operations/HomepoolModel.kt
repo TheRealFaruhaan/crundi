@@ -102,20 +102,20 @@ fun hpKindWord(kind: String): String = when (kind) {
 }
 
 /** A chat by its title, or by its id where the server does not know it (an ended chat, an older server). */
-internal fun chatName(title: String, id: String): String = if (title.isNotEmpty()) "“$title”" else "chat " + id.take(8)
+internal fun chatName(title: String, id: String): String = if (title.isNotEmpty()) "“$title”" else if (id.isEmpty()) "a chat" else "chat " + id.take(8)
 
-/** Who a key is for, in words. */
-fun keyWho(k: HpKey): String = when (k.kind) {
-    "chat" -> "Chat: ${chatName(k.chatTitle, k.chatId)}" + if (k.project.isNotEmpty()) " in ${k.project}" else ""
-    "project" -> "Project: every chat of ${k.project}"
+/** Who a key is for, in words; [name]: a project's name by its alias. */
+fun keyWho(k: HpKey, name: (String) -> String = { it }): String = when (k.kind) {
+    "chat" -> "Chat: ${chatName(k.chatTitle, k.chatId)}" + if (k.project.isNotEmpty()) " in ${name(k.project)}" else ""
+    "project" -> "Project: every chat of ${if (k.project.isEmpty()) "a project" else name(k.project)}"
     "browser" -> "The PC browser"
     else -> if (k.portBlock) "Software, port block" else "Software, own login"
 }
 
 /** What a chat's, a project's or the PC browser's key is for: Crundi's tools use it, so there is nothing to copy. "" for software. */
-fun keyPurpose(k: HpKey): String = when (k.kind) {
+fun keyPurpose(k: HpKey, name: (String) -> String = { it }): String = when (k.kind) {
     "chat" -> "Only ${if (k.chatTitle.isNotEmpty()) "the chat " else ""}${chatName(k.chatTitle, k.chatId)} leaves through it"
-    "project" -> "Every chat of ${k.project} leaves through it"
+    "project" -> "Every chat of ${if (k.project.isEmpty()) "a project" else name(k.project)} leaves through it"
     "browser" -> "The PC browser’s homepool tabs leave through it"
     else -> null
 }?.plus(", with the MCP tools homepool_proxy and homepool_fetch. Nothing to copy: Crundi gives the chat its key itself.").orEmpty()

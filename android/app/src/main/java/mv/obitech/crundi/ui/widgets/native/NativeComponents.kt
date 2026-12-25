@@ -34,6 +34,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,10 +84,11 @@ val NATIVE_COMPONENTS: Set<String> = setOf(
 @Composable
 internal fun NComp(e: JsonElement?, ctx: BindCtx, modifier: Modifier = Modifier) {
     val c = e.comp() ?: return
-    if (c.containsKey("show") && !boundCond(c["show"], ctx)) return
+    // A log's own show is how many lines it shows, not a condition.
+    if (c.containsKey("show") && c.s("type") != "log" && !boundCond(c["show"], ctx)) return
     if (c.containsKey("hide") && boundCond(c["hide"], ctx)) return
     val label = c.s("label")
-    val m = if (label != null && c.s("type") in setOf("icon", "svg", "image")) modifier.semantics { contentDescription = label } else modifier
+    val m = if (label != null && c.s("type") in setOf("svg", "image")) modifier.semantics { contentDescription = label } else modifier
     when (val t = c.s("type")) {
         "stack" -> NStack(c, ctx, m)
         "row" -> NRow(c, ctx, m)
@@ -412,14 +415,34 @@ private fun NColumn(items: List<JsonElement>, ctx: BindCtx) {
 
 // ─── section ───
 
+/**
+ * A tab, a fold or a calendar's day kept under a key, saved as a field is: one that was not says so in [Line] under
+ * itself, with Retry. The save is the widget's own: what draws it may go meanwhile.
+ */
+@Stable
+internal class Kept(private val rt: NativeRuntime, private val save: FieldSave) {
+    fun set(path: String, value: JsonElement?) = save.save { rt.setBind(path, value) }
+
+    @Composable
+    fun Line(modifier: Modifier = Modifier) {
+        (save.status.value as? SaveStatus.Failed)?.let { DsAlertLine(DsAlertTone.Bad, saveFailedWords(it.reason), modifier, actionLabel = NativeWords.RETRY, onAction = save::retry) }
+    }
+}
+
+@Composable
+internal fun rememberKept(): Kept {
+    val rt = rt()
+    val own = rememberCoroutineScope()
+    return remember(rt) { Kept(rt, FieldSave(rt.scope ?: own, rt.clock)) }
+}
+
 /** A collapsible's state: a state path (`collapsed: "state.closed"`) or its own, starting from `collapsed`. */
 @Composable
-private fun rememberOpen(c: JsonObject, ctx: BindCtx): Pair<Boolean, () -> Unit> {
-    val rt = rt()
+private fun rememberOpen(c: JsonObject, ctx: BindCtx, kept: Kept): Pair<Boolean, () -> Unit> {
     val path = c["collapsed"].str()?.takeIf { splitBind(it) != null }
     if (path != null) {
         val closed = boundCond(JsonPrimitive(path), ctx)
-        return !closed to { rt.launch { rt.setBind(path, JsonPrimitive(!closed)) } }
+        return !closed to { kept.set(path, JsonPrimitive(!closed)) }
     }
     var open by remember(c) { mutableStateOf(c.b("collapsed") != true) }
     return open to { open = !open }
@@ -447,7 +470,8 @@ internal fun NTitleMeta(title: String, meta: String, style: androidx.compose.ui.
 @Composable
 internal fun NSection(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
     val collapsible = c.b("collapsible") == true
-    val (open, toggle) = if (collapsible) rememberOpen(c, ctx) else (true to {})
+    val kept = rememberKept()
+    val (open, toggle) = if (collapsible) rememberOpen(c, ctx, kept) else (true to {})
     val title = boundText(c["title"], ctx)
     val meta = boundText(c["meta"], ctx)
     Column(modifier.fillMaxWidth()) {
@@ -464,6 +488,7 @@ internal fun NSection(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier
             if (actions.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(DsDimens.S1), verticalAlignment = Alignment.CenterVertically) { for (a in actions) NComp(a, ctx) }
             if (collapsible) NChevron(open)
         }
+        kept.Line(Modifier.padding(top = DsDimens.S2))
         if (open) {
             Spacer(Modifier.height(DsWidgetDimens.SectionBodyGap))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gapOf(c, DsWidgetDimens.StackGap))) { for (ch in slot(c["children"])) NComp(ch, ctx, Modifier.fillMaxWidth()) }
@@ -475,14 +500,14 @@ internal fun NSection(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier
 
 @Composable
 internal fun NTabs(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) = NativeMeasured(modifier.fillMaxWidth()) { box ->
-    val rt = rt()
+    val kept = rememberKept()
     val items = c.a("items").orEmpty().mapNotNull { it.comp() }
     if (items.isEmpty()) return@NativeMeasured
     val path = c.s("selected")?.takeIf { splitBind(it) != null }
     var own by remember(c) { mutableIntStateOf(0) }
     val shown = if (path != null) bound(path, ctx) { NativeBind.toNumber(NativeBind.readPath(path, ctx))?.toInt() ?: 0 } else own
     val sel = shown.coerceIn(0, items.size - 1)
-    val pick: (Int) -> Unit = { i -> if (path != null) rt.launch { rt.setBind(path, JsonPrimitive(i)) } else own = i }
+    val pick: (Int) -> Unit = { i -> if (path != null) kept.set(path, JsonPrimitive(i)) else own = i }
     val labels = items.map { o -> NativeBind.evalText(o["label"], ctx) }
     // Each tab's count after its word, mono --t3, in both forms.
     val counts = items.map { o -> o["count"]?.let { WidgetFormat.toText(NativeBind.evalValue(it, ctx), "").ifEmpty { null } } }
@@ -495,6 +520,7 @@ internal fun NTabs(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) =
                 items.forEachIndexed { i, o -> DsTab(labels[i], i == sel, { pick(i) }, icon = o.s("icon"), count = counts[i]) }
             }
         }
+        kept.Line(Modifier.padding(top = DsDimens.S2))
         Spacer(Modifier.height(DsWidgetDimens.TabsBodyGap))
         NColumn(slot(items[sel]["view"]), ctx)
     }
@@ -660,10 +686,21 @@ internal fun NFormView(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifie
 
 /** Submit (4.5): check every field, then run the actions in order, stopping at the first failure; reset after success. */
 internal suspend fun submitForm(rt: NativeRuntime, form: NativeForm, submit: JsonObject, ctx: BindCtx, reset: Boolean) {
+    if (form.busy.value) return
     form.failure.value = null
+    // A file, or a drawing, still on its way is waited for; one that does not get there says so, and nothing is sent.
+    val coming = rt.onTheirWay { it.form == form.id }
+    if (coming.isNotEmpty()) {
+        form.busy.value = true
+        val all = try { rt.waitForFiles(coming) } finally { form.busy.value = false }
+        if (!all) return
+    }
     val ids = rt.fields.values.filter { it.form == form.id }.map { it.id }
     if (!rt.check(ids)) return
     form.busy.value = true
+    // What it sends, field by field: what is typed or chosen while it goes stays.
+    val sent = rt.fields.values.filter { it.form == form.id }.mapNotNull { r -> r.field?.takeIf { it.formKey != null } }.associateWith { it.value(rt) }
+    val drafts = form.drafts.toMap()
     val actions = submit["action"]
     val list = when (actions) { is JsonArray -> actions.toList(); null -> emptyList(); else -> listOf(actions) }
     val saves = list.any { (it as? JsonObject)?.s("kind") == "save" }
@@ -675,8 +712,15 @@ internal suspend fun submitForm(rt: NativeRuntime, form: NativeForm, submit: Jso
             ?: rt.runSteps(JsonArray(list), ctx, form.id, if (keeps) listOf(NativeWords.stepWords("save", null).first) else emptyList())
     } finally { form.busy.value = false }
     if (fail != null) { form.failure.value = fail.line ?: NativeWords.formFailed(NativeBind.evalText(submit["label"], ctx), fail.error); return }
-    if (reset) { val keys = form.drafts.keys.toList(); for (k in keys) form.drafts[k] = kotlinx.serialization.json.JsonNull }
-    else form.drafts.clear()
+    val as0 = { k: String -> form.drafts[k] == drafts[k] }
+    if (!reset) { for (k in drafts.keys) if (as0(k)) form.drafts.remove(k); return }
+    // Every field, one the person did not touch this time too, and the strokes and files not in its value.
+    for (k in drafts.keys) if (as0(k) && sent.keys.none { it.formKey == k }) form.drafts[k] = kotlinx.serialization.json.JsonNull
+    for ((f, v) in sent) {
+        if (f.value(rt) != v || f.files?.pad != null && f.files?.onItsWay == true) continue
+        form.drafts[f.formKey!!] = kotlinx.serialization.json.JsonNull
+        f.files?.takeIf { !it.onItsWay }?.empty()
+    }
 }
 
 /** The form the fields being drawn belong to. */

@@ -256,6 +256,13 @@ open class GitScreens : ScreenshotTest() {
     @Test fun tabDiff() = shoot("git-tab-diff$at") {
         Tab(base().copy(diff = GitDiffView("", "src/webapp.js", "work", data = diff("diff-words"), loading = false), pages = listOf(GitDiffPage(""))))
     }
+    /** The narrowest wide tab (900): the file's tools never push Stage file or Discard off the end. */
+    @Test @Config(qualifiers = "+w900dp-h700dp") fun tabDiff900() { if (at.isEmpty()) shoot("git-tab-diff-900") {
+        Tab(base().copy(diff = GitDiffView("", "src/webapp.js", "work", data = diff("diff-words"), loading = false), pages = listOf(GitDiffPage(""))))
+    } }
+    @Test @Config(qualifiers = "+w960dp-h700dp") fun tabDiff960() { if (at.isEmpty()) shoot("git-tab-diff-960") {
+        Tab(base().copy(diff = GitDiffView("", "src/webapp.js", "work", data = diff("diff-words"), loading = false), pages = listOf(GitDiffPage(""))))
+    } }
     @Test fun tabDiffLines() = shoot("git-tab-lines$at") {
         Tab(base().copy(diff = GitDiffView("", "src/webapp.js", "work", data = diff("diff-words"), loading = false, selection = DiffSelection(setOf(DiffLineRef(0, 3), DiffLineRef(0, 5)))), pages = listOf(GitDiffPage(""))))
     }

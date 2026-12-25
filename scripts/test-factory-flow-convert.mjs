@@ -659,6 +659,71 @@ function threeLevels() {
   ok(!needsLayout({ ...f, nodes: [...f.nodes, { id: 'new', type: 'employee', position: p }] }) && (p.x !== f.nodes[3].position.x || p.y !== f.nodes[3].position.y), 'freeSpot: a new node dropped on another moves to a free cell, so saving keeps every position');
 }
 
+// The editor's saves (tools/factory-flow/src/saver.js; the bundle itself is driven in test-factory-flow-idle.mjs).
+{
+  const { saver, leaveQuestion, notWithout, whyNot } = await import('../tools/factory-flow/src/saver.js');
+  let have = 3, answers = [], bases = [], said = [];
+  const make = () => { have = 3; answers = []; bases = []; said = []; return saver({ version: 3, told: (st) => said.push(st), send: (v) => { bases.push(v); return new Promise((res, rej) => answers.push({ yes: () => (v === have ? res({ ok: true, factory: { version: ++have } }) : res({ ok: false, conflict: true })), no: (r) => res(r), fail: rej })); } }); };
+  const turn = () => new Promise(r => setTimeout(r, 0));
+  let s = make();
+  s.touch(); const one = s.save(); s.touch(); const two = s.save(), three = s.save();
+  ok(bases.join() === '3' && said.join() === 'dirty,saving', 'saves: a second one asked for while one is out waits');
+  answers[0].yes(); await turn(); answers[1].yes();
+  ok((await one) && (await two) && (await three) && bases.join() === '3,4' && s.state === 'saved' && !s.dirty, 'saves: it goes after it, once, on the version it brought');
+  s.touch(); const all = s.settle(); s.touch(); await turn(); answers[2].yes(); await turn(); answers[3].yes();
+  ok((await all) && bases.join() === '3,4,5,6' && !s.dirty, 'saves: leaving waits for what was typed while the save was out');
+  s = make(); s.touch(); const bad = s.save(); answers[0].fail(new Error('no line'));
+  ok((await bad) === false && s.dirty && s.state === 'error' && s.why === 'no line', 'saves: what was not taken stays unsaved, with why');
+  const again = s.save(); answers[1].yes(); ok((await again) && s.state === 'saved', 'saves: and goes with the next one');
+  s = make(); have = 9; s.touch(); const c = s.save(); answers[0].yes(); await c;
+  s.touch();
+  ok(s.state === 'conflict' && s.dirty && !(await s.save(true)) && !(await s.settle()) && bases.length === 1, 'saves: after a conflict the edits stay unsaved, "Changed elsewhere" stays, and nothing more is sent, by hand neither');
+  ok(/“Pair” was changed elsewhere/.test(leaveQuestion('Pair', s).body) && leaveQuestion('Pair', s).no === 'Stay', 'saves: leaving then says so');
+  s.reset(9); s.touch(); const r = s.save(); answers[1].yes(); ok((await r) && bases.join() === '3,9' && s.state === 'saved', 'saves: reloaded, the next one goes on the version it read');
+  s = make(); s.touch(); const off = s.save(); answers[0].fail(new TypeError('Failed to fetch')); await off;
+  ok(leaveQuestion('Pair', s).body === 'Your last changes to “Pair” are not saved. The server cannot be reached. Check the connection and try again.', 'saves: a server not reached is said in our words, never the browser\'s', leaveQuestion('Pair', s).body);
+  ok(['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed'].every(m => /^The server cannot be reached\./.test(whyNot(new TypeError(m)))) && whyNot(new Error('The disk is full')) === 'The disk is full', 'whyNot: each browser\'s words; the server\'s own stay');
+  ok(notWithout('Not exported', { state: 'error' }) === 'Not exported: your last changes are not saved.' && /^Not copied: this factory was changed elsewhere/.test(notWithout('Not copied', { state: 'conflict' })), 'saves: what does not go on without them says so');
+  const q = leaveQuestion('', { state: 'error', why: 'The disk is full' });
+  ok(q.title === 'Leave without saving?' && q.body === 'Your last changes to this factory are not saved. The disk is full.' && q.yes === 'Leave without saving', 'saves: leaving says why it could not be saved');
+}
+
+// An output drawn again to the step it already leads to is no edit (the connection keeps its limit, its note and its words).
+{
+  const f = example(), e = f.edges.find(x => x.kind !== 'note' && x.maxRounds > 0) || f.edges.find(x => x.kind !== 'note');
+  const n = { id: 'nn', kind: 'note', source: e.source, sourceHandle: 'note', target: e.target };
+  ok(C.connected(f, { source: e.source, sourceHandle: e.sourceHandle, target: e.target }) === e && !C.connected(f, { source: e.source, sourceHandle: e.sourceHandle, target: 'elsewhere' })
+    && !C.connected(f, { source: n.source, sourceHandle: 'note', target: n.target }) && C.connected({ ...f, edges: [...f.edges, n] }, { source: n.source, sourceHandle: 'note', target: n.target }) === n, 'connect: an output already leading there is found, a note apart from a connection');
+  const src = (await import('node:fs')).readFileSync(new URL('../tools/factory-flow/src/Editor.jsx', import.meta.url), 'utf8');
+  ok(/if \(connected\(fRef\.current, c\)\) return;\s*let limited/.test(src), 'connect: the editor then changes nothing');
+}
+
+// A note's words are on no step (they were under the one its line's middle fell on), nor under an error's card; a
+// line's words keep clear of the card too.
+{
+  const at = (x, y) => ({ x, y });
+  const f = {
+    name: 'Notes', settings: {}, roster: [{ id: 'manager', name: 'Director' }, { id: 'a', name: 'Writer' }, { id: 'b', name: 'Layout' }],
+    nodes: [{ id: 's', type: 'start', position: at(0, 0) }, { id: 'm', type: 'manager', position: at(200, 120) }, { id: 'w', type: 'employee', employeeId: 'a', position: at(40, 460) }, { id: 'l', type: 'employee', employeeId: 'b', position: at(200, 800) }, { id: 'e', type: 'end', position: at(200, 1000) }],
+    edges: [{ id: 'e1', kind: 'flow', source: 's', sourceHandle: 'out', target: 'm' }, { id: 'e2', kind: 'flow', source: 'm', sourceHandle: 'out', target: 'l' }, { id: 'e3', kind: 'flow', source: 'l', sourceHandle: 'out', target: 'm', maxRounds: 3 }, { id: 'e4', kind: 'flow', source: 'm', sourceHandle: 'finish', target: 'e' }, { id: 'n1', kind: 'note', source: 'm', sourceHandle: 'note', target: 'l', noteLabel: 'The paper size' }],
+  };
+  const sizes = Object.fromEntries(f.nodes.map(n => [n.id, { width: W, height: H }]));
+  const flowOf = (issues) => C.toFlow(f, { validation: { errors: issues, warnings: [] }, selection: null, run: null, readOnly: false, sizes });
+  const words = (fl, id) => { const e = fl.edges.find(x => x.id === id), d = e.data, w = C.wordsWidth(d.label), x = d.wordsX ?? d.labelX, y = d.wordsY ?? d.labelY; return { x0: x - w / 2, x1: x + w / 2, y0: y - 10, y1: y + 10, x, y }; };
+  const on = (r, b) => r.x0 < b.x1 && r.x1 > b.x0 && r.y0 < b.y1 && r.y1 > b.y0;
+  const steps = f.nodes.map(n => ({ id: n.id, x0: n.position.x, y0: n.position.y, x1: n.position.x + W, y1: n.position.y + H }));
+  const free = flowOf([]), n1 = words(free, 'n1');
+  ok(Number.isFinite(n1.x) && !steps.some(b => on(n1, b)), 'a note\'s words are on no step', JSON.stringify(n1));
+  ok(Math.abs(n1.x - 181) <= 1 && n1.y > 160 && n1.y < 817, '  and on their own line', JSON.stringify(n1));
+  const say = '"Writer" has nowhere to go for its output.';
+  const errs = steps.map(b => ({ nodeId: b.id, message: say, fix: '' })), fl = flowOf(errs);
+  const cards = steps.map(b => ({ x0: b.x1 + 8, x1: b.x1 + 156, y0: b.y0, y1: b.y0 + 60 }));
+  const hit = ['e3', 'e4', 'n1'].filter(id => cards.concat(steps).some(b => on(words(fl, id), b)));
+  ok(hit.length === 0, 'an error\'s card covers no line\'s words', hit.join());
+  const css = (await import('node:fs')).readFileSync(new URL('../tools/factory-flow/src/styles.css', import.meta.url), 'utf8');
+  ok(/\.ff-icard \{[^}]*background: linear-gradient\(var\(--ff-bad-dim\), var\(--ff-bad-dim\)\), var\(--ff-bg\);/.test(css), 'and no line is drawn through its words: the card is not see-through');
+}
+
 // The web's Dry run, replayed against the server route's fixture (scripts/test-factory-flow-dryrun.mjs).
 {
   const { spawnSync } = await import('node:child_process');

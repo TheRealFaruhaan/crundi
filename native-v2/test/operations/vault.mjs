@@ -1,11 +1,10 @@
 // operations.mjs's "vault" section: run(T, t) with T from t.begin('ops') (test/lib.mjs).
 //
-// The Secrets tab (src/ops/vault.rs, ui/ops/vault.slint): empty, the add
-// form's rule, a secret saved, Reveal through the PIN modal (empty, wrong,
-// right), Copy, Hide, leaving the tab forgets the value, Edit (name only;
-// a new value with a wrong then the right lock; a new passphrase), the
-// lock-update offer, Delete (confirmed), and a pending request (the badge,
-// Approve through the PIN modal, Deny).
+// The Secrets tab (crates/operations/src/secrets): empty, a secret added in its
+// form, its value shown (a wrong lock, the right one) and copied while it is not
+// shown, hidden, gone with the tab, an edit (the words alone; a new value and a
+// new lock), an old lock's offer, a delete that asks, and what Claude asks for,
+// answered from another tab. No value and no lock is ever in the state.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -32,142 +31,183 @@ export async function run(T, t) {
   const V = (p) => p.areas.ops.vault;
   const until = (what, f, ms = 10000) => T.until(what, (p) => f(V(p), p), ms);
   const act = (...a) => T.act(...a);
+  const mine = async () => (await T.mine()).vault;
+  const row = (v, name) => v.secrets.find((s) => s.name === name);
+  const field = (v, id) => v.form?.fields?.[id];
+  // Whatever is typed or shown below: none of it may be read off the client.
+  const HUSH = ['v-one', 'v-one-b', 'v-two', 'open-sesame', 'not-the-one', 'brand-new-pass', 'third-pass-1'];
+  const hushed = (what, v) => check(`${what}: no value and no lock in the state`, HUSH.every((h) => !JSON.stringify(v).includes(h)), v);
 
   // ── Empty ──
   await T.ui('tab', 'secrets');
-  let p = await until('the Secrets tab loads', (v) => v.loaded && v.error === '');
-  if (p) check('empty: no secrets, no requests, no badge', V(p).secrets.length === 0 && V(p).requests.length === 0 && V(p).badge === '', V(p));
+  let p = await until('the Secrets tab loads', (v) => v.loaded && v.error === null);
+  if (p) check('empty: no secrets, nothing waits, no search', V(p).secrets.length === 0 && V(p).asks.length === 0 && V(p).count === 0 && !V(p).searches, V(p));
   await T.snap('vault-empty');
 
-  // ── The add form's rule ──
+  // ── Add ──
+  await act('vault-add');
+  p = await until('Add opens a form', (v) => v.form?.title === 'Add a secret', 5000);
+  if (p) check('its fields; Add waits', ['name', 'value', 'desc', 'new', 'new2'].every((f) => field(V(p), f)) && V(p).form.waits && V(p).form.ok === 'Add', V(p).form);
   await act('vault-add-set', 'name', 'E2E_ONE');
   await act('vault-add-set', 'desc', 'the first one');
   await act('vault-add-set', 'value', 'v-one');
   await act('vault-add-set', 'pin', 'short');
-  let v = (await T.mine()).vault;
-  check('a short passphrase: the rule warns, Save off', v.add.warn && !v.add.ok && v.add.rule === 'At least 8 characters, and not only digits.', v.add);
+  let v = await mine();
+  check('a short passphrase: the rule under it, Add waits', field(v, 'new').why === 'At least 8 characters, and not only digits.' && v.form.waits, v.form);
   await act('vault-add-set', 'pin', '12345678');
-  v = (await T.mine()).vault;
-  check('digits only: still warns', v.add.warn && !v.add.ok, v.add);
+  v = await mine();
+  check('digits only: the same', field(v, 'new').why !== '' && v.form.waits, v.form);
   await act('vault-add-set', 'pin', PASS);
   await act('vault-add-set', 'pin2', 'open-sesam');
-  v = (await T.mine()).vault;
-  check('not the same twice: "The two do not match."', v.add.rule === 'The two do not match.' && v.add.warn && !v.add.ok, v.add);
+  v = await mine();
+  check('not the same twice: "The two do not match."', field(v, 'new').why === '' && field(v, 'new2').why === 'The two do not match.' && v.form.waits, v.form);
   await act('vault-add-set', 'pin2', PASS);
-  v = (await T.mine()).vault;
-  check('typed twice: Save on, no warning', v.add.ok && !v.add.warn, v.add);
+  v = await mine();
+  check('the same twice: Add may be pressed', !v.form.waits && field(v, 'new2').why === '', v.form);
+  hushed('the form', v);
+  await T.snap('vault-add');
   await act('vault-add-save');
-  p = await until('saved: listed, the form empty', (v, q) => v.secrets.some((s) => s.name === 'E2E_ONE') && v.add.name === '' && q.toast === 'Secret saved');
+  p = await until('added: listed, the form gone', (v, q) => v.form === null && row(v, 'E2E_ONE') && q.toast === 'Secret added');
+  if (p) check('how old it is, and no tag', row(V(p), 'E2E_ONE').age === 'today' && row(V(p), 'E2E_ONE').tag === null, V(p).secrets);
   const listed = (await http('GET', '/api/secrets')).body?.secrets || [];
   check('the server has it', listed.some((s) => s.name === 'E2E_ONE' && s.description === 'the first one'), listed);
   await http('POST', '/api/secrets', { action: 'add', name: 'E2E_TWO', description: '', value: 'v-two', pin: PASS });
   await T.ui('tab', 'workbench');
   await T.ui('tab', 'secrets');
   p = await until('back on the tab: both listed', (v) => v.secrets.length === 2);
-  if (p) check('no value on screen without the lock', V(p).secrets.every((s) => !s.revealed && s.value === undefined), V(p).secrets);
+  if (p) check('none is shown', V(p).secrets.every((s) => !s.shown), V(p).secrets);
   await T.snap('vault-list');
 
-  // ── Reveal through the PIN modal ──
-  await act('vault-reveal', 'E2E_ONE');
-  p = await until('the PIN modal opens', (v) => v.pin !== null, 5000);
-  if (p) check('its words', V(p).pin.title === 'Reveal secret' && V(p).pin.sub === 'Enter the passphrase for "E2E_ONE".' && V(p).pin.label === 'Reveal' && V(p).pin.lock === 'passphrase', V(p).pin);
-  if (p) check('a covering dialog: the area is modal', V(p).modal === true);
-  await T.snap('vault-pin');
+  // ── Copy, unseen ──
+  await act('vault-copy', 'E2E_ONE');
+  p = await until('Copy asks for the lock', (v) => v.form?.title === 'Copy the value', 5000);
+  if (p) check('in its words', V(p).form.intro === 'Enter the passphrase of E2E_ONE.' && V(p).form.ok === 'Copy' && V(p).form.waits, V(p).form);
+  await act('vault-pin-type', PASS);
   await act('vault-pin-submit');
-  p = await until('empty: "Enter the passphrase"', (v) => v.pin?.error === 'Enter the passphrase', 5000);
+  p = await until('the lock taken: the dialog goes', (v) => v.form === null, 10000);
+  if (p) check('and nothing is shown', V(p).secrets.every((s) => !s.shown), V(p).secrets);
+  check('it says "Copied"', (await T.ui('find', 'Copied')).ok === true);
+  check('the clipboard has the value', (await act('vault-clipboard', 'v-one')).ok === true);
+
+  // ── Show ──
+  await act('vault-reveal', 'E2E_ONE');
+  await until('the lock is asked for', (v) => v.form?.title === 'Show the value', 5000);
+  await T.snap('vault-unlock');
   await act('vault-pin-type', 'not-the-one');
   await act('vault-pin-submit');
-  p = await until('a wrong passphrase: the server says so, the modal stays', (v) => v.pin && v.pin.error !== '' && v.pin.error !== 'Enter the passphrase' && !v.pin.busy, 10000);
-  if (p) check('nothing revealed', !V(p).secrets.some((s) => s.revealed));
+  p = await until('a wrong passphrase: the server says so, the dialog stays', (v) => v.form && !v.form.busy && field(v, 'lock').why !== '', 10000);
+  if (p) { check('nothing is shown', V(p).secrets.every((s) => !s.shown)); hushed('the refusal', V(p)); }
   await act('vault-pin-type', PASS);
   await act('vault-pin-submit');
-  p = await until('the right one: the value shows', (v) => v.pin === null && v.secrets.find((s) => s.name === 'E2E_ONE')?.value === 'v-one', 10000);
-  if (p) check('only that one', !V(p).secrets.find((s) => s.name === 'E2E_TWO').revealed);
-  await T.snap('vault-revealed');
-  await act('vault-copy', 'E2E_ONE');
-  p = await T.until('Copy: "Copied"', (q) => q.toast === 'Copied' || q.toast === 'Copy failed', 5000);
-  const clip = await act('vault-clipboard');
-  if (p?.toast === 'Copied') check('the clipboard holds the value', clip.text === 'v-one', clip);
+  p = await until('the right one: the value is shown', (v) => v.form === null && row(v, 'E2E_ONE')?.shown, 10000);
+  if (p) { check('that one alone', !row(V(p), 'E2E_TWO').shown); hushed('a value on show', V(p)); }
+  await T.snap('vault-shown');
   await act('vault-hide', 'E2E_ONE');
-  p = await until('Hide: gone from the screen', (v) => !v.secrets.find((s) => s.name === 'E2E_ONE').revealed, 5000);
-  // Revealed again, then the tab is left: forgotten.
+  await until('Hide: gone', (v) => !row(v, 'E2E_ONE').shown, 5000);
   await act('vault-reveal', 'E2E_ONE');
-  await until('the modal again', (v) => v.pin !== null, 5000);
+  await until('asked again', (v) => v.form !== null, 5000);
   await act('vault-pin-type', PASS);
   await act('vault-pin-submit');
-  await until('revealed again', (v) => v.secrets.find((s) => s.name === 'E2E_ONE')?.revealed, 10000);
+  await until('shown again', (v) => row(v, 'E2E_ONE')?.shown, 10000);
   await T.ui('tab', 'workbench');
   await T.ui('tab', 'secrets');
-  p = await until('leaving the tab forgets the value', (v) => v.secrets.length === 2 && v.secrets.every((s) => !s.revealed), 5000);
+  await until('the tab left: gone', (v) => v.secrets.length === 2 && v.secrets.every((s) => !s.shown), 5000);
 
   // ── Edit ──
   await act('vault-edit', 'E2E_ONE');
-  p = await until('Edit opens', (v) => v.edit !== null, 5000);
-  if (p) check('Edit: the lock is a passphrase, nothing changed, Save off', V(p).edit.lock === 'passphrase' && !V(p).edit.ok && !V(p).edit.relock, V(p).edit);
+  p = await until('Edit opens', (v) => v.form?.title === 'Edit secret', 5000);
+  if (p) check('no lock is asked for yet', !field(V(p), 'lock') && !field(V(p), 'new') && !V(p).form.waits, V(p).form);
   await act('vault-edit-set', 'desc', 'changed words');
-  p = await until('a new description: Save on without a lock', (v) => v.edit?.ok === true, 5000);
+  v = await mine();
+  check('nor for the words alone', !field(v, 'lock') && !v.form.waits, v.form);
   await act('vault-edit-save');
-  p = await until('saved', (v, q) => v.edit === null && q.toast === 'Secret saved', 10000);
-  p = await until('the new description shows', (v) => v.secrets.find((s) => s.name === 'E2E_ONE')?.desc === 'changed words', 5000);
+  await until('saved', (v, q) => v.form === null && q.toast === 'Secret saved', 10000);
+  await until('the new words are there', (v) => row(v, 'E2E_ONE')?.desc === 'changed words', 5000);
   await act('vault-edit', 'E2E_ONE');
-  await until('Edit again', (v) => v.edit !== null, 5000);
+  await until('Edit again', (v) => v.form !== null, 5000);
   await act('vault-edit-set', 'value', 'v-one-b');
-  v = (await T.mine()).vault;
-  check('a new value needs the current lock', !v.edit.ok, v.edit);
-  await act('vault-edit-set', 'cur', 'wrong-pass-1');
+  v = await mine();
+  check('a new value: its lock is asked for', field(v, 'lock')?.label === 'Its passphrase now' && v.form.waits, v.form);
+  await act('vault-edit-set', 'cur', 'not-the-one');
   await act('vault-edit-save');
-  p = await until('a wrong lock: the error, still open', (v) => v.edit && v.edit.err !== '' && !v.edit.busy, 10000);
+  await until('a wrong lock: said under it, the form stays', (v) => v.form && !v.form.busy && field(v, 'lock').why !== '' && field(v, 'value').filled, 10000);
   await act('vault-edit-relock', 'true');
   await act('vault-edit-set', 'new', 'brand-new-pass');
   await act('vault-edit-set', 'new2', 'brand-new-pas');
-  v = (await T.mine()).vault;
-  check('a new passphrase twice, not the same: the hint warns, Save off', v.edit.hint === 'The two do not match.' && v.edit.warn && !v.edit.ok, v.edit);
+  v = await mine();
+  check('a new passphrase, not the same twice: Save waits', field(v, 'new2').why === 'The two do not match.' && v.form.waits, v.form);
   await act('vault-edit-set', 'new2', 'brand-new-pass');
   await act('vault-edit-set', 'cur', PASS);
   await act('vault-edit-save');
-  p = await until('new value and lock saved', (v, q) => v.edit === null && q.toast === 'Secret saved', 10000);
-  await act('vault-reveal', 'E2E_ONE');
-  await until('the modal', (v) => v.pin !== null, 5000);
-  await act('vault-pin-type', 'brand-new-pass');
-  await act('vault-pin-submit');
-  await until('the new lock opens the new value', (v) => v.secrets.find((s) => s.name === 'E2E_ONE')?.value === 'v-one-b', 10000);
-  await act('vault-hide', 'E2E_ONE');
+  await until('the value and the lock are saved', (v, q) => v.form === null && q.toast === 'Secret saved', 10000);
+  const id = listed.find((s) => s.name === 'E2E_ONE')?.id;
+  let rv = (await http('POST', '/api/secrets', { action: 'reveal', id, pin: 'brand-new-pass' })).body;
+  check('the server has both', rv?.value === 'v-one-b', { ok: rv?.ok, error: rv?.error });
 
-  // ── The lock-update offer (shown after an old lock was accepted) ──
+  // ── An old lock's offer ──
   await act('vault-up-offer', 'E2E_ONE', 'passphrase', 'brand-new-pass');
-  p = await until('the offer opens', (v) => v.upgrade !== null, 5000);
-  if (p) check('its words and Update off', V(p).upgrade.name === 'E2E_ONE' && !V(p).upgrade.oldPin && !V(p).upgrade.ok, V(p).upgrade);
+  p = await until('the offer', (v) => v.form?.title === 'A new lock for E2E_ONE', 5000);
+  if (p) check('its words; Update waits', V(p).form.intro.startsWith('It uses an older, weaker lock.') && V(p).form.waits, V(p).form);
   await act('vault-up-set', 'new', 'third-pass-1');
   await act('vault-up-set', 'new2', 'third-pass-1');
   await act('vault-up-go');
-  await until('updated', (v, q) => v.upgrade === null && q.toast === 'Lock updated', 10000);
-  const rv = (await http('POST', '/api/secrets', { action: 'reveal', id: listed.find((s) => s.name === 'E2E_ONE')?.id, pin: 'third-pass-1' })).body;
-  check('the server takes the new lock', rv?.ok === true, rv);
+  await until('updated', (v, q) => v.form === null && q.toast === 'Lock updated', 10000);
+  rv = (await http('POST', '/api/secrets', { action: 'reveal', id, pin: 'third-pass-1' })).body;
+  check('the server takes the new lock', rv?.ok === true, { error: rv?.error });
 
   // ── Delete ──
   await act('vault-delete', 'E2E_TWO');
-  p = await T.until('Delete asks first', (q) => q.dialog?.message === 'Delete secret "E2E_TWO"? This cannot be undone.', 5000);
+  p = await T.until('Delete asks first', (q) => q.dialog?.title === 'Delete E2E_TWO?', 5000);
   await T.dialog(true);
-  await until('deleted', (v, q) => v.secrets.length === 1 && q.toast === 'Deleted', 10000);
+  await until('deleted', (v) => v.secrets.length === 1, 10000);
 
-  // ── A pending request: the badge, Approve, Deny ──
+  // ── What Claude asks for, answered from another tab ──
+  await T.ui('tab', 'workbench');
   let ask = mcpAsk(T, t, 'E2E_ONE');
-  p = await until('a request: listed, the badge counts 1', (v) => v.requests.length === 1 && v.badge === '1', 30000);
+  p = await until('a request: counted, and over the other tab', (v) => v.asks.length === 1 && v.count === 1 && v.dock, 30000);
   if (p) {
-    check('its meta line', V(p).requests[0].name === 'E2E_ONE' && V(p).requests[0].meta === 'project: demo · e2e', V(p).requests[0]);
+    let a = V(p).asks[0];
+    check('its card: the reason, who asks, the field', a.name === 'E2E_ONE' && !a.run && a.reason === 'e2e' && /demo/i.test(a.who) && a.field && !a.can, a);
+    await T.snap('vault-dock');
+    await act('vault-ask-type', '');
     await act('vault-approve', 'E2E_ONE');
-    p = await until('Approve opens the PIN modal', (v) => v.pin?.title === 'Approve access', 5000);
-    if (p) check('its words', V(p).pin.sub === 'Enter the passphrase for "E2E_ONE" to release it to Claude.' && V(p).pin.label === 'Approve', V(p).pin);
-    await act('vault-pin-type', 'third-pass-1');
-    await act('vault-pin-submit');
-    p = await until('approved: the request and the badge go', (v, q) => v.pin === null && v.requests.length === 0 && v.badge === '' && q.toast === 'Approved', 15000);
+    await until('nothing typed: it asks for the passphrase', (v) => v.asks[0]?.error === 'Enter the passphrase', 5000);
+    await act('vault-ask-type', 'not-the-one');
+    await act('vault-approve', 'E2E_ONE');
+    p = await until('a wrong one: said on the card, the request waits', (v) => v.asks[0] && !v.asks[0].busy && !['', 'Enter the passphrase'].includes(v.asks[0].error), 10000);
+    if (p) hushed('the card', V(p));
+    await act('vault-ask-type', 'third-pass-1');
+    await act('vault-approve', 'E2E_ONE');
+    await until('allowed: the card and the count go', (v, q) => v.asks.length === 0 && v.count === 0 && !v.dock && q.toast === 'Allowed', 15000);
     const got = await Promise.race([ask, t.sleep(10000).then(() => null)]);
-    check('Claude got the value', got && JSON.stringify(got).includes('v-one-b'), got);
+    check('Claude got the value', !!got && JSON.stringify(got).includes('v-one-b'));
     ask = mcpAsk(T, t, 'E2E_ONE');
-    await until('another request', (v) => v.requests.length === 1, 30000);
+    await until('another one', (v) => v.asks.length === 1, 30000);
+    await T.ui('tab', 'secrets');
+    p = await until('in the tab it is on the page, not over it', (v) => v.asks.length === 1 && !v.dock, 5000);
+    await T.snap('vault-request');
     await act('vault-deny', 'E2E_ONE');
-    await until('Deny: gone', (v) => v.requests.length === 0 && v.badge === '', 10000);
+    await until('Reject: gone', (v, q) => v.asks.length === 0 && v.count === 0 && q.toast === 'Rejected', 10000);
     const denied = await Promise.race([ask, t.sleep(10000).then(() => null)]);
-    check('Claude was refused', denied && !JSON.stringify(denied).includes('v-one-b'), denied);
+    check('Claude was refused', !!denied && !JSON.stringify(denied).includes('v-one-b'));
   } else check('a request reached the app (skipped the rest)', false);
+
+  // ── The search, from eight on ──
+  for (const n of [1, 2, 3, 4, 5, 6, 7]) await http('POST', '/api/secrets', { action: 'add', name: `MORE_${n}`, description: n === 3 ? 'for the lighthouse' : '', value: 'x', pin: PASS });
+  await T.ui('tab', 'workbench');
+  await T.ui('tab', 'secrets');
+  await until('eight secrets: the search is there', (v) => v.secrets.length === 8 && v.searches, 10000);
+  await act('vault-search', 'Lighthouse');
+  await until('it finds by the description', (v) => v.secrets.length === 1 && v.secrets[0].name === 'MORE_3', 5000);
+  await act('vault-search', '');
+  await until('all again', (v) => v.secrets.length === 8, 5000);
+
+  // ── Still ──
+  await T.ui('toasts-clear');
+  await t.sleep(1500);
+  const drawn = async () => Object.entries((await T.state()).renders || {}).filter(([k]) => k.startsWith('vault'));
+  const r0 = JSON.stringify(await drawn());
+  await t.sleep(3000);
+  const r1 = JSON.stringify(await drawn());
+  check('3 s on the tab: nothing of it drew', r0 === r1, { r0, r1 });
 }

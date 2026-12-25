@@ -50,6 +50,12 @@ object DsPlanningDimens {
     val BarPadStart = DsDimens.S4
     val BarPadEnd = DsDimens.S3
     val BarGap = DsDimens.S3
+    // The factory bars fold by their own width, so the names keep their room (the web's ff-bar): first the words of Open
+    // all and Close all and the limits ("of 8:00:00"), then the handoffs and the issues' words, last the figures,
+    // "Saved" and the words of Start.
+    val BarFold = 1240.dp
+    val BarFoldMore = 1040.dp
+    val BarFoldMost = 860.dp
     val CrumbIcon = 15.dp
     val CrumbGap = DsDimens.S2
     val CrumbText = 13.sp

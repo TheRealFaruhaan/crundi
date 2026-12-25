@@ -3,6 +3,7 @@ package mv.obitech.crundi.ui.widgets.native
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,7 +47,7 @@ class FieldSave(private val scope: CoroutineScope, private val clock: () -> Long
         job = scope.launch {
             val t0 = clock()
             val slow = launch { delay(SaveTiming.SHOW_SAVING_MS); status.value = SaveStatus.Saving }
-            val err = try { write() } catch (e: Exception) { e.message ?: "the server cannot be reached" }
+            val err = try { write() } catch (e: CancellationException) { throw e } catch (e: Exception) { NativeWords.why(e) }
             slow.cancel()
             when {
                 err != null -> status.value = SaveStatus.Failed(err)
@@ -79,9 +80,12 @@ fun saveFailedWords(reason: String) = NativeWords.notSaved(reason)
 
 /**
  * The text a bound text field shows: its own while it has focus and keys not yet saved (its own save then
- * wins); else the store's, so a value saved elsewhere replaces what it shows (the last write wins).
+ * wins); else the store's, so a value saved elsewhere replaces what it shows (the last write wins). A field the
+ * person only stands in changes once he leaves it ([standing]: the store's value came from elsewhere), and what he
+ * wrote stays as he wrote it while the store holds that very value ([same]: "1," or "1,000" for a number).
  */
-fun shownText(stored: String, own: String, focused: Boolean, dirty: Boolean): String = if (focused && dirty) own else stored
+fun shownText(stored: String, own: String, focused: Boolean, dirty: Boolean, standing: Boolean = false, same: Boolean = false): String =
+    if ((focused && (dirty || standing)) || (same && !dirty)) own else stored
 
 /** Sets [value] at [rest] (keys below the top store key) inside [base], making objects on the way. */
 fun setIn(base: JsonElement?, rest: List<String>, value: JsonElement?): JsonElement? {

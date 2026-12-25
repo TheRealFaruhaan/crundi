@@ -30,7 +30,7 @@ pub fn scrollbar(id: impl Into<SharedString>, vertical: bool, view: f32, content
     let id: SharedString = id.into();
     let state = window.use_keyed_state(ElementId::Name(id.clone()), cx, |_, _| ScrollbarDrag::default());
     let track = (view - f32::from(inset)).max(1.);
-    let thumb = (track * view / content).max(f32::from(T::SP_24)).min(track);
+    let thumb = (track * view / content).max(f32::from(T::S_6)).min(track);
     let range = (content - view).max(1.);
     let pos = (offset / range).clamp(0., 1.) * (track - thumb);
     let set: Rc<dyn Fn(f32, &mut Window, &mut App)> = Rc::new(set);
@@ -39,8 +39,8 @@ pub fn scrollbar(id: impl Into<SharedString>, vertical: bool, view: f32, content
     let dragging = state.read(cx).0.is_some();
 
     let s1 = state.clone();
-    let thumb_el = div().id(ElementId::Name(format!("{id}-thumb").into())).absolute().rounded(T::SP_2 + px(1.))
-        .bg(if dragging { T::text_muted() } else { T::border() }).hover(|d| d.bg(T::text_muted()))
+    let thumb_el = div().id(ElementId::Name(format!("{id}-thumb").into())).absolute().rounded(T::S_05 + px(1.))
+        .bg(if dragging { T::t3() } else { T::line_2() }).hover(|d| d.bg(T::t3()))
         .map(|d| if vertical { d.left_0().right_0().top(px(pos)).h(px(thumb)) } else { d.top_0().bottom_0().left(px(pos)).w(px(thumb)) })
         .on_mouse_down(MouseButton::Left, move |e, _, cx| {
             cx.stop_propagation();
@@ -65,7 +65,7 @@ pub fn scrollbar(id: impl Into<SharedString>, vertical: bool, view: f32, content
     let start2 = start.clone();
     let measure = canvas(move |b, _, _| start2.set(f32::from(if vertical { b.origin.y } else { b.origin.x })), |_, _, _, _| {}).absolute().size_full();
     let bar = div().id(ElementId::Name(format!("{id}-track").into())).absolute()
-        .map(|d| if vertical { d.top_0().right_0().w(T::SP_6).h(px(track)) } else { d.left_0().bottom_0().h(T::SP_6).w(px(track)) })
+        .map(|d| if vertical { d.top_0().right_0().w(T::S_15).h(px(track)) } else { d.left_0().bottom_0().h(T::S_15).w(px(track)) })
         .on_mouse_down(MouseButton::Left, move |e, window, cx| {
             cx.stop_propagation();
             let at = along(e.position) - start.get();

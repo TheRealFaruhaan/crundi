@@ -137,6 +137,7 @@ const PAGE_JS = `
   var ctx = { apiFetch: apiFetch, toast: function (m, k) { toasts.push([m, k]); }, icon: function () { return ''; },
     currentProject: function () { return 'crundi'; }, projects: function () { return [{ alias: 'crundi', name: 'Crundi' }]; },
     flowJs: '/none.js', flowCss: '/none.css', openManagerChat: function () { return false; }, openTab: function (id) { window.__OPENED = id; } };
+  window.__CTX = ctx;
   window.__VIEW = window.CrundiFactories.mountTab(document.getElementById('root'), ctx);
   window.__VIEW.show();
 })();
@@ -244,6 +245,19 @@ if (noBrowser) {
     ok(r.firstSel, 'on arrival the first factory is selected and open, as the mockup (WS-14)', JSON.stringify(r));
     ok(/^6 departments, 21 people, 38 steps · edited 1 h ago$/.test(r.sub) && /4 people, 6 steps/.test(r.sub2), 'a saved factory\'s line keeps its steps (stepCount; an older server\'s nodeCount) and when it was edited (WS-26, F195)', r.sub);
 
+    // Recent runs in the panel a window of 1024 gives it (268): when, how long and the cost on a line of their own, so
+    // the name is not cut and the change's title can be read; nothing is left out.
+    r = await evalJs(key, `
+      const pn = document.querySelector('.fac-pn--runs'), row = pn.querySelector('.ds-lrow'), R = (e) => e.getBoundingClientRect(), ff = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const wide = R(row.querySelector('.ds-lrow__rt')).left > R(row.querySelector('.ds-lrow__name')).right;
+      const text = row.textContent;
+      row.querySelector('.ds-lrow__nm').textContent = 'Orchard website'; row.querySelector('.ds-lrow__note').textContent = 'Sell a crate of plums';
+      pn.style.cssText = 'width:268px;flex:none'; await ff();
+      const nm = row.querySelector('.ds-lrow__nm'), out = { wide, name: nm.scrollWidth <= nm.clientWidth + 1, note: Math.round(R(row.querySelector('.ds-lrow__note')).width), under: R(row.querySelector('.ds-lrow__rt')).top >= R(row.querySelector('.ds-lrow__sub')).bottom - 1, same: text.length > 10, over: pn.querySelector('.fac-pn__body').scrollWidth > pn.querySelector('.fac-pn__body').clientWidth };
+      pn.style.cssText = ''; row.querySelector('.ds-lrow__nm').textContent = 'x'; return out;
+    `);
+    ok(!r.thrown && r.wide && r.name && r.note >= 60 && r.under && !r.over, 'Recent runs in a narrow panel: the name whole, the title readable, the times under them', JSON.stringify(r));
+
     // The design system's fonts (the owner's 7a check): the tab is drawn in Geist and its figures in Geist Mono.
     r = await evalJs(key, `
       await document.fonts.ready;
@@ -332,6 +346,35 @@ if (noBrowser) {
     ok(r.kinds && r.kinds.join('|') === 'Kanban|Time|Webhook', 'the trigger dialog: Start when is Kanban | Time | Webhook', JSON.stringify(r.kinds));
     ok(r.foot && r.foot.join('|') === 'Delete|Run now|Save' && r.sw, 'and Delete, Run now, Save, with On as a switch', JSON.stringify(r));
     ok(r.w === 680, 'the trigger dialog is the wide one, 680', r.w);
+
+    // A run opened from elsewhere while the editor holds what could not be saved: the editor asks first; the last run asked for opens.
+    r = await evalJs(key, `
+      const nap = (ms) => new Promise((r) => setTimeout(r, ms)), was = [window.CrundiFactoryFlow, window.CrundiFactoryBench], out = {}, runs = [];
+      let answer, asked = 0, gone = 0;
+      let close; const mountRun = (h, a) => { runs.push(a.runId); close = a.onClose; return { destroy() {} }; };
+      window.CrundiFactoryFlow = { mountEditor: () => ({ destroy() { gone++; }, leave: () => { asked++; return new Promise((r) => { answer = r; }); } }), mountViewer: mountRun };
+      window.CrundiFactoryBench = null;
+      [...document.querySelectorAll('.fac-fitem .ds-btn')].find((b) => b.textContent === 'Edit').click(); await nap(300);
+      window.__VIEW.openRun('r1'); window.__VIEW.openRun('r2'); await nap(30); out.asking = [asked, gone, runs.length].join();
+      answer(false); await nap(30); out.stay = [gone, runs.length].join();
+      window.__VIEW.openRun('r1'); window.__VIEW.openRun('r2'); answer(true); await nap(100); out.go = [asked, gone, runs.join()].join();
+      [window.CrundiFactoryFlow, window.CrundiFactoryBench] = was; close(); await nap(300);
+      return out;
+    `);
+    ok(!r.thrown && r.asking === '1,0,0' && r.stay === '0,0' && r.go === '2,1,r2', 'a run opened over the editor waits for its question; Stay keeps the editor', JSON.stringify(r.thrown || r));
+
+    // Its factory is gone: it says so and Save asks for another, never the first of the list by itself.
+    r = await evalJs(key, `
+      const nap = (ms) => new Promise((r) => setTimeout(r, ms)), saves = () => window.__POSTS.filter((p) => p.body.action === 'save' && p.body.trigger).map((p) => p.body.trigger.factoryId);
+      await window.CrundiFactories.kit.openTrigger(window.__CTX, 'crundi', { id: 't8', name: 'Old', enabled: true, kind: 'schedule', project: 'crundi', factoryId: 'f_gone', schedule: { at: '09:00', days: [] }, kanban: { status: 'todo' }, cr: { title: 'T', sections: { goal: 'Kept' } }, history: [] }); await nap(300);
+      const d = [...document.querySelectorAll('.fac-dlg--trigger')].find((x) => !x.hidden), fac = d.querySelector('.ds-field--select'), save = [...d.querySelectorAll('.fac-dlg__foot .ds-btn')].find((b) => b.textContent === 'Save');
+      const out = { shown: fac.textContent, value: fac.value }; save.click(); await nap(100);
+      Object.assign(out, { saved: saves().join(), invalid: fac.getAttribute('aria-invalid'), toast: (window.__TOASTS.slice(-1)[0] || [])[0] });
+      out.opts = fac.value; fac.value = 'f_docs'; if (fac.value === 'f_gone') fac.value = 'f_red'; out.picked = fac.value; fac.dispatchEvent(new Event('input', { bubbles: true })); fac.dispatchEvent(new Event('change', { bubbles: true })); save.click(); await nap(200);
+      out.then = saves().join(); if ([...document.querySelectorAll('.fac-dlg--trigger')].some((x) => !x.hidden)) window.CrundiDS.closeSheet(); await nap(450);
+      return out;
+    `);
+    ok(!r.thrown && r.shown === 'No longer there' && r.value === 'f_gone' && r.saved === '' && r.invalid === 'true' && /pick another/.test(r.toast) && r.then === r.picked && r.picked !== 'f_gone', 'a trigger whose factory is gone says so, and Save asks for another', JSON.stringify(r.thrown || r));
 
     // It opens drawn, at its size (no empty dialog that then jumps), and keeps what was typed across a kind switch.
     r = await evalJs(key, `

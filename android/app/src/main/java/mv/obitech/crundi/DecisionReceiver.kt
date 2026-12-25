@@ -38,7 +38,7 @@ class DecisionReceiver : BroadcastReceiver() {
                 r.ok -> if (behavior == "allow") "Approved" else "Denied"
                 r.status == 426 -> "Not sent. Update Crundi to answer from here."
                 r.status == 401 || r.status == 403 -> "Not sent. This phone is no longer signed in to that server."
-                r.status == 0 -> "Not sent. The server could not be reached."
+                r.status == 0 -> "Not sent. " + mv.obitech.crundi.api.ErrorWords.OFFLINE
                 else -> r.error ?: "That request is no longer waiting."
             }
             Notifier.afterDecision(app, chat, outcome)

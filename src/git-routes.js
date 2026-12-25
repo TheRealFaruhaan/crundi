@@ -630,11 +630,12 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
     return m;
   }
 
-  async function showParts(loc, hash) {
+  // `against`: a merge's other parent, whose files are listed then (a client asks when the person chooses it).
+  async function showParts(loc, hash, against) {
     const dir = loc.dir;
     checkHash(hash);
     if (loc.confined && !(await onOwnBranch(dir, hash))) throw refuse(403, 'That commit is not on your branch');
-    const c = await showCommit(dir, hash);
+    const c = await showCommit(dir, hash, { against: against || null });
     const [meta, refs, ups] = await Promise.all([
       out(dir, ['show', '-s', '--format=%cn%x1f%cI', c.hash, '--']),
       refMap(dir),
@@ -649,7 +650,7 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
         hash: c.hash, short: c.short, parents: c.parents, author: c.author, email: c.email, date: c.date,
         committer, committedAt: isoDate(committedAt), subject: c.subject, body: c.body,
         refs: shapeRefs(refs.map.get(c.hash) || [], ups, loc.dir),
-        files: files.slice(0, MAX), more: Math.max(0, files.length - MAX),
+        files: files.slice(0, MAX), more: Math.max(0, files.length - MAX), ...(against ? { against } : {}),
       },
     };
   }
@@ -887,6 +888,16 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
     }
 
     /**
+     * The branch a cherry-pick or a revert was asked on (`on`: its name, '' for a commit without one). Another one checked
+     * out since: the question that says so, answered `stale` and asked again. A client that does not send it is not asked.
+     */
+    async function askedOn() { return typeof b.on === 'string' ? { on: b.on, now: (await branchFacts(dir)).branch || '' } : {}; }
+    function movedQuestion(act, f, hashes) {
+      if (f.on === undefined || f.on === f.now) return null;
+      return { ...question(act, W.ask('movedBranch', { act, was: f.on, now: f.now, commits: hashes.length, short: hashes[0].slice(0, 7) }), { on: f.on, now: f.now, hashes }, { danger: false }), stale: true };
+    }
+
+    /**
      * The checkout's question, or null: commits left behind without a branch, the changes
      * discarded, a commit checked out without a branch. Its token covers `changes` and the
      * files that go (F4), so a token given for one is refused for the other.
@@ -971,7 +982,7 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
           const top = await topOf(dir);
           const commits = there ? await onlyOn(top, [`refs/heads/${f.name}`, `refs/remotes/${f.remote}/${f.remoteName}`], here.hash) : here.commits;
           const keptOn = there ? (commits.length ? null : await keptElsewhere(top, here.hash, [`refs/heads/${f.name}`, `refs/remotes/${f.remote}/${f.remoteName}`], st.branch)) : here.keptOn;
-          const words = W.ask('deleteBranch', { name: f.name, current: st.branch || 'HEAD', commits: commits.length, keptOn, remote: f.remote });
+          const words = W.ask('deleteBranch', { name: f.name, current: st.branch || 'HEAD', commits: commits.length, keptOn, remote: f.remote, remoteName: f.remoteName });
           return question('branch-delete', words, { here: here.token, there: there && there.token, commits: commits.map((c) => c.hash) }, { commits, danger: commits.length > 0 || !!f.remote });
         },
         async run({ signal, progress }, f) {
@@ -989,7 +1000,7 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
           }
           return deleteBranch({ dir, name: f.name, token: here.token, signal });
         },
-        said: (r, f) => W.said('branch-delete', { name: f.name, short: (r.hash || '').slice(0, 7), remote: f.remote }),
+        said: (r, f) => W.said('branch-delete', { name: f.name, short: (r.hash || '').slice(0, 7), remote: f.remote, remoteName: f.remoteName }),
       },
       'remote-branch-delete': {
         always: true,
@@ -1063,8 +1074,9 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
         said: (r, f) => W.said('rebase', { outcome: r.outcome, commits: r.commits, onto: f.onto, branch: f.branch }),
       },
       'cherry-pick': {
-        facts: () => ({ commits: (Array.isArray(b.hashes) ? b.hashes : [b.hashes]).filter(Boolean).map((h) => checkHash(String(h))) }),
+        facts: async () => ({ commits: (Array.isArray(b.hashes) ? b.hashes : [b.hashes]).filter(Boolean).map((h) => checkHash(String(h))), ...(await askedOn()) }),
         title: (f) => W.title('cherry-pick', f),
+        preview: (f) => movedQuestion('cherry-pick', f, f.commits),
         async run({ signal }, f) {
           // git keeps no count of the steps done or skipped: remember how many were asked for (F157).
           if (f.commits.length > 1) seqTotals.set(dir, { total: f.commits.length, head: await headHash(dir) });
@@ -1073,8 +1085,9 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
         said: (r, f) => W.said('cherry-pick', f),
       },
       revert: {
-        facts: () => ({ hash: checkHash(str(b.hash)), short: str(b.hash).slice(0, 7) }),
+        facts: async () => ({ hash: checkHash(str(b.hash)), short: str(b.hash).slice(0, 7), ...(await askedOn()) }),
         title: (f) => W.title('revert', f),
+        preview: (f) => movedQuestion('revert', f, [f.hash]),
         run: ({ signal }, f) => revert({ dir, commits: [f.hash], parent: b.parent || null, signal }),
         said: (r, f) => W.said('revert', f),
       },
@@ -1421,7 +1434,7 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
   async function doAct(b, loc) {
     const { act, def, facts, preview } = await prepare(b, loc);
     if (needsAsking(def, preview)) {
-      if (!b.token) throw new GitError('confirm', '', '', { preview });
+      if (!b.token) throw new GitError(preview.stale ? 'stale' : 'confirm', '', '', { preview });
       if (b.token !== preview.token) throw new GitError('stale', '', '', { preview });
     }
     const dir = loc.dir;
@@ -1595,7 +1608,7 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
         '/api/git/log': async (loc) => ({ ok: true, ...(await gitLog(loc.dir, { limit: q.get('limit'), skip: q.get('skip') })) }),
         '/api/git/show': async (loc) => {
           const h = q.get('hash');
-          if (q.get('parts') === '1') return showParts(loc, h);
+          if (q.get('parts') === '1') return showParts(loc, h, q.get('against'));
           if (loc.confined && /^[0-9a-f]{4,64}$/i.test(String(h || '')) && !(await onOwnBranch(loc.dir, h))) throw refuse(403, 'That commit is not on your branch');
           return { ok: true, commit: await gitShow(loc.dir, h) };
         },

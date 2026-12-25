@@ -224,8 +224,10 @@ fun ShellScaffold(
     route: String? = current?.key,
     startSheet: ShellSheet? = null,
     startMenuFor: String? = null,
-    /** Drawn over the content (the approvals list, kid mode's card). */
+    /** Drawn over the content (the approvals list). */
     overlay: @Composable () -> Unit = {},
+    /** Said over every tab, in a place of its own between the bars and the page (kid mode's card, "A backup is due"). */
+    notices: @Composable () -> Unit = {},
     /** Cru in the app on a tablet (CruHost, O2): floating from the mark or docked at the right edge. */
     cru: CruShell? = null,
     content: @Composable () -> Unit,
@@ -269,6 +271,7 @@ fun ShellScaffold(
                 if (chrome) DsTheme {
                     PhoneTopBar(data, callbacks, mark, onSwitcher = { sheet = ShellSheet.Projects }, onConnection = { sheet = ShellSheet.Connection })
                 }
+                notices()
                 Box(Modifier.fillMaxWidth().weight(1f)) { content(); overlay() }
                 // The bottom bar goes while the keyboard is up (the web's keyboard room rule) and in full screen.
                 if (chrome && !WindowInsets.isImeVisible) DsTheme {
@@ -290,6 +293,7 @@ fun ShellScaffold(
                     if (chrome) DsTheme { ShellRail(data, callbacks, onMenu = { openMenu(it, true) }, menuFor = menuFor?.alias.takeIf { sheet == ShellSheet.ProjectMenu }, onCloseMenu = { sheet = null }, onRemove = { removingFromRail = true; removing = it }, asking = removing?.alias.takeIf { removingFromRail }, onCancelRemove = { removing = null }, onRemoveNow = removeNow, wide = namesKept && namesInline, toggle = toggleNames) }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         if (chrome) DsTheme { ShellTabsBar(data, tab, openTab, callbacks) }
+                        notices()
                         Box(Modifier.fillMaxWidth().weight(1f)) { content(); overlay() }
                     }
                     // Docked Cru: a column at the right edge, under the top bar, beside the workbench (D15).

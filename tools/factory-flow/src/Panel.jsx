@@ -5,7 +5,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { genId, MANAGER_ID, PERMISSION_PRESETS, branchesOf, branchTree, shownName, shownPersona, shownLabel } from '../../../src/factory-model.js';
 import { makeManager, unmakeManager, cannotUnmanage, modelOptions, isManagerNode, departments, homeOf, finishTargets, finishWords, stepName, teamGroups, palettePeople, freeSpot } from './convert.js';
-import { SkillText, RunsOnField } from './fields.jsx';
+import { SkillText, ListField, RunsOnField } from './fields.jsx';
+import { useHeld, HELD_WHY, PanelBody } from './held.jsx';
 import { Icon } from './icons.jsx';
 import { PERSONAS } from './personas.js';
 import { cx, Btn, IB, Seg, Sect, Field, TextField, MenuField, SelectField, Pill, Alert, LRow, useMenu, PanelHead, copyJson } from './ui.jsx';
@@ -143,7 +144,7 @@ export function PersonPanel({ f, rosterId, ctx }) {
     <div ref={pane} className="ff-pane">
       <PanelHead icon={isDirector || manages ? 'crown' : 'user'} roleTone={isDirector ? 'warn' : manages ? 'accent' : 'muted'} name={shownName(r) || 'Unnamed'} role={role}
         onCopy={() => copyJson(node ? { person: r, node } : r, ctx.flash)} onDelete={isDirector ? null : () => ctx.onRemove(r.id)} deleteLabel="Remove from the team" onClose={ctx.onClose} />
-      <div className="ff-pbody">
+      <PanelBody>
         {issues.map((it, i) => <Alert key={i} tone={it.level === 'warning' ? 'warn' : 'bad'}>{it.message}{it.fix ? ' ' + it.fix : ''}</Alert>)}
         <Field label="Name"><TextField value={shownName(r)} onChange={v => set(e => { e.name = v; }, 'rn:' + r.id)} /></Field>
         {node && (
@@ -216,15 +217,15 @@ export function PersonPanel({ f, rosterId, ctx }) {
                 onChange={v => mutate(d => { const n = d.nodes.find(x => x.id === node.id); if (n) n.runsOn = v.slice(0, 80); }, 'nro:' + node.id)} />
             )}
             <Field label="Pinned skills" hint="Comma separated. Same as naming them in the persona.">
-              <TextField value={(r.skills || []).join(', ')} placeholder="frontend-design, run" onChange={v => set(e => { e.skills = v.split(',').map(x => x.trim().replace(/^\//, '')).filter(Boolean); }, 'rs:' + r.id)} />
+              <ListField slash value={r.skills} placeholder="frontend-design, run" onChange={v => set(e => { e.skills = v; }, 'rs:' + r.id)} />
             </Field>
             {!isDirector && (
               <>
                 <Field label="Always allowed (this person only)" hint="Claude Code rules, comma separated, e.g. Bash(npm test:*)">
-                  <TextField mono value={r.tools.allow.join(', ')} onChange={v => set(e => { e.tools.allow = v.split(',').map(x => x.trim()).filter(Boolean); }, 'ta:' + r.id)} />
+                  <ListField mono value={r.tools.allow} onChange={v => set(e => { e.tools.allow = v; }, 'ta:' + r.id)} />
                 </Field>
                 <Field label="Never allowed">
-                  <TextField mono value={r.tools.deny.join(', ')} onChange={v => set(e => { e.tools.deny = v.split(',').map(x => x.trim()).filter(Boolean); }, 'td:' + r.id)} />
+                  <ListField mono value={r.tools.deny} onChange={v => set(e => { e.tools.deny = v; }, 'td:' + r.id)} />
                 </Field>
               </>
             )}
@@ -232,7 +233,7 @@ export function PersonPanel({ f, rosterId, ctx }) {
             <p className="ff-hint">{isDirector ? 'The Director runs the whole factory' : 'In ' + plural(steps, 'step', 'steps') + ' of the flow'}</p>
           </div>
         )}
-      </div>
+      </PanelBody>
       {menu}
     </div>
   );
@@ -276,6 +277,7 @@ function BranchRows({ f, node, ctx }) {
   const { mutate } = ctx;
   const list = branchesOf(node);
   const [edit, setEdit] = useState('');
+  const held = useHeld();
   const tree = branchTree(f);
   const m = tree.managers.get(node.id);
   const info = (b) => {
@@ -305,7 +307,7 @@ function BranchRows({ f, node, ctx }) {
           return (
             <div key={b.id} className="ff-brow">
               <Icon name="branch" size={13} />
-              {edit === b.id
+              {edit === b.id && !held
                 ? <input className="ff-brow__in" autoFocus value={b.name} onChange={e => { const v = e.target.value; set(n => { n.branches = branchesOf(n).map(y => y.id === b.id ? { ...y, name: v } : y); }); }} onBlur={() => setEdit('')} onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') setEdit(''); }} />
                 : <button type="button" className="ff-brow__name" title="Select the branch's first connection" onClick={() => x.edgeId && ctx.select({ kind: 'edge', id: x.edgeId })}>{b.name || 'Branch'}</button>}
               <span className={cx('ff-brow__rt', x.bad && 'is-bad')}>{x.text}</span>
@@ -399,8 +401,9 @@ export function personKind(f, r) {
  * The left column (3.3.2): Add to the flow, then the Team by department.
  * selNode: the node selected (Branch and Note need one); onAdd(kind);
  * onBranch(); onNote(targetNodeId); onPerson(rosterId); onAddPerson(template).
+ * dry: a Dry run is on, which adds nothing: all of it is greyed and says so.
  */
-export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onPerson, onAddPerson, errorsByEmployee, canBranch }) {
+export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onPerson, onAddPerson, errorsByEmployee, canBranch, dry = false }) {
   const [menu, openMenu] = useMenu();
   const [fold, setFold] = useState(() => new Set());
   const [shut, setShut] = useState({ add: false, team: false });
@@ -408,7 +411,8 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
   const isAgent = (n) => n && (n.type === 'employee' || n.type === 'manager');
   const branchOk = canBranch && selNode && selNode.type === 'manager';
   const noteOk = isAgent(selNode);
-  const why = (k) => k === 'branch' ? (!canBranch ? 'This server does not support managers and branches' : branchOk ? '' : 'Select a manager or the Director first') : k === 'note' ? (noteOk ? '' : 'Select a person\'s step first: the note starts there') : '';
+  const dryWhy = dry ? HELD_WHY : '';
+  const why = (k) => dryWhy ? dryWhy : k === 'branch' ? (!canBranch ? 'This server does not support managers and branches' : branchOk ? '' : 'Select a manager or the Director first') : k === 'note' ? (noteOk ? '' : 'Select a person\'s step first: the note starts there') : '';
   const click = (row, el) => {
     if (why(row.kind)) return;
     if (row.kind === 'decision') return openMenu(el, { title: 'Decision', items: [{ id: 'decision:yesno', title: 'Yes or no', icon: 'decide' }, { id: 'decision:one', title: 'Pick one', icon: 'decide' }, { id: 'decision:many', title: 'Pick any', desc: 'Runs them in parallel; comes with its Join', icon: 'decide' }], onPick: it => onAdd(it.id) });
@@ -423,6 +427,7 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
   const people = new Set(palettePeople(f).map(r => r.id));
   return (
     <div className="ff-left-in">
+      {dry && <p className="ff-hint ff-left__why" role="status">Nothing can be added during a dry run. End it first.</p>}
       <Sect title="Add to the flow" open={!shut.add} onToggle={() => setShut(s => ({ ...s, add: !s.add }))} />
       {!shut.add && (
         <div className="ff-addrows">
@@ -450,7 +455,7 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
               </button>
               {!fold.has(g.id) && g.people.map(p => {
                 const r = f.roster.find(x => x.id === p.id);
-                const draggable = people.has(p.id);
+                const draggable = !dry && people.has(p.id);
                 return (
                   <button key={p.id} type="button" role="treeitem" className={cx('ff-team__p', selPerson === p.id && 'is-sel')} draggable={draggable}
                     onDragStart={draggable ? (e) => drag(e, personKind(f, r)) : undefined} onClick={() => onPerson(p.id)} title={draggable ? 'Tap to open; drag onto the canvas to add a step for them' : ''}>
@@ -462,7 +467,7 @@ export function LeftColumn({ f, selNode, selPerson, onAdd, onBranch, onNote, onP
               })}
             </div>
           ))}
-          <Btn v="ghost" sm icon="plus" className="ff-team__add" onClick={(e) => openMenu(e.currentTarget, { title: 'Add a person', desc: 'Templates are starting points: change the persona however you like', items: personaItems(), onPick: it => onAddPerson(it.id || null) })}>Add a person</Btn>
+          <Btn v="ghost" sm icon="plus" className="ff-team__add" disabled={dry} title={dryWhy} onClick={(e) => openMenu(e.currentTarget, { title: 'Add a person', desc: 'Templates are starting points: change the persona however you like', items: personaItems(), onPick: it => onAddPerson(it.id || null) })}>Add a person</Btn>
         </div>
       )}
       {menu}

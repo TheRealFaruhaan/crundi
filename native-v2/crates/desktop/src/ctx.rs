@@ -21,6 +21,8 @@ pub struct Ctx {
     /// The workbench's pane keys, and the focused chat.
     pub panes: Vec<String>,
     pub focused: String,
+    /// A panel window of ours in front: its project, key and title (3.10).
+    pub front: Option<(String, String, String)>,
     pub tab: String,
     /// The signed-in server's API (a clone: cheap).
     pub api: Option<crundi_core::api::Api>,
@@ -31,16 +33,25 @@ type Effect = Box<dyn FnOnce(&mut Window, &mut App)>;
 thread_local! {
     static CTX: RefCell<Ctx> = RefCell::new(Ctx::default());
     static EFFECTS: RefCell<Vec<Effect>> = RefCell::new(Vec::new());
+    static APP_EFFECTS: RefCell<Vec<Box<dyn FnOnce(&mut App)>>> = RefCell::new(Vec::new());
     static DIRTY: RefCell<bool> = const { RefCell::new(true) };
 }
 
 pub fn get() -> Ctx { CTX.with(|c| c.borrow().clone()) }
 pub fn set(c: Ctx) { CTX.with(|x| *x.borrow_mut() = c); }
 pub fn project() -> String { CTX.with(|c| c.borrow().project.clone()) }
+/// A project's name by its alias (matched without case), never the alias where it has a name.
+pub fn project_name(alias: &str) -> String {
+    CTX.with(|c| c.borrow().projects.iter().find(|p| s(p, "alias").eq_ignore_ascii_case(alias)).map(|p| s(p, "name")).filter(|n| !n.is_empty())).unwrap_or_else(|| alias.to_string())
+}
 
 /// Run with the window at the next pump.
 pub fn on_app(f: impl FnOnce(&mut Window, &mut App) + 'static) { EFFECTS.with(|e| e.borrow_mut().push(Box::new(f))); crundi_webview::wake(); }
 pub fn has_effects() -> bool { EFFECTS.with(|e| !e.borrow().is_empty()) }
+/// Run with the App alone at the next pump, the main window open or not
+/// (what goes to a panel window of its own: windows spec 3.7, 3.10).
+pub fn on_app_only(f: impl FnOnce(&mut App) + 'static) { APP_EFFECTS.with(|e| e.borrow_mut().push(Box::new(f))); crundi_webview::wake(); }
+pub fn take_app_effects() -> Vec<Box<dyn FnOnce(&mut App)>> { APP_EFFECTS.with(|e| std::mem::take(&mut *e.borrow_mut())) }
 /// The logic said the views' copies moved (not taken yet).
 pub fn is_dirty() -> bool { DIRTY.with(|d| *d.borrow()) }
 /// Work from other threads waits for the main thread.
@@ -61,7 +72,9 @@ pub fn confirm(title: &str, ok: &str, danger: bool, then: impl Fn(bool) + 'stati
     on_app(move |win, cx| {
         let then = std::rc::Rc::new(then);
         let t2 = then.clone();
-        w::confirm(win, cx, w::Confirm { title: title.into(), message: "".into(), ok: ok.into(), danger }, move |_, _| t2(true));
+        // The action's icon as the web's (`ask` `icon`): Delete and Forget it a trash can.
+        let ok_icon = matches!(ok.as_str(), "Delete" | "Forget it").then_some(crundi_theme::IconName::Trash);
+        w::ask_confirm(win, cx, w::Ask { title: title.into(), ok: ok.into(), ok_icon, danger, ..Default::default() }, move |yes, _, _| if yes { t2(true) });
         let _ = then;
     });
 }

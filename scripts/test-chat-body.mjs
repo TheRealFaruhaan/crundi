@@ -175,5 +175,15 @@ ok(/if \(opts\.full\) root\.classList\.add\('cc-full'\);/.test(T) && /full: true
   ok(/if \(n && \(n\.tagName === 'PRE' \|\| isTable\(n\)\) && noHover\(\)\) return;/.test(T) && /function openPressMenu/.test(T) && /log\.addEventListener\('mouseover'/.test(T), 'a pointer keeps the hover copy, a tap adds no second one, the long press menu stays');
 }
 
+// The three slips of 23 Dec: the PC card's pill, a narrow table's heading, where the long title starts.
+{
+  ok(/\.cc-wj__st\{gap:6px;margin-left:auto\}/.test(css), 'the PC command card\'s pill: 6 between the dot and the word, as a dot beside a word has');
+  ok(/\.cc-assistant th\{[^}]*overflow-wrap:break-word\}/.test(css), 'a table\'s heading is never cut inside a word: the narrow table scrolls in its own box instead');
+  ok(/\.ds-md__tb \{ max-width: 100%;[^}]*overflow-x: auto; \}/.test(read('src/design-system/ds.css')), '  and that box scrolls');
+  // The header's content box is the panel less its border (2) and its padding (4 and 12): a panel of 560 is 542 here.
+  const web = read('src/webapp-html.js');
+  ok(/@container ds-ph \(min-width: 542px\) \{\n\s*\.term-head \.ds-ph__title\[data-long\] \{ font-size: 0; \}/.test(web), 'the long title starts with a panel of 560, not 559');
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll passed');
 process.exit(failed ? 1 : 0);

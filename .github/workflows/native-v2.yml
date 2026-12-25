@@ -8,8 +8,15 @@ name: native-v2
 
 on:
   push:
+    # A cloud session's branch is built once it is joined, not at each of its pushes.
+    branches-ignore: ['claude/**']
     paths: ['native-v2/**', '.github/workflows/native-v2.yml']
   workflow_dispatch:
+
+# One run a branch: a newer push takes the place of one that still waits or builds.
+concurrency:
+  group: native-v2-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -53,7 +60,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/cef
-          key: cef-156.0.26-${{ runner.os }}-${{ runner.arch }}
+          key: cef-156.0.31-${{ runner.os }}-${{ runner.arch }}
 
       - name: Cache cargo
         uses: actions/cache@v4
@@ -114,14 +121,58 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      # The same for Windows, for the virtual machine and for a try by hand. A
+      # picture of the build, not a check: it never fails the run.
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        working-directory: native-v2
+        run: |
+          PKG="$(cygpath -u "$RUNNER_TEMP")/crundi-v2-windows-x86_64"
+          CEF="$(cygpath -u "$CEF_PATH")"
+          rm -rf "$PKG" && mkdir -p "$PKG"
+          cp target/release/crundi-v2.exe target/release/crundi-browser-host.exe "$PKG/"
+          for f in "$CEF"/*; do
+            case "$(basename "$f")" in include|cmake|libcef_dll|CMakeLists.txt|CREDITS.html|archive.json|cef_sandbox*|*.lib) continue ;; esac
+            cp -rL "$f" "$PKG/"
+          done
+          ls "$PKG" | head -40; du -sh "$PKG"
+
+      - name: Upload the Windows build
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: crundi-v2-windows-x86_64
+          path: ${{ runner.temp }}/crundi-v2-windows-x86_64
+          retention-days: 7
+
       - name: Unit tests
+        timeout-minutes: 45
         working-directory: native-v2
         run: |
           case "$RUNNER_OS" in
             Windows) export PATH="$PWD/target/release:$PATH" ;;
             Linux) export LD_LIBRARY_PATH="$PWD/target/release:$LD_LIBRARY_PATH" ;;
           esac
-          cargo test --release --workspace
+          cargo test --release --workspace --no-fail-fast
+
+      # The renderers' own tests (vendor/, not workspace members): the page
+      # texture, and the GPU path's sharing of a slot made in another process
+      # (docs/build/redesign-8-gpu.md 7.1): Direct3D 11 on WARP on Windows,
+      # Metal on macOS (skips without a Metal device), Vulkan with dma-buf on
+      # Linux (skips without it).
+      - name: Renderer tests
+        timeout-minutes: 20
+        working-directory: native-v2
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+        run: |
+          case "$RUNNER_OS" in
+            Windows) cargo test --release -p gpui-pre-windows ;;
+            macOS) cargo test --release -p gpui-pre-apple ;;
+            Linux) cargo test --release -p gpui-pre-wgpu --test page_texture --test page_slots ;;
+          esac
 
       # Start the client with its test driver, ask it what it shows (the
       # sign-in page: no server), take a picture of the window (Linux), stop it.

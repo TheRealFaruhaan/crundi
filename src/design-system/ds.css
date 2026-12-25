@@ -320,6 +320,11 @@
 /* A sheet over the open one (a select in a form that is a sheet), its scrim over that one too. */
 .ds-scrim.ds-scrim--over { z-index: 1002; }
 .ds-sheet.ds-sheet--over { z-index: 1003; }
+/* Opened from Cru (CrundiDS.overCru): the same order again, over floating Cru (1900, shell.css), which stands over the page's own. */
+.ds-scrim.is-over-cru { z-index: 1901; }
+.ds-sheet.is-over-cru, .ds-pop.is-over-cru { z-index: 1902; }
+.ds-scrim--over.ds-scrim.is-over-cru, .ds-menu.is-over-cru:not(.crv-menu) { z-index: 1903; }
+.ds-sheet--over.ds-sheet.is-over-cru { z-index: 1904; }
 .ds-scrim.is-open { animation: ds-fade var(--t-enter) var(--ease); }
 .ds-sheet {
   box-sizing: border-box; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001; max-height: 88vh; overflow: auto; overscroll-behavior: contain; margin: 0;
@@ -1439,6 +1444,8 @@
 .ds-tn__sub--warn { color: var(--warn); }
 .ds-tn__sub--bad { color: var(--bad); }
 .ds-tn__rt { grid-column: 3; grid-row: 1 / 3; display: inline-flex; align-items: center; gap: var(--s-2); font-size: 12.5px; line-height: 1.5; color: var(--t3); white-space: nowrap; }
+/* One line only: the name, its fold and its state are on that line. */
+.ds-tn:not(:has(> .ds-tn__sub)) > :is(.ds-tn__tg, .ds-tn__rt) { grid-row: 1; }
 .ds-tn__rt .ds-mono { color: var(--t2); }
 .ds-tn__rt .ds-tn__warn { color: var(--warn); }
 .ds-tn__rt > .ic { width: 12px; height: 12px; color: var(--t3); }

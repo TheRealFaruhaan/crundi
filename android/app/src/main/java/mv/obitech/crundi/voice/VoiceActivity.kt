@@ -223,6 +223,7 @@ open class VoiceActivity : ComponentActivity() {
                         onSay = { controller.sayAgain(it) },
                         onStopSaying = { controller.stopSaying() },
                         onDropLive = { controller.dropLive(it) },
+                        onResend = { if (waiting) wake(); controller.resendLost(it) },
                         onVoiceOff = { controller.setVoiceOff(it) },
                         services = controller.services,
                         onHoldStart = { if (waiting) wake(); controller.holdStart() },
@@ -257,6 +258,7 @@ open class VoiceActivity : ComponentActivity() {
         super.onStart()
         if (handedOver) return
         inFront = true
+        controller.shown(true)
         autoOpened = inBubble && CruBubble.takeAutoOpen()
         // Keyboard mode chosen on this phone: it needs no microphone, so none is asked for.
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED && !asked && VoicePrefs.keyboard(this) != true) {
@@ -290,6 +292,8 @@ open class VoiceActivity : ComponentActivity() {
     override fun onStop() {
         if (handedOver) { super.onStop(); return }
         inFront = false
+        // A picker over it too: nothing of Cru is on screen, so a lost socket waits.
+        controller.shown(false)
         // Folded away: his next opening is his own.
         autoOpened = false
         if (CruBubble.onScreen === newsHere) CruBubble.onScreen = null

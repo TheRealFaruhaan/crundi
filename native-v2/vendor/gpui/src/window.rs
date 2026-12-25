@@ -308,7 +308,9 @@ impl WindowInvalidator {
     }
 }
 
-type AnyObserver = Box<dyn FnMut(&mut Window, &mut App) -> bool + 'static>;
+pub(crate) type AnyObserver = Box<dyn FnMut(&mut Window, &mut App) -> bool + 'static>;
+/// crundi patch (j): a visibility observer.
+pub(crate) type AnyVisibilityObserver = Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool + 'static>;
 
 pub(crate) type AnyWindowFocusListener =
     Box<dyn FnMut(&WindowFocusEvent, &mut Window, &mut App) -> bool + 'static>;
@@ -2262,6 +2264,10 @@ impl Window {
                             .activation_observers
                             .clone()
                             .retain(|callback| callback(window, cx));
+                        // (crundi patch (j): the views this window draws.)
+                        cx.crundi_activation_observers
+                            .clone()
+                            .retain(|callback| callback(window, cx));
 
                         window.bounds_changed(cx);
                         window.refresh();
@@ -2582,6 +2588,10 @@ impl Window {
             self.visibility_observers
                 .clone()
                 .retain(|callback| callback(visibility, self, cx));
+            // (crundi patch (j): the views this window draws.)
+            cx.crundi_visibility_observers
+                .clone()
+                .retain(|callback| callback(visibility, self, cx));
         }
         #[cfg(feature = "profiler")]
         if self.invalidator.is_dirty() || self.needs_present.get() {
@@ -2593,6 +2603,12 @@ impl Window {
     /// [`WindowVisibility`]).
     pub fn visibility(&self) -> WindowVisibility {
         self.visibility
+    }
+
+    /// crundi patch (j): how many frames this window has drawn (the test
+    /// driver's `draws`: a still window's stands still).
+    pub fn crundi_frames(&self) -> u64 {
+        self.frame_seq
     }
 
     /// Whether frames drawn for this window will be shown.
@@ -3091,6 +3107,10 @@ impl Window {
         self.refresh();
 
         self.bounds_observers
+            .clone()
+            .retain(|callback| callback(self, cx));
+        // (crundi patch (j): the views this window draws.)
+        cx.crundi_bounds_observers
             .clone()
             .retain(|callback| callback(self, cx));
     }
@@ -3839,6 +3859,9 @@ impl Window {
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
         let mut focus_before_listeners = self.focus;
+        // (crundi patch (j): the views this frame drew hear this window from
+        // now on, this frame's focus and blur included.)
+        cx.crundi_note_drawn(self.handle.window_id(), &self.rendered_frame.dispatch_tree);
 
         if previous_focus_path != current_focus_path
             || previous_window_active != current_window_active
@@ -3869,6 +3892,11 @@ impl Window {
                 },
             };
             self.focus_listeners
+                .clone()
+                .retain(|listener| listener(&event, self, cx));
+            // (crundi patch (j): the views this window draws, by this frame,
+            // noted above.)
+            cx.crundi_focus_listeners
                 .clone()
                 .retain(|listener| listener(&event, self, cx));
         }
@@ -4805,8 +4833,11 @@ impl Window {
     pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
         self.invalidator.debug_assert_prepaint();
         let index = self.prepaint_index();
+        // Crundi patch (i): the a11y nodes pushed in the try go back with it.
+        let a11y_save = self.a11y.nodes.savepoint();
         let result = f(self);
         if result.is_err() {
+            self.a11y.nodes.rollback(a11y_save);
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests
@@ -5718,6 +5749,134 @@ impl Window {
         });
         Ok(())
     }
+
+    // crundi patch (h): page textures (page_texture.rs). From here to the end of
+    // `page_gpu`.
+    /// A page texture of `size` device pixels in this window's renderer. None when the
+    /// renderer has none (a headless or test window) or it could not be made.
+    pub fn new_page_texture(&self, size: Size<DevicePixels>) -> Option<crate::PageTexture> {
+        if size.width.0 <= 0 || size.height.0 <= 0 {
+            return None;
+        }
+        let tile = self.sprite_atlas.new_page_texture(size).ok().flatten()?;
+        Some(crate::PageTexture::new(tile, size, None, self.handle.window_id(), self.sprite_atlas.clone()))
+    }
+
+    /// `rect` of `bytes` (rows of `stride` bytes holding the whole picture, in `format`)
+    /// into the same rectangle of `texture`. False when it is another window's, lost, or the
+    /// rectangle or the bytes do not fit.
+    pub fn write_page_texture(
+        &self,
+        texture: &crate::PageTexture,
+        rect: Bounds<DevicePixels>,
+        stride: usize,
+        bytes: &[u8],
+        format: crate::PageFormat,
+    ) -> bool {
+        let size = texture.size();
+        let (x, y, w, h) = (rect.origin.x.0, rect.origin.y.0, rect.size.width.0, rect.size.height.0);
+        let fits = texture.window() == self.handle.window_id()
+            && x >= 0 && y >= 0 && w > 0 && h > 0
+            && x + w <= size.width.0 && y + h <= size.height.0
+            && stride >= (x + w) as usize * 4
+            && bytes.len() >= (y + h - 1) as usize * stride + (x + w) as usize * 4;
+        fits && self
+            .sprite_atlas
+            .write_page_texture(&texture.tile(), rect, stride, bytes, format)
+            .unwrap_or(false)
+    }
+
+    /// The texture's pixels, BGRA, rows of 4 x width bytes. Only for screenshots, the GPU
+    /// path's self-check and tests: it waits for the GPU.
+    pub fn read_page_texture(&self, texture: &crate::PageTexture) -> Option<Vec<u8>> {
+        if texture.window() != self.handle.window_id() {
+            return None;
+        }
+        self.sprite_atlas.read_page_texture(&texture.tile()).ok().flatten()
+    }
+
+    /// Which GPU this window draws with (step 4 of the spec). None: pages come as pixels.
+    pub fn page_gpu(&self) -> Option<crate::GpuIdentity> {
+        self.sprite_atlas.page_gpu()
+    }
+
+    /// A page texture as `new_page_texture`, in `format` (a slot's: the GPU copies it as it is).
+    pub fn new_page_texture_as(&self, size: Size<DevicePixels>, format: crate::PageFormat) -> Option<crate::PageTexture> {
+        if size.width.0 <= 0 || size.height.0 <= 0 {
+            return None;
+        }
+        let tile = self.sprite_atlas.new_page_texture_as(size, format).ok().flatten()?;
+        Some(crate::PageTexture::new(tile, size, Some(format), self.handle.window_id(), self.sprite_atlas.clone()))
+    }
+
+    /// `rect` of the texture's pixels, BGRA, rows of 4 x the rectangle's width. It waits for
+    /// the GPU (the measure's strip only).
+    pub fn read_page_texture_part(&self, texture: &crate::PageTexture, rect: Bounds<DevicePixels>) -> Option<Vec<u8>> {
+        let size = texture.size();
+        let (x, y, w, h) = (rect.origin.x.0, rect.origin.y.0, rect.size.width.0, rect.size.height.0);
+        if texture.window() != self.handle.window_id() || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > size.width.0 || y + h > size.height.0 {
+            return None;
+        }
+        self.sprite_atlas.read_page_texture_part(&texture.tile(), rect).ok().flatten()
+    }
+
+    /// The browser host's slot imported into this window's renderer. None: not supported
+    /// here, or refused (sizes past the device's, a layout it cannot take, a failed import).
+    pub fn import_page_slot(&self, desc: &crate::PageSlotDesc, handle: crate::PageSlotHandle) -> Result<Option<crate::PageSlot>> {
+        if desc.width == 0 || desc.height == 0 || (desc.stride as u64) < desc.width as u64 * 4 {
+            anyhow::bail!("a slot of {}x{} at stride {}", desc.width, desc.height, desc.stride);
+        }
+        self.sprite_atlas.import_page_slot(desc, handle)
+    }
+
+    /// Let an imported slot go.
+    pub fn drop_page_slot(&self, slot: crate::PageSlot) {
+        self.sprite_atlas.drop_page_slot(slot)
+    }
+
+    /// The slot is still this renderer's (false after a lost device: import it again).
+    pub fn page_slot_live(&self, slot: crate::PageSlot) -> bool {
+        self.sprite_atlas.page_slot_live(slot)
+    }
+
+    /// `rect` of `slot` copied on the GPU into the same rectangle of `texture`; `done` runs
+    /// when the GPU has finished. False when the texture is another window's or lost, the
+    /// rectangle does not fit, or the copy was refused (`done` then never runs).
+    pub fn copy_page_slot(&self, texture: &crate::PageTexture, slot: crate::PageSlot, rect: Bounds<DevicePixels>, done: crate::PageCopyDone) -> bool {
+        let size = texture.size();
+        let (x, y, w, h) = (rect.origin.x.0, rect.origin.y.0, rect.size.width.0, rect.size.height.0);
+        let fits = texture.window() == self.handle.window_id()
+            && x >= 0 && y >= 0 && w > 0 && h > 0
+            && x + w <= size.width.0 && y + h <= size.height.0;
+        fits && self.sprite_atlas.copy_page_slot(&texture.tile(), slot, rect, done).unwrap_or(false)
+    }
+
+    /// Paint a page texture over `bounds`, scaled to them. Skipped when the texture is
+    /// another window's or no longer the renderer's.
+    pub fn paint_page(&mut self, bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>, texture: &crate::PageTexture) {
+        self.invalidator.debug_assert_paint();
+        if texture.window() != self.handle.window_id() || !Arc::ptr_eq(texture.atlas(), &self.sprite_atlas) || !texture.is_live() {
+            return;
+        }
+        let visible = bounds.intersect(&self.content_mask().bounds);
+        if bounds.size.width <= Pixels::ZERO || bounds.size.height <= Pixels::ZERO || visible.size.width <= Pixels::ZERO || visible.size.height <= Pixels::ZERO {
+            return;
+        }
+        let content_mask = self.snapped_content_mask();
+        let corner_radii = corner_radii.clamp_radii_for_quad_size(bounds.size).scale(self.scale_factor());
+        let opacity = self.element_opacity();
+        self.next_frame.scene.insert_primitive(PolychromeSprite {
+            order: 0,
+            pad: 0,
+            grayscale: false.into(),
+            bounds: self.snap_bounds(bounds),
+            content_mask,
+            corner_radii,
+            tile: texture.tile().tile,
+            opacity,
+        });
+    }
+    // crundi patch (h) ends.
 
     /// Paint a surface into the scene for the next frame at the current z-index.
     ///
@@ -7682,6 +7841,13 @@ impl Window {
     /// See the [accessibility guide](crate::_accessibility) for an overview.
     pub fn is_a11y_active(&self) -> bool {
         self.a11y.is_active()
+    }
+
+    /// crundi patch (i), tests only: build the a11y tree from the next frame
+    /// on, as when a screen reader asks for it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn crundi_a11y_on(&mut self) {
+        self.a11y.crundi_on();
     }
 
     /// Debug representation of the last frame's accessibility information.

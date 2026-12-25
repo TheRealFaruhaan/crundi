@@ -86,6 +86,13 @@ class FactoryRunScreens : ScreenshotTest() {
     @Config(qualifiers = "w1280dp-h800dp")
     @Test fun live() = run("factory-run-live-1280", r7())
 
+    /** A tablet of 1024 beside the rail: the state, the factory's and the run's names all stay in the bar. */
+    @Config(qualifiers = "w960dp-h700dp")
+    @Test fun live960() = run("factory-run-live-960", r7())
+
+    @Config(qualifiers = "w960dp-h700dp")
+    @Test fun detail960() = run("factory-run-detail-960", branchedRun, RunMode.Detail, events = RunJournalFakes.events)
+
     @Config(qualifiers = "w390dp-h844dp")
     @Test fun livePhone() = run("factory-run-live-390", r7())
 

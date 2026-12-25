@@ -55,13 +55,13 @@ fun CruScreen(
     DisposableEffect(owner, controller) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
-                Lifecycle.Event.ON_START -> controller.open()
-                Lifecycle.Event.ON_STOP -> controller.close()
+                Lifecycle.Event.ON_START -> { controller.shown(true); controller.open() }
+                Lifecycle.Event.ON_STOP -> { controller.shown(false); controller.close() }
                 else -> {}
             }
         }
         owner.lifecycle.addObserver(obs)
-        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) controller.open()
+        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { controller.shown(true); controller.open() }
         onDispose { owner.lifecycle.removeObserver(obs); controller.release() }
     }
     val ui by controller.ui.collectAsStateWithLifecycle()
@@ -147,6 +147,7 @@ fun CruScreen(
             onSay = { controller.sayAgain(it) },
             onStopSaying = { controller.stopSaying() },
             onDropLive = { controller.dropLive(it) },
+            onResend = { controller.resendLost(it) },
             onVoiceOff = { controller.setVoiceOff(it) },
             services = controller.services,
             // Float Cru as its own bubble (Android 11+), as the Activity offers it.

@@ -54,6 +54,7 @@
   function stamp(t, now) {
     if (!t) return '';
     var d = new Date(t), n = new Date(now || Date.now());
+    if (isNaN(d)) return '';
     var hm = two(d.getHours()) + ':' + two(d.getMinutes());
     if (d.toDateString() === n.toDateString()) return hm;
     return d.getDate() + ' ' + MONTHS[d.getMonth()] + (d.getFullYear() !== n.getFullYear() ? ' ' + d.getFullYear() : '') + ', ' + hm;
@@ -62,6 +63,7 @@
   function localValue(ms) {
     if (!ms) return '';
     var d = new Date(ms);
+    if (isNaN(d)) return '';
     return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + 'T' + two(d.getHours()) + ':' + two(d.getMinutes());
   }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
@@ -100,34 +102,35 @@
 
   // One line of the change log, in words, as Android's logWords (ui/operations/Homepool.kt). What is gone from the
   // lists is named by its id, as the log keeps it.
-  function logWords(e, node, key, net) {
-    var n = e.node ? node(e.node) : '', k = e.key ? key(e.key) : '';
+  // What an entry does not say is left out ("A node connected", "Network removed"), never "undefined" or a gap.
+  function logWords(e, node, key, net, proj) {
+    var n = (e.node && node(e.node)) || 'A node', nd = e.node ? 'Node ' + n : 'A node', k = 'Access' + (e.key ? ' ' + key(e.key) : ''), nw = 'Network' + (e.network ? ' ' + net(e.network) : '');
     switch (e.what) {
-      case 'network-added': return 'Network ' + net(e.network) + ' added';
-      case 'network-renamed': return 'Network ' + net(e.network) + ' renamed';
-      case 'network-removed': return 'Network ' + e.network + ' removed';
-      case 'node-added': return 'Node ' + n + ' added' + (e.network ? ' to ' + net(e.network) : '');
+      case 'network-added': return nw + ' added';
+      case 'network-renamed': return nw + ' renamed';
+      case 'network-removed': return 'Network ' + (e.network ? e.network + ' ' : '') + 'removed';
+      case 'node-added': return nd + ' added' + (e.network ? ' to ' + net(e.network) : '');
       case 'node-up': return n + ' connected';
       case 'node-down': return n + ' disconnected';
       case 'node-moved': return n + ' moved' + (e.from ? ' from ' + net(e.from) : '') + ' to ' + (e.to ? net(e.to) : 'no network');
       case 'node-enabled': return n + ' switched on';
       case 'node-disabled': return n + ' switched off';
       case 'node-key-reissued': return n + ' given a new key';
-      case 'node-removed': return 'Node ' + n + ' removed';
-      case 'key-added': return 'Access ' + k + ' granted' + (e.by ? ' by ' + e.by : '') + ((e.networks || []).length ? ' through ' + e.networks.map(net).join(', ') : '');
-      case 'key-changed': return 'Access ' + k + ' changed';
-      case 'key-reissued': return 'Access ' + k + ' given a new secret';
-      case 'key-revoked': return 'Access ' + k + ' revoked';
+      case 'node-removed': return nd + ' removed';
+      case 'key-added': return k + ' granted' + (e.by ? ' by ' + e.by : '') + ((e.networks || []).length ? ' through ' + e.networks.map(net).join(', ') : '');
+      case 'key-changed': return k + ' changed';
+      case 'key-reissued': return k + ' given a new secret';
+      case 'key-revoked': return k + ' revoked';
       case 'browser-revoked': return 'Access to the PC browser taken back';
-      case 'request': return 'A chat' + (e.project ? ' in ' + e.project : '') + ' asked for ' + (e.kind || 'chat') + ' access';
-      case 'request-approved': return 'Request approved' + (k ? ': ' + k : '');
+      case 'request': return 'A chat' + (e.project ? ' in ' + (proj ? proj(e.project) : e.project) : '') + ' asked for ' + (e.kind || 'chat') + ' access';
+      case 'request-approved': return 'Request approved' + (e.key ? ': ' + key(e.key) : '');
       case 'request-refused': return 'Request refused';
       case 'settings-changed': return 'Settings changed';
       case 'refused-login': return 'Refused a proxy login' + (e.user ? ' as ' + e.user : '') + (e.from ? ' from ' + e.from : '');
       default:
         // One this page does not know yet (a newer server): its own words, and its details.
-        var w = String(e.what || '').replace(/-/g, ' '), more = Object.keys(e).filter(function (f) { return f !== 'at' && f !== 'what'; });
-        return w.charAt(0).toUpperCase() + w.slice(1) + (more.length ? ' (' + more.map(function (f) { return f + ' ' + e[f]; }).join(', ') + ')' : '');
+        var w = String(e.what || 'an event').replace(/-/g, ' '), more = Object.keys(e).filter(function (f) { return f !== 'at' && f !== 'what' && e[f] !== null && e[f] !== '' && (typeof e[f] !== 'object' || Array.isArray(e[f])); });
+        return w.charAt(0).toUpperCase() + w.slice(1) + (more.length ? ' (' + more.map(function (f) { return f + ' ' + (Array.isArray(e[f]) ? e[f].join(', ') : e[f]); }).join(', ') + ')' : '');
     }
   }
 
@@ -141,7 +144,7 @@
   }
   // A chat by its title ('homepool-chat-title', F72), or by its id where the server does not know it (an ended
   // chat, an older server). Markup: escaped here.
-  function chatName(x, bare) { return x.chatTitle ? (bare ? '' : 'the chat ') + '“' + esc(x.chatTitle) + '”' : 'chat ' + esc(String(x.chatId || '').slice(0, 8)); }
+  function chatName(x, bare) { return x.chatTitle ? (bare ? '' : 'the chat ') + '“' + esc(x.chatTitle) + '”' : x.chatId ? 'chat ' + esc(String(x.chatId).slice(0, 8)) : 'a chat'; }
   function plainOf(html) { return String(html).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"); }
 
   // ═══ The tab ═══
@@ -281,15 +284,20 @@
     function netName(id) {
       if (!id) return 'No network';
       var n = nets().filter(function (x) { return x.id === id; })[0];
-      return n ? n.name : id;
+      return (n && n.name) || id;
+    }
+    /** A project by its name; its alias where this page does not know it. */
+    function projName(alias) {
+      var p = ((opts.projects && opts.projects()) || []).filter(function (x) { return x.alias === alias; })[0];
+      return (p && p.name) || alias;
     }
     function nodeOf(id) { return (D().nodes || []).filter(function (n) { return n.id === id; })[0] || null; }
     function keyOf(id) { return (D().keys || []).filter(function (k) { return k.id === id; })[0] || null; }
     function reqOf(id) { return (D().requests || []).filter(function (r) { return r.id === id; })[0] || null; }
     function pending() { return (D().requests || []).filter(function (r) { return r.status === 'pending'; }); }
     function whoOf(k) {
-      if (k.kind === 'chat') return chatName(k, true) + (k.project ? ' in ' + esc(k.project) : '');
-      if (k.kind === 'project') return 'every chat of ' + esc(k.project);
+      if (k.kind === 'chat') return chatName(k, true) + (k.project ? ' in ' + esc(projName(k.project)) : '');
+      if (k.kind === 'project') return 'every chat of ' + (k.project ? esc(projName(k.project)) : 'a project');
       if (k.kind === 'browser') return 'the PC browser';
       return k.portBlock ? 'a port block' : 'its own login';
     }
@@ -297,7 +305,7 @@
     function whoLine(k) {
       if (k.kind === 'software') return k.portBlock ? 'Software, port block' : 'Software, own login';
       if (k.kind === 'browser') return 'The PC browser';
-      return esc(KIND[k.kind] || k.kind) + ': ' + whoOf(k);
+      return esc(KIND[k.kind] || k.kind || 'Access') + ': ' + whoOf(k);
     }
 
     // ═══ Drawing ═══
@@ -542,7 +550,7 @@
       var open = S.howOpen[k.id] != null ? S.howOpen[k.id] : soft;
       if (!soft) {
         how = '<div class="ds-sect"><span class="ds-sect__tg"><span class="ds-sect__t">What it is for</span></span></div><p class="hp-p">'
-          + (k.kind === 'project' ? 'Every chat of ' + esc(k.project) + ' leaves through it' : k.kind === 'chat' ? 'Only ' + chatName(k) + ' leaves through it' : 'The PC browser’s homepool tabs leave through it')
+          + (k.kind === 'project' ? 'Every chat of ' + esc(projName(k.project)) + ' leaves through it' : k.kind === 'chat' ? 'Only ' + chatName(k) + ' leaves through it' : 'The PC browser’s homepool tabs leave through it')
           + ', with the MCP tools homepool_proxy and homepool_fetch. Nothing to copy: Crundi gives the chat its key itself.</p>';
       }
       how += '<div class="ds-sect"><button type="button" class="ds-sect__tg" data-a="how-fold" data-id="' + esc(k.id) + '" aria-expanded="' + open + '">' + ic('chevron-down', 'ds-sect__chev') + '<span class="ds-sect__t">How to use it</span></button></div>';
@@ -580,7 +588,7 @@
         var through = (r.networks || []).map(netName).join(', ');
         return { k: 'req-' + r.id, html: '<section class="ds-card ds-card--list ds-card--warn hp-req" aria-label="Request">'
           + '<div class="ds-card__head">' + ic('bell') + '<span class="hp-head__t">' + esc(KIND[r.kind] || r.kind) + (r.name ? ' “' + esc(r.name) + '”' : '') + '</span><span class="hp-head__s">waiting for you</span></div>'
-          + '<div class="hp-cbody"><p class="hp-p">' + 'From ' + chatName(r) + (r.project ? ' in ' + esc(r.project) : '') + ', at ' + esc(stamp(r.createdAt, S.now)) + (through ? '. Through ' + esc(through) : '') + '</p>'
+          + '<div class="hp-cbody"><p class="hp-p">' + 'From ' + chatName(r) + (r.project ? ' in ' + esc(projName(r.project)) : '') + ', at ' + esc(stamp(r.createdAt, S.now)) + (through ? '. Through ' + esc(through) : '') + '</p>'
           + (r.reason ? '<p class="hp-reason">' + esc(r.reason) + '</p>' : '')
           + '<div class="hp-acts">' + btn('req-approve', 'Approve', 'check', '', ' data-id="' + esc(r.id) + '" data-k="req-approve-' + esc(r.id) + '"')
           + btn('req-change', 'Change…', 'pencil', '', ' data-id="' + esc(r.id) + '" data-k="req-change-' + esc(r.id) + '"')
@@ -594,15 +602,15 @@
       if (done.length) {
         out.push({ k: 'reqs', html: '<div class="hp-view"><div class="ds-sect"><span class="ds-sect__tg"><span class="ds-sect__t">Requests</span><span class="ds-sect__n">' + done.length + '</span></span></div><div class="hp-list">'
           + done.map(function (r) {
-            var sub = plainOf('From ' + chatName(r) + (r.project ? ' in ' + esc(r.project) : '') + ', at ' + stamp(r.createdAt, S.now) + answeredWhere(r));
+            var sub = plainOf('From ' + chatName(r) + (r.project ? ' in ' + esc(projName(r.project)) : '') + ', at ' + stamp(r.createdAt, S.now) + answeredWhere(r));
             return '<div class="ds-lrow hp-ans"><span class="ds-lrow__lead">' + dot(r.status === 'approved' ? 'ok' : 'idle') + '</span>'
               + '<span class="ds-lrow__name">' + esc((KIND[r.kind] || r.kind) + (r.name ? ' “' + r.name + '”' : '')) + '</span>'
               + '<span class="ds-lrow__sub" title="' + esc(sub) + '">' + esc(sub) + '</span><span class="ds-lrow__rt"><span>' + (r.status === 'approved' ? 'Approved' : 'Refused') + '</span></span></div>';
           }).join('') + '</div></div>' });
       }
-      var named = function (list) { return function (id) { var x = (list || []).find(function (y) { return y.id === id; }); return x ? x.name : id; }; };
+      var named = function (list) { return function (id) { var x = (list || []).find(function (y) { return y.id === id; }); return (x && x.name) || id; }; };
       var node = named(d.nodes), key = named(d.keys);
-      var lines = (d.log || []).map(function (e) { return stamp(e.at, S.now) + '  ' + logWords(e, node, key, netName); });
+      var lines = (d.log || []).map(function (e) { return stamp(e.at, S.now) + '  ' + logWords(e, node, key, netName, projName); });
       out.push({ k: 'log', html: '<div class="hp-view"><div class="ds-sect"><span class="ds-sect__tg"><span class="ds-sect__t">Changes</span>' + (lines.length ? '<span class="ds-sect__n">' + lines.length + '</span>' : '') + '</span></div>'
         + (lines.length ? preHtml(lines.join('\n'), 'Homepool changes', lines.map(function (l, i) { return d.log[i].what === 'refused-login' ? '<span class="ds-pre__e">' + esc(l) + '</span>' : esc(l); }).join('\n')) : '<p class="hp-p">Nothing yet. Every grant and every change is written here.</p>') + '</div>' });
       return out;
@@ -793,7 +801,13 @@
       catch (e) { toast('The desktop app did not answer', 'error'); }
       delete S.pend.pc; draw();
     }
-    function pcMe() { var p = S.pc || {}; return p.node && nodeOf(p.node.id); }
+    // This PC's node on the server: by its id once it has connected, before that by the device it was made for.
+    function pcMe() {
+      var p = S.pc || {};
+      if (p.node) return nodeOf(p.node.id);
+      if (!p.configured || !p.deviceId || (p.server && String(p.server).replace(/\/+$/, '') !== location.origin)) return null;
+      return (D().nodes || []).find(function (n) { return n.deviceId === p.deviceId; }) || null;
+    }
     function pcMenu(trigger, x, y) {
       var me = pcMe();
       menu(trigger, x, y, [
@@ -862,7 +876,7 @@
       }
       F.name = DS.field({ kind: 'text', value: base.name || '', placeholder: 'e.g. insta-scraper', label: 'Name' });
       row('name', { label: 'Name', stack: true, control: F.name }).setAttribute('data-for', 'software');
-      if (locked) row('project', { label: 'Project', value: base.project || '—' }).setAttribute('data-for', 'project chat');
+      if (locked) row('project', { label: 'Project', value: base.project ? projName(base.project) : '—' }).setAttribute('data-for', 'project chat');
       else {
         var popts = [['', '—']].concat(projects.map(function (p) { return [p.alias, p.name || p.alias]; }));
         if (base.project && !projects.some(function (p) { return p.alias === base.project; })) popts.push([base.project, base.project]);

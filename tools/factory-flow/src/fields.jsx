@@ -1,7 +1,9 @@
 import { useState, useRef } from 'react';
+import { typedStands, numberFrom, listFrom } from './typed.js';
 import { findMentions } from '../../../src/factory-skills.js';
 import { Icon } from './icons.jsx';
-import { SelectField } from './ui.jsx';
+import { SelectField, TextField } from './ui.jsx';
+import { useHeld, heldOff } from './held.jsx';
 
 export function Field({ label, hint, children, row }) {
   return (
@@ -14,20 +16,48 @@ export function Field({ label, hint, children, row }) {
 }
 
 export function Text({ value, onChange, placeholder, mono }) {
+  const held = useHeld();
   return (
     <label className="ds-field ds-field--32">
-      <input className={'ds-field__input' + (mono ? ' ds-mono' : '')} value={value || ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />
+      <input className={'ds-field__input' + (mono ? ' ds-mono' : '')} value={value || ''} placeholder={placeholder} readOnly={!!held} onChange={e => onChange(e.target.value)} />
     </label>
   );
 }
 
-export function Num({ value, onChange, min = 0, max = 100000, placeholder }) {
+/**
+ * A box whose value is cleaned as it is typed (a number held to its range, a
+ * list split up): while it is typed in, what was typed stands and the model
+ * has the clean value; on leaving, the box shows the clean one. A value that
+ * comes from elsewhere (undo, another step) shows at once.
+ */
+function useTyped(value, { clean, show, onChange }) {
+  const [typed, setTyped] = useState(null);
+  return {
+    value: typedStands(typed, value, clean) ? typed : show(value),
+    onChange: (t) => { setTyped(t); onChange(clean(t)); },
+    onBlur: () => setTyped(null),
+  };
+}
+
+/** none: what an emptied box is; least: the smallest number above 0 (0 is "none" there). */
+export function Num({ value, onChange, min = 0, max = 100000, none = 0, least = 0, placeholder }) {
+  const held = useHeld();
+  const box = useTyped(value === 0 || value ? value : '', { clean: (t) => numberFrom(t, { min, max, none, least }), show: (v) => v, onChange });
   return (
     <label className="ds-field ds-field--32">
-      <input className="ds-field__input ds-mono" type="number" inputMode="numeric" min={min} max={max} value={value === 0 || value ? value : ''} placeholder={placeholder}
-        onChange={e => onChange(e.target.value === '' ? 0 : Math.max(min, Math.min(max, Math.round(+e.target.value || 0))))} />
+      <input className="ds-field__input ds-mono" type="number" inputMode="numeric" min={min} max={max} value={box.value} placeholder={placeholder} readOnly={!!held}
+        onChange={e => box.onChange(e.target.value)} onBlur={box.onBlur} />
     </label>
   );
+}
+
+/** A list in one box: one a line (rows given), else with commas between. slash: names, without their "/". */
+export function ListField({ value, onChange, rows = 0, slash = false, mono = false, placeholder }) {
+  const held = useHeld();
+  const box = useTyped(value || [], { clean: (t) => listFrom(t, rows ? '\n' : ',', slash), show: (v) => v.join(rows ? '\n' : ', '), onChange });
+  return rows
+    ? <textarea className={'ds-area ds-area--side' + (mono ? ' ds-mono' : '')} rows={rows} value={box.value} placeholder={placeholder} readOnly={!!held} onChange={e => box.onChange(e.target.value)} onBlur={box.onBlur} />
+    : <TextField mono={mono} value={box.value} placeholder={placeholder} onChange={box.onChange} onBlur={box.onBlur} />;
 }
 
 /** The inspector's select: the design system's menu, never the browser's list (O-2). */
@@ -36,9 +66,10 @@ export function Select({ value, onChange, options, label = '' }) {
 }
 
 export function Toggle({ checked, onChange, label }) {
+  const { disabled, ...off } = heldOff(useHeld(), { className: 'ds-check ff-toggle' });
   return (
-    <label className="ds-check ff-toggle">
-      <input className="ds-check__input" type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} />
+    <label {...off}>
+      <input className="ds-check__input" type="checkbox" checked={!!checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
       <span className="ds-check__box"><Icon name="check" size={12} /></span>
       <span className="ds-check__t">{label}</span>
     </label>
@@ -51,12 +82,14 @@ export function Toggle({ checked, onChange, label }) {
  * name is not installed for all projects.
  */
 export function SkillText({ value, onChange, skills, rows = 3, placeholder }) {
+  const held = useHeld();
   const ref = useRef(null);
   const [menu, setMenu] = useState(null);   // { start, query, items, at }
   const known = new Map((skills || []).map(s => [s.name, s]));
   const mentions = findMentions(value || '');
 
   function look(el) {
+    if (held) return;
     const caret = el.selectionStart;
     const before = el.value.slice(0, caret);
     const m = before.match(/(^|[\s(\[{,;"'`])\/([a-z0-9:-]*)$/);
@@ -84,7 +117,7 @@ export function SkillText({ value, onChange, skills, rows = 3, placeholder }) {
   }
   return (
     <div className="ff-skilltext">
-      <textarea ref={ref} className="ds-area ds-area--side" rows={rows} value={value || ''} placeholder={placeholder}
+      <textarea ref={ref} className="ds-area ds-area--side" rows={rows} value={value || ''} placeholder={placeholder} readOnly={!!held}
         onChange={e => { onChange(e.target.value); look(e.target); }} onKeyDown={key}
         onClick={e => look(e.target)} onBlur={() => setTimeout(() => setMenu(null), 150)} />
       {menu && (
@@ -112,16 +145,17 @@ export function SkillText({ value, onChange, skills, rows = 3, placeholder }) {
 
 /** A list of labelled choices (decision options, Ask me replies). */
 export function ChoiceList({ items, onChange, onRemove, onAdd, addLabel, min = 1 }) {
+  const held = useHeld();
   return (
     <div className="ff-choices">
       {items.map((it, i) => (
         <div key={it.id} className="ff-choice">
-          <label className="ds-field ds-field--32"><input className="ds-field__input" value={it.label} placeholder={'Choice ' + (i + 1)}
+          <label className="ds-field ds-field--32"><input className="ds-field__input" value={it.label} placeholder={'Choice ' + (i + 1)} readOnly={!!held}
             onChange={e => onChange(items.map(x => x.id === it.id ? { ...x, label: e.target.value } : x))} /></label>
-          <button type="button" className="ds-ib" title="Remove" aria-label="Remove" disabled={items.length <= min} onClick={() => onRemove(it.id)}><Icon name="x" size={14} /></button>
+          <button type="button" aria-label="Remove" {...heldOff(held, { disabled: items.length <= min, title: 'Remove', className: 'ds-ib' })} onClick={() => onRemove(it.id)}><Icon name="x" size={14} /></button>
         </div>
       ))}
-      <button type="button" className="ds-btn ds-btn--ghost ds-btn--sm ff-add" onClick={onAdd}><Icon name="plus" size={14} />{addLabel}</button>
+      <button type="button" {...heldOff(held, { className: 'ds-btn ds-btn--ghost ds-btn--sm ff-add' })} onClick={onAdd}><Icon name="plus" size={14} />{addLabel}</button>
     </div>
   );
 }
@@ -132,12 +166,13 @@ export function ChoiceList({ items, onChange, onRemove, onAdd, addLabel, min = 1
  * editor was given none (not the owner, or an older server).
  */
 export function RunsOnField({ value, onChange, workers, hint, placeholder = 'This server', listId, label = 'Runs on' }) {
+  const held = useHeld();
   const known = (workers || []).find(w => value && (w.id === value || w.name.toLowerCase() === String(value).toLowerCase()));
   const note = value && workers && !known ? 'No PC of yours is called that; it runs on this server until one is'
     : known && !known.online ? `${known.name} is offline now; its steps wait for it` : '';
   return (
     <Field label={label} hint={[hint, note].filter(Boolean).join(' ')}>
-      <label className="ds-field ds-field--32"><input className="ds-field__input" list={workers ? listId : undefined} value={value || ''} placeholder={placeholder} maxLength={80}
+      <label className="ds-field ds-field--32"><input className="ds-field__input" list={workers ? listId : undefined} value={value || ''} placeholder={placeholder} maxLength={80} readOnly={!!held}
         onChange={e => onChange(e.target.value)} /></label>
       {workers && (
         <datalist id={listId}>

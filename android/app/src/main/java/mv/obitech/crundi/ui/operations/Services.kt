@@ -45,9 +45,11 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.CrundiClient
+import mv.obitech.crundi.api.ForwardsApi
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.Forward
 import mv.obitech.crundi.api.model.ForwardOptions
@@ -93,6 +95,9 @@ import mv.obitech.crundi.ui.ds.dsFigures
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.ds.dsTagInline
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.nameOf
+import mv.obitech.crundi.ui.shell.names
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.shell.LocalHost
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -181,36 +186,77 @@ fun subdomainWhy(o: ForwardOptions?): String? {
 
 private const val NEEDS_DOMAIN = "Needs a domain: set TLS_DOMAIN or FORWARD_DOMAIN."
 
+/** What the owner was asked for; its note stays until it is [there]. */
+sealed interface Awaited {
+    fun there(services: List<Service>, forwards: List<Forward>): Boolean
+
+    /** A public address, as it was asked for: an older one of the same name is not it. */
+    data class Address(val name: String, val mode: String, val port: Int) : Awaited {
+        override fun there(services: List<Service>, forwards: List<Forward>) = forwards.any { it.host == name && it.public && it.mode == mode && it.port == port }
+    }
+    data class Tunnel(val key: String) : Awaited {
+        override fun there(services: List<Service>, forwards: List<Forward>) = services.any { it.key == key && it.tunnelEnabled }
+    }
+    data class Registered(val name: String, val alias: String?) : Awaited {
+        override fun there(services: List<Service>, forwards: List<Forward>) = services.any { it.name == name && (alias.isNullOrEmpty() || it.alias == alias) }
+    }
+}
+
+/** Runs [block]; when it is refused, [words] and why. */
+private suspend fun orWords(words: String, block: suspend () -> Unit): String? = try { block(); null } catch (e: ApiException) { "$words: ${errorText(e)}" }
+
+/** Takes a forward away; one that is gone already is as asked. */
+private suspend fun dropForward(api: CrundiClient, host: String) { try { api.forwards.remove(host) } catch (e: ApiException) { if (e.status != 404) throw e } }
+
+/** "Warn me if it goes down", on an address made in place of one that had it. */
+private suspend fun watchAgain(api: CrundiClient, host: String) = orWords("Crundi does not warn when $host goes down any more") { api.forwards.setWatch(host, true) }
+
+/** The forward that was, made again after a change that did not go through: null when it is as it was, else what is wrong. */
+private suspend fun putBack(api: CrundiClient, f: Forward): String? =
+    orWords("Could not put ${f.host} back") { api.forwards.add(NewForward(port = f.port, name = f.host, mode = f.mode, public = f.public, description = f.description, project = f.project)) }
+        ?: if (f.watch) watchAgain(api, f.host) else null
+
 /**
  * Changes how [s] is reached, one way at a time, and says how it is now. The new way is there before [now], the forward
- * it had, goes: refused, the service keeps the address it has. Only a forward of the same [name] must go first (the
- * server holds one of a name); it is put back when the new one is refused.
+ * it had, goes: refused, or while the owner is asked, the service keeps the address it has. One of the same [name] is
+ * changed by the server in one step ([replaces], the capability forward-replace). An older server holds one of a name:
+ * there the old one goes first, and is put back when the new one is refused or has to wait. A refusal is thrown; what
+ * else went wrong then is told to [say].
  */
-internal suspend fun changeReach(api: CrundiClient, s: Service, now: Forward?, mode: Exposure, name: String = "", public: Boolean = false): String = when (mode) {
+internal suspend fun changeReach(
+    api: CrundiClient, s: Service, now: Forward?, mode: Exposure, name: String = "", public: Boolean = false,
+    replaces: Boolean = true, collaborator: Boolean = false, say: (Actions.Note) -> Unit = {},
+): Actions.Note = when (mode) {
     Exposure.Off -> {
         if (now != null) api.forwards.remove(now.host)
         if (now == null || s.tunnelEnabled) api.services.setTunnel(s.key, false, s.tunnelPort)
-        "No longer reachable from outside"
+        Actions.Note("No longer reachable from outside", false)
     }
     Exposure.Tunnel -> {
         api.services.setTunnel(s.key, true, s.tunnelPort)
         if (now != null) api.forwards.remove(now.host)
-        "Starting a tunnel"
+        Actions.Note("Starting a tunnel", false)
     }
     else -> {
-        val new = NewForward(port = s.tunnelPort, name = name, mode = mode.name.lowercase(), public = public, project = s.key.substringBefore(':'))
-        val same = now?.takeIf { it.host == name }
-        if (same != null) api.forwards.remove(same.host)
+        val same = now?.host == name
+        val new = NewForward(port = s.tunnelPort, name = name, mode = mode.name.lowercase(), public = public, description = now?.description, project = s.key.substringBefore(':'), replace = same && replaces)
+        val first = now?.takeIf { same && !replaces }
+        // A public one can be put back only by the owner, so a collaborator's is not taken down for a question.
+        if (first != null && collaborator && public && first.public) throw ApiException(409, "This server would take $name down until the owner answers. Give the new address another name.")
+        if (first != null) dropForward(api, first.host)
         val f = try { api.forwards.add(new) } catch (e: Exception) {
-            // Waiting for the owner, the name stays free for them to approve; refused, the old address is back as it was.
-            if (same != null && (e as? ApiException)?.pendingApproval != true) withContext(NonCancellable) {
-                runCatching { api.forwards.add(NewForward(port = same.port, name = same.host, mode = same.mode, public = same.public, project = same.project)); if (same.watch) api.forwards.setWatch(same.host, true) }
-            }
-            throw e
+            val wrong = first?.let { withContext(NonCancellable) { putBack(api, it) } }
+            if ((e as? ApiException)?.pendingApproval != true) { if (wrong != null) say(Actions.Note(wrong, true)); throw e }
+            return if (wrong != null) Actions.Note("$SENT_TO_OWNER. $wrong", true)
+            else Actions.Note(if (first == null) SENT_ADDRESS else "$SENT_TO_OWNER. $name stays as it is; if this server then says the name is in use, ask again with another name.", false, waits = Awaited.Address(name, new.mode!!, new.port))
         }
-        if (now != null && same == null) api.forwards.remove(now.host)
-        if (s.tunnelEnabled) api.services.setTunnel(s.key, false, s.tunnelPort)
-        "Reachable at ${f.url}"
+        // It is there: what does not go through now takes nothing away from that.
+        val wrong = listOfNotNull(
+            if (now != null && !same) orWords("${now.host} could not be removed") { dropForward(api, now.host) } else null,
+            if (s.tunnelEnabled) orWords("The tunnel could not be stopped") { api.services.setTunnel(s.key, false, s.tunnelPort) } else null,
+            if (now?.watch == true && !f.watch && !collaborator) watchAgain(api, f.host) else null,
+        )
+        Actions.Note((listOf("Reachable at ${f.url}") + wrong).joinToString(". "), wrong.isNotEmpty())
     }
 }
 
@@ -239,6 +285,27 @@ fun serviceLine(s: Service, collaborator: Boolean = false): String {
         (if (s.status == "crashed") ": it ended with an error. Its log says why." else "") + (addedBy(s, collaborator)?.let { " · $it" } ?: "")
 }
 
+/** What is said once [s] was started ([done]: "Started" or "Restarted"): it runs, or it ended again at once. The web's words. */
+fun startedNote(s: Service, done: String): Actions.Note {
+    val name = s.name.ifEmpty { s.key }
+    return when {
+        s.running -> Actions.Note("$done $name", false)
+        serviceDot(s) == DsDotKind.Bad -> Actions.Note("$name ended with an error. Its log says why.", true)
+        else -> Actions.Note("$name has ended. Its log says more.", false, info = true)
+    }
+}
+
+/** A service that ends right after its start has done so by then, and the list says it. */
+private const val STARTED_LOOK_MS = 600L
+
+/** Starts it with [start], looks how it is a moment later, and says so; a list that cannot be read leaves it at started. */
+internal suspend fun Actions.startService(api: CrundiClient, s: Service, done: String, start: suspend (String) -> Unit) {
+    start(s.key)
+    delay(STARTED_LOOK_MS)
+    val now = try { api.services.list().firstOrNull { it.key == s.key } } catch (e: ApiException) { null }
+    note = startedNote(now ?: s.copy(status = "running"), done)
+}
+
 /** What the figures were measured on: its process, or its containers; null when it does not run. */
 fun measuredOn(s: Service, st: ServiceStats?): String? = when {
     !s.running -> null
@@ -247,9 +314,9 @@ fun measuredOn(s: Service, st: ServiceStats?): String? = when {
 }
 
 /** Runs [block]; a change that went to the owner says so as a notice instead of failing. */
-internal suspend fun Actions.orSentToOwner(words: String = SENT_TO_OWNER, block: suspend () -> Unit) {
+internal suspend fun Actions.orSentToOwner(words: String = SENT_TO_OWNER, waits: Awaited? = null, block: suspend () -> Unit) {
     try { block() } catch (e: ApiException) {
-        if (e.pendingApproval) note = Actions.Note(words, false) else throw e
+        if (e.pendingApproval) note = Actions.Note(words, false, waits = waits) else throw e
     }
 }
 
@@ -286,6 +353,11 @@ fun ServicesRoute() {
     val opts = options.value.valueOrNull
     val domain = opts?.let { o -> if (o.choices.any { it.id == "subdomain" && it.available }) o.domain.ifEmpty { o.choices.first { it.id == "subdomain" }.suggestedDomain } else "" }
         ?: fwd.value.valueOrNull?.domain.orEmpty()
+    // A note that waits for the owner goes once what he was asked for is there; the forwards are not in the push, so they are read again on one.
+    val awaited = actions.note?.waits
+    val forwards = fwd.value.valueOrNull?.forwards.orEmpty()
+    if (awaited is Awaited.Address) LaunchedEffect(live) { fwd.reload() }
+    if (awaited != null) LaunchedEffect(awaited, services, forwards) { if (awaited.there(services.valueOrNull.orEmpty(), forwards)) actions.clear() }
     fun readLog(key: String) {
         if (logs[key] !is Load.Ready) logs[key] = Load.Loading
         actions.run(key) { logs[key] = try { Load.Ready(api.services.logs(key)) } catch (e: ApiException) { Load.Failed(errorText(e)) } }
@@ -313,12 +385,12 @@ fun ServicesRoute() {
             onAllProjects = { all = it },
             onRegister = { s ->
                 val r = api.services.register(s.copy(alias = shell.currentProject))
-                actions.note = Actions.Note(if (r.pendingApproval) SENT_SERVICE else "Registered ${s.name}", false)
+                actions.note = Actions.Note(if (r.pendingApproval) SENT_SERVICE else "Registered ${s.name}", false, waits = if (r.pendingApproval) Awaited.Registered(s.name, shell.currentProject) else null)
                 reload()
             },
-            onStart = { s -> actions.run(s.key, "Started ${s.name}", reload) { api.services.start(s.key) } },
+            onStart = { s -> actions.run(s.key, after = reload) { actions.startService(api, s, "Started", api.services::start) } },
             onStop = { s -> actions.run(s.key, "Stopped ${s.name}", reload) { api.services.stop(s.key) } },
-            onRestart = { s -> actions.run(s.key, "Restarted ${s.name}", reload) { api.services.restart(s.key) } },
+            onRestart = { s -> actions.run(s.key, after = reload) { actions.startService(api, s, "Restarted", api.services::restart) } },
             onDelete = { s -> if (open == s.key) open = null; actions.run(s.key, "Deleted ${s.key}", reload) { api.services.delete(s.key) } },
             onToggleLogs = { s -> readLog(s.key) },
             onSetPort = { s, port ->
@@ -329,13 +401,13 @@ fun ServicesRoute() {
                 reload()
             },
             onAddress = { s, mode, name, public ->
-                actions.orSentToOwner(SENT_ADDRESS) { actions.note = Actions.Note(changeReach(api, s, forwardOf(s), mode, name, public), false) }
-                reload()
+                try { actions.note = changeReach(api, s, forwardOf(s), mode, name, public, ForwardsApi.replaces(shell.capabilities), live?.role == "collaborator") { actions.note = it } }
+                finally { reload() }
             },
-            onExpose = { s, mode -> actions.run(s.key, after = reload) { actions.orSentToOwner(SENT_TUNNEL) { actions.note = Actions.Note(changeReach(api, s, forwardOf(s), mode), false) } } },
+            onExpose = { s, mode -> actions.run(s.key, after = reload) { actions.orSentToOwner(SENT_TUNNEL, Awaited.Tunnel(s.key)) { actions.note = changeReach(api, s, forwardOf(s), mode) } } },
             onRemoveForward = { f -> actions.run(f.host, "Removed ${f.host}", reload) { api.forwards.remove(f.host) } },
             onForwardProject = { f, p ->
-                actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves $p", reload) { api.forwards.setProject(f.host, p) }
+                actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves ${shell.projects.names().nameOf(p)}", reload) { api.forwards.setProject(f.host, p) }
             },
             onWatchForward = { f, on ->
                 actions.run(f.host, if (on) "You will be warned when ${f.host} goes down" else "No longer watching ${f.host}", reload) { api.forwards.setWatch(f.host, on) }
@@ -411,17 +483,17 @@ fun ServicesScreen(state: ServicesState, events: ServicesEvents = ServicesEvents
                 "Services", phone = phone,
                 left = {
                     state.services.valueOrNull?.let { Text(dsFigures("", state.runningWords.substringBefore(" of"), " of ", state.shown.size.toString(), " running"), style = DsType.Meta, maxLines = 1) }
-                    if (state.project != null && !phone) DsSegmented(listOf(state.project, "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) })
+                    if (state.project != null && !phone) DsSegmented(listOf(projectName(state.project), "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) })
                 },
                 actions = { if (!state.collaborator || state.project != null) DsButton("Add", { showRegister = true }, variant = DsButtonVariant.Primary, small = true, icon = "plus", hint = "Register a service") },
             )
             // On the phone the project or All projects goes under the bar, so the bar keeps the tab's name.
             if (phone && state.project != null && !(narrow && open != null)) DsSegmented(
-                listOf(state.project, "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) },
+                listOf(projectName(state.project), "All projects"), if (state.allProjects) 1 else 0, { events.onAllProjects(it == 1) },
                 Modifier.padding(horizontal = DsDimens.S3, vertical = DsDimens.S2),
             )
             state.note?.let { n ->
-                DsAlertLine(if (n.error) DsAlertTone.Bad else DsAlertTone.Done, n.text, Modifier.fillMaxWidth().padding(DsDimens.S2), actionLabel = "Dismiss", onAction = events.onCloseNote)
+                DsAlertLine(if (n.error) DsAlertTone.Bad else if (n.info) DsAlertTone.Info else DsAlertTone.Done, n.text, Modifier.fillMaxWidth().padding(DsDimens.S2), actionLabel = "Dismiss", onAction = events.onCloseNote)
             }
             when (val s = state.services) {
                 Load.Loading -> DsLoading()
@@ -497,7 +569,7 @@ private fun ServicesList(state: ServicesState, events: ServicesEvents, both: Boo
     DsListPage(Modifier.background(if (both) DsColors.Bg1 else DsColors.Bg0), inColumns = both) {
         if (shown.isEmpty()) item(key = "none") {
             DsEmpty(
-                if (state.project != null && !state.allProjects) "No services in ${state.project}" else "No services yet", icon = "server", fill = false,
+                if (state.project != null && !state.allProjects) "No services in ${projectName(state.project)}" else "No services yet", icon = "server", fill = false,
                 body = "Register a dev server, a worker or a compose stack to start, stop and reach it from here.",
                 action = "Register a service", onAction = onRegister,
             )
@@ -534,7 +606,7 @@ private fun ServiceRow(s: Service, state: ServicesState, events: ServicesEvents,
     val figures = s.running && (cpu != null || mem != null)
     DsListRow(
         name,
-        id = if (state.allProjects || state.project == null) s.alias else null,
+        id = if (state.allProjects || state.project == null) projectName(s.alias) else null,
         subRich = monoWords(s.command),
         lead = { DsStatusDot(serviceDot(s)) },
         // Under 560 of the list's width the figures alone; from it each with its line (in [trailing]).
@@ -579,7 +651,7 @@ private fun ForwardRow(f: Forward, state: ServicesState, events: ServicesEvents,
         note = if (f.public) "public" else null,
         sub = if (f.url.isEmpty()) "No address yet" else null, subRich = monoWords(f.url),
         lead = { DsIcon("globe") },
-        rt = listOf(dsFigures("port ", "${f.port}"), AnnotatedString(f.project.ifEmpty { "No project" })),
+        rt = listOf(dsFigures("port ", "${f.port}"), AnnotatedString(if (f.project.isEmpty()) "No project" else projectName(f.project))),
         divider = divider,
         onClick = if (f.url.isNotEmpty()) { { events.onOpen(f.url) } } else null, onLongClick = { menu = true }, onClickLabel = "Open the address",
         trailing = {
@@ -591,7 +663,7 @@ private fun ForwardRow(f: Forward, state: ServicesState, events: ServicesEvents,
                     items = dsActs(
                         listOf(
                             DsActItem("Open", icon = "external-link", why = none) { events.onOpen(f.url) },
-                            DsActItem("Project…", icon = "folder", value = f.project.ifEmpty { "None" }, why = wait ?: if (state.projects.isEmpty()) "No projects on this server" else null) { pick = true },
+                            DsActItem("Project…", icon = "folder", value = if (f.project.isEmpty()) "None" else projectName(f.project), why = wait ?: if (state.projects.isEmpty()) "No projects on this server" else null) { pick = true },
                             DsActItem("Warn me if it goes down", icon = "bell", ticked = f.watch, why = wait) { events.onWatchForward(f, !f.watch) },
                         ),
                         listOf(DsActItem("Remove", icon = "trash", danger = true, why = wait) { asking = true }),
@@ -601,7 +673,7 @@ private fun ForwardRow(f: Forward, state: ServicesState, events: ServicesEvents,
                     pick, { pick = false }, title = "Which project does ${f.host} serve?", alignEnd = true,
                     items = dsActs(
                         listOf(DsActItem("None", icon = "minus", ticked = f.project.isEmpty()) { events.onForwardProject(f, "") }),
-                        state.projects.map { p -> DsActItem(p, icon = "folder", ticked = p.equals(f.project, true), description = "Its outside collaborators can open it") { events.onForwardProject(f, p) } },
+                        state.projects.map { p -> DsActItem(projectName(p), icon = "folder", ticked = p.equals(f.project, true), description = "Its outside collaborators can open it") { events.onForwardProject(f, p) } },
                     ),
                 )
             }
@@ -631,7 +703,7 @@ private fun ServicePage(s: Service, state: ServicesState, events: ServicesEvents
         }
         // 2. What it is.
         DsListCard(null) {
-            if (s.alias.isNotEmpty()) DsKeyValue("Project", s.alias, mono = false)
+            if (s.alias.isNotEmpty()) DsKeyValue("Project", projectName(s.alias), mono = false)
             if (s.command.isNotEmpty()) DsKeyValue("Command", s.command, copy = true)
             if (s.projectPath.isNotEmpty()) DsKeyValue("Folder", s.projectPath, copy = true)
             DsKeyValue("Port", if (s.tunnelPort > 0) "${s.tunnelPort}" else "Not set", mono = s.tunnelPort > 0)
@@ -797,7 +869,7 @@ fun RegisterServiceForm(
                 onRegister(NewService(name.trim(), command.trim(), project, cwd.trim().ifEmpty { null }, stop.trim().ifEmpty { null }, port.toIntOrNull()?.takeIf { it > 0 }))
             }
         },
-        onCancel, send.busy, send.error, okIcon = "check", intro = (if (project != null) "In $project. It" else "It") + " is not started until you start it.",
+        onCancel, send.busy, send.error, okIcon = "check", intro = (if (project != null) "In ${projectName(project)}. It" else "It") + " is not started until you start it.",
     ) {
         SettingsField("Name", error = if (tried && name.isBlank()) "A name is required" else null) { FormInput(name, { name = it }, placeholder = "web", error = if (tried && name.isBlank()) "A name is required" else null) }
         SettingsField("Command", error = if (tried && command.isBlank()) "A command is required" else null) {

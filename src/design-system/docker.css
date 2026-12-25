@@ -35,6 +35,9 @@
 /* A row: the ds-lrow, its chips where there is room, then its 24 "…". */
 .dk-row { position: relative; display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .dk-row > .ds-lrow { flex: 1 1 auto; min-width: 0; }
+/* The hover's fill goes across the whole row, the chips and the "…" too, not the name's part alone. */
+.dk-row { border-radius: var(--r-ctl); }
+@media (hover: hover) { .dk-row:hover { background: var(--bg2); } }
 .dk-row__chips { display: flex; align-items: center; flex: none; gap: var(--s-1); min-width: 0; max-width: 36%; overflow: hidden; }
 .dk-row__more { flex: none; margin-right: var(--s-1); }
 /* The containers' chips stand in one column, so CPU and memory line up row under row, whatever each row publishes. */
@@ -51,7 +54,7 @@
   .dk-row__chips:empty { display: none; }
 }
 @media (max-width: 640px) {
-  .dk-row > .ds-lrow { border-radius: 0; }
+  .dk-row, .dk-row > .ds-lrow { border-radius: 0; }
   .dk-row + .dk-row { border-top: 1px solid var(--line); }
 }
 

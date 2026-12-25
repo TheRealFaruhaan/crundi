@@ -289,7 +289,7 @@ ${TABS_CSS}
     /* A title has two forms: short (20 characters) and long (50). Where the panel is 560 or wider (and never on a
        phone) the long one is drawn from its attribute; the short text stays in the element (rename reads it). */
     @media (min-width: 641px) {
-      @container ds-ph (min-width: 541px) {
+      @container ds-ph (min-width: 542px) {
         .term-head .ds-ph__title[data-long] { font-size: 0; }
         .term-head .ds-ph__title[data-long]::after { content: attr(data-long); font-size: 13px; }
       }
@@ -543,7 +543,7 @@ ${TABS_CSS}
         <span class="shl-word" id="shl-word">crundi</span><span class="shl-slash" aria-hidden="true">/</span>
         <button type="button" class="shl-proj" id="shl-proj" data-action="shl-proj" aria-haspopup="menu" aria-expanded="false" title="Switch project"><span class="ds-pic ds-pic--16" id="shl-proj-pic" aria-hidden="true"></span><span class="shl-proj__n" id="current-project">No project</span><i data-ic="chevron-down"></i></button>
       </div>
-      <button type="button" class="shl-search" id="shl-search" data-action="jump-open" title="Jump to a panel, card or chat"><i data-ic="search"></i><span class="shl-search__t">Jump to a panel, card or chat</span><kbd class="ds-kbd" id="shl-search-k">Ctrl K</kbd></button>
+      <button type="button" class="shl-search" id="shl-search" data-action="jump-open" title="Jump to a panel, card or chat" aria-label="Jump to a panel, card or chat"><i data-ic="search"></i><span class="shl-search__t">Jump to a panel, card or chat</span><kbd class="ds-kbd" id="shl-search-k">Ctrl K</kbd></button>
       <span class="shl-fill" aria-hidden="true"></span>
       <span class="wf-chips shl-chips" id="wg-chips" hidden></span>
       <button type="button" class="shl-chipfold" id="shl-chipfold" data-action="shl-chipfold" aria-haspopup="menu" aria-expanded="false" title="Widgets" hidden><span class="ds-dot ds-dot--warn" id="shl-chipfold-dot" aria-hidden="true" hidden></span><span class="shl-chipfold__l">Widgets</span><span class="shl-chipfold__n" id="shl-chipfold-n"></span></button>
@@ -624,6 +624,8 @@ ${TABS_CSS}
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="left-right2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="10" height="16" rx="1.2"/><rect x="13" y="1" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg><span class="ds-mi__body"><span class="ds-mi__title">Left + right split</span></span></button>
           <button type="button" class="ds-mi" role="menuitem" data-action="wb-layout" data-mlayout="top-bottom2"><svg class="lay-ic" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1" width="22" height="7.5" rx="1.2"/><rect x="1" y="9.5" width="10" height="7.5" rx="1.2"/><rect x="13" y="9.5" width="10" height="7.5" rx="1.2"/></svg><span class="ds-mi__body"><span class="ds-mi__title">Top + bottom split</span></span></button>
         </div>
+        <!-- Kid mode's card and "A backup is due": over every tab, in a place of their own. -->
+        <div class="ds shl-notices" id="shl-notices"></div>
         <div class="terminal-wrap tab-panel visible" data-panel="workbench">
           <!-- The phone's open-panels strip (3.8), on the Workbench only. -->
           <div class="ds ds-strip shl-strip" id="shl-strip" role="tablist" aria-label="Open panels" hidden></div>
@@ -1460,7 +1462,7 @@ ${TABS_CSS}
           if (appReady) location.reload();
           return res;
         });
-      });
+      }, err => { throw CrundiDS.unreached(err); });
     }
 
     // ─── Auth Check ───
@@ -1955,7 +1957,7 @@ ${TABS_CSS}
     // The card and Cru's note are drawn by app/vendor/crundi-kid.js.
     let kidFrames = null;
     function kidParent() {
-      if (!kidFrames && window.CrundiKid) kidFrames = window.CrundiKid.frames({ post: vsPost, openAsk: () => shlApprOpen() });
+      if (!kidFrames && window.CrundiKid) kidFrames = window.CrundiKid.frames({ post: vsPost, openAsk: () => shlApprOpen(), host: $('#shl-notices') });
       return kidFrames;
     }
     function applyKidMode(st) {
@@ -2218,6 +2220,7 @@ ${TABS_CSS}
         const box = document.querySelector('#usage-modal .shl-usage__box');
         if (body && box && body.parentNode !== box) box.insertBefore(body, box.firstChild);
         drawUsageSheetMeters();
+        CrundiDS.overCru($('#usage-modal'), from);
         $('#usage-modal').classList.add('visible');
         const meters = document.getElementById('shl-meters'); if (meters) meters.setAttribute('aria-expanded', 'true');
         usageFrom = from && from.focus ? from : null;
@@ -2238,6 +2241,8 @@ ${TABS_CSS}
     function spendDay(iso) {
       return CrundiDS.dateText(String(iso || '').slice(0, 10) + 'T12:00', { clock: false, year: false }) || String(iso || '');
     }
+    // The most the server takes for a limit is what Settings saves for none.
+    function spendOf(used, limit) { return limit >= 100000 ? fmtUsd(used) + ', no limit' : fmtUsd(used) + ' of ' + fmtUsd(limit); }
     async function loadApiSpend() {
       const box = $('#uc-api');
       if (!box) return;
@@ -2254,7 +2259,7 @@ ${TABS_CSS}
         const climit = Number(d.monthlyLimitUsd) || 0, cused = Number(sp.claudeUsd) || 0;
         const dlimit = Number(d.deepgramLimitUsd) || 0, dused = Number(sp.deepgramUsd) || 0;
         const turns = Number(sp.turns) || 0;
-        $('#uc-api-amount').textContent = fmtUsd(cused) + ' of ' + fmtUsd(climit);
+        $('#uc-api-amount').textContent = spendOf(cused, climit);
         bar('#uc-api-fill', cused, climit);
         const meta = $('#uc-api-meta');
         meta.textContent = turns + (turns === 1 ? ' request' : ' requests') + (d.nextReset ? ' · restarts ' + day(d.nextReset) : '');
@@ -2263,7 +2268,7 @@ ${TABS_CSS}
         warn('#uc-api-warn', !!d.limitReached, 'Limit reached: voice stops until it restarts');
         const dg = $('#uc-dg');
         if (dg) {
-          $('#uc-dg-amount').textContent = fmtUsd(dused) + ' of ' + fmtUsd(dlimit);
+          $('#uc-dg-amount').textContent = spendOf(dused, dlimit);
           bar('#uc-dg-fill', dused, dlimit);
           $('#uc-dg-meta').textContent = 'Listening and speaking' + (d.deepgramNextReset ? ' · restarts ' + day(d.deepgramNextReset) : '');
           warn('#uc-dg-warn', !!d.deepgramLimitReached, 'Limit reached: the phone\\'s own voice and recogniser take over');
@@ -5051,7 +5056,25 @@ ${TABS_CSS}
         },
       });
     }
-    function notesCommon() { return { project: currentProject, apiFetch, toast, clientId: notesClientId, dragBlock: notesDragBlock }; }
+    // Send to a chat (a block's menu, the selection's bar): the project's chats; the Markdown goes into the chosen one's
+    // message box, as a block dropped on it does (insertRefToTarget), and that chat comes into view. A parked chat takes
+    // no words until it is resumed, as with a drop.
+    function notesChats() { return liveTermsForProject().filter(t => t.kind === 'ui' || (t.kind === 'parked' && t.paneKind === 'ui')); }
+    function notesSendWhy() { return notesChats().length ? '' : 'This project has no chat open'; }
+    function notesSendBlock(md, trigger) {
+      if (!md || !md.trim()) { toast('Nothing to send: it is empty', ''); return; }
+      const why = notesSendWhy();
+      if (why) { toast(why, ''); return; }
+      const r = trigger.getBoundingClientRect();
+      CrundiDS.menuAt(r.left, r.bottom + 4, notesChats().map(t => ({
+        label: t.title || 'Chat', icon: 'message-square', off: t.kind === 'parked', desc: t.kind === 'parked' ? 'Resume this pane first' : '',
+        run: () => {
+          if (goToChat(t.id) && chatViews.has(t.id)) insertRefToTarget({ kind: 'term', id: t.id }, md);
+          else toast('Could not open ' + (t.title || 'that chat'), 'error');
+        },
+      })), { trigger, title: 'Send to a chat', desc: "It goes into the chat's message box, to send from there." });
+    }
+    function notesCommon() { return { project: currentProject, apiFetch, toast, clientId: notesClientId, dragBlock: notesDragBlock, sendBlock: notesSendBlock, sendWhy: notesSendWhy }; }
     function mountNotesCell(cell, body) {
       const prev = notesViews.get(cell.id);
       if (prev && prev.body === body && prev.pageId === (cell.pageId || null)) return;
@@ -5062,6 +5085,7 @@ ${TABS_CSS}
         const view = window.CrundiNotes.mountEditor(body, Object.assign(notesCommon(), {
           pageId: cell.pageId, focus: notesFresh.delete(cell.id),
           onTitle: (t) => setNotesCellTitle(cell.id, t),
+          onMoved: (id) => { cell.pageId = id; persistWbState(); renderNotesCellHead(cell); mountNotesCell(cell, body); },
           onMissing: () => { cell.pageId = null; persistWbState(); renderNotesCellHead(cell); mountNotesCell(cell, body); },
         }));
         notesViews.set(cell.id, { kind: 'editor', view, body, pageId: cell.pageId });
@@ -6711,6 +6735,7 @@ ${TABS_CSS}
         split: document.getElementById('brd-split'),
         toggleBtn: btn,
         api: BRD_API.drawer,
+        projects: () => projects || [],
         ic, esc: escHtml, toast,
         // Opened, closed or resized: Cru may change form (under 1280 a docked Cru floats beside it, D2).
         onLayout: () => { try { fitAllTerms(); } catch { /* no terminals */ } cruRefit(); },
@@ -7845,6 +7870,8 @@ ${TABS_CSS}
         for (const [, c] of chatViews) { try { c.resubscribe(); } catch { /* ignore */ } }
         fitAllTerms();
         if (window.CrundiDocker) window.CrundiDocker.onReconnect();
+        // Cru's own socket comes back with the page's (crundi-voice.js).
+        try { window.dispatchEvent(new CustomEvent('crundi-connected')); } catch { /* an old browser: Cru tries on its own */ }
         if (infoView && currentTab === 'info') infoView.live();
         reportPresence(true); // re-assert presence on a fresh socket
       };
@@ -8684,6 +8711,7 @@ ${TABS_CSS}
       if (tab === 'schedule') loadSchedules();
       if (tab === 'info' && infoTab()) infoTab().show();
       if (tab === 'settings') settingsShow();
+      noticesFit();
       ensureStatsPolling();
     }
 
@@ -9800,6 +9828,7 @@ ${TABS_CSS}
       if (!window.CrundiDocker) { toast('The Docker view did not load. Reload the page.', 'error'); return; }
       if (!dockerView) {
         dockerView = window.CrundiDocker.mount(document.getElementById('docker-panel'), {
+          projects: () => projects || [],
           apiFetch: apiFetch,
           toast: toast,
           icon: ic,
@@ -10066,10 +10095,13 @@ ${TABS_CSS}
         // The PC app cannot open a blank window first, so it opens the provider's page once it has the address.
         oauth: { desktop: isDesktopApp() },
         voice: Object.assign({ wake: api.voiceWake || null }, V && V.shortcutLabel ? { shortcutLabel: V.shortcutLabel, recordShortcut: V.recordShortcut, resetShortcut: V.resetShortcut } : {}),
-        kid: { started: (d) => { markKidDevice(true); applyKidMode(d); } },
+        kid: { started: (d) => { markKidDevice(true); applyKidMode(d); }, note: (host) => { const f = kidParent(); return f ? f.note(host) : null; } },
+        paged: noticesFit,
       });
       return settingsView;
     }
+    // A notice over the tabs is not there while the Settings page that says the same is open.
+    function noticesFit() { const n = $('#shl-notices'), id = currentTab === 'settings' && settingsView ? settingsView.page : ''; if (n && (n.dataset.page || '') !== id) n.dataset.page = id; }
     function settingsShow() {
       const v = settingsTab();
       if (!v) return;
@@ -10080,7 +10112,7 @@ ${TABS_CSS}
     // ─── Backup: what is said over any tab ───
     let backupState = null, backupDue = null;
     function backupNotice() {
-      if (!backupDue && window.CrundiSettings && window.CrundiSettings.backupNotice) backupDue = window.CrundiSettings.backupNotice({ apiFetch, toast });
+      if (!backupDue && window.CrundiSettings && window.CrundiSettings.backupNotice) backupDue = window.CrundiSettings.backupNotice({ apiFetch, toast, host: $('#shl-notices') });
       if (backupDue) backupDue.put(backupState);
     }
     function onBackupStatus(st) {
@@ -10787,8 +10819,8 @@ ${TABS_CSS}
     function kanRunHtml(run) {
       const inner = '<span class="ds-dot ' + kanRunDot(run) + '" aria-hidden="true"></span><span class="kan-run__f">Factory <span class="ds-mono">' + escHtml(run.short || run.id) + '</span></span>'
         + (run.line ? '<span class="kan-run__l' + (run.tone === 'warn' ? ' kan-run__l--warn' : run.tone === 'bad' ? ' kan-run__l--bad' : '') + '">' + escHtml(run.line) + '</span>' : '');
-      if (userRole === 'collaborator') return '<span class="kan-run">' + inner + '</span>';
-      return '<button type="button" class="kan-run" data-krun="' + escHtml(run.id) + '" title="Open the run">' + inner + '</button>';
+      if (userRole === 'collaborator') return '<span class="kan-run"' + (run.line ? ' title="' + escHtml(run.line) + '"' : '') + '>' + inner + '</span>';
+      return '<button type="button" class="kan-run" data-krun="' + escHtml(run.id) + '" title="Open the run' + (run.line ? ': ' + escHtml(run.line) : '') + '">' + inner + '</button>';
     }
 
     function renderKanbanCard(t) {

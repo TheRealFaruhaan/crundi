@@ -109,6 +109,10 @@ import mv.obitech.crundi.ui.ds.dsFigures
 import mv.obitech.crundi.ui.ds.dsPhone
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.shell.LocalAppServices
+import mv.obitech.crundi.ui.shell.nameOf
+import mv.obitech.crundi.ui.shell.names
+import mv.obitech.crundi.ui.shell.LocalProjectNames
+import mv.obitech.crundi.ui.shell.projectName
 import mv.obitech.crundi.ui.shell.LocalHost
 import mv.obitech.crundi.ui.theme.DsColors
 import mv.obitech.crundi.ui.theme.DsDimens
@@ -244,9 +248,9 @@ fun stackSub(s: DockerStack): String {
     ).joinToString(" · ")
 }
 
-/** A forward matches the filter on its name, address, port, project, what is behind it, or its words. */
-fun forwardMatches(filter: String, f: Forward, d: DockerForward?): Boolean =
-    DockerFmt.matches(filter, f.host, f.url, f.port.toString(), f.project, f.description, d?.container?.name, fwdState(d))
+/** A forward matches the filter on its name, address, port, project (its alias or [project], its name), what is behind it, or its words. */
+fun forwardMatches(filter: String, f: Forward, d: DockerForward?, project: String = f.project): Boolean =
+    DockerFmt.matches(filter, f.host, f.url, f.port.toString(), f.project, project, f.description, d?.container?.name, fwdState(d))
 
 /** The forwards' groups, in the desktop's order, with their help words. */
 enum class FwdGroup(val state: String?, val title: String, val help: String?) {
@@ -335,6 +339,8 @@ class DockerEvents(
     /** A container by its name (an image's, a volume's, a network's, a forward's). */
     val onOpenName: (String) -> Unit = {},
     val onOpenUrl: (String) -> Unit = {},
+    /** Copy a forward's address. */
+    val onCopy: (String) -> Unit = {},
     val onAct: (Container, String) -> Unit = { _, _ -> },
     val onStack: (DockerStack, String) -> Unit = { _, _ -> },
     /** Pull an image; [done] says whether it started (the field keeps its words until then: F28). */
@@ -364,6 +370,7 @@ fun DockerRoute() {
     val nav = LocalNavigator.current
     val host = LocalHost.current
     val shell by app.shell.state.collectAsStateWithLifecycle()
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     val actions = rememberActions()
     val scope = rememberCoroutineScope()
     var view by rememberSaveable { mutableStateOf(DockerView.Containers) }
@@ -433,6 +440,7 @@ fun DockerRoute() {
             onOpen = { c -> nav.to(DockerRoutes.container(c.id)) },
             onOpenName = { n -> nav.to(DockerRoutes.container(n)) },
             onOpenUrl = host::openExternal,
+            onCopy = { t -> clip.setText(AnnotatedString(t)); actions.note = Actions.Note("Copied", false) },
             onAct = { c, verb -> actions.run(c.id, "${verbs[verb] ?: verb} ${c.name}", containers::reload) { dk { api.docker.act(c.id, verb) } } },
             onStack = { s, a -> follow("${s.name}: compose $a") { api.docker.stackAction(s.name, a) } },
             onPull = { ref, done -> follow("Pull $ref", done) { api.docker.pull(ref) } },
@@ -480,7 +488,7 @@ fun DockerRoute() {
                 }
             },
             onWatch = { f, on -> actions.run(f.host, if (on) "You will be warned when ${f.host} goes down" else "No longer watching ${f.host}", reloadForwards) { dk { api.forwards.setWatch(f.host, on) } } },
-            onProject = { f, p -> actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves $p", reloadForwards) { dk { api.forwards.setProject(f.host, p) } } },
+            onProject = { f, p -> actions.run(f.host, if (p.isEmpty()) "${f.host} is not linked to a project" else "${f.host} now serves ${shell.projects.names().nameOf(p)}", reloadForwards) { dk { api.forwards.setProject(f.host, p) } } },
             onShowJob = { s -> job = job?.copy(shown = s) },
             onCloseJob = { job = null },
             onCloseNote = actions::clear,
@@ -969,6 +977,7 @@ private fun NetworksView(state: DockerState, events: DockerEvents) {
 @Composable
 private fun ForwardsView(state: DockerState, events: DockerEvents, onAdd: () -> Unit, onOrphans: () -> Unit) {
     val phone = dsPhone()
+    val names = LocalProjectNames.current
     DkList(state.forwards, events.onRefresh, "the forwards", "forwards in the Docker tab") { all ->
         if (all.isEmpty()) {
             item {
@@ -990,7 +999,7 @@ private fun ForwardsView(state: DockerState, events: DockerEvents, onAdd: () -> 
                 )
             }
         }
-        val shown = all.filter { f -> forwardMatches(state.filter, f, state.behind[f.host]) }
+        val shown = all.filter { f -> forwardMatches(state.filter, f, state.behind[f.host], names.nameOf(f.project)) }
         if (shown.isEmpty()) item { DsNoMatch(state.filter, fill = false) }
         val grouped = shown.groupBy { f -> fwdState(state.behind[f.host]).let { s -> FwdGroup.entries.firstOrNull { it.state == s } ?: FwdGroup.Unknown } }
         for (g in FwdGroup.entries) {
@@ -1010,14 +1019,13 @@ private fun ForwardsView(state: DockerState, events: DockerEvents, onAdd: () -> 
 @Composable
 private fun ForwardRow(f: Forward, d: DockerForward?, state: DockerState, events: DockerEvents) {
     var menu by remember { mutableStateOf(false) }
-    var pick by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf(false) }
     val busy = state.busy == f.host
     val kind = when (fwdState(d)) { "container" -> DsDotKind.Ok; "stopped" -> DsDotKind.Bad; "orphaned" -> DsDotKind.Warn; "other" -> DsDotKind.Info; else -> DsDotKind.Idle }
     DsListRow(
         f.host, divider = true,
         note = if (f.public) "public" else null,
-        sub = listOfNotNull("port ${f.port}", if (f.mode == "path") "path" else "subdomain", f.project.ifEmpty { null }, f.description.ifEmpty { null }).joinToString(" · "),
+        sub = listOfNotNull("port ${f.port}", if (f.mode == "path") "path" else "subdomain", f.project.ifEmpty { null }?.let { projectName(it) }, f.description.ifEmpty { null }).joinToString(" · "),
         lead = { DsStatusDot(kind, label = FwdGroup.entries.firstOrNull { it.state == fwdState(d) }?.title) },
         rt = listOfNotNull(if (f.watch) AnnotatedString("watched") else null),
         onClick = if (f.url.isNotEmpty()) ({ events.onOpenUrl(f.url) }) else null, onLongClick = { menu = true }, onClickLabel = "Open ${f.url}",
@@ -1028,20 +1036,10 @@ private fun ForwardRow(f: Forward, d: DockerForward?, state: DockerState, events
             }
         },
         trailing = {
-            Box {
-                RowMenu(f.host, menu, { menu = true }, { menu = false }, dsActs(
-                    listOf(
-                        DsActItem("Open", icon = "external-link", why = if (f.url.isEmpty()) "It has no address yet" else null) { events.onOpenUrl(f.url) },
-                        DsActItem(if (f.watch) "Stop warning" else "Warn me if it goes down", icon = "bell", why = if (busy) "Working on it…" else null) { events.onWatch(f, !f.watch) },
-                        DsActItem("Project", icon = "folder", value = f.project.ifEmpty { "none" }, why = if (busy) "Working on it…" else null) { pick = true },
-                    ),
-                    listOf(DsActItem("Remove", icon = "trash", danger = true, why = if (busy) "Working on it…" else null) { ask = true }),
-                ))
-                DsActionMenu(pick, { pick = false }, title = "Which project does ${f.host} serve?", alignEnd = true, items = dsActs(
-                    listOf(DsActItem("No project", icon = "minus", ticked = f.project.isEmpty()) { events.onProject(f, "") }),
-                    state.projects.map { p -> DsActItem(p, icon = "folder", ticked = p == f.project, description = "Its outside collaborators can open it") { events.onProject(f, p) } },
-                ))
-            }
+            ForwardMenu(
+                f, menu, { menu = it }, f.project.ifEmpty { null }?.let { projectName(it) }, state.projects.map { it to projectName(it) }, busy,
+                onOpenUrl = events.onOpenUrl, onCopy = events.onCopy, onWatch = { events.onWatch(f, it) }, onProject = { events.onProject(f, it) }, onRemove = { ask = true }, noProject = "No project",
+            )
         },
     )
     if (ask) DsAsk(

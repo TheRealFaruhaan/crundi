@@ -84,7 +84,13 @@
 /* The meta row: the done count, the progress line (2 high; --ok only when all are done), attachments, the Mind map
    link, the run (O3), then "…" or "+ Subtask". */
 /* One row, always: the run's line shrinks with an ellipsis, so "…" (or "+ Subtask") keeps the row's end (UAT WS-5). */
-.kan-meta { flex-wrap: nowrap; min-width: 0; }
+.kan-meta { container: kan-meta / inline-size; flex-wrap: nowrap; min-width: 0; }
+.kan-meta > .kan-card__more { margin-left: auto; }
+/* Attachments, ideas and a run on a narrow card: the count says what the progress line does, so the line gives its room; so do
+   the run's words, which would be a cut letter: its dot has their tone, its title has them. */
+@container kan-meta (max-width: 300px) { .kan-meta > .kan-meta__b ~ .kan-meta__b ~ .kan-run > .kan-run__l { display: none; } }
+@container kan-meta (max-width: 300px) { .kan-meta > .kan-mline:has(~ .kan-meta__b ~ .kan-meta__b ~ .kan-run) { display: none; } }
+@container kan-meta (max-width: 300px) { .kan-meta > .kan-meta__b:has(~ .kan-run) { margin: 0 calc(-1 * var(--s-1)); } .kan-meta > .kan-meta__b + .kan-run { margin-left: calc(-1 * var(--s-1)); } }
 .kan-meta > .ds-card__stat, .kan-meta > .kan-meta__b, .kan-meta > .ds-ib, .kan-meta > .ds-btn { flex: none; }
 .kan-mline { flex: 1 1 40px; height: 2px; min-width: 24px; border-radius: 1px; }
 .kan-mline .ds-mline__fill { border-radius: 1px; }
@@ -97,10 +103,10 @@
 .kan-meta__b .ic, .kan-run .ic { width: 13px; height: 13px; }
 @media (hover: hover) { .kan-meta__b:hover, .kan-run:is(button):hover { background: var(--bg3); color: var(--t1); } }
 .kan-meta__b:focus-visible, .kan-run:focus-visible, .kan-slot:focus-visible, .kan-thumb:focus-visible, .kan-li__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.kan-run { flex: 0 1 auto; gap: 6px; cursor: default; }
+.kan-run { flex: 0 1 auto; gap: 6px; overflow: hidden; cursor: default; }
 .kan-run:is(button) { cursor: pointer; }
-.kan-run__f { flex: none; color: var(--t2); white-space: nowrap; }
-.kan-run__l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); }
+.kan-run__f { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); white-space: nowrap; }
+.kan-run__l { flex: 0 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); }
 /* The run's words take its tone (waiting on you --warn, failed --bad); "Factory r7" stays --t2. */
 .kan-run__l--warn { color: var(--warn); }
 .kan-run__l--bad { color: var(--bad); }

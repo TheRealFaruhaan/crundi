@@ -179,6 +179,7 @@
         var got = await Promise.all(q);
         st.forwards = (got[0] && got[0].forwards) || [];
         if (got[1]) st.fopts = got[1];
+        noteThere();
       } catch (e) { st.forwards = st.forwards || []; /* an older server: the page goes without, and asks again next time */ }
     }
     function setList(list) {
@@ -187,7 +188,7 @@
       if (st.sel && !svc(st.sel)) st.sel = null;
       if (was !== JSON.stringify(list) && opts.changed) opts.changed(list);
       // What was asked has happened once the state says so, and is said then: started (a new start time), or ended
-      // again at once with an error, or stopped. A service that fails at once is not "Starting" for 15 s.
+      // again at once (with an error, or done), or stopped. A service that fails at once is not "Starting" for 15 s.
       Object.keys(st.busy).forEach(function (k) {
         var s = svc(k), b = st.busy[k], name = s ? s.name || k : k;
         if (!s) { delete st.busy[k]; return; }
@@ -195,16 +196,29 @@
         if (startMark(s) === st.busyAt[k]) return;
         delete st.busy[k];
         if (s.status === 'running') say((b === 'start' ? 'Started ' : 'Restarted ') + name, 'success');
-        else say(name + ' ended with an error. Its log says why.', 'error');
+        else if (stateOf(s).dot === 'bad') say(name + ' ended with an error. Its log says why.', 'error');
+        else say(name + ' has ended. Its log says more.', 'info');
       });
       // A note that waited for something says nothing more once it is there (the owner approved it).
-      if (st.note && st.noteGone && st.noteGone(list)) { st.note = ''; st.noteGone = null; }
+      noteThere();
+    }
+    function noteThere() { if (st.note && st.noteGone && st.noteGone(st.list || [])) { st.note = ''; st.noteGone = null; st.noteFwd = false; } }
+    /** Does the server name this capability? Asked once; null when it could not be asked. */
+    async function can(cap) {
+      if (!st.caps) {
+        try { var r = await opts.apiFetch('/api/handshake'), h = await r.json(); if (r.ok) st.caps = (h && h.server && h.server.capabilities) || []; else if (r.status === 404) st.caps = []; }
+        catch (e) { /* asked again next time */ }
+      }
+      return st.caps ? st.caps.indexOf(cap) >= 0 : null;
     }
     /** When it last started: a new one means it started again (an older server gives only its uptime). */
     function startMark(s) { return s.startedAt || s.uptime || null; }
     st.busyAt = {};
     function svc(key) { return (st.list || []).filter(function (s) { return s.key === key; })[0] || null; }
     function view() { return shown(st.list, opts.project ? opts.project() : '', st.all); }
+
+    /** A project by its name; its alias where this page does not know it. */
+    function projName(alias) { var p = ((opts.projects && opts.projects()) || []).filter(function (x) { return x.alias === alias; })[0]; return (p && p.name) || alias || ''; }
 
     // ── Drawing ──
     function draw() {
@@ -231,7 +245,7 @@
       if (c) h += '<span class="ds-bar__meta sv-count"><span><span class="ds-mono">' + c.replace(/^(\d+) of (\d+)/, '$1</span> of <span class="ds-mono">$2</span>') + '</span></span>';
       if (p) {
         h += '<div class="ds-seg sv-scope" role="radiogroup" aria-label="Which services">'
-          + '<button type="button" class="ds-seg__item" role="radio" data-a="scope" data-v="one" data-k="scope-one" aria-checked="' + (!st.all) + '">' + esc(p) + '</button>'
+          + '<button type="button" class="ds-seg__item" role="radio" data-a="scope" data-v="one" data-k="scope-one" aria-checked="' + (!st.all) + '">' + esc(projName(p)) + '</button>'
           + '<button type="button" class="ds-seg__item" role="radio" data-a="scope" data-v="all" data-k="scope-all" aria-checked="' + st.all + '">All projects</button></div>';
       }
       h += '<span class="ds-bar__sp"></span>' + btn('add', 'Add', 'plus', 'ds-btn--primary sv-add', ' title="Register a service" aria-label="Register a service"');
@@ -242,7 +256,7 @@
       put(R.note, st.note ? alertHtml('info', st.note, ib('note-x', 'Put it away', 'x', '', 'ds-alert__x')) : '');
       if (st.err && (!st.list || !st.missing)) put(R.lstate, st.missing ? emptyHtml('server', 'This server does not support services', 'Update the server to use it.') : alertHtml('bad', 'Could not load the services: ' + st.err, btn('retry', 'Retry', 'refresh', 'ds-alert__act')));
       else if (!st.list) put(R.lstate, loadHtml());
-      else if (!list.length) put(R.lstate, emptyHtml('server', p && !st.all ? 'No services in ' + p : 'No services yet', 'Register a dev server, a worker or a compose stack to start, stop and reach it from here.', btn('add', 'Register a service', 'plus', 'ds-btn--primary')));
+      else if (!list.length) put(R.lstate, emptyHtml('server', p && !st.all ? 'No services in ' + projName(p) : 'No services yet', 'Register a dev server, a worker or a compose stack to start, stop and reach it from here.', btn('add', 'Register a service', 'plus', 'ds-btn--primary')));
       else put(R.lstate, '');
       // Rows by key: made once, each part written when it changed.
       var keep = {};
@@ -271,7 +285,7 @@
       var name = s.name || s.key;
       if (r.btn.getAttribute('aria-label') !== name + ', ' + stt.word) r.btn.setAttribute('aria-label', name + ', ' + stt.word);
       put(r.p.lead, '<span class="ds-dot ds-dot--' + stt.dot + '" title="' + esc(stt.word) + '"></span>');
-      put(r.p.name, esc(name) + (st.all || !(opts.project && opts.project()) ? '<span class="ds-lrow__note">' + esc(s.alias || '') + '</span>' : ''));
+      put(r.p.name, esc(name) + (st.all || !(opts.project && opts.project()) ? '<span class="ds-lrow__note">' + esc(projName(s.alias)) + '</span>' : ''));
       put(r.p.sub, esc(s.command || ''));
       put(r.p.rt, on && (u.cpu != null || u.mem != null) ? '<span class="sv-fig' + ((u.cpu || 0) >= HOT ? ' sv-fig--hot' : '') + '"><span class="ds-mono">' + esc(pct(u.cpu)) + '</span>' + spark(u.cpuH, maxOf(u.cpuH, 100), (u.cpu || 0) >= HOT) + '</span>'
         + '<span class="sv-fig"><span class="ds-mono">' + esc(bytes(u.mem)) + '</span>' + spark(u.memH, maxOf(u.memH, 0) * 1.25, false) + '</span>' : '');
@@ -291,7 +305,7 @@
         h += '<div class="sv-row" role="listitem"><button type="button" class="ds-lrow sv-open" data-a="fwd-menu" data-host="' + esc(f.host) + '" aria-haspopup="menu">'
           + '<span class="ds-lrow__lead">' + icon('globe') + '</span><span class="ds-lrow__name">' + esc(f.host) + (f.public ? '<span class="ds-lrow__note">public</span>' : '') + '</span>'
           + '<span class="ds-lrow__sub ds-mono">' + esc(f.url || '') + '</span>'
-          + '<span class="ds-lrow__rt"><span>port <span class="ds-mono">' + esc(f.port) + '</span></span><span>' + esc(f.project || 'No project') + '</span></span></button>'
+          + '<span class="ds-lrow__rt"><span>port <span class="ds-mono">' + esc(f.port) + '</span></span><span>' + esc(projName(f.project) || 'No project') + '</span></span></button>'
           + '<span class="sv-row__acts">' + ib('fwd-copy', 'Copy the address of ' + f.host, 'copy', ' data-text="' + esc(f.url || '') + '"') + ib('fwd-menu', 'What to do with ' + f.host, 'more', ' data-host="' + esc(f.host) + '" aria-haspopup="menu"', 'sv-more') + '</span></div>';
       });
       put(R.fwds, h + '</div></section>');
@@ -310,7 +324,7 @@
       // Figures: what it runs, where, and as what.
       var cs = u.containers;
       var figs = [
-        ['Project', s.alias || '', 0, 1],
+        ['Project', projName(s.alias), 0, 1],
         ['Command', s.command || '', 1],
         ['Folder', s.projectPath || '', 1],
         ['Port', s.tunnelPort ? String(s.tunnelPort) : 'Not set', 0, !s.tunnelPort],
@@ -412,15 +426,38 @@
       if (!port) { say('Set a port first', 'error'); return; }
       if (mode === 'subdomain' || mode === 'path') {
         // Named in the shared add-forward form (crundi-forward-form.js), as Info and Docker add one.
-        var f = x.fwd;
+        var f = x.fwd, old = null;
         if (!window.CrundiForwardForm) { say('The forward form did not load. Reload the page.', 'error'); return; }
         window.CrundiForwardForm.open({
           apiFetch: opts.apiFetch, options: st.fopts, port: port, fixedPort: true, name: (f && f.host) || defaultName(s), nameRequired: true,
           mode: mode, public: !!(f && f.public), watch: false, project: String(s.key).split(':')[0], okLabel: 'Save', title: 'The address of ' + (s.name || s.key),
-          before: function () { return clearRoutes(s, exposure(s, st.forwards)); },
-          done: function (d) {
-            if (d.pendingApproval) note('Sent to the owner to approve: a public address needs their OK.', function (l) { var x = l.filter(function (y) { return y.key === s.key; })[0]; return !!(x && exposure(x, st.forwards).mode); });
-            else say('Reachable at ' + ((d.forward && d.forward.url) || ''), 'success');
+          description: (f && f.description) || '',
+          // The new address is there before the old one goes: refused, or while the owner is asked, the service keeps the
+          // one it has. One of the same name is changed by the server in one step (forward-replace). An older server holds
+          // one of a name: there the old one goes first, and is put back when the new one is refused or has to wait.
+          before: async function (name, pub) {
+            var had = exposure(s, st.forwards).fwd;
+            old = null;
+            if (!had || had.host !== name) return null;
+            // Could not be asked: replace too, as an older server then only says that the name is in use.
+            if (await can('forward-replace') !== false) return { replace: true };
+            // A public one can be put back only by the owner, so a collaborator's is not taken down for a question.
+            if (!owner() && pub && had.public) throw new Error('This server would take ' + name + ' down until the owner answers. Give the new address another name.');
+            await dropForward(had);
+            return { undo: function () { old = had; return putBack(had); } };
+          },
+          after: async function (d) {
+            var had = exposure(s, st.forwards), made = d.forward && d.forward.host, gone = had.fwd && had.fwd.host !== made ? had.fwd : null;
+            await clearRoutes(s, { fwd: gone }).catch(function (e) { say(e.message, 'error'); });
+            // Its watch goes with it to the new name (the owner's to set).
+            if (made && had.fwd && had.fwd.watch && !(d.forward && d.forward.watch) && owner()) await watchAgain(made);
+          },
+          done: function (d, asked) {
+            if (d.pendingApproval) {
+              note(old ? 'Sent to the owner to approve. ' + old.host + ' stays as it is; if this server then says the name is in use, ask again with another name.' : 'Sent to the owner to approve: a public address needs their OK.',
+                function () { return st.forwards.some(function (y) { return y.host === asked.name && y.public && (y.mode === 'path') === (asked.mode === 'path') && Number(y.port) === asked.port; }); });
+              st.noteFwd = true;
+            } else say('Reachable at ' + ((d.forward && d.forward.url) || ''), 'success');
             load();
           },
         });
@@ -431,15 +468,28 @@
       // Turning a forward off removes it, as its bin does: asked first.
       if (mode === 'off' && x.fwd) { draw(); removeForward(x.fwd.host); return; }
       run(async function () {
-        await clearRoutes(s, x);
-        if (mode === 'off') return 'No longer reachable from outside';
+        if (mode === 'off') { await clearRoutes(s, x); return 'No longer reachable from outside'; }
         var d = await post(svcPath(s.key, 'tunnel'), { enabled: true, port: port });
         if (d.pendingApproval) { note('Sent to the owner to approve: a tunnel is public, so it needs their OK.', function (l) { var x = l.filter(function (y) { return y.key === s.key; })[0]; return !!(x && x.tunnelEnabled); }); return ''; }
+        if (x.fwd) await dropForward(x.fwd);
         return 'Starting a tunnel';
       });
     }
+    function dropForward(f) { return call('/api/forwards/' + encodeURIComponent(f.host), { method: 'DELETE' }).catch(function () { /* already gone */ }); }
+    /** The forward that was, made again after a refused change: its name, its way, who may open it, and its watch. */
+    async function putBack(f) {
+      try {
+        await post('/api/forwards', { name: f.host, port: f.port, mode: f.mode, public: !!f.public, project: f.project || '', description: f.description || '' });
+      } catch (e) { say('Could not put ' + f.host + ' back: ' + e.message, 'error'); load(); return; }
+      if (f.watch) await watchAgain(f.host);
+    }
+    /** "Warn me if it goes down", on an address made in place of one that had it. */
+    async function watchAgain(host) {
+      try { await post('/api/forwards/' + encodeURIComponent(host), { watch: true }, 'PATCH'); }
+      catch (e) { say('Crundi does not warn when ' + host + ' goes down any more: ' + e.message, 'error'); }
+    }
     async function clearRoutes(s, x) {
-      if (x.fwd) await call('/api/forwards/' + encodeURIComponent(x.fwd.host), { method: 'DELETE' }).catch(function () { /* already gone */ });
+      if (x.fwd) await dropForward(x.fwd);
       if (s.tunnelEnabled) await post(svcPath(s.key, 'tunnel'), { enabled: false, port: s.tunnelPort || 0 });
     }
     function removeForward(host) {
@@ -451,12 +501,13 @@
     }
     function forwardProject(f) {
       if (!DS) return;
-      var ps = (opts.projects ? opts.projects() : []).map(function (p) { return [p.alias, p.name && p.name !== p.alias ? p.alias + ' (' + p.name + ')' : p.alias]; });
+      var ps = (opts.projects ? opts.projects() : []).map(function (p) { return [p.alias, p.name || p.alias]; });
+      if (f.project && !ps.some(function (p) { return p[0] === f.project; })) ps.push([f.project, f.project]);
       DS.form({
         title: 'Which project does ' + f.host + ' serve?', intro: 'Outside collaborators on that project may open it while it is private.',
         fields: [{ name: 'project', label: 'Project', kind: 'select', options: [['', 'No project']].concat(ps), value: f.project || '' }], okLabel: 'Save',
         onOk: async function (v) { await post('/api/forwards/' + encodeURIComponent(f.host), { project: v.project || '' }, 'PATCH'); return true; },
-      }).then(function (v) { if (v) { say(v.project ? f.host + ' now serves ' + v.project : f.host + ' is not linked to a project', 'success'); load(); } });
+      }).then(function (v) { if (v) { say(v.project ? f.host + ' now serves ' + projName(v.project) : f.host + ' is not linked to a project', 'success'); load(); } });
     }
     function watchForward(f) {
       run(async function () {
@@ -468,7 +519,7 @@
       if (!DS) return;
       var p = opts.project ? opts.project() : '';
       DS.form({
-        title: 'Register a service', intro: p ? 'In ' + p + '. It is not started until you start it.' : 'It is not started until you start it.',
+        title: 'Register a service', intro: p ? 'In ' + projName(p) + '. It is not started until you start it.' : 'It is not started until you start it.',
         fields: [
           { name: 'name', label: 'Name', placeholder: 'web', required: true },
           { name: 'command', label: 'Command', placeholder: 'npm run dev', mono: true, required: true },
@@ -497,7 +548,7 @@
       await load();
     }
     /** A line over the list; gone(list) says when what it waits for is there (then it goes by itself). */
-    function note(t, gone) { st.note = t; st.noteGone = gone || null; draw(); }
+    function note(t, gone) { st.note = t; st.noteGone = gone || null; st.noteFwd = false; draw(); }
 
     function menu(s, trigger, x, y) {
       if (!DS || !DS.menuAt) return;
@@ -518,7 +569,7 @@
       DS.menuAt(x || 0, y || 0, [
         { label: 'Open', icon: 'external-link', run: function () { window.open(f.url, '_blank', 'noopener'); } },
         { label: 'Copy the address', icon: 'copy', run: function () { copy(f.url); } },
-        { label: 'Project…', icon: 'folder', value: f.project || 'None', run: function () { forwardProject(f); } },
+        { label: 'Project…', icon: 'folder', value: projName(f.project) || 'None', run: function () { forwardProject(f); } },
         { label: f.watch ? 'Stop warning' : 'Warn me if it goes down', icon: 'bell', run: function () { watchForward(f); } },
         '-',
         { label: 'Remove…', icon: 'trash', danger: true, run: function () { removeForward(f.host); } },
@@ -599,6 +650,8 @@
         var was = {};
         (st.list || []).forEach(function (s) { was[s.key] = s.status; });
         setList(list);
+        // The owner may have approved an address: the forwards are not in the push.
+        if (st.noteFwd && st.visible) loadForwards().then(draw);
         if (!st.visible) return;
         draw();
         // A service that started, stopped or failed has a new log.

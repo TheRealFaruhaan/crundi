@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,6 +147,14 @@ data class SettingsKnow(
 object SettingsOpen {
     var wanted by mutableStateOf<SettingsPage?>(null)
     var last: SettingsPage? = null
+
+    /** The page the Settings tab shows now (beside its list, or in its place); null when it is not on screen. */
+    var shown by mutableStateOf<SettingsPage?>(null)
+        internal set
+
+    /** A notice over the tabs stays away while the page that says the same is open: said once. */
+    val saysKid: Boolean get() = shown == SettingsPage.Kid
+    val saysBackup: Boolean get() = shown == SettingsPage.Backup
 }
 
 /** Goes to another page of Settings from inside one. */
@@ -238,6 +247,7 @@ fun SettingsScreen(
         val shown = open?.takeIf { it in pages }
         val go = remember(guard, onPage) { { p: SettingsPage -> guard.leave { onPage(p) } } }
         val beside = @Composable { p: SettingsPage, both: Boolean ->
+            DisposableEffect(p) { SettingsOpen.shown = p; onDispose { if (SettingsOpen.shown == p) SettingsOpen.shown = null } }
             val pane = remember(both, go, onBack) { SettingsPane(if (both) null else onBack, go) }
             CompositionLocalProvider(LocalSettingsPane provides pane) { page(p) }
         }

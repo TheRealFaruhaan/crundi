@@ -4,7 +4,7 @@
 //! event, at most once a frame) and from a pick in the sidebar; it notifies
 //! only when what it holds changed.
 
-use crundi_core::{head, store};
+use crundi_core::{project::{self, Facts, St}, store};
 use gpui::*;
 use serde_json::Value;
 use std::{collections::HashMap, sync::Arc};
@@ -15,7 +15,16 @@ pub struct Project {
     pub name: String,
     /// GET /api/project-icon?… (the server's pick of the repo's icon), or "".
     pub icon: String,
-    /// The sidebar's dot: needs-input | working | waiting | running | "".
+    /// Where the icon comes from (the state's `iconSource`): "own", "found", or "" (letters,
+    /// or an older server, which sends `icon` alone: found).
+    pub icon_source: String,
+    /// Where a found icon is in the project (`iconFoundAt`), or "".
+    pub icon_found_at: String,
+    /// The rail's facts (`core::project::facts`, the one rule for a project's
+    /// dot and line: redesign-8.md, the pure modules' ruling).
+    pub facts: Facts,
+    /// The sidebar's dot as today's controls name it, from `facts`:
+    /// needs-input | working | waiting | running | parked | "".
     pub dot: &'static str,
     /// Its registered services: (running, all); None when it has none (the heartbeat).
     pub heart: Option<(usize, usize)>,
@@ -34,6 +43,9 @@ impl Project {
             None => String::new(),
         }
     }
+    /// The rail item's whole line (W 3133): "Atlas · 2 of 3 services running ·
+    /// Has scheduled tasks · Factory sprint: needs you".
+    pub fn line(&self) -> String { project::line(&self.name, &self.facts, true) }
     /// The factory mark's tooltip.
     pub fn factory_tip(&self) -> String {
         self.factory.as_ref().map(|(n, needs, st)| format!("Factory {n}: {}", if *needs { "needs you" } else { st })).unwrap_or_default()
@@ -59,6 +71,8 @@ pub struct Projects {
     raw: Vec<Value>,
     /// Who is signed in: "owner" or "collaborator" (the state's role).
     pub role: String,
+    /// A collaborator's own access as the state gives it (`collab`: invitations, expiresAt, usage); null for the owner.
+    pub collab: Value,
     /// "multi" (projects added by hand: they can be removed) or "single"
     /// (GET /api/projects/config).
     pub mode: String,
@@ -75,6 +89,10 @@ impl Projects {
     pub fn open_name(&self) -> String {
         self.list.iter().find(|p| p.alias == self.open).map(|p| p.name.clone()).unwrap_or_default()
     }
+
+    /// The event stream's last services and active factory runs (every project's).
+    pub fn services(&self) -> &[Value] { &self.services }
+    pub fn factory_runs(&self) -> &[Value] { &self.factory_runs }
 
     /// The projects as the server sent them (Operations: a project's settings, Homepool's lists).
     pub fn raw(&self) -> &[Value] { &self.raw }
@@ -100,15 +118,28 @@ impl Projects {
             let alias = p.get("alias").and_then(|a| a.as_str()).unwrap_or("").to_string();
             let name = p.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).unwrap_or(&alias).to_string();
             let icon = p.get("icon").and_then(|u| u.as_str()).unwrap_or("").to_string();
-            let dot = head::project_dot(&self.terminals, &alias);
             let low = alias.to_lowercase();
             let of = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let svcs: Vec<&Value> = self.services.iter().filter(|s| of(s, "alias").to_lowercase() == low).collect();
-            let heart = (!svcs.is_empty()).then(|| (svcs.iter().filter(|s| of(s, "status") == "running").count(), svcs.len()));
+            let (icon_source, icon_found_at) = (of(p, "iconSource"), of(p, "iconFoundAt"));
             let sched = self.scheduled.iter().any(|x| *x == low);
-            let factory = self.factory_runs.iter().find(|r| of(r, "project").to_lowercase() == low).map(|r| (of(r, "factoryName"), factory_needs_you(r), of(r, "status")));
-            Project { alias, name, icon, dot, heart, sched, factory }
+            let run = self.factory_runs.iter().find(|r| of(r, "project").to_lowercase() == low).map(|r| (of(r, "factoryName"), of(r, "status"), factory_needs_you(r)));
+            let facts = project::facts(&alias, &self.terminals, &self.services, sched, run.as_ref().map(|(n, s, y)| (n.as_str(), s.as_str(), *y)));
+            let dot = match facts.st { St::Input => "needs-input", St::Working => "working", St::Waiting => "waiting", St::Running => "running", St::Parked => "parked", St::None => "" };
+            let heart = (facts.svcs > 0).then_some((facts.svc_run, facts.svcs));
+            let factory = run.map(|(n, s, y)| (n, y, s));
+            Project { alias, name, icon, icon_source, icon_found_at, facts, dot, heart, sched, factory }
         }).collect()
+    }
+
+    /// A project's icon as Icon… left it (saved, removed), before the state says so:
+    /// its address, its source and where a found one is ("" for none).
+    pub fn set_icon(&mut self, alias: &str, icon: &str, source: &str, found_at: &str, cx: &mut Context<Self>) {
+        let Some(p) = self.raw.iter_mut().find(|p| p.get("alias").and_then(|a| a.as_str()) == Some(alias)) else { return };
+        let Some(o) = p.as_object_mut() else { return };
+        for (k, v) in [("icon", icon), ("iconSource", source), ("iconFoundAt", found_at)] {
+            if v.is_empty() { o.remove(k); } else { o.insert(k.into(), Value::String(v.into())); }
+        }
+        self.rederive(cx);
     }
 
     /// The projects list (GET /api/projects, or the state event's).
@@ -137,6 +168,8 @@ impl Projects {
         }
         if let Some(v) = st.get("factoryRuns").and_then(|x| x.as_array()) { if *v != self.factory_runs { self.factory_runs = v.clone(); changed = true; } }
         if let Some(r) = st.get("role").and_then(|x| x.as_str()) { if r != self.role { self.role = r.to_string(); cx.notify(); } }
+        let c = st.get("collab").cloned().unwrap_or(Value::Null);
+        if c != self.collab { self.collab = c; cx.notify(); }
         if changed { self.rederive(cx); }
     }
 
@@ -207,7 +240,7 @@ impl Projects {
 }
 
 /// The picture's format from its first bytes.
-fn sniff(b: &[u8]) -> Option<ImageFormat> {
+pub(crate) fn sniff(b: &[u8]) -> Option<ImageFormat> {
     if b.starts_with(&[0x89, b'P', b'N', b'G']) { return Some(ImageFormat::Png); }
     if b.starts_with(&[0xFF, 0xD8]) { return Some(ImageFormat::Jpeg); }
     if b.starts_with(b"GIF8") { return Some(ImageFormat::Gif); }
@@ -217,6 +250,40 @@ fn sniff(b: &[u8]) -> Option<ImageFormat> {
     let head = String::from_utf8_lossy(&b[..b.len().min(512)]).to_ascii_lowercase();
     if head.contains("<svg") { return Some(ImageFormat::Svg); }
     None
+}
+
+/// A collaborator pushes her branch (the web's collabPush; the top bar's Push, and Git's on a narrow screen):
+/// what the server said is a toast; `done` once it answered.
+pub fn collab_push(cx: &mut App, done: impl FnOnce(&mut App) + 'static) {
+    let project = crate::stores(cx).projects.read(cx).open.clone();
+    crate::call(cx, move |api| api.post("/api/collab/push", &serde_json::json!({ "project": project })), move |r, cx| {
+        done(cx);
+        match r {
+            Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => crate::toast(cx, format!("Pushed {}", v.get("branch").and_then(|b| b.as_str()).unwrap_or("")), crundi_widgets::Toast::Success),
+            Ok(v) => crate::toast(cx, v.get("error").and_then(|e| e.as_str()).unwrap_or("Push failed").to_string(), crundi_widgets::Toast::Error),
+            Err(e) => crate::toast(cx, if e.is_empty() { "Push failed".to_string() } else { e }, crundi_widgets::Toast::Error),
+        }
+    });
+}
+
+/// A collaborator asks the owner to merge her branch (collabAskMerge): what the owner should know first, then sent;
+/// `started` once she said it (not when she cancelled), `done` once the server answered.
+pub fn collab_ask_merge(window: &mut Window, cx: &mut App, started: impl FnOnce(&mut App) + 'static, done: impl FnOnce(&mut App) + 'static) {
+    let once = std::cell::Cell::new(Some((started, done)));
+    crundi_widgets::ask(window, cx, crundi_widgets::Ask { title: "Anything the owner should know before merging?".into(), prompt: Some(String::new()), ..Default::default() }, move |msg, _, cx| {
+        let Some(msg) = msg else { return };   // cancelled, as opposed to deliberately blank
+        let Some((started, done)) = once.take() else { return };
+        let project = crate::stores(cx).projects.read(cx).open.clone();
+        started(cx);
+        crate::call(cx, move |api| api.post("/api/collab/request", &serde_json::json!({ "kind": "merge", "project": project, "message": msg })), move |r, cx| {
+            done(cx);
+            match r {
+                Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => crate::toast(cx, "Sent to the owner", crundi_widgets::Toast::Success),
+                Ok(v) => crate::toast(cx, v.get("error").and_then(|e| e.as_str()).unwrap_or("Could not send that").to_string(), crundi_widgets::Toast::Error),
+                Err(_) => crate::toast(cx, "Could not send that", crundi_widgets::Toast::Error),
+            }
+        });
+    });
 }
 
 #[cfg(test)]
@@ -245,7 +312,15 @@ mod tests {
             assert_eq!(d.factory_tip(), "Factory Ship: running");
             assert_eq!(o.factory_tip(), "Factory Fix: needs you");
             assert!(p.collaborator());
+            // One rule for the dot and the line (project::facts): the alias in any case.
+            assert_eq!(d.line(), "Demo \u{b7} 1 of 2 services running \u{b7} Factory Ship: running");
+            assert_eq!(o.line(), "Other \u{b7} 1 service, all stopped \u{b7} Has scheduled tasks \u{b7} Factory Fix: needs you");
         });
+        // A chat of another case's alias that needs input, and a parked one (facts knows parked).
+        p.update(cx, |p, cx| p.apply_state(&json!({ "terminals": [
+            { "project": "DEMO", "status": "running", "agentState": "needs-input" },
+            { "project": "other", "status": "running", "kind": "parked" } ] }), cx));
+        p.read_with(cx, |p, _| assert_eq!((p.list[0].dot, p.list[1].dot, p.list[2].dot), ("needs-input", "parked", "")));
         // A drag's new order; a removal (of a project not open: no saved login touched).
         p.update(cx, |p, cx| p.reorder(&["z".into(), "demo".into(), "Other".into()], cx));
         p.read_with(cx, |p, _| assert_eq!(p.list.iter().map(|x| x.alias.as_str()).collect::<Vec<_>>(), ["z", "demo", "Other"]));

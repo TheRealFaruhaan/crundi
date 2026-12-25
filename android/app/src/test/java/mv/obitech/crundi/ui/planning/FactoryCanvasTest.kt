@@ -47,7 +47,7 @@ class FactoryCanvasTest {
         val f = CrundiJson.decodeFromJsonElement<Factory>(factories[key]!!)
         val v = CrundiJson.decodeFromJsonElement<FactoryValidation>(validations[key]!!)
         val closed = c["closed"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
-        return Triple(name, f, GraphModel(f, closed, nodeIssues = nodeIssues(v)))
+        return Triple(name, f, GraphModel(f, closed, nodeIssues = nodeIssues(v), errors = nodeErrors(v)))
     }
 
     @Test fun `the frames, heads, routes, lanes and words are the web's for every factory, open, closed and closed after Tidy`() {

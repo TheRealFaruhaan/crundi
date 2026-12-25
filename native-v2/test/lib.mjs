@@ -11,24 +11,28 @@
 //   const m = T.frames.mark(); …; T.frames.since(m)    // tools/frames.mjs
 //   await T.end();
 //
-// Run on the Crundi server only (never on the owner's PC), under Xvfb, with
-// a FRESH test server from native-v2/tools/test-server.sh <port> --bare:
+// Run on the owner's PC only (never on the Crundi server), under Xvfb, each
+// suite in a capped group (tools/pc-run.sh), with a FRESH stub server (its
+// chats never reach the owner's Claude: F142):
 //
-//   native-v2/tools/test-server.sh 4880 --bare
-//   native-v2/tools/build.sh
+//   native-v2/tools/stub-server.sh 4880
+//   native-v2/tools/pc-build.sh
 //   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json CRUNDI_TEST_SERVER=http://localhost:4880 CRUNDI_TEST_PORT=4881 \
 //     NATIVE_BIN=$HOME/.cache/crundi-native-target/debug/crundi-v2 \
 //     xvfb-run -a -s "-screen 0 1440x900x24" node native-v2/test/slice.mjs
 //   kill $(cat /tmp/crundi-devtest-4880/server.pid)
 
 import net from 'node:net';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, createWriteStream, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { totpNow } from '../../src/auth-password.js';
 import { FrameMeter } from '../tools/frames.mjs';
+import { diffPixels } from './png.mjs';
 import { fileURLToPath } from 'node:url';
+import { isXvfb } from './virtual.mjs';
+
 
 const SCREENS = process.env.SCREENS_DIR || fileURLToPath(new URL('../screens/', import.meta.url));
 
@@ -71,9 +75,10 @@ let failed = 0;
 let passed = 0;
 /** The counts so far (for a suite that runs without begin()). */
 export const counts = () => ({ passed, failed });
-/** One check: prints ok / FAIL and counts. Returns ok. */
+/** One check: prints ok / FAIL and counts. Returns ok. A failure prints what it got, cut at 600 characters
+ *  (CRUNDI_TEST_FULL=1: all of it, a whole state, for a failure seen on one PC only). */
 export function check(name, ok, extra = '') {
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : '  ' + JSON.stringify(extra).slice(0, 600)}`);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : '  ' + JSON.stringify(extra).slice(0, process.env.CRUNDI_TEST_FULL ? 200000 : 600)}`);
   if (ok) passed++; else failed++;
   return ok;
 }
@@ -120,29 +125,72 @@ export function driver(port, alive) {
 /**
  * A TCP proxy to the server. `freeze()` makes every connection open now go
  * silent both ways without closing (a network that died under it); new
- * connections pass as usual.
+ * connections pass as usual. `hold('GET /api/events')` drops what the server
+ * sends on the event stream only (its pushes lost), `hold()` ends it.
  */
 export function proxy(target) {
   const u = new URL(target);
   const pairs = new Set();
+  let held = '', refused = '', stalled = '', answer = null;
+  const seen = [];
   const srv = net.createServer((c) => {
     const up = net.connect(Number(u.port || 80), u.hostname);
-    const p = { c, up, frozen: false };
+    const p = { c, up, frozen: false, first: '' };
     pairs.add(p);
-    c.on('data', (d) => { if (!p.frozen) up.write(d); });
-    up.on('data', (d) => { if (!p.frozen) c.write(d); });
+    c.on('data', (d) => {
+      if (!p.first) {
+        p.first = String(d).split('\r\n')[0];
+        seen.push({ first: p.first, at: Date.now() });
+        // Refused: closed before the server hears of it (a server that turns that address away).
+        if (refused && (refused === '*' || p.first.startsWith(refused))) { pairs.delete(p); c.destroy(); up.destroy(); return; }
+        // Answered here, the server never asked (a server that refuses this client: 426).
+        if (answer && p.first.startsWith(answer.line)) {
+          const body = JSON.stringify(answer.body);
+          c.end(`HTTP/1.1 ${answer.status} X\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
+          pairs.delete(p); up.destroy(); return;
+        }
+        // Stalled: kept open and never answered (a network that swallows it).
+        if (stalled && p.first.startsWith(stalled)) p.frozen = true;
+      }
+      if (!p.frozen) up.write(d);
+    });
+    // (A held connection drops what the server sends, as a dead stream would.)
+    up.on('data', (d) => { if (!p.frozen && !(held && p.first.startsWith(held))) c.write(d); });
     const end = () => { pairs.delete(p); c.destroy(); up.destroy(); };
     c.on('error', end); up.on('error', end); c.on('close', end); up.on('close', end);
   });
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({
     url: `http://127.0.0.1:${srv.address().port}`,
     freeze: () => { for (const p of pairs) p.frozen = true; return pairs.size; },
+    /** Drop what the server sends on connections whose request line starts with `line`
+     *  ('GET /api/events': the event stream goes quiet, the socket and the API stay); '' lets it through again. */
+    hold: (line = '') => { held = line; return [...pairs].filter((p) => line && p.first.startsWith(line)).length; },
+    /** Close the connections open now whose request line starts with `line` (a socket the server dropped): how many. */
+    cut: (line) => { const l = [...pairs].filter((p) => p.first.startsWith(line)); for (const p of l) { pairs.delete(p); p.c.destroy(); p.up.destroy(); } return l.length; },
+    /** Turn away new connections whose request line starts with `line` ('*': all of them, the server gone; '' lets them through again). */
+    refuse: (line = '') => { refused = line; },
+    /** New connections whose request line starts with `line` get `status` and the JSON `body`, the server never asked (no line: ends it). */
+    answer: (line = '', status = 200, body = {}) => { answer = line ? { line, status, body } : null; },
+    /** New connections whose request line starts with `line` are taken and never answered ('' ends it). */
+    stall: (line = '') => { stalled = line; },
+    /** When each connection whose request line starts with `line` came, in ms since the epoch. */
+    tries: (line) => seen.filter((x) => x.first.startsWith(line)).map((x) => x.at),
     close: () => { for (const p of pairs) { p.c.destroy(); p.up.destroy(); } srv.close(); },
   })));
 }
 
-/** Set up the server, start the app, sign in, open the project. */
-export async function begin(name, { proxy: withProxy = false } = {}) {
+/** A client's environment on the suite's own X server (xvfb-run sets DISPLAY):
+ *  without the person's Wayland desktop, which the client and its browser host
+ *  would otherwise find (Chromium by XDG_SESSION_TYPE and the default socket). */
+export function onXvfb(env) {
+  if (process.platform !== 'linux' || !env.DISPLAY) return env;
+  const e = { ...env, XDG_SESSION_TYPE: 'x11' };
+  delete e.WAYLAND_DISPLAY;
+  return e;
+}
+
+/** Set up the server, start the app, sign in, open the project. `via`: the address the client signs in at, in front of the server (test/states.mjs's front that answers 404 or 500 for some routes). */
+export async function begin(name, { proxy: withProxy = false, via: front = '', as = '' } = {}) {
   const SERVER = process.env.CRUNDI_TEST_SERVER;
   const PORT = Number(process.env.CRUNDI_TEST_PORT || 0);
   const BIN = process.env.NATIVE_BIN;
@@ -166,7 +214,7 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   check('a project to work in', p.status < 300, p.body);
 
   const px = withProxy ? await proxy(SERVER) : null;
-  const via = px ? px.url : SERVER;
+  const via = front || (px ? px.url : SERVER);
   const configDir = mkdtempSync(join(tmpdir(), `crundi-v2-config-${name}-`));
   const log = createWriteStream(join(OUT, `native-${name}.log`), { flags: 'a' });
   let exited = false;
@@ -181,12 +229,12 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   // behind it (the window is on Xvfb). Without it, as on the Crundi server
   // (test/desktop/tray.mjs then skips its bus check); under
   // dbus-run-session the private bus stays.
-  const env = { ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt'), ZED_MEASUREMENTS: '1' };
+  const env = onXvfb({ ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt'), ZED_MEASUREMENTS: '1' });
   delete env.WAYLAND_DISPLAY;
   // A CEF profile of the suite's own (gone with the config folder): never
   // the person's, nor one another suite's host holds at the same time.
   if (!env.CRUNDI_CEF_CACHE) env.CRUNDI_CEF_CACHE = join(configDir, 'cef');
-  if (!env.DISPLAY || env.DISPLAY === ':0') { console.error('Run under xvfb-run (DISPLAY is not a virtual display).'); process.exit(2); }
+  if (!env.DISPLAY || !isXvfb(env.DISPLAY)) { console.error('Run under xvfb-run or tools/pc-run.sh (DISPLAY is not a virtual display).'); process.exit(2); }
   const app = spawn(BIN, [], {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -200,8 +248,12 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   const state = async () => (await d.send({ cmd: 'state' })).state || {};
   const T = {
     name, SERVER, api, OUT, configDir, frames, proxy: px, app, d,
+    /** The run's own CEF profile: a client started again in the run (desktop/drawer.mjs relaunch) gets it too. */
+    cef: env.CRUNDI_CEF_CACHE,
     // (The operations suite's settings section signs in again with these.)
     password, secret, projDir,
+    /** The owner's first session (a token and its refresh token): what a web page beside the client signs in with. */
+    session: { token: setup.body.token, refreshToken: setup.body.refreshToken || '' },
     get exited() { return exited; },
     state,
     /** Before an idle check: wait until no frame has been drawn for `quiet` ms
@@ -214,6 +266,10 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
       return false;
     },
     ui: (n, ...args) => d.send({ cmd: 'ui', name: n, args }),
+    /** Every window of ours, the main one first (windows spec 3.10): { id, main, project, panel, title, bounds, active, visible, draws }. */
+    windows: async () => (await state()).windows || [],
+    /** A command for one window (its `id` from `windows`; without one, every command goes to the main window). */
+    in: (window, cmd) => d.send({ ...cmd, window }),
     /** A key to the focused element (text or a named key; mods: ctrl, shift…). */
     // 'Enter' is the Enter key ('Return' to the driver; F234), never the letters E-n-t-e-r.
     key: (text, mods = []) => d.send({ cmd: 'key', text: text === 'Enter' ? 'Return' : text, mods }),
@@ -221,12 +277,8 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
     mouse: (kind, x, y, extra = {}) => d.send({ cmd: 'mouse', kind, x, y, ...extra }),
     /** How many pixels differ between two PNGs, optionally in a crop WxH+X+Y. */
     diff(a, b, crop) {
-      const c = crop ? ['-crop', crop, '+repage'] : [];
-      // (The crops go to the run's out folder, never beside the screens: F41.)
-      let side = 0;
-      const cut = (f) => { const o = join(OUT, `${f.split('/').pop()}.${side++ ? 'b' : 'a'}.${process.pid}.cut.png`); execFileSync('convert', [f, ...c, o]); return o; };
-      try { execFileSync('compare', ['-metric', 'AE', cut(a), cut(b), 'null:'], { stdio: ['ignore', 'ignore', 'pipe'] }); return 0; }
-      catch (e) { return Number(String(e.stderr).trim().split(/\s/)[0]) || -1; }
+      // (Node alone: the PC has no ImageMagick. -1: a picture that could not be read.)
+      try { return diffPixels(a, b, crop); } catch (e) { console.log(`(diff: ${e.message})`); return -1; }
     },
     /** A picture of the window into native-v2/screens/<area>/<file>.png (the latest only), for the UI reviewer. */
     async snap(area, file, { keepToast = false } = {}) {
@@ -269,7 +321,13 @@ export async function begin(name, { proxy: withProxy = false } = {}) {
   await T.ui('check-server', via);
   await T.until('the login step', (s) => s.signinStep === 'Login');
   await T.snap('sign-in', 'login-step');
-  await T.ui('sign-in-password', via, password, totpNow(secret));
+  if (as === 'collaborator') {
+    // Invited to Demo (test/tools/collaborator.mjs: a stub server's only), in through her own door.
+    const { invite } = await import('./tools/collaborator.mjs');
+    T.collab = invite({ port: Number(usedPort), project: 'demo', dir: projDir });
+    await T.ui('signin-collab', 'true');
+    await T.ui('sign-in-collab', T.collab.name, T.collab.passcode);
+  } else await T.ui('sign-in-password', via, password, totpNow(secret));
   await T.until('signed in, the project open, online', (s) => s.signedIn && s.project === 'demo' && s.online, 30000);
   // The top bar's usage redraws once a minute (its time fill moves): held in
   // the suites, so an idle check never catches that minute (F122).

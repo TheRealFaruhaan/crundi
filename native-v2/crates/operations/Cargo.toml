@@ -19,9 +19,21 @@ crundi-widgets.workspace = true
 crundi-shell.workspace = true
 crundi-workbench.workspace = true
 crundi-workspace.workspace = true
+# Native widgets (panels/host.rs).
+crundi-native-widgets.workspace = true
+# A widget's pictures made as small as they are drawn; a sound at an https
+# address, fetched without the sign-in (panels/host/).
+image.workspace = true
+ureq.workspace = true
+# A widget's sounds (panels/host/sound.rs): MP3, Ogg Vorbis, M4A and FLAC.
+# By itself and not through rodio's features: rodio 0.20 opens no M4A (it does
+# not say how long a file is, and the reader asks) and has no way into an Ogg.
+# The warm browser and the host's idle floor (panels/prefs.rs, 93a92872).
+crundi-webview.workspace = true
 rfd.workspace = true
 open.workspace = true
 base64.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+crundi-testkit.workspace = true

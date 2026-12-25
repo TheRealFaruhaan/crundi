@@ -220,7 +220,8 @@ fun VoiceScreen(
                         // (UAT F76, the web's .crv.chat .crv-hint.is-hold), just above the bottom bar.
                         if ((dock || ui.holding) && !ui.keyboard && !problem) Hint(ui, Modifier.padding(top = DsDimens.S2))
                         if (problem) Words(ui, phase, phone, motion, onAllowMic, onCancel, more, Modifier.padding(bottom = DsDimens.S1))
-                        else if (s.notice.isNotEmpty()) Text(s.notice, style = DsType.Meta.copy(color = DsColors.Warn), textAlign = TextAlign.Center, modifier = Modifier.padding(top = DsDimens.S15))
+                        // Not a lost turn's: that stands by his words, with Resend.
+                        else if (s.notice.isNotEmpty() && !lostNow(ui)) Text(s.notice, style = DsType.Meta.copy(color = DsColors.Warn), textAlign = TextAlign.Center, modifier = Modifier.padding(top = DsDimens.S15))
                     }
                     else -> {
                         if (live != null) LivePanel(live, liveVolume, ui.gameCommand, more.live, chat = false, modifier = Modifier.fillMaxWidth().weight(1.5f), referer = referer)
@@ -295,6 +296,8 @@ class VoiceMore(
     val onStopSaying: () -> Unit = {},
     /** The X on a faded bubble in the chat view: that phrase is not sent (true: the queued one; false: the words being heard). */
     val onDropLive: (Boolean) -> Unit = {},
+    /** Resend, by his words that never reached the server (their message's key). */
+    val onResend: (String) -> Unit = {},
     /** Float Cru as its own bubble; null: not offered here (inside the bubble, or bubbles unavailable). */
     val onBubble: (() -> Unit)? = null,
     /** The menu's "Cru's voice off" (true) or back on; null: not offered by this host. */
@@ -364,6 +367,10 @@ private fun CruHeader(
             // The phone chat view's usage: after the state's spacer, just before the shield.
             if (bars != null) CruUsageBars(bars, onUsage)
             if (ui.spend?.adminMode == true) AdminShield()
+            // Her voice off on this device: a sign, not a button (the switch stays in the menu); the kid screen always talks.
+            if (ui.state.voiceOff && ui.kid?.on != true) Box(
+                Modifier.size(DsDimens.HSm).semantics { contentDescription = "Cru's voice is off" }, contentAlignment = Alignment.Center,
+            ) { DsIcon("volume-x", size = DsDimens.IconBtn, tint = DsColors.T3) }
             if (full) DsButton("Normal view", more.live.onNormal, small = true, icon = "minimize", modifier = Modifier.padding(end = DsDimens.S1))
             if (!phone && onDock != null) DsIconButton(
                 if (form == CruForm.Dock) "float" else "dock",
@@ -394,7 +401,7 @@ private val HEADER_H = 48.dp
 /**
  * The menu's spending row (O5), as the web's spendLine: "Claude $1.20 of $20 · Deepgram $0.40 of $200". Claude's
  * part only with the API brain (no brain said counts as the API); Deepgram's limit $200 when none is set. What
- * was spent has two decimals ($12.50); a limit is whole when it is ($20), else two decimals. The words are
+ * was spent has two decimals ($12.50); a limit of none is ", no limit", else it is whole when it is ($20), else two decimals. The words are
  * Geist, the amounts Geist Mono with tabular figures (as spans).
  */
 fun spendingRow(sp: mv.obitech.crundi.api.VoiceSettings?): androidx.compose.ui.text.AnnotatedString {
@@ -406,6 +413,7 @@ fun spendingRow(sp: mv.obitech.crundi.api.VoiceSettings?): androidx.compose.ui.t
             if (length > 0) append(" · ")
             append("$name ")
             withStyle(mono) { append(money(used)) }
+            if (limit >= VoiceApi.NO_LIMIT_USD) { append(", no limit"); return }
             append(" of ")
             withStyle(mono) { append("$" + fmtUsd(limit)) }
         }
@@ -600,10 +608,14 @@ private fun Words(ui: VoiceUi, phase: Phase, phone: Boolean, motion: CruMotionSt
                 var detailOpen by remember(s.detail) { mutableStateOf(false) }
                 CruDetails(s.reply, s.detail, detailOpen, { detailOpen = !detailOpen }, card = true)
                 if (s.notice.isNotEmpty()) Text(s.notice, style = DsType.Meta.copy(color = DsColors.Warn), textAlign = TextAlign.Center)
+                if (lostNow(ui) && phase != Phase.Thinking) DsButton("Resend", { more.onResend(ui.lost) }, small = true)
             }
         }
     }
 }
+
+/** The last turn never reached the server, and that is what the notice says. */
+private fun lostNow(ui: VoiceUi): Boolean = ui.lost.isNotEmpty() && ui.state.notice == CruTurns.UNREACHABLE && ui.kid?.on != true
 
 /** The owner touching the words scrolls them himself: following stops until the next reply. */
 private fun Modifier.ownScroll(own: androidx.compose.runtime.MutableState<Boolean>): Modifier =

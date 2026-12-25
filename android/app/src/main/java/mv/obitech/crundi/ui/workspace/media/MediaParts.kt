@@ -112,7 +112,7 @@ fun MediaDialog(title: String, project: String?, link: Map<String, String>, onCl
         MediaSender(upload = { f, p -> api.media.upload(f.name, f.size, project = p, link = if (one) link else null, open = f.open) }, toast = toast, after = { reload++ })
     }
     DisposableEffect(sender) { sender.onScreen = true; onDispose { sender.onScreen = false } }
-    val pick = rememberFilePicker { files -> mediaSend { sender.send(files, project, "") } }
+    val pick = rememberFilePicker { files -> mediaSend { sender.send(files, project) } }
     val cb = MediaCallbacks(
         onType = { state = state.copy(type = it) },
         onUpload = { if (sender.uploading == null) pick() },

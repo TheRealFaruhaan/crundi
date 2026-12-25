@@ -1,27 +1,57 @@
 //! A new pane's launcher (F18; the web's pending cell, src/webapp-html.js
-//! buildCellEl's 'pending', "New terminal"): ">_", Empty Shell, then the
-//! Claude box: UI Mode and Terminal, each with its Skip Permissions shield.
+//! buildCellEl's 'pending', Q24 and `redesign-3.md` 3.12): the terminal
+//! icon, Empty shell, then the "Claude" group: Chat (primary) and Terminal
+//! side by side, one button per mode (no Skip permissions halves: every
+//! Claude starts able to switch to Bypass checks). Nothing moves on its own:
+//! no drift, no peek, and the busy look is still (the 18 redraws a second
+//! while a terminal could not start came from the old drift).
 //! The workbench puts one in when it has no panes (the web's "a project
 //! with no cells gets one placeholder"): the first screen of a fresh
 //! project, and after the last pane closes.
 //!
-//! UI Mode starts a chat in this pane's place (the resume picker, when the
+//! Chat starts a chat in this pane's place (the resume picker, when the
 //! chat area registers one with `set_chooser`, asks which conversation
-//! first, as the web's openSessionChooser). Empty Shell and Terminal are
+//! first, as the web's openSessionChooser). Empty shell and Terminal are
 //! the terminal area's (`set_terminal_launcher`; PLAN.md): until it is in,
 //! they do nothing.
 //!
+//! Above everything, when a PC that takes chats is there, "Runs on" (the
+//! web's fillRunsOn, redesign-8-2.md 9.6): This server, then each PC with its
+//! live dot, and under it, for a PC, where the changes come back. All three
+//! launches send its `where`; a PC that goes takes its choice with it. The
+//! list (POST /api/workers chat-places) is kept 30 s and asked again on the
+//! `workers` event. A collaborator sees none of it, and no Empty shell or
+//! Terminal (their routes refuse him), as the web's is-collab.
+//!
+//! Under the group, the mode a new chat starts in ("Starts in Plan", or
+//! "Starts with Claude Code's own setting"; the web's fillStarts), from
+//! GET /api/chat-defaults, asked once a minute at most for every launcher;
+//! a server without it, or one that refuses, shows nothing.
+//!
 //! The button this project launched last carries the web's "last used"
-//! mark (tl-last: a dot, and "Last used for this project" in its tooltip).
+//! mark (tl-last: a 6 dot, and "Last used for this project" in its tooltip).
 //! As the web's localStorage crundi_last_mode_<project>, it is kept on this
-//! computer (launch-modes.json in the config folder); Empty Shell is not
+//! computer (launch-modes.json in the config folder); Empty shell is not
 //! recorded (it is not a Claude mode).
 
 use crate::{workbench, Workbench};
 use crundi_theme::{IconName, T};
-use crundi_widgets::{self as w, LaunchLook as L};
-use gpui::*;
-use std::{rc::Rc, time::Duration};
+use crundi_widgets as w;
+use gpui::{prelude::FluentBuilder as _, *};
+use gpui_component::Disableable as _;
+use std::rc::Rc;
+
+/// One launch (docs/build/redesign-8-2.md 3.5): the pane's key, what starts
+/// there, on which PC (None: this server; else its `where`, "worker:<id>"),
+/// and which conversation (the chooser decides it after).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Launch { pub id: crate::PanelId, pub kind: LaunchKind, pub place: Option<String>, pub session: LaunchSession }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchKind { Chat, Terminal, Shell }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LaunchSession { New, Resume(String), Compact(String) }
 
 /// Ask which conversation (project, skip, terminal?), then `go(mode, id)`.
 pub type Choose = Rc<dyn Fn(&str, bool, bool, &mut App, Rc<dyn Fn(&'static str, String, &mut App)>)>;
@@ -33,8 +63,8 @@ pub fn set_chooser(cx: &mut App, f: Choose) { cx.set_global(Chooser(f)); }
 /// asks it too before Terminal starts, as the web's openSessionChooser).
 pub fn chooser(cx: &App) -> Option<Choose> { cx.try_global::<Chooser>().map(|c| c.0.clone()) }
 
-/// Start a terminal in a launcher's pane (its key, mode shell | normal | skip).
-pub type LaunchTerminal = Rc<dyn Fn(&str, &'static str, &mut Window, &mut App)>;
+/// Start a terminal in a launcher's pane (Empty shell or Terminal).
+pub type LaunchTerminal = Rc<dyn Fn(&Launch, &mut Window, &mut App)>;
 struct TermLauncher(LaunchTerminal);
 impl Global for TermLauncher {}
 pub fn set_terminal_launcher(cx: &mut App, f: LaunchTerminal) { cx.set_global(TermLauncher(f)); }
@@ -45,31 +75,166 @@ pub fn set_terminal_launcher(cx: &mut App, f: LaunchTerminal) { cx.set_global(Te
 struct Launchers(std::collections::HashMap<String, WeakEntity<Launcher>>);
 impl Global for Launchers {}
 
+/// What a press on `kind` would launch in the launcher of pane `key` (its
+/// Runs on), if one is on show (the driver's).
+pub fn launch_of(key: &str, kind: LaunchKind, cx: &App) -> Option<Launch> {
+    let l = cx.try_global::<Launchers>()?.0.get(key)?.upgrade()?;
+    Some(l.read(cx).launch_of(kind, cx))
+}
+
+/// The launcher of pane `key` (the driver's: Runs on's choice, its words).
+pub fn find(key: &str, cx: &App) -> Option<Entity<Launcher>> { cx.try_global::<Launchers>()?.0.get(key)?.upgrade() }
+
+/// For the driver: every launcher on show (by pane key): its Runs on
+/// (offered, chosen, the hint), the busy button, "Starts in …".
+pub fn props(cx: &App) -> serde_json::Value {
+    let list = places(cx);
+    let starts = cx.try_global::<Starts>().map(|s| s.words.clone()).unwrap_or_default();
+    let all: serde_json::Map<String, serde_json::Value> = cx.try_global::<Launchers>().map(|l| l.0.iter().filter_map(|(k, w)| w.upgrade().map(|e| (k.clone(), e))).map(|(k, e)| {
+        let l = e.read(cx);
+        let place = kept_place(&l.place, &list);
+        (k, serde_json::json!({ "place": place, "hint": place_hint(&place, &list), "busy": l.busy, "last": l.last }))
+    }).collect()).unwrap_or_default();
+    serde_json::json!({ "places": list.iter().map(|p| serde_json::json!({ "where": p.at, "name": p.name })).collect::<Vec<_>>(), "starts": starts, "on": all })
+}
+
 /// The pressed terminal button of a launcher while its start is under way
-/// (3 Empty Shell, 4 Terminal, 5 its Skip Permissions; 0 when done), as the
-/// web shows the button busy until the server answers.
+/// (3 Empty shell, 4 Terminal; 0 when done), as the web shows the button
+/// busy until the server answers.
 pub fn set_busy(cx: &mut App, key: &str, busy: u8) {
     let Some(l) = cx.try_global::<Launchers>().and_then(|l| l.0.get(key)).and_then(|w| w.upgrade()) else { return };
     l.update(cx, |l, cx| if l.busy != busy { l.busy = busy; cx.notify(); });
 }
 
+/// The words under the group, shared by every launcher, and when they were
+/// asked (the web's chatDefaultsGet: a minute).
+#[derive(Default)]
+struct Starts { words: String, at: Option<std::time::Instant>, asking: bool }
+impl Global for Starts {}
+
+/// A PC a new chat or terminal can run on (chat-places' `where`, its name).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place { pub at: String, pub name: String }
+
+/// The PCs that take chats, shared by every launcher, and when they were
+/// asked (the web's loadChatPlaces: 30 s; a `workers` event asks again).
+#[derive(Default)]
+struct Places { list: Vec<Place>, at: Option<std::time::Instant>, asking: bool, again: bool }
+impl Global for Places {}
+
+/// chat-places' answer: its places; an older server (no `places`), a
+/// refusal or an error, none.
+pub fn places_of(v: &serde_json::Value) -> Vec<Place> {
+    if v.get("ok").and_then(|o| o.as_bool()) != Some(true) { return vec![]; }
+    v.get("places").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|p| {
+        let at = p.get("where").and_then(|x| x.as_str()).unwrap_or("");
+        let name = p.get("name").and_then(|x| x.as_str()).unwrap_or("");
+        (!at.is_empty()).then(|| Place { at: at.into(), name: if name.is_empty() { "PC".into() } else { name.into() } })
+    }).collect()).unwrap_or_default()
+}
+
+/// The choice kept when the list changes: a PC still offered, else this server.
+pub fn kept_place(chosen: &str, list: &[Place]) -> String {
+    if list.iter().any(|p| p.at == chosen) { chosen.to_string() } else { String::new() }
+}
+
+/// The hint under Runs on for a PC ("" for this server).
+pub fn place_hint(chosen: &str, list: &[Place]) -> String {
+    list.iter().find(|p| p.at == chosen).map(|p| format!("Runs on {}: its own Claude, the project cloned there; changes come back to a branch here.", p.name)).unwrap_or_default()
+}
+
+fn launchers(cx: &App) -> Vec<Entity<Launcher>> {
+    cx.try_global::<Launchers>().map(|l| l.0.values().filter_map(|w| w.upgrade()).collect()).unwrap_or_default()
+}
+
+/// Ask which PCs take chats, unless asked in the last 30 s (`fresh`: the
+/// `workers` event); every launcher on show follows the answer, once.
+fn ask_places(fresh: bool, cx: &mut App) {
+    if crundi_shell::collaborator(cx) { return; }
+    let p = cx.default_global::<Places>();
+    if p.asking { p.again |= fresh; return; }
+    if !fresh && p.at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(30)) { return; }
+    p.asking = true;
+    crundi_shell::call(cx, |api| api.post("/api/workers", &serde_json::json!({ "action": "chat-places" })), |r, cx| {
+        let p = cx.default_global::<Places>();
+        p.asking = false;
+        // No answer (not yet online, a drop): nothing is known, so nothing
+        // changes and the next launcher or the reconnect asks again.
+        let Ok(v) = r else { if std::mem::take(&mut p.again) { ask_places(true, cx); } return; };
+        let list = places_of(&v);
+        p.at = Some(std::time::Instant::now());
+        let again = std::mem::take(&mut p.again);
+        let changed = p.list != list;
+        p.list = list.clone();
+        if changed {
+            for l in launchers(cx) {
+                l.update(cx, |l, cx| { l.place = kept_place(&l.place, &list); cx.notify(); });
+            }
+        }
+        if again { ask_places(true, cx); }
+    });
+}
+
+/// The `workers` event: the PCs may have come or gone. Asked again when a
+/// launcher shows; else the next one asks.
+/// Back online (the first connect too): what a launcher asked before may
+/// have gone unanswered, so the launchers on show ask again; else the next.
+pub fn reconnected(cx: &mut App) {
+    if cx.has_global::<Starts>() { cx.global_mut::<Starts>().at = None; }
+    if cx.has_global::<Places>() { cx.global_mut::<Places>().at = None; }
+    if launchers(cx).is_empty() { return; }
+    ask_starts(cx);
+    ask_places(true, cx);
+}
+
+pub fn places_changed(cx: &mut App) {
+    if launchers(cx).is_empty() { if cx.has_global::<Places>() { cx.global_mut::<Places>().at = None; } return; }
+    ask_places(true, cx);
+}
+
+/// The PCs offered now (the driver's).
+pub fn places(cx: &App) -> Vec<Place> { cx.try_global::<Places>().map(|p| p.list.clone()).unwrap_or_default() }
+
+/// The web's CHAT_MODE_WORDS and chatStartsWords.
+fn starts_words(v: &serde_json::Value) -> String {
+    if v.get("ok").and_then(|o| o.as_bool()) != Some(true) { return String::new(); }
+    let word = match v.get("permissionMode").and_then(|m| m.as_str()).unwrap_or("") {
+        "default" => "Manual", "acceptEdits" => "Accept edits", "plan" => "Plan", "auto" => "Auto", "dontAsk" => "Don\u{2019}t ask", "bypassPermissions" => "Bypass checks", _ => "",
+    };
+    if word.is_empty() { "Starts with Claude Code\u{2019}s own setting".into() } else { format!("Starts in {word}") }
+}
+
+/// Ask the server what a new chat starts in, unless asked in the last
+/// minute; every launcher on show draws the answer (once, when it changes).
+fn ask_starts(cx: &mut App) {
+    let s = cx.default_global::<Starts>();
+    if s.asking || s.at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) { return; }
+    s.asking = true;
+    crundi_shell::call(cx, |api| api.get("/api/chat-defaults"), |r, cx| {
+        let s = cx.default_global::<Starts>();
+        s.asking = false;
+        let Ok(v) = r else { return };
+        let words = starts_words(&v);
+        s.at = Some(std::time::Instant::now());
+        if s.words == words { return; }
+        s.words = words;
+        for l in launchers(cx) { l.update(cx, |_, cx| cx.notify()); }
+    });
+}
+
 pub struct Launcher {
     key: String,
-    /// The pressed button while its launch is under way: 1 UI Mode, 2 its
-    /// shield, 3 Empty Shell, 4 Terminal, 5 its shield.
+    /// The project it launches in (its panel's; redesign-8-windows 6.1).
+    project: String,
+    /// The pressed button while its launch is under way: 1 Chat, 3 Empty
+    /// shell, 4 Terminal.
     busy: u8,
-    /// A row whose shield is open (hovered, or peeking): 1 or 2.
-    open: u8,
-    peek: u8,
-    /// The mode this project launched last ("chat", "chat-skip", "normal",
-    /// "skip" or ""), read when the launcher is made.
+    /// The mode this project launched last ("chat", "normal" or ""; the old
+    /// "chat-skip" and "skip" mark their own mode's button), read when the
+    /// launcher is made.
     last: String,
-    _peek: Option<Task<()>>,
-    /// UI Mode's drift and blink run only while the window is focused and
-    /// on screen (OWNER-DECISIONS, 20 Nov): unfocused, minimised or
-    /// covered, the button rests and draws no frames.
-    live: bool,
-    _live: [Subscription; 2],
+    /// Runs on: the chosen PC's `where` ("" this server).
+    pub place: String,
 }
 
 /// The modes the mark knows (the web's LAUNCH_MODES).
@@ -95,53 +260,58 @@ pub fn remember_mode(project: &str, mode: &str) {
 }
 
 impl Launcher {
-    pub fn new(key: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // The shields peek open once on first paint (the web's peekShields:
-        // the first row at 300 ms for 900 ms, the second 1150 ms later).
-        let peek = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            for (row, wait) in [(1u8, 300u64), (0, 900), (2, 250), (0, 900)] {
-                cx.background_executor().timer(Duration::from_millis(wait)).await;
-                if this.update(cx, |l, cx| { l.peek = row; cx.notify(); }).is_err() { return; }
-            }
-        });
+    pub fn new(id: &crate::PanelId, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (key, project) = (id.key.as_str(), id.project.clone());
         let me = cx.entity().downgrade();
         let launchers = cx.default_global::<Launchers>();
         launchers.0.retain(|_, w| w.upgrade().is_some());
         launchers.0.insert(key.to_string(), me);
-        let last = last_mode(&crundi_shell::project(cx));
-        let live = window.is_window_active() && window.is_visible();
-        let relive = |l: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            let on = window.is_window_active() && window.is_visible();
-            if on != l.live { l.live = on; cx.notify(); }
-        };
-        let _live = [
-            cx.observe_window_activation(window, move |l, window, cx| relive(l, window, cx)),
-            cx.observe_window_visibility(window, move |l, _, window, cx| relive(l, window, cx)),
-        ];
-        Launcher { key: key.to_string(), busy: 0, open: 0, peek: 0, last, _peek: Some(peek), live, _live }
+        let last = match last_mode(&project).as_str() { "chat" | "chat-skip" => "chat", "normal" | "skip" => "normal", _ => "" }.to_string();
+        ask_starts(cx);
+        ask_places(false, cx);
+        Launcher { key: key.to_string(), project, busy: 0, last, place: String::new() }
     }
 
-    fn chat(&mut self, skip: bool, cx: &mut Context<Self>) {
+    /// Runs on's choice, while that PC is still offered.
+    fn place_now(&self, cx: &App) -> Option<String> {
+        let p = kept_place(&self.place, &places(cx));
+        (!p.is_empty()).then_some(p)
+    }
+
+    /// Runs on: this server ("") or a PC's `where` (the driver's too).
+    pub fn pick_place(&mut self, at: &str, cx: &mut Context<Self>) {
+        let p = kept_place(at, &places(cx));
+        if p != self.place { self.place = p; cx.notify(); }
+    }
+
+    /// What a press on `kind` launches here.
+    pub fn launch_of(&self, kind: LaunchKind, cx: &App) -> Launch {
+        Launch { id: crate::PanelId { project: self.project.clone(), key: self.key.clone() }, kind, place: self.place_now(cx), session: LaunchSession::New }
+    }
+
+    pub fn chat(&mut self, cx: &mut Context<Self>) {
         if self.busy != 0 { return; }
-        let project = crundi_shell::project(cx);
+        let project = self.project.clone();
         if project.is_empty() { return; }
         let me = cx.entity().downgrade();
-        let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |mode, id, cx| { let _ = me.update(cx, |l, cx| l.create(skip, mode, &id, cx)); });
+        let go: Rc<dyn Fn(&'static str, String, &mut App)> = Rc::new(move |mode, id, cx| { let _ = me.update(cx, |l, cx| l.create(mode, &id, cx)); });
         match cx.try_global::<Chooser>().map(|c| c.0.clone()) {
-            Some(choose) => choose(&project, skip, false, cx, go),
+            Some(choose) => choose(&project, false, false, cx, go),
             None => go("new", String::new(), cx),
         }
     }
 
     /// POST /api/ui-sessions/create; the chat takes this pane's place.
-    fn create(&mut self, skip: bool, mode: &str, resume_id: &str, cx: &mut Context<Self>) {
-        let project = crundi_shell::project(cx);
-        remember_mode(&project, if skip { "chat-skip" } else { "chat" });
-        self.busy = if skip { 2 } else { 1 };
+    fn create(&mut self, mode: &str, resume_id: &str, cx: &mut Context<Self>) {
+        let project = self.project.clone();
+        remember_mode(&project, "chat");
+        self.busy = 1;
         cx.notify();
-        let body = crundi_core::resume::create_body(&project, skip, mode, resume_id);
+        let body = crundi_core::resume::create_body(&project, mode, resume_id, self.place_now(cx).as_deref().unwrap_or(""));
         let me = cx.entity().downgrade();
         let key = self.key.clone();
+        // A refusal is told in the window the launcher is in.
+        let h = workbench(cx).and_then(|wb| wb.read(cx).window_of());
         crundi_shell::call(cx, move |api| api.post("/api/ui-sessions/create", &body), move |r, cx| {
             let _ = me.update(cx, |l, cx| { l.busy = 0; cx.notify(); });
             let err = match &r {
@@ -150,7 +320,7 @@ impl Launcher {
                 Err(e) => Some(format!("Failed to launch: {e}")),
             };
             if let Some(e) = err {
-                if let Some(h) = cx.active_window() { let _ = h.update(cx, |_, window, cx| w::toast(window, cx, e, w::Toast::Error)); }
+                if let Some(h) = h { let _ = h.update(cx, |_, window, cx| w::toast(window, cx, e, w::Toast::Error)); }
                 return;
             }
             let Some(id) = r.ok().and_then(|v| v.get("id").and_then(|i| i.as_str()).map(String::from)) else { return };
@@ -158,52 +328,138 @@ impl Launcher {
         });
     }
 
-    fn terminal(&mut self, mode: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn terminal(&mut self, kind: LaunchKind, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy != 0 { return; }
-        let Some(f) = cx.try_global::<TermLauncher>().map(|t| t.0.clone()) else { log::info!("launcher: {mode}: no terminal area yet"); return };
-        remember_mode(&crundi_shell::project(cx), mode);
-        f(&self.key, mode, window, cx);
+        let Some(f) = cx.try_global::<TermLauncher>().map(|t| t.0.clone()) else { log::info!("launcher: {kind:?}: no terminal area yet"); return };
+        if kind == LaunchKind::Terminal { remember_mode(&self.project, "normal"); }
+        let l = self.launch_of(kind, cx);
+        f(&l, window, cx);
     }
 
-    fn hover_shield(&mut self, row: u8, on: bool, cx: &mut Context<Self>) {
-        let n = if on { row } else if self.open == row { 0 } else { self.open };
-        if n != self.open { self.open = n; cx.notify(); }
+    /// Runs on (the web's .tl-where): "Runs on", the segmented choice (This
+    /// server, each PC with its live dot), the hint for a PC. None when no PC
+    /// is offered.
+    fn runs_on(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let list = places(cx);
+        if list.is_empty() || crundi_shell::collaborator(cx) { return None; }
+        let chosen = kept_place(&self.place, &list);
+        let mut all = vec![(String::new(), IconName::Server, "This server".to_string(), "Runs here, on the Crundi server".to_string(), false)];
+        all.extend(list.iter().map(|p| (p.at.clone(), IconName::HardDrive, p.name.clone(), format!("{} is online: runs there", p.name), true)));
+        let n = all.len();
+        let on = all.iter().position(|p| p.0 == chosen).unwrap_or(0);
+        let ats: Rc<Vec<String>> = Rc::new(all.iter().map(|p| p.0.clone()).collect());
+        let me = cx.entity().downgrade();
+        let pick: Rc<dyn Fn(&usize, &mut Window, &mut App)> = Rc::new(move |i, _, cx| {
+            let at = ats.get(*i).cloned().unwrap_or_default();
+            let _ = me.update(cx, |l, cx| l.pick_place(&at, cx));
+        });
+        let off = self.busy != 0;
+        let mut track = w::seg::track().w_full().flex_wrap();
+        for (i, (_, icon, name, tip, dot)) in all.into_iter().enumerate() {
+            let item = w::seg::item(("tl-place", i), i == on, pick.clone(), i, n).flex_grow(1.).min_w_0()
+                .child(w::icon(icon, T::IC_ROW))
+                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.clone()))
+                .when(dot, |d| d.child(w::status_dot("ok", false)))
+                .child(w::find::label_mark(name));
+            let item = w::tip(item, tip).when(off, |d| d.opacity(T::O_OFF));
+            track = track.child(w::seg::keys(item, "tl-places", i, n, i == on, pick.clone()));
+        }
+        let hint = place_hint(&chosen, &list);
+        Some(div().flex().flex_col().gap(T::S_2).w(T::LAUNCH_ROW_W).max_w_full().mb(T::S_1)
+            .child(div().text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t3()).child("Runs on"))
+            .child(track)
+            .when(!hint.is_empty(), |d| d.child(div().text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t3()).child(hint))))
     }
+
+}
+
+/// A launch button's busy look, still (DS › Spinner as under reduced
+/// motion): the ring with its top quarter, in the button's place, nothing
+/// turning (rule 2: a start that never answers draws nothing more).
+fn still_ring(fg: Hsla) -> impl IntoElement {
+    canvas(|_, _, _| {}, move |b, _, window, _| {
+        let w = 1.5f32;
+        let r = f32::from(b.size.width.min(b.size.height)) / 2. - w / 2.;
+        let c = b.center();
+        let pts = |a0: f32, a1: f32| (0..=24).map(|i| { let a = a0 + (a1 - a0) * i as f32 / 24.; point(c.x + px(r * a.sin()), c.y - px(r * a.cos())) }).collect::<Vec<_>>();
+        let tau = std::f32::consts::TAU;
+        let mut ring = PathBuilder::stroke(px(w));
+        ring.add_polygon(&pts(0., tau), true);
+        if let Ok(p) = ring.build() { window.paint_path(p, T::line_2()); }
+        let mut top = PathBuilder::stroke(px(w));
+        top.add_polygon(&pts(-tau / 8., tau / 8.), false);
+        if let Ok(p) = top.build() { window.paint_path(p, fg); }
+    }).size(T::SPIN).flex_none()
 }
 
 impl Render for Launcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("launcher");
         let (busy, off) = (self.busy, self.busy != 0);
-        let open = |row: u8| self.open == row || (self.open == 0 && self.peek == row);
-        let row = |main: Stateful<Div>, shield: Stateful<Div>| div().flex().gap(T::LAUNCH_GAP).w(T::LAUNCH_ROW_W).max_w_full().child(main).child(shield);
-        // The last-used mark and its words (the web's lastCls / peekShields).
         let last = self.last.clone();
-        let mark = |b: Stateful<Div>, mode: &str, tip: &'static str| -> Stateful<Div> {
-            if last != mode { return if tip.is_empty() { b } else { b.tooltip(w::tooltip(tip)) }; }
-            let words = if tip.is_empty() { "Last used for this project".to_string() } else { format!("{tip} \u{2014} Last used for this project") };
-            b.child(w::launch_mark()).tooltip(w::tooltip(words))
+        // The last-used mark: a 6 dot 4 in from the top right, `t2` (`bg0` on
+        // the primary), and its words in the tooltip.
+        let mark = move |b: gpui_component::button::Button, mode: &str, primary: bool| {
+            if last != mode { return b; }
+            b.child(div().absolute().top(T::S_1).right(T::S_1).size(T::DOT_DS).rounded_full().bg(if primary { T::bg0() } else { T::t2() }))
+                .tooltip("Last used for this project")
         };
-        let ui = mark(w::launch_button("ui-mode", L::Chat, None, "UI Mode", !open(1), busy == 1, off, self.live), "chat", "")
-            .on_click(cx.listener(|this, _, _, cx| this.chat(false, cx)));
-        let ui_skip = mark(w::launch_button("ui-skip", L::Shield, Some(IconName::ShieldAlert), "Skip Permissions", open(1), busy == 2, off, false), "chat-skip", "UI Mode \u{2014} Skip Permissions")
-            .on_hover(cx.listener(|this, on: &bool, _, cx| this.hover_shield(1, *on, cx)))
-            .on_click(cx.listener(|this, _, _, cx| this.chat(true, cx)));
-        let term = mark(w::launch_button("term-mode", L::Normal, Some(IconName::Terminal), "Terminal", !open(2), busy == 4, off, false), "normal", "")
-            .on_click(cx.listener(|this, _, window, cx| this.terminal("normal", window, cx)));
-        let term_skip = mark(w::launch_button("term-skip", L::Shield, Some(IconName::ShieldAlert), "Skip Permissions", open(2), busy == 5, off, false), "skip", "Terminal \u{2014} Skip Permissions")
-            .on_hover(cx.listener(|this, on: &bool, _, cx| this.hover_shield(2, *on, cx)))
-            .on_click(cx.listener(|this, _, window, cx| this.terminal("skip", window, cx)));
-        let shell = w::launch_button("empty-shell", L::Shell, None, "Empty Shell", true, busy == 3, off, false)
-            .on_click(cx.listener(|this, _, window, cx| this.terminal("shell", window, cx)));
-        let claude = div().flex().flex_col().items_center().gap(T::SP_10).mt(T::SP_4).py(T::LAUNCH_BOX_PY).px(T::LAUNCH_BOX_PX)
-            .rounded(T::R_CARD).border_1().border_color(T::border())
-            .child(div().text_size(T::LAUNCH_LABEL).font_weight(T::W_BOLD).text_color(T::text_muted()).child("CLAUDE"))
-            .child(row(ui, ui_skip))
-            .child(row(term, term_skip));
-        div().size_full().flex().flex_col().items_center().justify_center().gap(T::SP_10).text_color(T::text_muted())
-            .child(div().text_size(T::LAUNCH_MARK).opacity(0.3).child(">_"))
-            .child(shell)
+        // Busy: the pressed one shows the still ring alone, the others are off (0.4).
+        let face = |b: gpui_component::button::Button, me: u8, fg: Hsla| {
+            let b = b.disabled(off);
+            if busy == me { b.child(div().absolute().inset_0().flex().items_center().justify_center().child(still_ring(fg))).text_color(gpui::transparent_black()) }
+            else if off { b.opacity(0.4) } else { b }
+        };
+        // A collaborator's only way in is Chat (the web's is-collab).
+        let collab = crundi_shell::collaborator(cx);
+        let shell = (!collab).then(|| face(w::button("empty-shell", "Empty shell").min_w(T::LAUNCH_MIN_W).relative(), 3, T::t2())
+            .on_click(cx.listener(|this, _, window, cx| this.terminal(LaunchKind::Shell, window, cx))));
+        let chat = face(mark(w::primary_icon("launch-chat", IconName::MessageSquare, "Chat").flex_1().min_w_0().h(T::H_FIELD).relative(), "chat", true), 1, T::bg0())
+            .on_click(cx.listener(|this, _, _, cx| this.chat(cx)));
+        let term = (!collab).then(|| face(mark(w::icon_label_button("launch-term", IconName::Terminal, "Terminal").flex_1().min_w_0().h(T::H_FIELD).relative(), "normal", false), 4, T::t2())
+            .on_click(cx.listener(|this, _, window, cx| this.terminal(LaunchKind::Terminal, window, cx))));
+        let starts = cx.try_global::<Starts>().map(|s| s.words.clone()).filter(|w| !w.is_empty() && !collab);
+        // The "Claude" group: a `line` edge, the card's radius, 16 by 20 in, 8 apart.
+        let claude = div().flex().flex_col().items_center().gap(T::S_2).mt(T::S_1).py(T::S_4).px(T::S_5)
+            .rounded(T::R_CARD).border_1().border_color(T::line())
+            .child(div().text_size(T::TX_META).text_color(T::t3()).child("Claude"))
+            .child(div().flex().gap(T::S_2).w(T::LAUNCH_ROW_W).max_w_full().child(chat).children(term))
+            .when_some(starts, |d, w| d.child(div().max_w(T::LAUNCH_ROW_W).text_center().text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t3()).child(w)));
+        div().id("launcher").size_full().flex().flex_col().items_center().justify_center().gap(T::S_3).text_color(T::t3())
+            .child(div().flex().child(w::icon(IconName::Terminal, T::IC_EMPTY)))
+            .children(self.runs_on(cx))
+            .children(shell)
             .child(claude)
+            .when(off, |d| d.cursor_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn starts_words_as_the_web() {
+        let w = |v: serde_json::Value| super::starts_words(&v);
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "plan" })), "Starts in Plan");
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "bypassPermissions" })), "Starts in Bypass checks");
+        assert_eq!(w(serde_json::json!({ "ok": true, "permissionMode": "" })), "Starts with Claude Code\u{2019}s own setting");
+        assert_eq!(w(serde_json::json!({ "ok": false, "error": "no" })), "");
+    }
+
+    #[test]
+    fn runs_on_with_none_one_and_gone() {
+        use super::{kept_place, place_hint, places_of, Place};
+        // None: an older server answers without places; a refusal; nothing.
+        assert!(places_of(&serde_json::json!({ "ok": true })).is_empty());
+        assert!(places_of(&serde_json::json!({ "ok": false, "error": "Only the owner" })).is_empty());
+        assert!(places_of(&serde_json::json!({ "ok": true, "places": [] })).is_empty());
+        // One.
+        let one = places_of(&serde_json::json!({ "ok": true, "places": [{ "id": "w1", "name": "Studio PC", "where": "worker:w1" }] }));
+        assert_eq!(one, vec![Place { at: "worker:w1".into(), name: "Studio PC".into() }]);
+        assert_eq!(kept_place("worker:w1", &one), "worker:w1");
+        assert_eq!(place_hint("worker:w1", &one), "Runs on Studio PC: its own Claude, the project cloned there; changes come back to a branch here.");
+        assert_eq!(place_hint("", &one), "");
+        // Gone: the PC takes its choice with it.
+        assert_eq!(kept_place("worker:w1", &[]), "");
+        assert_eq!(kept_place("worker:w9", &one), "");
     }
 }

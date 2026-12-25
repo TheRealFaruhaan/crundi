@@ -117,6 +117,8 @@ class FactoryEditorScreens : ScreenshotTest() {
     )
 
     @Test @Config(qualifiers = TABLET) fun wideManager() = wide("factories-editor-manager-1280", onward { selectPerson("weblead") })
+    /** A tablet of 1024 beside the rail: the factory's name stays in the bar. */
+    @Test @Config(qualifiers = "w960dp-h700dp-land") fun narrowBar() = wide("factories-editor-960", onward(validation = panelIssue))
     @Test @Config(qualifiers = TABLET) fun wideEmployee() = wide("factories-editor-employee-1280", onward(validation = panelIssue) { selectPerson("paneldev") })
     @Test @Config(qualifiers = TABLET) fun wideSettings() = wide("factories-editor-settings-1280", onward())
     @Test @Config(qualifiers = TABLET) fun wideIssues() = wide("factories-editor-issues-1280", onward(validation = panelIssue) { side = SideView.Issues })
@@ -137,6 +139,13 @@ class FactoryEditorScreens : ScreenshotTest() {
         st.side = SideView.DryRun
     }
     @Test @Config(qualifiers = TABLET) fun wideDryRunWalk() = wide("factories-editor-dryrun-walk-1280", onward { walking(this) })
+    /** Nothing can be added while it walks: the phone's Add and Team sheets. */
+    @Test @Config(qualifiers = PHONE) fun phoneDryRunAdd() = wide("factories-editor-phone-dryrun-add-390", onward { walking(this); side = SideView.Inspect; phoneEdit = true; tab = EditorTab.Add })
+    @Test @Config(qualifiers = PHONE) fun phoneDryRunTeam() = wide("factories-editor-phone-dryrun-team-390", onward { walking(this); side = SideView.Inspect; phoneEdit = true; tab = EditorTab.Team })
+    /** Nor changed: a person's fields and a step's, to read. */
+    @Test @Config(qualifiers = TABLET) fun wideDryRunHeld() = wide("factories-editor-dryrun-held-1280", onward { walking(this); selectPerson("weblead") })
+    @Test @Config(qualifiers = PHONE) fun phoneDryRunHeld() = wide("factories-editor-phone-dryrun-held-390", onward { walking(this); select(EditSel.Node("dOk")) })
+    @Test @Config(qualifiers = PHONE) fun readDryRunHeld() = wide("factories-editor-read-dryrun-held-390", onward { walking(this); side = SideView.Inspect; personSheet = "paneldev" })
     @Test @Config(qualifiers = TABLET) fun wideDryRunUnsupported() = wide("factories-editor-dryrun-unsupported-1280", onward(caps - FactoryDryRun.CAP) { side = SideView.DryRun })
     @Test @Config(qualifiers = TABLET) fun wideOlderServer() = wide("factories-editor-older-server-1280", onward(setOf(FactoryEdit.BRANCHES)) { selectPerson("weblead") })
 

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -231,6 +232,18 @@ class NativeLogicTest {
         assertEquals("mine", shownText("theirs", "mine", focused = true, dirty = true))
         assertEquals("theirs", shownText("theirs", "mine", focused = true, dirty = false))
         assertEquals("theirs", shownText("theirs", "mine", focused = false, dirty = true))
+        // Only standing in it: another device's value waits until it is left.
+        assertEquals("mine", shownText("theirs", "mine", focused = true, dirty = false, standing = true))
+        assertEquals("theirs", shownText("theirs", "mine", focused = false, dirty = false, standing = true))
+        assertEquals("1,000", shownText("1000", "1,000", focused = false, dirty = false, same = true))
+    }
+
+    @Test fun aCallThatNeverGotThereSaysSoAndNeverAnExceptionsText() {
+        val offline = "the server cannot be reached"
+        assertEquals(offline, NativeWords.why(mv.obitech.crundi.api.ApiException(0, "Failed to connect to /10.0.0.1:443")))
+        assertEquals(offline, NativeWords.why(java.net.UnknownHostException("Unable to resolve host")))
+        assertEquals(offline, NativeWords.why(java.net.SocketTimeoutException("timeout")))
+        assertEquals("The key is too long", NativeWords.why(mv.obitech.crundi.api.ApiException(400, "The key is too long.")))
     }
 
     @Test fun storePathsSplitAndSetInPlace() {
@@ -404,11 +417,56 @@ class NativeLogicTest {
     }
 
     @Test fun dateFieldsSayWhatIsChosenAsTheWebDoes() {
-        assertEquals("Choose a date", dateWords("date", ""))
-        assertEquals("Choose a time", dateWords("time", ""))
-        assertEquals("9 Sep 2026", dateWords("date", "2026-09-09"))
-        assertEquals("14:05", dateWords("time", "14:05"))
-        assertEquals("19 Dec 2026 14:05", dateWords("datetime", "2026-12-19T14:05"))
+        for (kind in listOf("date", "time", "datetime")) assertEquals("Not set", dateWords(kind, "").text)
+        assertEquals("Wed 9 Sep 2026", dateWords("date", "2026-09-09").text)
+        assertEquals("14:05", dateWords("time", "14:05").text)
+        assertEquals("Sat 19 Dec 2026, 14:05", dateWords("datetime", "2026-12-19T14:05").text)
+        assertEquals("next week", dateWords("date", "next week").text)
+    }
+
+    /** Copies of one widget hear the same change: the shared fixture says how often a rule has played after each step. */
+    @Test fun aWhenRuleSpeaksOnceForAllCopies() {
+        fun doc(cond: String) = NativeDoc.fromManifest(JsonObject((NativeFixtures.obj("components/text.json")["manifest"] as JsonObject) +
+            mapOf("when" to kotlinx.serialization.json.Json.parseToJsonElement("""[{"if":"$cond","do":{"kind":"speak","text":"Now"}}]"""))))
+        val wrong = mutableListOf<String>()
+        for (case in NativeFixtures.obj("when.json")["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val name = case["name"]!!.jsonPrimitive.content
+            var said = 0
+            val host = object : NativeHost by NoHost { override suspend fun speak(text: String): Boolean { said++; return true } }
+            val copies = HashMap<String, NativeRuntime>()
+            fun give(rt: NativeRuntime, source: String, v: JsonObject) = rt.data(source, v["value"], rev = v["rev"]?.jsonPrimitive?.int ?: 0)
+            case["steps"]!!.jsonArray.map { it.jsonObject }.forEachIndexed { i, s ->
+                val copy = s["copy"]!!.jsonPrimitive.content
+                s["open"]?.jsonObject?.let { o ->
+                    val rt = NativeRuntime(doc(case["if"]!!.jsonPrimitive.content), NativeContext(), 0, ZoneId.of("UTC"), "p/$name") { 0 }
+                    rt.host = host; rt.scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+                    for ((k, v) in o["data"]!!.jsonObject) give(rt, k, v.jsonObject)
+                    rt.storeAll(o["store"]?.jsonObject); rt.primed()
+                    copies[copy] = rt
+                }
+                val rt = copies[copy]!!
+                s["data"]?.jsonObject?.let { give(rt, it["name"]!!.jsonPrimitive.content, it) }
+                s["store"]?.jsonObject?.let { rt.storeAll(it) }
+                if (s.containsKey("close")) rt.closed()
+                val want = s["plays"]!!.jsonPrimitive.int
+                if (said != want) wrong += "$name, step ${i + 1}: played $said, not $want"
+            }
+            for (rt in copies.values) if (!rt.closed) rt.closed()
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    /** What a file field takes, by the shared rules. */
+    @Test fun aFileFieldTakesWhatTheSharedRulesSay() {
+        val f = NativeFixtures.obj("file-rules.json")
+        for (k in f["kinds"]!!.jsonArray.map { it.jsonArray }) {
+            val (accept, name, type) = k.take(3).map { it.jsonPrimitive.content }
+            assertEquals(k.toString(), k[3].jsonPrimitive.content == "true", Capture.accepts(accept, name, type))
+        }
+        for (z in f["sizes"]!!.jsonArray.map { it.jsonArray })
+            assertEquals(z.toString(), z[3].jsonPrimitive.contentOrNull, Capture.tooLarge(Capture.kindOf("", z[1].jsonPrimitive.content), z[0].jsonPrimitive.contentOrNull?.toLong(), z[2].jsonPrimitive.content.toLong()))
+        val no = f["refused"]!!.jsonObject
+        assertEquals(no["kind"]!!.jsonPrimitive.content, NativeWords.NOT_A_KIND); assertEquals(no["unread"]!!.jsonPrimitive.content, NativeWords.UNREAD)
     }
 
     @Test fun busyButtonsSayTheirVerb() {
@@ -506,7 +564,7 @@ class NativeLogicTest {
     @Test fun theCopiedFixturesAreTheSharedOnes() {
         val root = File("../../scripts/fixtures/native-widgets")
         Assume.assumeTrue("SKIPPED: ${root.absolutePath} is not here (tests run outside the repository), so the copies are not compared", root.isDirectory)
-        val files = listOf("formats.json", "bind.json", "layout.json", "graph-layout.json", "chart-ticks.json", "safe-names.json") +
+        val files = listOf("formats.json", "bind.json", "layout.json", "graph-layout.json", "chart-ticks.json", "safe-names.json", "when.json", "file-rules.json") +
             File(root, "components").list().orEmpty().map { "components/$it" } + File(root, "examples").list().orEmpty().map { "examples/$it" }
         for (f in files) assertEquals(f, File(root, f).readText().replace("\r\n", "\n"), NativeFixtures.text(f))
         assertEquals(File(root, "components").list()!!.size, NativeFixtures.components.size)
@@ -615,5 +673,12 @@ class NativeLogicTest {
         assertEquals(16, Capture.sampleSize(4032, 200))
         assertEquals(1, Capture.sampleSize(2048, 2048))
         assertEquals(2, Capture.sampleSize(4096, 2048))
+    }
+
+    /** Two numbers the same but for a calculation's last digits are one number: round ticks round it, not ten of nothing. */
+    @Test fun nearlyEqualNumbersHaveTheTicksOfOne() {
+        val a = 0.1 + 0.2
+        assertEquals(NChartData.niceScale(0.3, 0.3, false), NChartData.niceScale(0.3, a, false))
+        assertTrue(NChartData.niceScale(0.3, a, false).ticks.let { it.size >= 3 && it.last() - it.first() > 0.01 })
     }
 }

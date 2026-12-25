@@ -40,11 +40,13 @@ import mv.obitech.crundi.api.ApiRequest
 import mv.obitech.crundi.api.ApiResponse
 import mv.obitech.crundi.api.CrundiClient
 import mv.obitech.crundi.api.FakeTransport
+import mv.obitech.crundi.api.ForwardsApi
 import mv.obitech.crundi.api.KidApi
 import mv.obitech.crundi.api.Progress
 import mv.obitech.crundi.api.SseFrame
 import mv.obitech.crundi.api.Transport
 import mv.obitech.crundi.api.VoiceApi
+import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.Forward
 import mv.obitech.crundi.api.model.HomepoolOverview
 import mv.obitech.crundi.api.model.HpNetwork
@@ -225,10 +227,29 @@ class NothingLostTest {
     private val service = Service("harbour:web", "web", "harbour", "npm run dev", status = "running", tunnelPort = 4310)
     private fun said(vararg route: String) = route.toList()
 
+    private val web = Forward("web", 4310, "path", public = true, description = "The site", project = "harbour", watch = true)
+    private val made = """{"ok":true,"forward":{"host":"web","port":4310,"mode":"subdomain","watch":true,"url":"https://web.example.com"}}"""
+    private val pending = """{"ok":false,"pendingApproval":true,"requestId":"r1","error":"Sent to the owner to approve: public forwards need their OK."}"""
+    private fun sent(i: Int) = http.requests[i].json.toString()
+    private fun forwards(vararg post: Pair<Int, String>) {
+        var n = 0
+        http.on("POST /api/forwards") { post[minOf(n++, post.lastIndex)].let { (status, body) -> ApiResponse(status, body) } }
+            .on("DELETE /api/forwards/web", """{"ok":true}""").on("DELETE /api/forwards/old", """{"ok":true}""")
+            .on("PATCH /api/forwards/web", """{"ok":true,"forward":{"host":"web"}}""").on("PATCH /api/forwards/new", """{"ok":true,"forward":{"host":"new"}}""")
+    }
+
     @Test fun theNewAddressIsThereBeforeTheOldOneGoes() = runTest {
-        http.on("POST /api/forwards", """{"ok":true,"forward":{"host":"new","port":4310,"url":"https://new.example.com"}}""").on("DELETE /api/forwards/old", """{"ok":true}""")
-        assertEquals("Reachable at https://new.example.com", changeReach(CrundiClient(http), service, Forward("old", 4310, "path"), Exposure.Subdomain, "new"))
-        assertEquals(said("POST /api/forwards", "DELETE /api/forwards/old"), asked())
+        forwards(200 to """{"ok":true,"forward":{"host":"new","port":4310,"url":"https://new.example.com"}}""")
+        assertEquals(Actions.Note("Reachable at https://new.example.com", false), changeReach(CrundiClient(http), service, web.copy(host = "old"), Exposure.Subdomain, "new"))
+        // Its watch goes with it, and its words; another name is no replacement.
+        assertEquals(said("POST /api/forwards", "DELETE /api/forwards/old", "PATCH /api/forwards/new"), asked())
+        assertTrue(sent(0), sent(0).contains("The site") && !sent(0).contains("replace"))
+        // The old one that cannot be removed takes nothing from the new one.
+        http.requests.clear(); http.on("DELETE /api/forwards/old", """{"ok":false,"error":"Could not save"}""", 400)
+        assertEquals(
+            Actions.Note("Reachable at https://new.example.com. old could not be removed: Could not save", true),
+            changeReach(CrundiClient(http), service, Forward("old", 4310, "path"), Exposure.Subdomain, "new"),
+        )
     }
 
     @Test fun aRefusedAddressLeavesTheOldOne() = runTest {
@@ -236,19 +257,87 @@ class NothingLostTest {
         val old = Forward("old", 4310, "path")
         assertEquals("That name is taken", runCatching { changeReach(CrundiClient(http), service, old, Exposure.Subdomain, "new") }.exceptionOrNull()?.message)
         assertTrue(runCatching { changeReach(CrundiClient(http), service, old, Exposure.Tunnel) }.isFailure)
+        // The same name, changed in one step: refused, nothing was taken down either.
+        assertTrue(runCatching { changeReach(CrundiClient(http), service, web, Exposure.Subdomain, "web") }.isFailure)
+        // While the owner is asked, too, whichever the name.
+        forwards(202 to pending)
+        for ((had, name) in listOf(old to "new", web to "web")) {
+            val note = changeReach(CrundiClient(http), service, had, Exposure.Subdomain, name, public = true, collaborator = true)
+            assertEquals(Actions.Note(SENT_ADDRESS, false, waits = Awaited.Address(name, "subdomain", 4310)), note)
+        }
         assertTrue(asked().toString(), asked().none { it.startsWith("DELETE") })
     }
 
-    /** One name is one forward: the old must go first, and is put back when the new one is refused. */
-    @Test fun theSameNameIsPutBackWhenItIsRefused() = runTest {
-        var adds = 0
-        http.on("DELETE /api/forwards/web", """{"ok":true}""").on("PATCH /api/forwards/web", """{"ok":true,"forward":{"host":"web"}}""")
-            .on("POST /api/forwards") { if (adds++ == 0) ApiResponse(400, """{"ok":false,"error":"No wildcard record"}""") else ApiResponse(200, """{"ok":true,"forward":{"host":"web"}}""") }
-        val was = Forward("web", 4310, "path", public = true, project = "harbour", watch = true)
-        assertEquals("No wildcard record", runCatching { changeReach(CrundiClient(http), service, was, Exposure.Subdomain, "web") }.exceptionOrNull()?.message)
+    @Test fun theSameNameIsChangedInOneStep() = runTest {
+        forwards(200 to made)
+        assertEquals("Reachable at https://web.example.com", changeReach(CrundiClient(http), service, web, Exposure.Subdomain, "web", public = true).text)
+        assertEquals(said("POST /api/forwards"), asked())
+        assertTrue(sent(0), sent(0).contains("\"replace\":true") && sent(0).contains("\"subdomain\"") && sent(0).contains("\"public\":true"))
+        // Known not to have it, or not known yet (it is asked then: an older server only says that the name is in use).
+        assertTrue(ForwardsApi.replaces(emptySet())); assertTrue(ForwardsApi.replaces(setOf("forward-replace"))); assertFalse(ForwardsApi.replaces(setOf("handshake")))
+    }
+
+    /** An older server holds one of a name: the old must go first, and is put back when the new one is refused. */
+    @Test fun anOlderServersAddressIsPutBackWhenItIsRefused() = runTest {
+        forwards(400 to """{"ok":false,"error":"No wildcard record"}""", 200 to """{"ok":true,"forward":{"host":"web"}}""")
+        assertEquals("No wildcard record", runCatching { changeReach(CrundiClient(http), service, web, Exposure.Subdomain, "web", replaces = false) }.exceptionOrNull()?.message)
         assertEquals(said("DELETE /api/forwards/web", "POST /api/forwards", "POST /api/forwards", "PATCH /api/forwards/web"), asked())
-        val back = http.requests[2].json.toString()
-        assertTrue(back, back.contains("\"path\"") && back.contains("\"public\":true") && back.contains("harbour"))
+        assertFalse(sent(1), sent(1).contains("replace"))
+        assertTrue(sent(2), sent(2).contains("\"path\"") && sent(2).contains("\"public\":true") && sent(2).contains("harbour") && sent(2).contains("The site"))
+        // It cannot be put back: said beside the refusal.
+        forwards(400 to """{"ok":false,"error":"Could not save"}""")
+        val notes = mutableListOf<Actions.Note>()
+        assertTrue(runCatching { changeReach(CrundiClient(http), service, web, Exposure.Subdomain, "web", replaces = false) { notes += it } }.isFailure)
+        assertEquals(listOf(Actions.Note("Could not put web back: Could not save", true)), notes)
+    }
+
+    @Test fun anOlderServersAddressIsPutBackWhileTheOwnerIsAsked() = runTest {
+        forwards(202 to pending, 200 to """{"ok":true,"forward":{"host":"web"}}""")
+        val private = web.copy(public = false, watch = false)
+        val note = changeReach(CrundiClient(http), service, private, Exposure.Subdomain, "web", public = true, replaces = false, collaborator = true)
+        assertEquals("Sent to the owner to approve. web stays as it is; if this server then says the name is in use, ask again with another name.", note.text)
+        assertEquals(Awaited.Address("web", "subdomain", 4310), note.waits)
+        assertEquals(said("DELETE /api/forwards/web", "POST /api/forwards", "POST /api/forwards"), asked())
+        assertTrue(sent(2), sent(2).contains("\"public\":false") && sent(2).contains("\"path\""))
+    }
+
+    /** From public to public there, only the owner could put it back: it is not taken down. */
+    @Test fun anOlderServerIsNotAskedToTakeACollaboratorsPublicOneDown() = runTest {
+        forwards(202 to pending)
+        val e = runCatching { changeReach(CrundiClient(http), service, web, Exposure.Subdomain, "web", public = true, replaces = false, collaborator = true) }.exceptionOrNull()
+        assertEquals("This server would take web down until the owner answers. Give the new address another name.", errorText(e!!))
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    /** The old public address of the same name still stands: only the new one, by its way and port too, ends the wait. */
+    @Test fun theNoteWaitsForTheNewAddress() {
+        val new = web.copy(mode = "subdomain"); val waits = Awaited.Address("web", "subdomain", 4310)
+        for (other in listOf(web, new.copy(public = false), new.copy(port = 4311), new.copy(host = "old"))) assertFalse(other.toString(), waits.there(emptyList(), listOf(other)))
+        assertTrue(waits.there(emptyList(), listOf(web.copy(host = "old"), new)))
+        assertFalse(Awaited.Tunnel("harbour:web").there(listOf(service), emptyList())); assertTrue(Awaited.Tunnel("harbour:web").there(listOf(service.copy(tunnelEnabled = true)), emptyList()))
+        assertFalse(Awaited.Registered("web", "other").there(listOf(service), emptyList())); assertTrue(Awaited.Registered("web", "harbour").there(listOf(service), emptyList()))
+    }
+
+    /** On the page: the note stays past the few seconds of a done one, and goes when a push finds the new address. */
+    @Test fun theNoteStaysUntilTheOwnerHasApproved() {
+        fun list(mode: String) = """{"ok":true,"forwards":[{"host":"web","port":4310,"mode":"$mode","public":true,"project":"harbour","url":"https://web.example.com"}],"domain":"example.com"}"""
+        fun state(up: String) = """{"role":"collaborator","services":[{"key":"harbour:web","name":"web","alias":"harbour","status":"running","tunnelPort":4310,"mine":true,"uptime":"$up"}]}"""
+        forwards(202 to pending)
+        http.on("GET /api/services", """{"ok":true,"services":[{"key":"harbour:web","name":"web","alias":"harbour","status":"running","tunnelPort":4310,"mine":true}]}""")
+            .on("GET /api/forwards", list("path")).on("GET /api/stats", """{"ok":true}""").on("GET /api/services/harbour%3Aweb/logs", """{"ok":true,"logs":[]}""")
+            .on("GET /api/forwards/options", """{"ok":true,"domain":"example.com","choices":[{"id":"subdomain","available":true},{"id":"path","available":true}]}""")
+        http.initialEvents += SseFrame("state", state("1m"))
+        show(ShellData(currentProject = "harbour", capabilities = setOf(ForwardsApi.REPLACE))) { ServicesRoute() }
+        wait("web"); rule.onAllNodesWithText("web")[0].performClick()
+        wait("Subdomain"); rule.onNodeWithText("Subdomain").performScrollTo().performClick()
+        wait("The address of web"); rule.onNodeWithText("Save").performScrollTo().performClick()
+        wait("Publish web?"); rule.onNodeWithText("Publish").performClick()
+        wait(SENT_ADDRESS)
+        assertTrue(asked().toString(), asked().none { it.startsWith("DELETE") })
+        rule.mainClock.advanceTimeBy(6_000); rule.waitForIdle()
+        assertEquals("the old public one is not what it waits for", 1, count(SENT_ADDRESS))
+        http.on("GET /api/forwards", list("subdomain")); http.pushEvent("state", state("2m"))
+        rule.waitUntil(5_000) { count(SENT_ADDRESS) == 0 }
     }
 
     // ─── F32: what a poll brings moves nobody ───

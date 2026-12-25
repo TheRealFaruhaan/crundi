@@ -29,6 +29,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, counts, driver, sleep } from '../lib.mjs';
 import { totpNow } from '../../../src/auth-password.js';
+import { virtualOnly } from '../virtual.mjs';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const OWN_BIN = fileURLToPath(new URL('../../.bin/debug/crundi-v2', import.meta.url));
@@ -41,7 +42,7 @@ const SERVER_DIR = PKG ? join(PKG, 'server') : REPO;
 const SERVER_PORT = Number(process.env.LOCAL_PORT || 4802);
 const DRIVER_PORT = Number(process.env.CRUNDI_TEST_PORT || 4803);
 if (!BIN) { console.error('Set NATIVE_BIN (or build: native-v2/tools/build.sh)'); process.exit(2); }
-if (!process.env.DISPLAY || process.env.DISPLAY === ':0') { console.error('Run under xvfb-run (DISPLAY is not a virtual display).'); process.exit(2); }
+virtualOnly();
 if (/^unix:path=\/run\/user\/\d+\/bus$/.test(process.env.DBUS_SESSION_BUS_ADDRESS || '')) { console.error('Run under dbus-run-session (the tray would reach the desktop\'s own bus).'); process.exit(2); }
 for (const p of [SERVER_PORT, DRIVER_PORT]) {
   if ([22, 53, 80, 443, 8888].includes(p) || (p >= 7480 && p <= 7599)) { console.error(`port ${p} is not the run's`); process.exit(2); }
@@ -159,7 +160,10 @@ async function gone(pids, ms = 8000) { const end = Date.now() + ms; while (Date.
 
 // ─── 1. The first run ───
 console.log(`client: ${BIN}\nconfig: ${ROOT}`);
+// Step 6 as on a Windows without the DisconnectRDP task (rpa.rs, only with the driver on), on the first launch only.
+env.CRUNDI_TEST_RDP = 'missing';
 await launch('first');
+delete env.CRUNDI_TEST_RDP;
 let s = await until('the all-in-one: the setup wizard on a first run', (s) => local(s).bundled && local(s).active && s.localScreen?.wizard && s.localScreen?.setup?.step === 1);
 check('the server folder and Electron\'s userData', local(s).serverDir?.replace(/\/$/, '') === SERVER_DIR.replace(/\/$/, '') && local(s).userData === ELECTRON, local(s));
 check('Electron\'s device id taken over', readFileSync(join(CFG, 'device-id'), 'utf8').trim() === DEVICE);
@@ -173,7 +177,7 @@ check('the tray: Stopped, Start on, Stop off', tray(s).tooltip === 'Crundi — S
 
 // Step 1: Next with nothing typed is refused (the alert), Escape closes it.
 await ui('setup-next');
-s = await until('step 1 refused empty: the alert', (s) => s.dialog?.message === 'Paste your Telegram bot token to continue.' && s.localScreen.setup.step === 1);
+s = await until('step 1 refused empty: the alert', (s) => s.dialog?.message === 'Paste your Telegram bot token to continue, or press Skip Telegram.' && s.localScreen.setup.step === 1);
 await snap('setup-wizard-1-alert');
 await key('Escape');
 s = await until('Escape closes the alert', (s) => !s.dialog);
@@ -223,7 +227,17 @@ s = await until('step 7: updates and startup, both on', (s) => s.localScreen.set
 await snap('setup-wizard-7-updates-startup');
 await ui('setup-back');
 s = await until('Back goes to step 6', (s) => s.localScreen.setup.step === 6);
+// (CRUNDI_TEST_RDP=missing on this launch: step 6 as on a Windows without the DisconnectRDP task.)
+s = await until('step 6: the DisconnectRDP task not made, "Not set up yet"', (s) => s.localScreen.setup.rdp === 'missing', 10000);
 await snap('setup-wizard-6');
+{
+  const b = await ui('find', 'Set up now (requires admin)');
+  check('…its "Set up now (requires admin)" on screen', b.ok, b);
+  if (b.ok) await d.send({ cmd: 'mouse', kind: 'click', x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  await until('…clicked: "Waiting for Windows admin prompt…" while it runs', (s) => s.localScreen.setup.rdpBusy === true, 3000);
+  s = await until('…made: "Configured", no button', (s) => s.localScreen.setup.rdp === 'made' && !s.localScreen.setup.rdpBusy && !s.localScreen.setup.rdpError, 10000);
+  await snap('setup-wizard-6-configured');
+}
 await ui('setup-next');
 await until('step 7 again', (s) => s.localScreen.setup.step === 7);
 // "Restore from a backup" instead: setup:save with nothing set up; the server starts.
@@ -293,6 +307,11 @@ check('the tray: Running, Start off, Stop on', tray(s).tooltip === 'Crundi — R
 t0 = [pid, ...tree(pid)];
 await ui('desktop:tray-pick', 'stop');
 s = await until('Stop: Stopped, out of the app, on the status screen', (s) => local(s).status === 'stopped' && !s.signedIn && s.localScreen?.status === 'stopped', 15000);
+{
+  // (Electron's line under the log: getLogPath.)
+  const f = await ui('find', `Log file: ${join(CFG, 'crundi.log')}`);
+  check('…under its log, "Log file:" and where crundi.log is', f.ok, f);
+}
 check('Stop: the server went (its shutdown) and its tree too', await gone(t0), t0.filter(alive));
 check('Stop: the server ended itself (exit 0)', /Process exited: code=0/.test(readFileSync(join(OUT, 'native-electron-second.log'), 'utf8')));
 check('the tray after Stop: Start on, Stop off', item(s, 'start').enabled && !item(s, 'stop').enabled);
@@ -333,14 +352,16 @@ await ui('server-mode', 'remote');
 s = await until('"Connect to a server" chosen', (s) => s.localScreen?.serverRemote === true);
 // The owner's finding: the options' words wrap inside the card, the address box
 // stays in its padding: at the normal width and at Electron's narrowest (800).
-const PAD = 24;
+// Since P1b the card is the pages' column of 360, with no padding of its own:
+// the words and the box end inside the column.
+const PAD = 0;
 async function inside(tag) {
   const st = await until(`the server screen drawn (${tag})`, (s) => s.signin?.rects?.card && s.signin?.rects?.['srv-remote'] && s.signin?.rects?.input);
   const r = st.signin?.rects || {};
   const c = r.card || {};
   const right = c.x + c.w - PAD + 0.5;
   const bad = ['srv-local', 'srv-remote', 'input'].filter((k) => !r[k] || r[k].x < c.x + PAD - 0.5 || r[k].x + r[k].w > right);
-  check(`${tag}: the options' words and the address box end inside the card's padding`, !bad.length, { card: c, ...Object.fromEntries(Object.entries(r)) });
+  check(`${tag}: the options' words and the address box end inside the column`, !bad.length, { card: c, ...Object.fromEntries(Object.entries(r)) });
   check(`${tag}: "Connect to a server"'s words wrap (two lines, not one past the card)`, (r['srv-remote']?.h || 0) > (r['srv-local']?.h || 0), r);
   if (tag !== 'normal') check(`${tag}: the card inside the window`, c.x >= 0 && c.x + c.w <= 800.5, c);
 }
@@ -361,17 +382,16 @@ await ui('server-screen', 'false');
 await until('Cancel: back to the app', (s) => !s.signin?.serverOver && s.signedIn);
 // Settings on the bundled server, now that it has a sign-in method.
 const so = (s) => s.areas?.ops?.settings || {};
+const page = (s, id) => (so(s).page === id && so(s).pages?.[id]) || {};
 await ui('tab', 'settings');
 await until('settings: the tab loads', (s) => so(s).state === 'data');
-await snap('settings-folded');
+await snap('settings-first-page');
 await ui('ops:settings-open', 'desktop');
-await until('settings: Desktop App open', (s) => so(s).open?.desktop === true, 5000);
+await until('settings: This PC open', (s) => page(s, 'device').state === 'data', 5000);
 await snap('settings-desktop-app');
-await ui('ops:settings-open', 'desktop', 'false');
 await ui('ops:settings-open', 'server');
-await until('settings: Server open, its update section loaded', (s) => so(s).open?.server === true && so(s).server?.body === 'data', 15000);
+await until('settings: Updates open, the server read', (s) => page(s, 'server').body === 'data', 15000);
 await snap('settings-server');
-await ui('ops:settings-open', 'server', 'false');
 await ui('tab', 'workbench');
 
 // This PC as a worker: the switch joins it (join-self, kind native) and keeps the key.
@@ -392,7 +412,7 @@ if (WORKER) {
   console.log('  (no crundi-worker built: WORKER_BIN, or package/check.sh builds one; its run is not checked)');
 }
 const wj = existsSync(join(CFG, 'worker.json')) ? JSON.parse(readFileSync(join(CFG, 'worker.json'), 'utf8')) : {};
-check('worker.json: the server, a cw_w key, enabled', /^cw_w[0-9a-f]{10}\./.test(wj.key || '') && wj.enabled === true && wj.server === `http://localhost:${SERVER_PORT}`, { ...wj, key: (wj.key || '').slice(0, 6) });
+check('worker.json: the server (127.0.0.1, 0184397f), a cw_w key, enabled', /^cw_w[0-9a-f]{10}\./.test(wj.key || '') && wj.enabled === true && wj.server === `http://127.0.0.1:${SERVER_PORT}`, { ...wj, key: (wj.key || '').slice(0, 6) });
 await ui('desktop:worker-toggle', 'off');
 await until('the worker switched off', (s) => local(s).worker?.enabled === false);
 if (WORKER) { const end2 = Date.now() + 8000; while (pgrepWorker().length && Date.now() < end2) await sleep(100); check('…its crundi-worker gone', !pgrepWorker().length); }

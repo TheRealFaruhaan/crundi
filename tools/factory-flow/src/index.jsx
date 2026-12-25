@@ -6,6 +6,7 @@ import '@xyflow/react/dist/style.css';
 import './styles.css';
 import { Editor, Boundary } from './Editor.jsx';
 import { Viewer } from './Viewer.jsx';
+import { whyNot } from './saver.js';
 
 // workers: the owner's PCs [{ id, name, online }] for the "Runs on" fields (null: none offered).
 // branches: whether the server has managers and branches (capability
@@ -17,13 +18,18 @@ function mountEditor(el, { apiFetch, factoryId, onClose, onStart = null, onRuns 
   const root = createRoot(el);
   el.classList.add('ff-host', 'ds');
   let destroyed = false;
+  const gate = {};
   root.render(<div className="ff-loading">Loading…</div>);
   apiFetch('/api/factories/get?id=' + encodeURIComponent(factoryId)).then(r => r.json()).then(j => {
     if (destroyed) return;
     if (!j.ok) { root.render(<div className="ff-loading">{j.error || 'Could not open this factory'}</div>); return; }
-    root.render(<Editor apiFetch={apiFetch} factoryId={factoryId} onClose={onClose} onStart={typeof onStart === 'function' ? onStart : null} onRuns={typeof onRuns === 'function' ? onRuns : null} initial={j} workers={Array.isArray(workers) ? workers : null} branches={typeof branches === 'boolean' ? branches : null} />);
-  }).catch(err => { if (!destroyed) root.render(<div className="ff-loading">Could not open this factory: {String(err.message || err)}</div>); });
-  return { destroy() { destroyed = true; root.unmount(); el.classList.remove('ff-host', 'ds'); } };
+    root.render(<Editor gate={gate} apiFetch={apiFetch} factoryId={factoryId} onClose={onClose} onStart={typeof onStart === 'function' ? onStart : null} onRuns={typeof onRuns === 'function' ? onRuns : null} initial={j} workers={Array.isArray(workers) ? workers : null} branches={typeof branches === 'boolean' ? branches : null} />);
+  }).catch(err => { if (!destroyed) root.render(<div className="ff-loading">Could not open this factory: {whyNot(err)}</div>); });
+  return {
+    destroy() { destroyed = true; root.unmount(); el.classList.remove('ff-host', 'ds'); },
+    /** Before something else takes the editor's place: everything saved, or the person says to go without it. Resolves whether to go. */
+    leave: () => (gate.leave ? gate.leave() : Promise.resolve(true)),
+  };
 }
 
 /**

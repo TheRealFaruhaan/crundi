@@ -238,7 +238,7 @@ internal fun ColumnScope.DryRunPanel(st: FactoryEditorState, actions: EditorActi
         DryHint("Walk through the flow by hand, answering for each person, before spending anything on Claude. The canvas shows where the work is and how many rounds each loop has used.")
         if (!supported) DsAlertLine(DsAlertTone.Info, FactoryDryRun.UNSUPPORTED, icon = "alert-circle")
         else if (!st.validation.ok) DsAlertLine(DsAlertTone.Bad, "Fix the problems first: a factory that cannot run cannot be walked either", icon = "alert-circle")
-        DsButton("Start a dry run", { send(FactoryDryRun.start()) }, variant = DsButtonVariant.Primary, small = true, icon = "play", enabled = supported && st.validation.ok, busy = d.busy)
+        DsButton("Start a dry run", { st.connect = null; send(FactoryDryRun.start()) }, variant = DsButtonVariant.Primary, small = true, icon = "play", enabled = supported && st.validation.ok, busy = d.busy)
         if (d.error.isNotEmpty()) DsAlertLine(DsAlertTone.Bad, d.error, icon = "alert-circle")
         return
     }

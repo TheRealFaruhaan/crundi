@@ -8,8 +8,9 @@
 //! | services | services | services, their forwards and exposure |
 //! | docker | docker | containers, stacks, images, volumes, networks, forwards, system |
 //! | homepool | homepool | networks, nodes, access keys, requests, activity |
+//! | workers | workers | the PCs that work for this server (its place; the screen is to come) |
 //! | info | info | the project, this machine, maintenance, collaborators, server logs |
-//! | vault | secrets | secrets (the unlock flow), access requests |
+//! | secrets | secrets | secrets (the unlock flow), access requests |
 //! | settings | settings | every Settings section for the owner |
 //! | skills | (settings) | Skills, Usage, Backup & restore; the sign-in restore |
 //! | panels | panels | panels (widgets): the tab, panes, inline card, dock, chips |
@@ -26,13 +27,15 @@
 
 pub mod compat;
 pub mod rows;
+mod shell_term;
 pub mod ptt;
 pub mod web;
 pub mod services;
 pub mod docker;
 pub mod homepool;
+pub mod workers;
 pub mod info;
-pub mod vault;
+pub mod secrets;
 pub mod settings;
 pub mod skills;
 pub mod panels;
@@ -42,12 +45,12 @@ use crundi_shell::{Area, Stores};
 use gpui::*;
 use serde_json::{json, Map, Value};
 
-pub use compat::{register_settings_part, settings_part_changed};
+pub use compat::{register_settings_busy, register_settings_part, settings_part_changed};
 
-macro_rules! each { ($f:ident ( $($a:expr),* )) => { services::$f($($a),*); docker::$f($($a),*); homepool::$f($($a),*); info::$f($($a),*); vault::$f($($a),*); settings::$f($($a),*); skills::$f($($a),*); panels::$f($($a),*); extras::$f($($a),*); }; }
+macro_rules! each { ($f:ident ( $($a:expr),* )) => { services::$f($($a),*); docker::$f($($a),*); homepool::$f($($a),*); workers::$f($($a),*); info::$f($($a),*); secrets::$f($($a),*); settings::$f($($a),*); skills::$f($($a),*); panels::$f($($a),*); extras::$f($($a),*); }; }
 
 /// The operations tabs, in the web's order.
-pub const TABS: [&str; 7] = ["panels", "services", "docker", "homepool", "info", "secrets", "settings"];
+pub const TABS: [&str; 8] = ["panels", "services", "docker", "homepool", "workers", "info", "secrets", "settings"];
 
 /// A tab's view: layout only, its screen placed as a cached leaf
 /// (ARCHITECTURE.md rule 3).
@@ -63,8 +66,9 @@ fn screen(tab: &str, window: &mut Window, cx: &mut App) -> AnyView {
     None.or_else(|| services::view(tab, window, cx))
         .or_else(|| docker::view(tab, window, cx))
         .or_else(|| homepool::view(tab, window, cx))
+        .or_else(|| workers::view(tab, window, cx))
         .or_else(|| info::view(tab, window, cx))
-        .or_else(|| vault::view(tab, window, cx))
+        .or_else(|| secrets::view(tab, window, cx))
         .or_else(|| settings::view(tab, window, cx))
         .or_else(|| panels::view(tab, window, cx))
         .expect("an operations tab")
@@ -94,6 +98,14 @@ fn watch_tab(stores: &Stores, cx: &mut App) {
     cx.set_global(TabWatch(sub));
 }
 
+/// `f` after every change of the widgets' store (a widget opened, moved,
+/// changed or closed): what hosts a widget elsewhere (a chat's inline card
+/// and dock) draws again then, and only then. After `init`.
+pub fn on_widgets_change(cx: &mut App, f: impl Fn(&mut App) + 'static) {
+    let st = panels::state(cx);
+    cx.observe(&st, move |_, cx| f(cx)).detach();
+}
+
 pub fn init(cx: &mut App) {
     let mut area = Area::new("operations");
     for t in TABS { area = area.tab(t, move |_, window, cx| tab(t, window, cx)); }
@@ -104,8 +116,6 @@ pub fn init(cx: &mut App) {
         .on_project(|_, a, cx| { each!(on_project(a, cx)); })
         .on_signed_in(|stores, cx| { watch_tab(stores, cx); each!(on_signed_in(cx)); })
         .on_signed_out(|_, cx| { each!(on_signed_out(cx)); })
-        // The top bar's usage badge and bars: Settings, its Usage section open.
-        .action("open-usage", |_, _, cx| { settings::set_open(cx, "usage", true); compat::show_tab(cx, "settings"); })
         // The sidebar's "+ Add project".
         .action("add-project", |_, window, cx| extras::open_add_project(window, cx))
         // The empty pane's chip for a panel (the web's "widget" chip).
@@ -126,8 +136,9 @@ pub fn init(cx: &mut App) {
             o.insert("services".into(), services::props(window, cx));
             o.insert("docker".into(), docker::props(window, cx));
             o.insert("homepool".into(), homepool::props(window, cx));
+            o.insert("workers".into(), workers::props(window, cx));
             o.insert("info".into(), info::props(window, cx));
-            o.insert("vault".into(), vault::props(window, cx));
+            o.insert("vault".into(), secrets::props(window, cx));
             o.insert("settings".into(), settings::props(window, cx));
             o.insert("skills".into(), skills::props(window, cx));
             o.insert("panels".into(), panels::props(window, cx));
@@ -138,7 +149,7 @@ pub fn init(cx: &mut App) {
     panels::init(cx);
     extras::init(cx);
     skills::init(cx);
-    vault::register_badge(cx);
+    secrets::register_badge(cx);
     settings::register_badge(cx);
 }
 
@@ -146,8 +157,9 @@ fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Op
     None.or_else(|| services::test_ui(name, args, window, cx))
         .or_else(|| docker::test_ui(name, args, window, cx))
         .or_else(|| homepool::test_ui(name, args, window, cx))
+        .or_else(|| workers::test_ui(name, args, window, cx))
         .or_else(|| info::test_ui(name, args, window, cx))
-        .or_else(|| vault::test_ui(name, args, window, cx))
+        .or_else(|| secrets::test_ui(name, args, window, cx))
         .or_else(|| settings::test_ui(name, args, window, cx))
         .or_else(|| skills::test_ui(name, args, window, cx))
         .or_else(|| panels::test_ui(name, args, window, cx))

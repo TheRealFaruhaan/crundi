@@ -777,13 +777,14 @@ function filesIndexFile(alias, id) { return join(stateDir(alias, id), 'files.jso
 
 /**
  * A file's safe name, the one rule of the server, the web and Android (docs/design-system.md "A file's safe name",
- * held by scripts/fixtures/native-widgets/safe-names.json): letters and digits of any script, '.', '-' and '_' stay,
- * anything else (a separator, ':', a space) becomes '_'; at most 80 UTF-16 units, cut before the last extension
+ * held by scripts/fixtures/native-widgets/safe-names.json): letters, their marks (vowel signs,
+ * accents) and digits of any script, '.', '-' and '_' stay, anything else (a separator, ':', a space, a control or a
+ * direction character) becomes '_'; at most 80 UTF-16 units, cut before the last extension
  * (16 or fewer long, not the first character) so it stays; empty or only dots is 'file'. No separator survives, and
  * '..' alone is 'file', so the name never leaves files/.
  */
 export function safeFileName(name) {
-  let n = String(name == null || name === '' ? 'file' : name).replace(/[^\p{L}\p{N}._-]/gu, '_');
+  let n = String(name == null || name === '' ? 'file' : name).replace(/[^\p{L}\p{M}\p{N}._-]/gu, '_');
   if (n.length > 80) {
     const dot = n.lastIndexOf('.');
     const ext = dot > 0 && n.length - dot <= 16 ? n.slice(dot) : '';

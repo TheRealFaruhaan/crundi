@@ -467,6 +467,30 @@ class ShellTest {
      * The names (F239, F247), as the web's: the choice kept for 1024 and up; under it an unsaved list over the
      * workbench, closed whenever the width crosses 1024, on a tap outside and on Back. Turning back keeps the choice.
      */
+    /** Kid mode's card and "A backup is due" stand between the bars and the page, on the phone and wide: over no control. */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp")
+    fun aNoticeStandsOverNoControlOnThePhone() = noticesStandAlone()
+
+    @Test
+    @Config(qualifiers = "w1280dp-h900dp")
+    fun aNoticeStandsOverNoControlWide() = noticesStandAlone()
+
+    private fun noticesStandAlone() {
+        compose.setContent {
+            CompositionLocalProvider(LocalAppServices provides FakeServices.default(FakeServices.shellData)) {
+                ShellScaffold(FakeServices.shellData, Area.Workbench, true, ShellCallbacks(), notices = {
+                    mv.obitech.crundi.voice.KidCard(mv.obitech.crundi.api.KidStatus(on = true))
+                    mv.obitech.crundi.ui.operations.BackupDueCard()
+                }) { Text("content") }
+            }
+        }
+        fun box(t: String) = compose.onNodeWithText(t).fetchSemanticsNode().boundsInRoot
+        val content = box("content")
+        for (t in listOf("End kid mode", "Run now", "Skip")) assertTrue(t, box(t).bottom <= content.top)
+        assertTrue(box("End kid mode").bottom <= box("Run now").top)
+    }
+
     @Test
     @Config(qualifiers = "w1280dp-h900dp")
     fun theNamesKeepTheirChoiceAndTheOverlayClosesAcrossWidths() {

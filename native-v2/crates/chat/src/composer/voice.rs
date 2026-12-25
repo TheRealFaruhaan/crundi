@@ -6,16 +6,20 @@
 //! to talk (let go: what was heard goes as one; slid onto × and let go:
 //! dropped). One recording in the whole client: a hold in another chat
 //! pauses voice mode, voice mode in another chat moves it. While recording
-//! the box shows the words (the draft waits under them) and Send's place the
-//! strip (dot, level bars, time, status) and ×. The voice line above the box
+//! the recorder is in the field's place (DS › Recorder: the time, five bars,
+//! the words heard, Cancel and Done; the draft waits under it). The client's
+//! one microphone (voiceio::mic) is taken at the start and given back at the
+//! end: Cru or a widget taking it ends this one as a hold's release does,
+//! what was heard sent, the line saying why. Done leaves
+//! the words in the field to edit. The voice line above the box
 //! says notes, errors and "Speaking…". Claude's replies (voice-say) are said
 //! in voice mode or within 10 minutes of a hold, each once, queued. The
 //! rules are crundi_core::voice, the audio crundi_core::voiceio.
 //!
 //! v2: the state is one entity (`Voice`); the audio threads' news comes down
 //! an async channel the UI thread awaits (no polling), and each change emits
-//! the chat it concerns, so only that chat's composer redraws (the strip at
-//! most 30 times a second while recording).
+//! the chat it concerns, so only that chat's composer redraws (the bars only
+//! when the level moves a step; the time is the shared one-second clock).
 
 use super::Composer;
 use crundi_core::voice::{self as rules, Msg};
@@ -26,7 +30,7 @@ use crundi_theme::{IconName, T};
 use crundi_widgets as w;
 use futures::channel::mpsc as amp;
 use futures::StreamExt as _;
-use gpui::{prelude::FluentBuilder as _, *};
+use gpui::*;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc;
@@ -39,16 +43,22 @@ struct Rec {
     interim: String,
     heard: Vec<String>,
     started: Instant,
+    /// When it started (ms since 1970: the recorder's one clock).
+    since: i64,
     level: f32,
+    /// The level in the web's steps of a sixth: the bars redraw only when it moves a step.
+    lv: f32,
     sending: bool,
     cancelling: bool,
     sent_now: Option<(String, Instant)>,
     last_heard: Option<Instant>,
     rgen: u64,
+    /// The client's microphone while this records (given back when it goes).
+    _mic: io::mic::Hold,
 }
 
 /// What the audio threads tell the UI thread.
-enum In { Ev(u64, Ev), Done(u64), DevDone(u64, bool) }
+enum In { Ev(u64, Ev), Done(u64), DevDone(u64, bool), Lost(u64, io::mic::Who) }
 
 /// A change for one chat's composer (None: every one).
 pub struct Changed(pub Option<String>);
@@ -80,9 +90,8 @@ pub struct Voice {
     said: u32,
     last_sent: String,
     tx: amp::UnboundedSender<In>,
-    /// Where × is (the hold's slide), and when the strip was last redrawn.
-    x_bounds: Option<Bounds<Pixels>>,
-    drawn: Option<Instant>,
+    /// Where the recorder's Cancel is (the hold's slide).
+    x_at: w::Anchor,
 }
 impl EventEmitter<Changed> for Voice {}
 
@@ -96,7 +105,7 @@ fn entity(cx: &mut App) -> Entity<Voice> {
         ok: None, asking: false, cap: false, settings: Value::Null, rec: None, away: None, lines: HashMap::new(), line_gen: 0,
         ptt_at: HashMap::new(), press: None, press_gen: 0, rgen: 0, seen: HashSet::new(), queue: VecDeque::new(), saying: None,
         paused: false, say_seq: 0, speaker: None, device: None, on_device: false, device_voiced: None, tones: 0, said: 0, last_sent: String::new(), tx,
-        x_bounds: None, drawn: None,
+        x_at: w::Anchor::default(),
     });
     cx.set_global(Handle(e.clone()));
     // The threads' news, as it comes (nothing runs while nothing is said).
@@ -109,6 +118,7 @@ fn entity(cx: &mut App) -> Entity<Voice> {
                     In::Ev(g, e) => on_ev(cx, g, e),
                     In::Done(id) => reply_done(cx, id),
                     In::DevDone(id, voiced) => { with(cx, |v| v.device_voiced = Some(voiced)); reply_done(cx, id) }
+                    In::Lost(g, by) => lost(cx, g, by),
                 }
             });
         }
@@ -126,7 +136,7 @@ fn changed(cx: &mut App, chat: Option<&str>) {
 }
 
 /// A composer's subscription: it redraws on its own chat's changes only
-/// (the strip at most 30 times a second); the mic's check runs when the
+/// (the bars when the level moves a step); the mic's check runs when the
 /// first composer is made, at most once a minute after.
 pub fn watch(chat: &str, cx: &mut Context<Composer>) -> Vec<Subscription> {
     let e = entity(cx);
@@ -141,7 +151,7 @@ pub fn init(cx: &mut App) {
     // Esc in the recording chat (the focused pane's), wherever the focus is
     // in it, ends voice mode or drops a hold (before the bindings).
     cx.intercept_keystrokes(|e, _, cx| {
-        if e.keystroke.key != "escape" || rec_chat(cx).is_none() { return; }
+        if e.keystroke.key != "escape" || w::keys_held() || rec_chat(cx).is_none() { return; }
         let chat = crate::focused_chat(cx);
         if escape(cx, &chat) { cx.stop_propagation(); }
     }).detach();
@@ -264,11 +274,12 @@ fn rec_start(cx: &mut App, chat: &str, hold: bool) {
     let Some(api) = crundi_shell::api(cx) else { return };
     let (rgen, tx) = with(cx, |v| { v.rgen += 1; (v.rgen, v.tx.clone()) });
     let base = api.base().to_string();
+    let mic = { let tx = tx.clone(); io::mic::take(io::mic::Who::Chat, move |by| { let _ = tx.unbounded_send(In::Lost(rgen, by)); }) };
     let listen = io::Listen::start(move || api.fresh_access().ok().map(|t| rules::listen_url(&base, &t)), move |ev| { let _ = tx.unbounded_send(In::Ev(rgen, ev)); });
     with(cx, |v| {
         v.lines.remove(chat);
         v.rec = Some(Rec { chat: chat.into(), hold, listen: Some(listen), interim: String::new(), heard: vec![], started: Instant::now(),
-            level: 0.0, sending: false, cancelling: false, sent_now: None, last_heard: None, rgen });
+            since: w::elapsed::now_ms(), level: 0.0, lv: 0.0, sending: false, cancelling: false, sent_now: None, last_heard: None, rgen, _mic: mic });
     });
     if hold { reply_hold(cx); }
     changed(cx, Some(chat));
@@ -281,13 +292,12 @@ fn on_ev(cx: &mut App, rgen: u64, ev: Ev) {
     let chat = rec_chat(cx).unwrap_or_default();
     match ev {
         Ev::Level(l) => {
-            // The strip's bars and time: at most 30 redraws a second.
-            let draw = with(cx, |v| {
-                if let Some(r) = v.rec.as_mut() { r.level = l; }
-                let due = v.drawn.is_none_or(|t| t.elapsed() >= Duration::from_millis(1000 / 30));
-                if due { v.drawn = Some(Instant::now()); }
-                due
-            });
+            // The recorder's bars: drawn again only when the level moves a step (silence is still).
+            let draw = with(cx, |v| v.rec.as_mut().is_some_and(|r| {
+                r.level = l;
+                let q = rec_step(l);
+                (q != r.lv).then(|| r.lv = q).is_some()
+            }));
             if draw { changed(cx, Some(&chat)); }
         }
         Ev::Msg(Msg::Ready) => tone(cx, false),
@@ -374,16 +384,34 @@ fn hold_finish(cx: &mut App, rgen: u64) {
     if !words.is_empty() { send(cx, &chat, &words); }
 }
 
+/// Cru or a widget took the microphone: what was heard goes, as at a hold's
+/// release (in voice mode the words in progress), and the line says why;
+/// voice mode a hold paused in another chat ends, said there too.
+fn lost(cx: &mut App, rgen: u64, by: io::mic::Who) {
+    let Some((chat, away)) = with(cx, |v| {
+        let r = v.rec.as_mut().filter(|r| r.rgen == rgen && !r.sending)?;
+        r.hold = true;
+        let chat = r.chat.clone();
+        Some((chat, v.away.take()))
+    }) else { return };
+    hold_release(cx);
+    line(cx, &chat, "note", &format!("Stopped listening: the microphone went to {}. What was heard is sent.", by.name()), Some(rules::LINE_MS));
+    if let Some(k) = away { line(cx, &k, "note", &format!("Voice mode ended: the microphone went to {}.", by.name()), Some(rules::LINE_MS)); }
+}
+
 fn hold_cancel(cx: &mut App) {
     with(cx, |v| if let Some(r) = &v.rec { if let Some(l) = &r.listen { l.send(Ctl::Discard); } });
     rec_end(cx);
 }
 
-/// ×: a hold is dropped; in voice mode the words go and the reply stops.
+/// Cancel: a hold is dropped; in voice mode what was heard goes and the
+/// reply stops, and with nothing heard voice mode goes off (the web's and
+/// Android's Cancel).
 pub fn cancel(cx: &mut App, chat: &str) {
-    match read(cx, |v| v.rec.as_ref().filter(|r| r.chat == chat).map(|r| r.hold)).flatten() {
-        Some(true) => hold_cancel(cx),
-        Some(false) => {
+    match read(cx, |v| v.rec.as_ref().filter(|r| r.chat == chat).map(|r| (r.hold, said(r).is_empty()))).flatten() {
+        Some((true, _)) => hold_cancel(cx),
+        Some((false, true)) => stop(cx, chat),
+        Some((false, false)) => {
             with(cx, |v| { if let Some(r) = v.rec.as_mut() { if let Some(l) = &r.listen { l.send(Ctl::Discard); } r.interim.clear(); } });
             reply_stop(cx);
             with(cx, |v| v.queue.clear());
@@ -391,6 +419,24 @@ pub fn cancel(cx: &mut App, chat: &str) {
         }
         None => {}
     }
+}
+
+/// What was heard so far.
+fn said(r: &Rec) -> String { rules::box_text(&r.heard, &r.interim).trim().to_string() }
+
+/// The web's level steps (`recLevel`): a sixth, from the level × 2.2.
+fn rec_step(l: f32) -> f32 { ((l * 2.2).clamp(0., 1.) * 6.).round() / 6. }
+
+/// The five bars' levels for a step (`REC_WEIGHTS`).
+fn rec_levels(q: f32) -> [f32; 5] { [0.55, 0.85, 1., 0.8, 0.6].map(|w| (q * w).max(0.25)) }
+
+/// Done (O9): listening stops and what was heard is given back, for the
+/// field (None: nothing recording here, or it is being sent).
+pub fn done(cx: &mut App, chat: &str) -> Option<String> {
+    let words = read(cx, |v| v.rec.as_ref().filter(|r| r.chat == chat && !r.sending).map(said)).flatten()?;
+    with(cx, |v| if let Some(r) = &v.rec { if let Some(l) = &r.listen { l.send(Ctl::Discard); } });
+    stop(cx, chat);
+    Some(words)
 }
 
 /// Esc in the recording chat ends voice mode or drops a hold (true: taken).
@@ -538,7 +584,7 @@ fn mic_tip(v: &Voice, chat: &str) -> &'static str {
     let rec = v.rec.as_ref().filter(|r| r.chat == chat);
     if v.saying.is_some() && rec.is_some() { "Pause what Claude is saying" }
     else if let Some(r) = rec {
-        if r.hold && r.cancelling { "Let go to cancel" } else if r.hold { "Let go to send (slide to cancel to drop it)" }
+        if r.hold && r.cancelling { "Let go to cancel" } else if r.hold { "Let go to send (slide to Cancel to drop it)" }
         else if !r.interim.is_empty() { "Send what was heard now" } else { "Voice mode is on: tap to turn it off" }
     } else { "Voice input (tap: voice mode, hold: push to talk)" }
 }
@@ -553,9 +599,9 @@ pub fn vline(c: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
         window.on_mouse_event(|e: &MouseMoveEvent, phase, _, cx| {
             if phase != DispatchPhase::Capture { return; }
             let hit = with(cx, |v| {
-                let b = v.x_bounds?;
+                let b = Some(v.x_at.bounds()).filter(|b| b.size.width > px(0.))?;
                 let r = v.rec.as_mut().filter(|r| r.hold && !r.sending)?;
-                let n = b.dilate(T::SP_8).contains(&e.position);
+                let n = b.dilate(T::S_2).contains(&e.position);
                 (n != r.cancelling).then(|| { r.cancelling = n; r.chat.clone() })
             });
             if let Some(k) = hit { changed(cx, Some(&k)); }
@@ -580,53 +626,39 @@ pub fn mic(c: &Composer, cx: &mut Context<Composer>) -> Option<AnyElement> {
     if !ok { return None; }
     let (k1, k2, k3) = (chat.clone(), chat.clone(), chat);
     let up = |k: &str, cx: &mut App| { let over = read(cx, |v| v.rec.as_ref().is_some_and(|r| r.cancelling)).unwrap_or(false); release(cx, k, over); };
-    Some(w::square_button("mic", if on { IconName::Send } else { IconName::Mic }, tip,
-            if on { w::SquareLook::On } else if away { w::SquareLook::Outline } else { w::SquareLook::Plain }, T::CONTROL, T::ICON_LG)
+    // DS › Icon button, on (`t1`) while it records here (the web's `.cc-mic.is-on`).
+    Some(w::icon_toggle("mic", IconName::Mic, tip, on && !away)
         .on_mouse_down(MouseButton::Left, move |_, _, cx| press(cx, &k1))
         .on_mouse_up(MouseButton::Left, move |_, _, cx| up(&k2, cx))
         .on_mouse_up_out(MouseButton::Left, move |_, _, cx| if read(cx, |v| v.rec.as_ref().is_some_and(|r| r.chat == k3 && r.hold)).unwrap_or(false) { up(&k3, cx) })
         .into_any_element())
 }
 
-/// The box's place while recording: the words heard (or "Listening…").
+/// The recorder in the field's place (DS › Recorder, the web's `.cc-recbox`):
+/// the time, the bars, what was heard (or the status), Cancel and Done.
 pub fn rec_box(c: &Composer, cx: &mut Context<Composer>) -> AnyElement {
-    let text = read(cx, |v| v.rec.as_ref().map(|r| if r.hold { rules::box_text(&r.heard, &r.interim) } else { r.interim.clone() })).flatten().unwrap_or_default();
-    div().relative().flex_1().min_w_0().min_h(T::CONTROL).max_h(T::COMPOSER_MAX).px(T::SP_10).py(T::SP_8)
-        .rounded(T::R_CONTROL).border_1().border_color(T::accent()).bg(T::accent_dim()).text_size(T::TEXT_13 * c.fs())
-        .child(if text.is_empty() { div().italic().text_color(T::text_secondary()).child("Listening…") } else { div().text_color(T::text()).child(text) })
-        .into_any_element()
-}
-
-/// The recording strip in Send's place: a blinking dot, five level bars,
-/// the time and the status; red while a hold is over ×.
-pub fn strip(_c: &Composer, cx: &mut Context<Composer>) -> AnyElement {
-    let (secs, level, status, red) = read(cx, |v| v.rec.as_ref().map(|r| {
-        let speaking = v.saying.is_some();
-        let st = if r.sending { "Sending" } else if speaking && v.paused { "Paused" } else if speaking && !r.hold { "Speaking" } else { "Listening" };
-        (r.started.elapsed().as_secs_f64(), r.level, st, r.cancelling)
-    })).flatten().unwrap_or((0.0, 0.0, "Listening", false));
-    let ink = if red { T::red() } else { T::white() };
-    let lit = (secs * 2.0) as u64 % 2 == 0;
-    let mut bars = div().flex().items_center().gap(T::SP_2);
-    for b in rules::bars(level, secs as f32) { bars = bars.child(div().w(T::SP_2).h(px(b)).rounded(T::R_CHIP).bg(ink)); }
-    div().flex().flex_none().items_center().gap(T::SP_6).h(T::CONTROL).px(T::SP_12).rounded(T::R_CONTROL)
-        .map(|d| if red { d.bg(T::red_dim()).border_1().border_color(T::red()) } else { d.bg(T::accent()) })
-        .text_color(ink).text_size(T::TEXT_11)
-        .child(div().size(T::SP_6).rounded_full().bg(ink).when(!lit, |d| d.opacity(T::MEDIA_O_DIM)))
-        .child(bars)
-        .child(div().font_weight(T::W_SEMIBOLD).child(rules::fmt_time(secs)))
-        .child(div().font_weight(T::W_MEDIUM).whitespace_nowrap().child(status))
-        .into_any_element()
-}
-
-/// The cancel ×: solid red while a hold is over it.
-pub fn cancel_x(c: &Composer, cx: &mut Context<Composer>) -> AnyElement {
-    let hot = read(cx, |v| v.rec.as_ref().is_some_and(|r| r.cancelling)).unwrap_or(false);
     let chat = c.id.clone();
-    w::square_button("rec-x", IconName::X, "Cancel: drop what was heard (when holding, slide here and let go)", if hot { w::SquareLook::Hot } else { w::SquareLook::Plain }, T::CONTROL, T::ICON_LG)
-        .relative()
-        .on_click(move |_, _, cx| cancel(cx, &chat))
-        .child(canvas(|b, _, cx| { with(cx, |v| v.x_bounds = Some(b)); }, |_, _, _, _| {}).absolute().size_full())
+    let Some((since, lv, words, idle, cancelling, sending, at)) = read(cx, |v| v.rec.as_ref().map(|r| {
+        let speaking = v.saying.is_some();
+        let status = if r.sending { "Sending" } else if speaking && v.paused { "Paused" } else if speaking && !r.hold { "Speaking" } else { "Listening" };
+        let heard = said(r);
+        let idle = heard.is_empty();
+        (r.since, r.lv, if idle { format!("{status}\u{2026}") } else { heard }, idle, r.cancelling, r.sending, v.x_at.clone())
+    })).flatten() else { return div().into_any_element() };
+    let (k1, k2) = (chat.clone(), chat);
+    let me = cx.entity().downgrade();
+    div().flex_1().min_w_0().child(w::recorder("cc-rec", since).in_composer().levels(rec_levels(lv)).words(words).idle(idle).cancelling(cancelling).done_off(sending).cancel_at(&at)
+        .cancel(move |_, cx| cancel(cx, &k1))
+        .done(move |window, cx| {
+            let Some(said) = done(cx, &k2) else { return };
+            let _ = me.update(cx, |c, cx| {
+                // In the field after what is there (a space between), to edit and send.
+                let cur = c.text(cx).trim_end().to_string();
+                let t = if said.is_empty() { cur.clone() } else if cur.is_empty() { said } else if cur.ends_with('\n') { format!("{cur}{said}") } else { format!("{cur} {said}") };
+                if t != c.text(cx) { c.set_text(&t, window, cx); }
+                c.focus_box(window, cx);
+            });
+        }))
         .into_any_element()
 }
 

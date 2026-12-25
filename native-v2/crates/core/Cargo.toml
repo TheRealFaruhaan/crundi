@@ -21,6 +21,17 @@ two-face = { version = "0.4.5", default-features = false, features = ["syntect-f
 cpal.workspace = true
 nnnoiseless = { version = "0.5", default-features = false }
 rodio.workspace = true
+# One TLS configuration for every socket (live.rs tls, redesign-8-3.md 5.4
+# step 5): the versions and features tungstenite and ureq already build with.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "0.26"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tts.workspace = true
+
+# The network's notices (netwatch): rtnetlink / the route socket, IP Helper.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }

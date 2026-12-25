@@ -5,10 +5,45 @@
 // checks: a long page draws only the blocks on screen, and the idle tab
 // draws no frames.
 
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, readlinkSync, openSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { totpNow } from '../../../src/auth-password.js';
+
+// The test server stopped by its PID and started again with its data, its
+// folder and its environment (as test/reconnect.mjs), the test's own API
+// signed in again after.
+export async function stopServer(t) {
+  const dir = `/tmp/crundi-devtest-${new URL(process.env.CRUNDI_TEST_SERVER).port}`;
+  const pid = Number(readFileSync(join(dir, 'server.pid'), 'utf8'));
+  const argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
+  const cwd = readlinkSync(`/proc/${pid}/cwd`);
+  const env = Object.fromEntries(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map((l) => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)]; }));
+  process.kill(pid);
+  for (let i = 0; i < 40 && existsSync(`/proc/${pid}`); i++) await t.sleep(250);
+  t.check('the server stopped (by its PID)', !existsSync(`/proc/${pid}`));
+  return { dir, argv, cwd, env };
+}
+export async function startServer(T, t, { dir, argv, cwd, env }) {
+  const out = openSync(join(dir, 'server.log'), 'a');
+  const again = spawn(argv[0], argv.slice(1), { cwd, env, detached: true, stdio: ['ignore', out, out] });
+  again.unref();
+  writeFileSync(join(dir, 'server.pid'), String(again.pid));
+  let up = false;
+  for (let i = 0; i < 120 && !up; i++) { try { up = (await fetch(`${process.env.CRUNDI_TEST_SERVER}/api/auth/methods`)).status < 500; } catch { /* not yet */ } if (!up) await t.sleep(250); }
+  t.check('the server is back, with its data', up);
+  for (let i = 0; i < 2; i++) {
+    const r = await T.api.http('POST', '/api/auth/password', { password: T.password, code: totpNow(T.secret) });
+    if (r.body?.token) { T.api.setToken(r.body.token); break; }
+    await t.sleep(31000 - (Date.now() % 30000));
+  }
+}
+
 const N = (p) => (p.areas?.planning ?? p.planningArea)?.notes;
 const at = (p, key) => N(p)?.places?.find((x) => x.key === key);
 const tabPage = (p) => at(p, '');
 const blocks = (p, key = '') => at(p, key)?.blocks || [];
+const VIEWS = ['notes', 'notes-tab', 'notes-block', 'notes-side', 'notes-bar'];
 const renders = (p, v) => p.renders?.[v] ?? 0;
 
 export async function run(T, t) {
@@ -25,8 +60,8 @@ export async function run(T, t) {
 
   // ── The tab, empty ──
   await T.ui('tab', 'notes');
-  await T.until('the tab with no pages says how to start', (p) => N(p)?.tab?.project && N(p).tab.listMsg === 'No pages yet. Start one with New page.'
-    && tabPage(p)?.mode === 'empty' && tabPage(p).msg === 'No pages yet. Start one with New page.');
+  await T.until('the tab with no pages says how to start', (p) => N(p)?.tab?.project && N(p).tab.listMsg === 'No pages yet'
+    && tabPage(p)?.mode === 'empty' && tabPage(p).msg === 'No pages yet');
   await snap('notes-empty');
 
   // ── Pages from the server arrive live; the newest opens ──
@@ -56,13 +91,13 @@ export async function run(T, t) {
   t.check('numbered items count', b[5].num === '1.' && b[6].num === '2.', [b[5].num, b[6].num]);
   t.check('code keeps its language', b[8].lang === 'JavaScript', b[8]);
   t.check('the table and its header row', b[9].header && b[9].rows.length === 2 && b[9].rows[0][0] === 'Name', b[9]);
-  t.check('the item says when it was edited', /^Edited /.test(N(p).tab.items[0].meta), N(p).tab.items[0]);
+  t.check('NT4: the row says when it was changed, by the clock', /^(\d\d:\d\d|just now)$/.test(N(p).tab.items[0].at) && !/ago/.test(N(p).tab.items[0].tip), N(p).tab.items[0]);
   t.check('a saved page says Saved', tabPage(p).saveText === 'Saved' && tabPage(p).save === 'ok', tabPage(p));
   await snap('notes-tab');
 
   // ── Typing saves (700 ms later), as HTML ──
   await T.act('notes-type', '', '11', 'Hello **world**');
-  await T.until('typing marks the page as being edited', (p) => tabPage(p).saveText === 'Editing…' || tabPage(p).saveText === 'Saving…' || tabPage(p).saveText === 'Saved');
+  await T.until('NT5: typing says Saving… at once', (p) => tabPage(p).saveText === 'Saving…' || tabPage(p).saveText === 'Saved');
   await T.until('then it saves', (p) => tabPage(p).saveText === 'Saved' && !N(p).tabPage?.dirty);
   let srv = await page(plan.id);
   t.check('the server has it as HTML', srv.blocks[11].text === 'Hello <strong>world</strong>', srv.blocks[11]);
@@ -120,9 +155,9 @@ export async function run(T, t) {
 
   // ── The grip's menu ──
   await T.act('notes-grip', '', '4');
-  await T.until('the block menu: Turn into, then move, duplicate, delete', (p) => N(p).float === 'block' && N(p).menu?.label === 'Turn into'
-    && N(p).menu.items.map((i) => i.name).slice(-4).join() === 'Move up,Move down,Duplicate,Delete' && N(p).menu.items.at(-1).danger
-    && !N(p).menu.items.some((i) => i.name === 'Bulleted list') && blocks(p)[4].menuOpen);
+  await T.until('NT8: the block menu: Turn into, move, indent, duplicate, copy, send, delete', (p) => N(p).float === 'block' && p.shellMenu?.title === 'Block'
+    && p.shellMenu.items.map((i) => i.label).slice(-8).join() === 'Move up,Move down,Indent,Outdent,Duplicate,Copy as Markdown,Send to a chat,Delete' && p.shellMenu.items.at(-1).danger
+    && p.shellMenu.items.some((i) => i.label === 'Turn into heading 1') && !p.shellMenu.items.some((i) => i.label === 'Turn into bulleted list') && blocks(p)[4].menuOpen);
   await snap('notes-block-menu');
   await T.act('notes-menu-pick', 'dup');
   await T.until('Duplicate copies the block below', (p) => blocks(p)[5].src === 'A point' && blocks(p)[5].kind === 'bullet' && blocks(p).length === 14);
@@ -138,6 +173,11 @@ export async function run(T, t) {
   await T.act('notes-select', '', '2', '4');
   await T.until('three blocks selected, the bar says so', (p) => tabPage(p).selCount === 3 && blocks(p).filter((x) => x.sel).length === 3);
   await snap('notes-selection');
+  // At the smallest window the list folds and the page stands alone (over 520): the bar keeps its words (under 520: icons).
+  await T.d.send({ cmd: 'resize', w: 800, h: 900 });
+  await snap('notes-selection-800');
+  await T.d.send({ cmd: 'resize', w: 1440, h: 900 });
+  await t.sleep(400);
   await T.act('notes-sel-act', '', 'copy');
   await T.until('Copy puts them on the clipboard as Markdown', (p) => (p.clipboard ?? N(p).clipboard) === '- [x] Done already\n- [ ] Still to do\n- A point');
   await T.act('notes-sel-key', '', 'escape');
@@ -166,9 +206,9 @@ export async function run(T, t) {
   // ── The text size (all notes) ──
   await T.act('notes-font', '1');
   await T.act('notes-font', '1');
-  await T.until('A+ makes the text larger', (p) => N(p).font === 17 && N(p).scale > 1.1);
+  await T.until('A+ makes the text larger', (p) => N(p).font === 16 && N(p).scale > 1.1);
   await T.act('notes-font', '0');
-  await T.until('reset', (p) => N(p).font === 15);
+  await T.until('reset', (p) => N(p).font === 14);
 
   // ── Live: a save from elsewhere reloads the page ──
   srv = await page(plan.id);
@@ -355,7 +395,7 @@ export async function run(T, t) {
 
   // ── Trash ──
   await T.act('notes-item-menu', ideas.id);
-  await T.until('a page\'s menu: Move to trash', (p) => N(p).float === 'item' && N(p).menu?.items[0]?.name === 'Move to trash');
+  await T.until('NT4: a page\'s menu: Open, Open in a workbench pane, Move to trash', (p) => p.shellMenu?.title === 'Ideas' && p.shellMenu.items.map((i) => i.label).join() === 'Open,Open in a workbench pane,Move to trash' && p.shellMenu.items.every((i) => i.enabled));
   await snap('notes-item-menu');
   await T.act('notes-menu-pick', 'trash');
   await T.until('it leaves the list', (p) => N(p).tab.items.length === 1);
@@ -363,7 +403,7 @@ export async function run(T, t) {
   await T.until('the Trash lists it', (p) => N(p).tab.view === 'trash' && N(p).tab.items.map((i) => i.title).join() === 'Ideas');
   await snap('notes-trash');
   await T.act('notes-trash', 'restore', ideas.id);
-  await T.until('Restore brings it back', (p) => N(p).tab.listMsg === 'The trash is empty.');
+  await T.until('Restore brings it back', (p) => N(p).tab.listMsg === 'The trash is empty');
   await T.act('notes-view', 'pages');
   await T.until('both pages again', (p) => N(p).tab.items.length === 2);
 
@@ -379,7 +419,7 @@ export async function run(T, t) {
   const idle = T.frames.mark();
   await t.sleep(1500);
   const ra = (await T.props()).renders;
-  const notesDrawn = ['notes', 'notes-block', 'notes-side', 'notes-bar'].filter((k) => (ra[k] ?? 0) !== (rb[k] ?? 0));
+  const notesDrawn = VIEWS.filter((k) => (ra[k] ?? 0) !== (rb[k] ?? 0));
   t.check('the idle Notes tab draws no frames and renders none of its views', T.frames.since(idle).frames === 0 && notesDrawn.length === 0, { f: T.frames.since(idle), notesDrawn, changed: Object.keys(ra).filter((k) => ra[k] !== (rb[k] ?? 0)), toast: (await T.props()).toast });
   const r0 = renders(await T.props(), 'notes-block');
   await T.act('notes-type', '', '0', 'Line one');
@@ -413,12 +453,86 @@ export async function run(T, t) {
   await snap('notes-pane');
   await T.ui('add-pane', 'notes');
   await T.until('a second pane: the page open in the first is busy', (p) => at(p, 'panel:notes:2')?.items.find((i) => i.id === ideas.id)?.busy
-    && at(p, 'panel:notes:2').items.find((i) => i.id === ideas.id).meta === 'Open in another pane');
+    && at(p, 'panel:notes:2').items.find((i) => i.id === ideas.id).preview !== undefined);
   await T.act('notes-pick', 'panel:notes:2', ideas.id);
-  await T.until('it cannot be opened twice', (p) => p.toast === 'That page is open in another pane' && at(p, 'panel:notes:2').mode === 'picker');
+  await T.until('it cannot be opened twice', (p) => p.toast === 'That page is open in a workbench pane. One page, one pane.' && at(p, 'panel:notes:2').mode === 'picker');
   await T.act('notes-pages', 'panel:notes:1');
   await T.until('Pages takes the first pane back to its picker, freeing the page', (p) => at(p, 'panel:notes:1').mode === 'picker'
     && !at(p, 'panel:notes:2').items.find((i) => i.id === ideas.id)?.busy);
   await T.ui('tab', 'notes');
   await T.until('back on the tab, the last page opens again', (p) => N(p).tab.open && tabPage(p).mode === 'editor' && tabPage(p).title === 'Fresh');
+
+  // ── Words are never lost (redesign-8-4b.md 6.1, H1 to H4, H14) ──
+  // (With the server away: crates/planning/src/notes/tests.rs, which has a server of its own to stop.)
+  const hard = ['a<strong> b</strong> c', 'run <code>a `b` c</code>', '<a href="https://x.io/a%20b" target="_blank" rel="noopener noreferrer">l</a>'];
+  const safe = (await api({ action: 'create', title: 'Safe', blocks: [{ type: 'p', text: 'typed here' }, ...hard.map((text) => ({ type: 'p', text }))] })).body.page;
+  await T.until('the page arrives', (p) => N(p).tab.items.some((i) => i.id === safe.id));
+  await T.act('notes-pick', '', safe.id);
+  await T.until('it opens', (p) => tabPage(p).mode === 'editor' && tabPage(p).title === 'Safe' && blocks(p).length === 4);
+  const other = await T.api.http('POST', '/api/projects', { alias: 'notes-other', name: 'Notes other', path: `${T.projDir}-notes-other`, create: true });
+  t.check('a second project', other.status < 300, other.body);
+  await T.until('it is in the list', (p) => JSON.stringify(p.projects ?? '').includes('notes-other'));
+  await T.act('notes-type', '', '0', 'typed, and gone at once');
+  await T.ui('select-project', 'notes-other');
+  await T.until('H1: the other project\'s Notes show', (p) => p.project === 'notes-other' && !blocks(p).some((b) => b.src.startsWith('typed')) && !N(p).unsaved.length);
+  srv = await page(safe.id);
+  t.check('H1: what was typed is in the project it was typed in', srv.blocks[0].text === 'typed, and gone at once' && srv.version === 2, srv);
+  t.check('H14: the blocks nobody touched are as they were', hard.every((h, i) => srv.blocks[i + 1].text === h), srv.blocks);
+  await T.ui('select-project', 'demo');
+  await T.ui('tab', 'notes');
+  await T.until('H1: back, the words are there', (p) => tabPage(p).title === 'Safe' && blocks(p)[0]?.src === 'typed, and gone at once');
+
+  // Changed by a second client while something is typed here.
+  await T.act('notes-type', '', '0', 'mine');
+  await api({ action: 'save', id: safe.id, title: 'Safe, theirs', blocks: srv.blocks, baseVersion: srv.version });
+  await T.until('H3: mine is a page of its own, and theirs is shown', (p) => tabPage(p).title === 'Safe, theirs' && N(p).tab.items.some((i) => i.title === 'Safe (your copy)'));
+  const copy = N(await T.props()).tab.items.find((i) => i.title === 'Safe (your copy)');
+  t.check('H3: the copy has what was typed', (await page(copy.id)).blocks[0].text === 'mine');
+
+  // Typed, and the page put in the trash at once.
+  await T.act('notes-type', '', '0', 'last words');
+  await T.act('notes-item-menu', safe.id);
+  await T.act('notes-menu-pick', 'trash');
+  await T.until('H4: the page is in the trash', (p) => !N(p).tab.items.some((i) => i.id === safe.id));
+  srv = await page(safe.id);
+  t.check('H4: with its last words', srv.deleted && srv.blocks[0].text === 'last words', srv);
+
+  // Quitting, as far as its question (B12).
+  await T.act('notes-pick', '', copy.id);
+  await T.until('the copy opens', (p) => tabPage(p).title === 'Safe (your copy)' && tabPage(p).mode === 'editor');
+  await T.act('notes-type', '', '0', 'typed before quitting');
+  await T.act('notes-before-quit');
+  await T.until('B12: saved, it quits without asking', (p) => p.toast === 'Quits now' && !p.dialog);
+  t.check('B12: the server has it', (await page(copy.id)).blocks[0].text === 'typed before quitting');
+
+  // The same with the server stopped: typed, the project switched at once,
+  // then quitting asks, once, and Stay stays (H1, B12).
+  const was = await stopServer(t);
+  await T.act('notes-type', '', '0', 'typed with the server away');
+  await T.ui('select-project', 'notes-other');
+  await T.until('H1, offline: the other project shows', (p) => p.project === 'notes-other' && !blocks(p).some((b) => b.src.startsWith('typed with')));
+  // An empty project's list with the server stopped: why, with Retry; the
+  // page's side is not "Loading…" for ever, and no raw network text shows.
+  await T.until('offline: the list says it could not load', (p) => N(p).tab.listErr === 'Could not load the notes: the server cannot be reached'
+    && N(p).tab.listMsg === '' && tabPage(p)?.mode === 'empty' && tabPage(p).msg === '', 25000);
+  t.check('offline: no raw network text on the screen', !/os error|Connection refused|io:/i.test(JSON.stringify(N(await T.props()))));
+  await snap('notes-not-loaded');
+  await T.act('notes-before-quit');
+  await T.until('B12, offline: asked once, after 2 s at most', (p) => p.dialog?.title === 'Quit without saving?'
+    && p.dialog.message === 'Safe (your copy) is not on the server yet.' && JSON.stringify(p.dialog.buttons) === '["Quit","Stay"]' && p.dialog.cancel === 'Stay', 8000);
+  await snap('notes-quit-offline');
+  await T.ui('dialog-answer', 'false');
+  await t.sleep(2500);
+  let st = await T.props();
+  t.check('B12: Stay: nothing quits, and nothing asks again', !st.dialog && st.toast !== 'Quits now', { dialog: st.dialog, toast: st.toast });
+  await startServer(T, t, was);
+  let got = '';
+  for (let i = 0; i < 120 && got !== 'typed with the server away'; i++) { got = (await page(copy.id))?.blocks?.[0]?.text; if (got !== 'typed with the server away') await t.sleep(500); }
+  t.check('H1, offline: once the server is back the words reach the project they were typed in', got === 'typed with the server away', got);
+  await T.act('notes-retry', '');
+  await T.until('Retry, with the server back: the empty project says how to start', (p) => N(p).tab.listErr === '' && N(p).tab.listMsg === 'No pages yet'
+    && tabPage(p).msg === 'No pages yet');
+  await T.ui('select-project', 'demo');
+  await T.ui('tab', 'notes');
+  await T.until('back, the page shows them', (p) => tabPage(p).title === 'Safe (your copy)' && blocks(p)[0]?.src === 'typed with the server away');
 }

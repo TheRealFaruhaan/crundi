@@ -279,6 +279,8 @@
   // Esc closes it, and Tab stays in it, before anything under it (a dialog's sheet) hears them.
   function viewKeys(e) {
     if (!V || !V.open) return;
+    // Cru stands over a picture of the page's: the keys pressed in her are hers.
+    if (e.target && e.target.closest && e.target.closest('.crv') && !V.root.classList.contains('is-over-cru')) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
     if (e.key !== 'Tab') return;
     var f = Array.prototype.slice.call(V.root.querySelectorAll('button, [href], video, audio, iframe, [tabindex]')).filter(function (n) {
@@ -309,6 +311,8 @@
     V.list = list.map(normal(opts));
     if (!V.open) {
       V.back = opts.from || document.activeElement;
+      // Opened from Cru it stands over her; opened from the page, floating Cru stands over it.
+      if (window.CrundiDS && window.CrundiDS.overCru) window.CrundiDS.overCru(V.root, opts.from);
       V.open = true;
       V.root.hidden = false;
       V.root.classList.add('visible', 'is-open');
@@ -497,6 +501,7 @@
       if (scopeSeg) { hide(scopeSeg, !p); scopeSeg.put(scopeNow()); }
       var w = destWords();
       attr(up, 'title', target ? 'Upload files here' : 'Upload' + (w || ''));
+      stepWords();
     }
     function barMenu() {
       var items = [];
@@ -689,19 +694,26 @@
     function send(files) {
       files = Array.prototype.slice.call(files || []);
       if (!files.length) return;
-      var d = dest(), to = { project: d.project, link: d.link, where: destWords() };
+      var d = dest(), to = { project: d.project, link: d.link };
       add(files.map(function (f) { return { file: f, to: to }; }));
     }
     function add(list) {
       upQueue = upQueue.concat(list);
       if (upBusy) { stepWords(); return; }
-      upState = { i: 0, n: 0, where: '', el: D().notice({ tone: 'info', icon: 'upload', text: '' }) };
+      upState = { i: 0, n: 0, to: null, el: D().notice({ tone: 'info', icon: 'upload', text: '' }) };
       upState.el.classList.add('md-up__n');
       run();
     }
+    // Where the files that go now go to: said while All is shown, and when another project was opened since.
+    function whereWords(to) {
+      if (target) return '';
+      var here = (to.project || '') === (curProject() || '');
+      if (here && scopeNow() !== 'all') return '';
+      return to.project ? ' to ' + projName(to.project) + (here ? ', the open project' : '') : ', in no project';
+    }
     function stepWords() {
-      var t = upState && upState.el.querySelector('.ds-alert__t');
-      if (t) text(t, 'Uploading ' + upState.i + ' of ' + (upState.n + upQueue.length) + upState.where);
+      var t = upState && upState.to && upState.el.querySelector('.ds-alert__t');
+      if (t) text(t, 'Uploading ' + upState.i + ' of ' + (upState.n + upQueue.length) + whereWords(upState.to));
     }
     // What did not go up is said where it was meant to go, until it is tried again or sent away.
     function failsHere() { return target || scopeNow() === 'all' ? upFails : upFails.filter(function (f) { return (f.to.project || '') === (curProject() || ''); }); }
@@ -723,7 +735,7 @@
       upBusy = true;
       upState.n += mine.length;
       upState.i = before + 1;
-      upState.where = to.where;
+      upState.to = to;
       stepWords();
       seenSig = '';
       draw();

@@ -40,7 +40,7 @@ class ReplyReceiver : BroadcastReceiver() {
                 sent.ok -> null
                 sent.status == 426 -> "Not sent. Update Crundi to reply from here."
                 sent.status == 401 || sent.status == 403 -> "Not sent. This phone is no longer signed in to that server."
-                sent.status == 0 -> "Not sent. The server could not be reached."
+                sent.status == 0 -> "Not sent. " + mv.obitech.crundi.api.ErrorWords.OFFLINE
                 else -> "Not sent. ${sent.error ?: "Open Crundi to reply."}"
             }
             Notifier.afterReply(app, chat, text, problem)

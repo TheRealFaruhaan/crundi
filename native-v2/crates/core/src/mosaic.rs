@@ -9,6 +9,7 @@
 //! 340px wide (wider than that and the grid scrolls sideways).
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 // As ui/theme.slint's tokens: sp-6 round the grid, gutter, pane-min.
 pub const PAD: f32 = 6.0;
@@ -61,6 +62,10 @@ pub struct GutterRect {
     /// The split it belongs to, and the gap after child `index`.
     pub split: u32,
     pub index: usize,
+    /// The two children it stands between (their node ids): with panels
+    /// left out of the layout they need not be next to each other.
+    pub a: u32,
+    pub b: u32,
     pub dir: Dir,
     pub x: f32,
     pub y: f32,
@@ -82,6 +87,19 @@ pub enum Dropped {
     Swapped,
     Moved,
     /// The dragged pane is pinned: refused.
+    Pinned,
+    /// Let go outside the window, a panel of this size (w, h): nothing yet
+    /// (a panel in its own window comes later).
+    Outside(i32, i32),
+}
+
+/// What Move left or right did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Moved {
+    Yes,
+    /// Nothing on that side.
+    Edge,
+    /// It, or the one it would trade with, is pinned.
     Pinned,
 }
 
@@ -148,26 +166,50 @@ impl Mosaic {
         out
     }
 
-    /// The minimum width the tree needs (leaves at MIN_W, gutters between).
-    fn min_width(n: &Node) -> f32 {
-        if let (Some(w), _) = Self::fixed(n) { return w; }
+    /// The pane keys laid out when the panes in `out` are left out (shown
+    /// elsewhere), in reading order.
+    pub fn keys_here(&self, out: &HashSet<String>) -> Vec<String> {
+        self.keys().into_iter().filter(|k| !out.contains(k)).collect()
+    }
+
+    /// Left out of the layout: a leaf whose pane is in `out`, or a split
+    /// with nothing left in it. An empty leaf always stays.
+    fn is_out(n: &Node, out: &HashSet<String>) -> bool {
+        match n {
+            Node::Leaf { key: Some(k), .. } => out.contains(k),
+            Node::Leaf { .. } => false,
+            Node::Split { kids, .. } => kids.iter().all(|k| Self::is_out(k, out)),
+        }
+    }
+
+    /// The minimum width the tree needs (leaves at MIN_W, gutters between),
+    /// with the panes in `out` left out.
+    fn min_width_without(n: &Node, out: &HashSet<String>) -> f32 {
+        if Self::is_out(n, out) { return 0.0; }
+        if let (Some(w), _) = Self::fixed_without(n, out) { return w; }
         match n {
             Node::Leaf { .. } => MIN_W,
-            Node::Split { dir: Dir::Row, kids, .. } => kids.iter().map(Self::min_width).sum::<f32>() + GUTTER * (kids.len().saturating_sub(1)) as f32,
-            Node::Split { kids, .. } => kids.iter().map(Self::min_width).fold(0.0, f32::max),
+            Node::Split { dir: Dir::Row, kids, .. } => {
+                let here: Vec<&Node> = kids.iter().filter(|k| !Self::is_out(k, out)).collect();
+                here.iter().map(|k| Self::min_width_without(k, out)).sum::<f32>() + GUTTER * (here.len().saturating_sub(1)) as f32
+            }
+            Node::Split { kids, .. } => kids.iter().map(|k| Self::min_width_without(k, out)).fold(0.0, f32::max),
         }
     }
 
     /// A node's fixed size in px (w, h), or None where it flexes (the web UI's
     /// mosaicFixed): a pinned leaf fixes both; a split is fixed along its own
     /// axis only when every child is, and across it by its largest fixed child.
-    pub fn fixed(n: &Node) -> (Option<f32>, Option<f32>) {
+    pub fn fixed(n: &Node) -> (Option<f32>, Option<f32>) { Self::fixed_without(n, &HashSet::new()) }
+
+    fn fixed_without(n: &Node, out: &HashSet<String>) -> (Option<f32>, Option<f32>) {
         match n {
             Node::Leaf { pin: Some(p), .. } => (Some(p.w), Some(p.h)),
             Node::Leaf { .. } => (None, None),
             Node::Split { dir, kids, .. } => {
-                let fs: Vec<(Option<f32>, Option<f32>)> = kids.iter().map(Self::fixed).collect();
-                let gut = GUTTER * (kids.len().saturating_sub(1)) as f32;
+                let fs: Vec<(Option<f32>, Option<f32>)> = kids.iter().filter(|k| !Self::is_out(k, out)).map(|k| Self::fixed_without(k, out)).collect();
+                if fs.is_empty() { return (None, None); }
+                let gut = GUTTER * (fs.len().saturating_sub(1)) as f32;
                 let along = |f: &(Option<f32>, Option<f32>)| if *dir == Dir::Row { f.0 } else { f.1 };
                 let across = |f: &(Option<f32>, Option<f32>)| if *dir == Dir::Row { f.1 } else { f.0 };
                 let a = if fs.iter().all(|f| along(f).is_some()) { Some(fs.iter().filter_map(along).sum::<f32>() + gut) } else { None };
@@ -178,41 +220,55 @@ impl Mosaic {
     }
 
     /// The width the grid takes in an area this wide (wider: it scrolls).
-    pub fn content_width(&self, area_w: f32) -> f32 {
-        area_w.max(Self::min_width(&self.root) + PAD * 2.0)
+    pub fn content_width(&self, area_w: f32) -> f32 { self.content_width_without(area_w, &HashSet::new()) }
+
+    /// The same, with the panes in `out` left out.
+    pub fn content_width_without(&self, area_w: f32, out: &HashSet<String>) -> f32 {
+        area_w.max(Self::min_width_without(&self.root, out) + PAD * 2.0)
     }
 
     /// Lay the tree out in a content area of w × h (from content_width).
-    pub fn layout(&self, w: f32, h: f32) -> (Vec<LeafRect>, Vec<GutterRect>) {
+    pub fn layout(&self, w: f32, h: f32) -> (Vec<LeafRect>, Vec<GutterRect>) { self.layout_without(w, h, &HashSet::new()) }
+
+    /// Lay the tree out leaving out the panes in `out` (shown elsewhere): a
+    /// leaf in `out` takes no space and gets no gutter; a split with nothing
+    /// left takes none; the others share the room by their shares, which
+    /// are not changed. Each gutter names the two children it stands between.
+    pub fn layout_without(&self, w: f32, h: f32, out: &HashSet<String>) -> (Vec<LeafRect>, Vec<GutterRect>) {
         let (mut leaves, mut gutters) = (vec![], vec![]);
-        fn place(n: &Node, x: f32, y: f32, w: f32, h: f32, leaves: &mut Vec<LeafRect>, gutters: &mut Vec<GutterRect>) {
+        #[allow(clippy::too_many_arguments)]
+        fn place(n: &Node, x: f32, y: f32, w: f32, h: f32, out: &HashSet<String>, leaves: &mut Vec<LeafRect>, gutters: &mut Vec<GutterRect>) {
             match n {
                 Node::Leaf { _id, key, pin } => leaves.push(LeafRect { id: *_id, key: key.clone(), x, y, w, h, pinned: pin.is_some() }),
                 Node::Split { _id, dir, sizes, kids } => {
+                    // The children laid out here, with their place in the split.
+                    let here: Vec<usize> = (0..kids.len()).filter(|&i| !Mosaic::is_out(&kids[i], out)).collect();
                     let along = if *dir == Dir::Row { w } else { h };
-                    let gaps = GUTTER * (kids.len().saturating_sub(1)) as f32;
+                    let gaps = GUTTER * (here.len().saturating_sub(1)) as f32;
                     let free = (along - gaps).max(0.0);
                     // As the web's CSS lays a split out: each child is
                     // `flex: <size> 1 0` (a pinned one, or a split holding
                     // one, `0 0 <px>`), with a 340px floor for a leaf and its
                     // min-content for a split along a row; nothing below 0
                     // down a column (flex_lens).
-                    let fixed: Vec<Option<f32>> = kids.iter().map(|k| { let f = Mosaic::fixed(k); if *dir == Dir::Row { f.0 } else { f.1 } }).collect();
-                    let mins: Vec<f32> = if *dir == Dir::Row { kids.iter().map(Mosaic::min_width).collect() } else { vec![0.0; kids.len()] };
-                    let lens = flex_lens(free, sizes, &fixed, &mins);
+                    let fixed: Vec<Option<f32>> = here.iter().map(|&i| { let f = Mosaic::fixed_without(&kids[i], out); if *dir == Dir::Row { f.0 } else { f.1 } }).collect();
+                    let mins: Vec<f32> = if *dir == Dir::Row { here.iter().map(|&i| Mosaic::min_width_without(&kids[i], out)).collect() } else { vec![0.0; here.len()] };
+                    let grow: Vec<f32> = here.iter().map(|&i| sizes.get(i).copied().unwrap_or(0.0)).collect();
+                    let lens = flex_lens(free, &grow, &fixed, &mins);
                     let mut at = if *dir == Dir::Row { x } else { y };
-                    for (i, kid) in kids.iter().enumerate() {
-                        let len = lens[i];
+                    for (j, &i) in here.iter().enumerate() {
+                        let len = lens[j];
                         let (cx, cy, cw, ch) = if *dir == Dir::Row { (at, y, len, h) } else { (x, at, w, len) };
-                        place(kid, cx, cy, cw, ch, leaves, gutters);
+                        place(&kids[i], cx, cy, cw, ch, out, leaves, gutters);
                         at += len;
-                        if i + 1 < kids.len() {
-                            let span = lens[i] + lens[i + 1] + GUTTER;
-                            let locked = fixed[i].is_some() || fixed[i + 1].is_some();
+                        if j + 1 < here.len() {
+                            let span = lens[j] + lens[j + 1] + GUTTER;
+                            let locked = fixed[j].is_some() || fixed[j + 1].is_some();
+                            let (a, b) = (node_id(&kids[i]), node_id(&kids[here[j + 1]]));
                             gutters.push(if *dir == Dir::Row {
-                                GutterRect { split: *_id, index: i, dir: *dir, x: at, y, w: GUTTER, h, span, locked }
+                                GutterRect { split: *_id, index: i, a, b, dir: *dir, x: at, y, w: GUTTER, h, span, locked }
                             } else {
-                                GutterRect { split: *_id, index: i, dir: *dir, x, y: at, w, h: GUTTER, span, locked }
+                                GutterRect { split: *_id, index: i, a, b, dir: *dir, x, y: at, w, h: GUTTER, span, locked }
                             });
                             at += GUTTER;
                         }
@@ -220,9 +276,14 @@ impl Mosaic {
                 }
             }
         }
-        place(&self.root, PAD, PAD, (w - PAD * 2.0).max(0.0), (h - PAD * 2.0).max(0.0), &mut leaves, &mut gutters);
+        if !Self::is_out(&self.root, out) {
+            place(&self.root, PAD, PAD, (w - PAD * 2.0).max(0.0), (h - PAD * 2.0).max(0.0), out, &mut leaves, &mut gutters);
+        }
         (leaves, gutters)
     }
+
+    /// A child's place in a split, by its node id.
+    fn kid_index(kids: &[Node], id: u32) -> Option<usize> { kids.iter().position(|k| node_id(k) == id) }
 
     fn find_mut(n: &mut Node, id: u32) -> Option<&mut Node> {
         if node_id(n) == id { return Some(n); }
@@ -248,6 +309,47 @@ impl Mosaic {
         let a = (a0 + frac * pair).clamp(pair * 0.1, pair * 0.9);
         sizes[index] = a;
         sizes[index + 1] = pair - a;
+    }
+
+    /// Drag the gutter between children `a` and `b` of split `split` (by
+    /// their node ids: with panes left out between them they need not be
+    /// next to each other), as `drag_from` does: only their two shares move.
+    #[allow(clippy::too_many_arguments)]
+    pub fn drag_pair(&mut self, split: u32, a: u32, b: u32, a0: f32, b0: f32, total_px: f32, delta: f32) {
+        let Some(Node::Split { sizes, kids, dir, .. }) = Self::find_mut(&mut self.root, split) else { return };
+        let (Some(i), Some(j)) = (Self::kid_index(kids, a), Self::kid_index(kids, b)) else { return };
+        let along = |k: &Node| { let f = Mosaic::fixed(k); if *dir == Dir::Row { f.0 } else { f.1 } };
+        if along(&kids[i]).is_some() || along(&kids[j]).is_some() { return; }
+        let pair = a0 + b0;
+        let frac = if total_px > 0.0 { delta / total_px } else { 0.0 };
+        let v = (a0 + frac * pair).clamp(pair * 0.1, pair * 0.9);
+        sizes[i] = v;
+        sizes[j] = pair - v;
+    }
+
+    /// The two shares of a gutter's children (for a drag's start).
+    pub fn pair_shares(&self, split: u32, a: u32, b: u32) -> Option<(f32, f32)> {
+        fn go(n: &Node, id: u32, a: u32, b: u32) -> Option<(f32, f32)> {
+            match n {
+                Node::Split { _id, sizes, kids, .. } if *_id == id => {
+                    let (i, j) = (Mosaic::kid_index(kids, a)?, Mosaic::kid_index(kids, b)?);
+                    Some((*sizes.get(i)?, *sizes.get(j)?))
+                }
+                Node::Split { kids, .. } => kids.iter().find_map(|k| go(k, id, a, b)),
+                _ => None,
+            }
+        }
+        go(&self.root, split, a, b)
+    }
+
+    /// Double-click on the gutter between `a` and `b`: their two shares even.
+    pub fn even_pair(&mut self, split: u32, a: u32, b: u32) {
+        if let Some(Node::Split { sizes, kids, .. }) = Self::find_mut(&mut self.root, split) {
+            let (Some(i), Some(j)) = (Self::kid_index(kids, a), Self::kid_index(kids, b)) else { return };
+            let pair = sizes[i] + sizes[j];
+            sizes[i] = pair / 2.0;
+            sizes[j] = pair / 2.0;
+        }
     }
 
     /// A split's shares (for a drag's start).
@@ -379,6 +481,51 @@ impl Mosaic {
             }
         }
         go(&mut self.root);
+    }
+
+    /// "Share the width out again" with panes left out: the splits' laid-out
+    /// children share evenly what they had between them; the shares of the
+    /// ones left out stay as they are.
+    pub fn fit_without(&mut self, out: &HashSet<String>) {
+        fn go(n: &mut Node, out: &HashSet<String>) {
+            if let Node::Split { sizes, kids, .. } = n {
+                let here: Vec<usize> = (0..kids.len()).filter(|&i| !Mosaic::is_out(&kids[i], out)).collect();
+                if here.len() == kids.len() {
+                    *sizes = vec![100.0 / kids.len() as f32; kids.len()];
+                } else if !here.is_empty() {
+                    let total: f32 = here.iter().map(|&i| sizes[i]).sum();
+                    let each = total / here.len() as f32;
+                    for &i in &here { sizes[i] = each; }
+                }
+                kids.iter_mut().for_each(|k| go(k, out));
+            }
+        }
+        go(&mut self.root, out);
+    }
+
+    /// Move left or right (the web's shlPaneMove): the pane trades places
+    /// with the one before or after it among the panes laid out, in reading
+    /// order. A pinned pane stays, and so does one beside a pinned pane.
+    pub fn move_by(&mut self, key: &str, dir: i32, out: &HashSet<String>) -> Moved {
+        let (leaves, _) = self.layout_without(1000.0, 1000.0, out);
+        let keyed: Vec<&LeafRect> = leaves.iter().filter(|l| l.key.is_some()).collect();
+        let Some(i) = keyed.iter().position(|l| l.key.as_deref() == Some(key)) else { return Moved::Edge };
+        let j = i as i64 + dir.signum() as i64;
+        if dir == 0 || j < 0 || j as usize >= keyed.len() { return Moved::Edge; }
+        let (a, b) = (keyed[i], keyed[j as usize]);
+        if a.pinned || b.pinned { return Moved::Pinned; }
+        let (ida, idb, ka, kb) = (a.id, b.id, a.key.clone(), b.key.clone());
+        self.assign(ida, kb);
+        self.assign(idb, ka);
+        Moved::Yes
+    }
+
+    /// Whether Move left or right has somewhere to go.
+    pub fn can_move(&self, key: &str, dir: i32, out: &HashSet<String>) -> bool {
+        let keys: Vec<String> = self.layout_without(1000.0, 1000.0, out).0.into_iter().filter_map(|l| l.key).collect();
+        let Some(i) = keys.iter().position(|k| k == key) else { return false };
+        let j = i as i64 + dir.signum() as i64;
+        dir != 0 && j >= 0 && (j as usize) < keys.len()
     }
 
     /// Any pin in the tree.
@@ -779,5 +926,161 @@ mod tests {
         m.drag_from(g.split, 0, s0[0], s0[1], g.span - GUTTER, 10_000.0);
         let s = m.shares(g.split).unwrap();
         assert!((s[0] - 45.0).abs() < 0.01 && (s[1] - 5.0).abs() < 0.01, "{s:?}");
+    }
+
+    fn out(keys: &[&str]) -> HashSet<String> { keys.iter().map(|k| k.to_string()).collect() }
+
+    /// The laid-out leaves' keys and widths, and the gutters' pairs.
+    fn laid(m: &Mosaic, o: &HashSet<String>) -> (Vec<(String, f32)>, Vec<(u32, u32)>) {
+        let (l, g) = m.layout_without(1160.0, 776.0, o);
+        (l.iter().map(|l| (l.key.clone().unwrap_or_default().trim_start_matches("live:").to_string(), l.w)).collect(), g.iter().map(|g| (g.a, g.b)).collect())
+    }
+
+    #[test]
+    fn layout_without_leaves_panes_out() {
+        let m = Mosaic::preset("cols3", keys(3));
+        let id = |k: &str| m.leaf_of(k).unwrap();
+        // None out: the same as layout, and the gutters name their pairs.
+        let (all, gs) = m.layout(1160.0, 776.0);
+        assert_eq!(m.layout_without(1160.0, 776.0, &out(&[])), (all.clone(), gs.clone()));
+        assert_eq!(gs.iter().map(|g| (g.a, g.b)).collect::<Vec<_>>(), vec![(id("live:0"), id("live:1")), (id("live:1"), id("live:2"))]);
+        let two = (1160.0 - 2.0 * PAD - GUTTER) / 2.0;
+        // The first, the middle, the last out: two panes share the row, one gutter between them.
+        for (gone, left, right) in [("live:0", "1", "2"), ("live:1", "0", "2"), ("live:2", "0", "1")] {
+            let (l, g) = laid(&m, &out(&[gone]));
+            assert_eq!(l.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), vec![left, right], "{gone}");
+            assert!(l.iter().all(|x| (x.1 - two).abs() < 0.01), "{gone}: {l:?}");
+            assert_eq!(g, vec![(id(&format!("live:{left}")), id(&format!("live:{right}")))], "{gone}");
+        }
+        // The shares are not changed by leaving a pane out.
+        assert_eq!(m.shares(gs[0].split).unwrap(), vec![100.0 / 3.0; 3]);
+        assert_eq!(m.keys_here(&out(&["live:1"])), vec!["live:0", "live:2"]);
+        assert_eq!(m.keys().len(), 3);
+        // All out: nothing laid out, no gutter; the grid needs no width.
+        let (l, g) = m.layout_without(1160.0, 776.0, &out(&["live:0", "live:1", "live:2"]));
+        assert!(l.is_empty() && g.is_empty());
+        assert_eq!(m.content_width_without(500.0, &out(&["live:0", "live:1", "live:2"])), 500.0);
+        // Out panes need no width: two left fit in 700.
+        assert_eq!(m.content_width_without(500.0, &out(&["live:0"])), 2.0 * MIN_W + GUTTER + 2.0 * PAD);
+    }
+
+    #[test]
+    fn layout_without_a_whole_split() {
+        // row[0, col[1, 2], 3]: with 1 and 2 out the column takes nothing.
+        let m = Mosaic::preset("left-right2", keys(4));
+        let (l, g) = laid(&m, &out(&["live:1", "live:2"]));
+        assert_eq!(l.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), vec!["0", "3"]);
+        let two = (1160.0 - 2.0 * PAD - GUTTER) / 2.0;
+        assert!(l.iter().all(|x| (x.1 - two).abs() < 0.01), "{l:?}");
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0], (m.leaf_of("live:0").unwrap(), m.leaf_of("live:3").unwrap()));
+        // One of the column's two out: the other has the column to itself, no gutter in it.
+        let (l, g) = m.layout_without(1160.0, 776.0, &out(&["live:1"]));
+        let two_h = l.iter().find(|x| x.key.as_deref() == Some("live:2")).unwrap().h;
+        assert!((two_h - (776.0 - 2.0 * PAD)).abs() < 0.01);
+        assert!(g.iter().all(|g| g.dir == Dir::Row));
+        // An empty leaf is never out.
+        let e = Mosaic::preset("cols2", keys(1));
+        assert_eq!(e.layout_without(1160.0, 776.0, &out(&["live:0"])).0.len(), 1);
+    }
+
+    #[test]
+    fn layout_without_a_pinned_neighbour_and_a_drag_across_the_gap() {
+        let mut m = Mosaic::preset("cols3", keys(3));
+        let (a, b, c) = (m.leaf_of("live:0").unwrap(), m.leaf_of("live:1").unwrap(), m.leaf_of("live:2").unwrap());
+        // With 1 out, 0 and 2 stand side by side: their gutter is locked once 0 is pinned.
+        m.toggle_pin(a, 400.0, 760.0);
+        let (l, g) = m.layout_without(1160.0, 776.0, &out(&["live:1"]));
+        assert_eq!(l[0].w, 400.0);
+        assert!((l[1].w - (1160.0 - 2.0 * PAD - GUTTER - 400.0)).abs() < 0.01);
+        assert!(g[0].locked && g[0].a == a && g[0].b == c);
+        m.toggle_pin(a, 0.0, 0.0);
+        // The gutter across the gap moves 0's and 2's shares only; 1 keeps its own.
+        let (_, g) = m.layout_without(1160.0, 776.0, &out(&["live:1"]));
+        let g = &g[0];
+        let (a0, b0) = m.pair_shares(g.split, g.a, g.b).unwrap();
+        m.drag_pair(g.split, g.a, g.b, a0, b0, g.span - GUTTER, 100.0);
+        let s = m.shares(g.split).unwrap();
+        assert!((s[1] - 100.0 / 3.0).abs() < 1e-3, "{s:?}");
+        assert!((s[0] + s[2] - 200.0 / 3.0).abs() < 1e-3 && s[0] > s[2], "{s:?}");
+        let (l, _) = m.layout_without(1160.0, 776.0, &out(&["live:1"]));
+        assert!((l[0].w - l[1].w - 200.0).abs() < 0.5, "{l:?}");
+        // Double-click on it: the two even again.
+        m.even_pair(g.split, g.a, g.b);
+        let s = m.shares(g.split).unwrap();
+        assert!((s[0] - s[2]).abs() < 1e-3 && (s[1] - 100.0 / 3.0).abs() < 1e-3);
+        let _ = b;
+    }
+
+    #[test]
+    fn move_left_and_right_by_what_is_laid_out() {
+        let mut m = Mosaic::preset("cols3", keys(3));
+        assert_eq!(m.move_by("live:0", -1, &out(&[])), Moved::Edge);
+        assert!(!m.can_move("live:0", -1, &out(&[])) && m.can_move("live:0", 1, &out(&[])));
+        assert_eq!(m.move_by("live:0", 1, &out(&[])), Moved::Yes);
+        assert_eq!(m.keys(), vec!["live:1", "live:0", "live:2"]);
+        // With the middle out, the first trades with the last.
+        assert_eq!(m.move_by("live:1", 1, &out(&["live:0"])), Moved::Yes);
+        assert_eq!(m.keys(), vec!["live:2", "live:0", "live:1"]);
+        // A pinned pane stays, and so does its neighbour.
+        let p = m.leaf_of("live:0").unwrap();
+        m.toggle_pin(p, 400.0, 700.0);
+        assert_eq!(m.move_by("live:0", 1, &out(&[])), Moved::Pinned);
+        assert_eq!(m.move_by("live:2", 1, &out(&[])), Moved::Pinned);
+        // Share the width out again with one out: the others even, its share kept.
+        let mut f = Mosaic::preset("cols3", keys(3));
+        if let Node::Split { sizes, .. } = &mut f.root { *sizes = vec![50.0, 20.0, 30.0]; }
+        f.fit_without(&out(&["live:1"]));
+        let Node::Split { sizes, .. } = &f.root else { panic!() };
+        assert_eq!(sizes, &vec![40.0, 20.0, 40.0]);
+    }
+
+
+    /// N2 (redesign-8.md): a session.json written by today's client (its
+    /// layouts as they were on 24 Dec, the project names and the sign-in's
+    /// fields blanked) opens as before, and what this client writes back an
+    /// older one reads: the same fields, the same tree.
+    #[test]
+    fn todays_session_json_opens_as_before_and_an_older_client_reads_ours() {
+        fn fields(v: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(m) => for (k, x) in m { out.insert(k.clone()); fields(x, out); },
+                serde_json::Value::Array(a) => for x in a { fields(x, out); },
+                _ => {}
+            }
+        }
+        let raw = include_str!("../tests/fixtures/session-2026-12-24.json");
+        let saved: crate::store::Saved = serde_json::from_str(raw).expect("today's session.json");
+        assert!(saved.layouts.len() >= 12, "{}", saved.layouts.len());
+        let known: std::collections::BTreeSet<String> = ["root", "next_id", "t", "_id", "dir", "sizes", "kids", "key", "pin", "w", "h"].iter().map(|s| s.to_string()).collect();
+        let none = HashSet::new();
+        for (p, v) in &saved.layouts {
+            let m: Mosaic = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{p}: {e}"));
+            // Opens as before: nothing held elsewhere, the same rectangles.
+            assert_eq!(m.layout_without(1440.0, 860.0, &none), m.layout(1440.0, 860.0), "{p}");
+            assert_eq!(m.keys_here(&none), m.keys(), "{p}");
+            assert_eq!(m.content_width_without(1440.0, &none), m.content_width(1440.0), "{p}");
+            // Written back, it reads as the same tree, with the same fields.
+            let back = serde_json::to_value(&m).unwrap();
+            let (mut a, mut b) = (Default::default(), Default::default());
+            fields(v, &mut a);
+            fields(&back, &mut b);
+            assert_eq!(a, b, "{p}");
+            assert_eq!(serde_json::from_value::<Mosaic>(back).unwrap().root, m.root, "{p}");
+            // After this client's own changes (Move, Share the width out
+            // again, a pin), still only what an older client knows.
+            let mut n = m.clone();
+            for k in n.keys() { let _ = n.move_by(&k, 1, &none); }
+            n.fit_without(&none);
+            if let Some(l) = n.layout(1440.0, 860.0).0.into_iter().find(|l| l.key.is_some()) { n.toggle_pin(l.id, l.w, l.h); }
+            let ours = serde_json::to_value(&n).unwrap();
+            let mut f = Default::default();
+            fields(&ours, &mut f);
+            assert!(f.is_subset(&known), "{p}: {f:?}");
+            assert_eq!(serde_json::from_value::<Mosaic>(ours).unwrap().root, n.root, "{p}");
+        }
+        // The pinned pane of today's file keeps its size.
+        let pinned: Mosaic = serde_json::from_value(saved.layouts["project-pinned"].clone()).unwrap();
+        assert_eq!(pinned.pin_of("term:0c1d2e3f40516273"), Some(Pin { w: 420.0, h: 610.0 }));
     }
 }

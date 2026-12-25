@@ -1,5 +1,7 @@
-// An idea at rest (drawn by the map's one element, idea_el.rs) is the same
-// picture as its div (run by test/planning.mjs; needs the snapshots).
+// The ideas as drawn (by the map's one element, idea_el.rs): one under the
+// pointer that says no more than it did at rest looks the same but for its
+// edge, a long one opens over its neighbour, and Cru finds their words (run
+// by test/planning.mjs; needs the snapshots).
 import { execFileSync } from 'node:child_process';
 import { saveView, restoreView } from './map-view.mjs';
 
@@ -22,32 +24,30 @@ export async function run(T_, t) {
   const folded = (await mpost({ action: 'addNode', text: 'Folded', parentId: root }))?.node?.id;
   await mpost({ action: 'addNode', text: 'Hidden under it', parentId: folded });
   await T.ui('tab', 'mindmap');
-  await T.until('the look ideas show', (p) => M(p)?.state === 'ok' && M(p).nodes.some((n) => n.text === 'Inherits the project' && n.chip === 'inherited'));
+  await T.until('the look ideas show', (p) => M(p)?.state === 'ok' && M(p).nodes.some((n) => n.text === 'Inherits the project' && n.tags.some((g) => g.tone === 'above')));
   const view0 = await saveView(T);
   await T.ui('mindmap-zoom', '1');
   await T.ui('mindmap-act', 'toggle', folded);
   await t.sleep(500);
   await T.mouse('move', 60, 600);
-  await T.ui('mindmap-all-div', 'true');
-  await t.sleep(300);
-  await T.ui('mindmap-all-div', 'false');
   await t.sleep(600);
   const rest = await T.snap('planning', 'mindmap-look-rest');
-  await T.ui('mindmap-all-div', 'true');
-  await t.sleep(600);
-  const divs = await T.snap('planning', 'mindmap-look-div');
-  await T.ui('mindmap-all-div', 'false');
   const p = await T.state();
-  t.check('the map draws its ideas at rest as one element (none left as divs)', M(p).drawn.length > 5, M(p).drawn.length);
-  if (rest?.ok && divs?.ok) {
-    const [cx, cy] = M(p).canvas, [vw, vh] = M(p).view;
-    const crop = `${Math.round(vw)}x${Math.round(vh)}+${Math.round(cx)}+${Math.round(cy)}`;
-    let n = T.diff(rest.path, divs.path, crop);
+  t.check('the map draws its ideas as one element', M(p).drawn.length > 5, M(p).drawn.length);
+  // A short idea under the pointer: inside its edge nothing moves or changes.
+  const short = M(p).nodes.find((n) => n.text === 'Look: a root idea').box;
+  await T.mouse('move', short.x + short.w / 2, short.y + short.h / 2);
+  await t.sleep(600);
+  const over = await T.snap('planning', 'mindmap-look-over');
+  await T.mouse('move', 60, 600);
+  if (rest?.ok && over?.ok) {
+    const crop = `${Math.round(short.w - 24)}x${Math.round(short.h - 6)}+${Math.round(short.x + 3)}+${Math.round(short.y + 3)}`;
+    let n = T.diff(rest.path, over.path, crop);
     if (n < 0) {
       const py = 'import sys;from PIL import Image,ImageChops;w,h,x,y=map(int,sys.argv[3].replace("+","x").split("x"));a=Image.open(sys.argv[1]).convert("RGB").crop((x,y,x+w,y+h));b=Image.open(sys.argv[2]).convert("RGB").crop((x,y,x+w,y+h));d=ImageChops.difference(a,b).convert("L");print(sum(1 for v in d.getdata() if v))';
-      try { n = Number(execFileSync('python3', ['-I', '-c', py, rest.path, divs.path, crop], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()); } catch { /* none */ }
+      try { n = Number(execFileSync('python3', ['-I', '-c', py, rest.path, over.path, crop], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()); } catch { /* none */ }
     }
-    t.check('an idea at rest looks as its div (pixels differing on the map)', n === 0, { n, crop });
+    t.check('an idea under the pointer reads as at rest (pixels differing inside its edge)', n === 0, { n, crop });
   } else console.log('(no snapshots: skipped the picture check)');
   // F202: Cru's highlight finds an idea's words drawn at rest (idea_el) and its chip's,
   // and rings them inside the idea.
@@ -77,11 +77,11 @@ export async function run(T_, t) {
     await t.sleep(500);
     await T.mouse('click', 60, 600);
     await T.until('…a press: the ring goes', (p) => !D(p).cruSpot?.ring, 4000);
-    await showIdea('With notes');
+    await showIdea('Linked to a task');
     await T.mouse('move', 60, 600);
     await t.sleep(400);
-    await T.act('cru-ui-go', JSON.stringify({ id: 'ml2', tab: 'mindmap', highlight: '2 notes', note: 'Its notes' }));
-    await T.until('…and a chip\'s words (F202)', (p) => D(p).cru?.lastAck?.id === 'ml2' && D(p).cru.lastAck.found === true, 8000);
+    await T.act('cru-ui-go', JSON.stringify({ id: 'ml2', tab: 'mindmap', highlight: 'Look task', note: 'Its card' }));
+    await T.until('…and a tag\'s words (F202)', (p) => D(p).cru?.lastAck?.id === 'ml2' && D(p).cru.lastAck.found === true, 8000);
     await t.sleep(500);
     await T.mouse('click', 60, 600);
     await T.until('…the ring goes', (p) => !D(p).cruSpot?.ring, 4000);

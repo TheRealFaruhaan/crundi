@@ -93,6 +93,9 @@ struct Inner {
     via_terminal: bool,
     /// The last few things it did (the driver's state).
     log: Vec<String>,
+    /// The last check could not be made; the last download's error.
+    check_failed: bool,
+    failed: String,
 }
 
 static INNER: Mutex<Option<Inner>> = Mutex::new(None);
@@ -253,6 +256,8 @@ pub fn pump(window: &mut Window, cx: &mut App) {
 pub fn command(cmd: &str) {
     match cmd {
         "check" => check(true),
+        // The "Update required" cover's look: no message where there is no updater (a development build).
+        "check-quiet" => { if packaged() { check(true) } else { status() } }
         "install" => { if with(|i| i.state.downloaded) { ui(Ui::ConfirmInstall) } else { start_download() } }
         "enabled-on" | "enabled-off" => {
             let on = cmd == "enabled-on";
@@ -280,8 +285,17 @@ pub fn downloaded() -> bool { with(|i| i.state.downloaded) }
 fn act(u: Ui, window: &mut Window, cx: &mut App) {
     match u {
         Ui::Status => {
-            let v = with(|i| i.state.to_json());
+            let v = with(|i| {
+                let mut v = i.state.to_json();
+                // What the notices also need: a check running or failed, a failed download, an updater at all.
+                v["checking"] = json!(i.checking);
+                v["checkFailed"] = json!(i.check_failed);
+                v["failed"] = json!(i.failed);
+                v["packaged"] = json!(packaged());
+                v
+            });
             crundi_operations::settings::set_update_state(cx, &v);
+            crundi_shell::notices::set_update(cx, &v);
             crate::tray::refresh();
         }
         Ui::PromptDownload(v) => prompt_download(&v, window, cx),
@@ -291,10 +305,12 @@ fn act(u: Ui, window: &mut Window, cx: &mut App) {
             if let Some(c) = copy { cx.write_to_clipboard(gpui::ClipboardItem::new_string(c)); }
             w::ask_buttons(window, cx, &m, &d, &["OK"], 0, 0, |_, _, _| {});
         }
-        Ui::Quit(after) => {
-            with(|i| i.after_quit = Some(after));
+        // What is typed goes first (B12); Stay keeps this copy running, and
+        // nothing is done after a quit that did not come.
+        Ui::Quit(after) => crundi_shell::session::quit_then(cx, move |cx| {
+            with(|i| i.after_quit = Some(after.clone()));
             cx.quit();
-        }
+        }),
     }
 }
 
@@ -386,7 +402,8 @@ pub fn check(manual: bool) {
     let (enabled, dev, busy) = with(|i| (i.state.enabled, i.state.channel == "dev", i.checking || i.state.downloading || i.install_running));
     if !enabled && !manual { return; }
     if busy { return; }
-    with(|i| i.checking = true);
+    with(|i| { i.checking = true; i.check_failed = false; });
+    status();
     log("Checking for updates\u{2026}");
     std::thread::Builder::new().name("update-check".into()).spawn(move || {
         let r = (|| -> Result<(Offer, String, String), String> {
@@ -418,7 +435,7 @@ pub fn check(manual: bool) {
                     status();
                 }
             }
-            Err(e) => { log(&format!("check failed: {e}")); status(); }
+            Err(e) => { log(&format!("check failed: {e}")); with(|i| i.check_failed = true); status(); }
         }
     }).ok();
 }
@@ -434,7 +451,7 @@ pub fn start_download() {
     if downloading { return; }
     let Some(o) = offer else { return };
     log("Downloading update\u{2026}");
-    with(|i| { i.state.downloading = true; i.state.percent = 0; });
+    with(|i| { i.state.downloading = true; i.state.percent = 0; i.failed.clear(); });
     status();
     std::thread::Builder::new().name("update-download".into()).spawn(move || {
         match download(&o) {
@@ -446,7 +463,7 @@ pub fn start_download() {
             }
             Err(e) => {
                 log(&format!("download error: {e}"));
-                with(|i| i.state.downloading = false);
+                with(|i| { i.state.downloading = false; i.failed = e.clone(); });
                 status();
             }
         }
@@ -681,6 +698,7 @@ pub fn props() -> Value {
         v["log"] = json!(i.log);
         v["feed"] = json!(feed_file());
         v["packaged"] = json!(packaged());
+        v["checking"] = json!(i.checking);
         v["pid"] = json!(std::process::id());
         v
     })

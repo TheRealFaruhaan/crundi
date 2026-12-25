@@ -8,9 +8,14 @@ license.workspace = true
 
 [dependencies]
 gpui.workspace = true
+gpui-component.workspace = true
 serde_json.workspace = true
 log.workspace = true
 crundi-core.workspace = true
 crundi-theme.workspace = true
 crundi-widgets.workspace = true
 crundi-shell.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

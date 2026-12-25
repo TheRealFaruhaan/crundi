@@ -13,7 +13,12 @@ import mv.obitech.crundi.api.VoiceTurn
  * [media]: what the reply showed (capability "voice-reply-media"), drawn
  * under it (CruReplyMedia): pictures, players, files, frames, cards.
  */
-data class CruMsg(val at: Long, val said: String, val speak: String, val show: String, val live: Boolean = false, val key: String = "", val media: JsonArray = NoMedia, val workings: List<CruStep> = emptyList()) {
+data class CruMsg(val at: Long, val said: String, val speak: String, val show: String, val live: Boolean = false, val key: String = "", val media: JsonArray = NoMedia, val workings: List<CruStep> = emptyList(),
+    /** Sent, and it never reached the server: Resend stands by it. */
+    val lost: Boolean = false,
+    /** The server's time for it, once its history had it ([at] is this phone's): what paging back counts from. 0: not known. */
+    val srv: Long = 0,
+) {
     /** Cru's side has something to draw: words, or what it showed. */
     val answered: Boolean get() = speak.isNotEmpty() || show.isNotEmpty() || media.isNotEmpty()
 }
@@ -39,16 +44,76 @@ object CruChat {
 
     /**
      * [got] from the server joined to what is shown: [older] pages go before
-     * it; a fresh load replaces it, keeping the exchanges made here since
-     * that the server's list does not have yet.
+     * it; the newest are put in it, each message once ([caught]).
      */
-    fun merge(current: List<CruMsg>, got: List<CruMsg>, older: Boolean): List<CruMsg> {
-        if (older) return got + current
-        // Matched on the words alone: a file's line here is shorter than the server's copy of it.
-        val known = got.map { CruAttach.plain(it.said) to it.speak }.toSet()
-        // Sent here and not answered yet: gone once the server's newest turns have it (with its answer).
-        val recent = got.takeLast(3).map { CruAttach.plain(it.said) }.toSet()
-        return got + current.filter { it.live && (CruAttach.plain(it.said) to it.speak) !in known && !(!it.answered && CruAttach.plain(it.said) in recent) }
+    fun merge(current: List<CruMsg>, got: List<CruMsg>, older: Boolean, mine: String = ""): List<CruMsg> =
+        if (older) got + current else caught(current, got, mine).list
+
+    /** What [caught] came to: the [list], the messages it [added], and the keys of those whose missing answer it [filled] in. */
+    class Caught(val list: List<CruMsg>, val added: List<CruMsg>, val filled: Set<String>)
+
+    private fun norm(t: String) = t.trim().replace(SPACES, " ")
+    private val SPACES = Regex("\\s+")
+    /** Matched on the words alone: a file's line here is shorter than the server's copy of it. */
+    private fun saidOf(m: CruMsg) = norm(CruAttach.plain(m.said))
+    private fun outOf(m: CruMsg) = norm(m.speak + " " + m.show)
+    /** Two messages with the same key are the same one: the words, or with none, what was shown. */
+    internal fun sameKey(m: CruMsg): String {
+        val said = norm(m.said); val out = outOf(m)
+        val media = if (said.isNotEmpty() || out.isNotEmpty()) "" else m.media.joinToString(",") { e ->
+            val o = e as? kotlinx.serialization.json.JsonObject
+            fun f(k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            f("kind") + ":" + f("id").ifEmpty { f("url") }.ifEmpty { f("title") }.ifEmpty { f("name") }
+        }
+        return saidOf(m) + "\u0001" + out + "\u0001" + media
+    }
+
+    /**
+     * The server's last messages [got] put into the ones on screen [have], each once (the web's mergeTurns). One the
+     * screen has stays as it is, key and all (its pictures and workings are not made anew); one it never got comes in
+     * its place. The message [mine], still being answered, is left to its own answer.
+     */
+    fun caught(have: List<CruMsg>, got: List<CruMsg>, mine: String = ""): Caught {
+        val asked = have.firstOrNull { mine.isNotEmpty() && it.key == mine }?.let(::saidOf).orEmpty()
+        val theirs = if (asked.isEmpty()) null else got.lastOrNull { m -> saidOf(m).let { it.isNotEmpty() && (it == asked || asked in it || Speech.isEcho(it, asked)) } }?.key
+        val new = if (theirs == null) got else got.filterNot { it.key == theirs || it.key.startsWith("$theirs-") }
+        val res = new.toMutableList()
+        val used = BooleanArray(have.size)
+        val had = BooleanArray(new.size)
+        val filled = HashSet<String>()
+        // Newest first, each once: the same words said twice are two messages.
+        fun pass(same: (CruMsg, CruMsg) -> Boolean, keep: (CruMsg, CruMsg) -> CruMsg) {
+            for (g in new.indices.reversed()) {
+                if (had[g]) continue
+                val h = have.indices.reversed().firstOrNull { !used[it] && (mine.isEmpty() || have[it].key != mine) && same(have[it], new[g]) } ?: continue
+                used[h] = true; had[g] = true
+                res[g] = keep(have[h], new[g])
+            }
+        }
+        val asIs = { h: CruMsg, g: CruMsg -> if (h.srv == g.at || !h.live) h else h.copy(srv = g.at) }
+        // Loaded before: the same turn, as the server has it now.
+        pass({ h, g -> !h.live && h.key == g.key }) { h, g -> if (h == g) h else g }
+        val keys = HashMap<CruMsg, String>()
+        fun key(m: CruMsg) = keys.getOrPut(m) { sameKey(m) }
+        pass({ h, g -> key(h) == key(g) }, asIs)
+        // His words put right by the server (misheard names), the answer the same.
+        pass({ h, g -> h.live && h.said.isNotEmpty() && g.said.isNotEmpty() && outOf(h).let { it.isNotEmpty() && it == outOf(g) } }, asIs)
+        // His words without the answer (it was lost on the way): the answer comes in under them.
+        pass({ h, g -> h.live && !h.answered && g.said.isNotEmpty() && (saidOf(h) == saidOf(g) || (h.lost && Speech.isEcho(g.said, h.said))) }) { h, g ->
+            filled += h.key
+            h.copy(speak = g.speak, show = g.show, media = g.media, workings = h.workings.ifEmpty { g.workings }, lost = false, srv = g.at)
+        }
+        val added = new.filterIndexed { i, _ -> !had[i] }
+        val isNew = added.mapTo(HashSet()) { it.key }
+        // What only this screen has (older ones paged in, the turn being answered) stays after what it came after.
+        var pos = -1
+        have.forEachIndexed { i, m ->
+            if (used[i]) { pos = res.indexOfFirst { it.key == m.key }; return@forEachIndexed }
+            pos++
+            while (pos < res.size && res[pos].key in isNew && res[pos].at <= m.at) pos++
+            res.add(pos, m)
+        }
+        return Caught(res, added, filled)
     }
 
     /**
@@ -61,6 +126,10 @@ object CruChat {
         if (t.isEmpty() || current.any { it.key == key }) return current
         return current + CruMsg(at, t, "", "", live = true, key = key)
     }
+
+    /** The message sent as [key] never reached the server ([on]), or is sent again. */
+    fun lost(current: List<CruMsg>, key: String, on: Boolean): List<CruMsg> =
+        if (current.none { it.key == key && it.lost != on }) current else current.map { if (it.key == key) it.copy(lost = on) else it }
 
     /** The answer to the message sent as [key]; added at the end when that message is not there. No [workings]: the live ones stay. */
     fun answered(current: List<CruMsg>, key: String, said: String, speak: String, show: String, at: Long, media: JsonArray? = null, workings: List<VoiceStep>? = null): List<CruMsg> {
@@ -147,7 +216,7 @@ object CruChat {
     }
 
     /** Where to page back from: the oldest message's time, or 0 for the newest. */
-    fun before(current: List<CruMsg>): Long = current.firstOrNull()?.at ?: 0L
+    fun before(current: List<CruMsg>): Long = current.firstOrNull()?.let { if (it.srv > 0) it.srv else it.at } ?: 0L
 }
 
 /** One step of a turn's workings as the chat view shows it: [ok] null while it runs. */
@@ -234,7 +303,7 @@ object CruTurn {
     /** Asked as [requestId]: his words in the list at once, and this is the turn waited on. */
     fun asked(ui: VoiceUi, said: String, at: Long, requestId: String): VoiceUi {
         val key = "q$requestId"
-        return ui.copy(history = CruChat.asked(ui.history, said, at, key), askingKey = key)
+        return ui.copy(history = CruChat.lost(CruChat.asked(ui.history, said, at, key), key, false), askingKey = key, lost = "")
     }
 
     /** A live step ('voice-step'): only for the turn still waited on; one that comes after its answer changes nothing. */

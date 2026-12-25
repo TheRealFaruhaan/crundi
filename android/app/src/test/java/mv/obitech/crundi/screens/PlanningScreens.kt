@@ -106,6 +106,9 @@ class PlanningScreens : ScreenshotTest() {
         StartRunScreen(form, Load.Ready(PlanningFakes.summaries), projects, RunPrecheck(branch = "dev", commit = "7c74f58", dirty = true))
     }
     @Test fun factoryTrigger() = shoot("factories-trigger") { TriggerEditScreen(Load.Ready(PlanningFakes.triggers[0] to PlanningFakes.summaries), "dev.faruhaan.com") }
+    @Test fun factoryTriggerGone() {
+        shoot("factories-trigger-gone") { TriggerEditScreen(Load.Ready(PlanningFakes.triggers[0].copy(factoryId = "fac_gone") to PlanningFakes.summaries), "dev.faruhaan.com") }
+    }
     @Test fun factoryTriggerWebhook() = shoot("factories-trigger-webhook") { TriggerEditScreen(Load.Ready(PlanningFakes.triggers[2] to PlanningFakes.summaries), "dev.faruhaan.com") }
     @Test fun factoryTriggerWebhookKey() = shoot("factories-trigger-webhook-key") {
         val t = PlanningFakes.triggers[3].let { it.copy(webhook = it.webhook!!.copy(auth = "key"), ifBusy = "manager") }

@@ -17,7 +17,7 @@ are the owner's PC, release build; "—" not yet.
   and its caching, virtualised lists, the live link, background parsing,
   animations, the frame budget), `AREAS.md`, this plan
 - [x] the Cargo workspace, versions pinned (gpui-pre =0.3.12 with x11 and
-  wayland, gpui-component and gpui-kit-assets =0.10.0, cef =156.4.0 only
+  wayland, gpui-component and gpui-kit-assets =0.10.0, cef =156.7.0 only
   in `crates/browser-host`, not a default member)
 - [x] `tools/build.sh` (the shared target folder, two jobs, flock,
   oom_score_adj 1000, the 20 GB floor), `tools/check.sh` (no

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
@@ -92,6 +93,8 @@ import mv.obitech.crundi.api.model.RunBranches
 import mv.obitech.crundi.api.model.RunHistoryItem
 import mv.obitech.crundi.api.model.RunLoop
 import mv.obitech.crundi.api.model.RunToken
+import mv.obitech.crundi.api.model.ViewRow
+import mv.obitech.crundi.api.model.ViewRowState
 import mv.obitech.crundi.ui.ds.DsDotKind
 import mv.obitech.crundi.ui.ds.DsIcon
 import mv.obitech.crundi.ui.ds.DsIconButton
@@ -272,9 +275,23 @@ internal class RunView(val run: FactoryRun?, val live: Boolean = false, val sinc
         return "$out of ${b.list.size} out" + if (b.unread > 0) ", ${b.unread} unread" else ""
     }
 
+    /** The server's own row for a step, as live.js takes it: the first of the tree that points at it. Null: an older server, or the replay. */
+    private fun rowOf(id: String): Pair<ViewRow, ViewRowState>? = run?.takeIf { live }?.view?.tree?.firstOrNull { it.target?.nodeId == id }?.let { r -> r.state?.let { r to it } }
+
+    private fun rowDot(st: ViewRowState) = when (st.dot) {
+        "live" -> if (still) DsDotKind.Parked else DsDotKind.Ok
+        "ok", "done" -> DsDotKind.Idle
+        "warn" -> DsDotKind.Warn
+        "bad" -> DsDotKind.Bad
+        else -> DsDotKind.Parked
+    }
+
     /** What a node shows in the run; null without a run. */
     fun nodeLive(n: FactoryNode): NodeLive? {
         if (run == null) return null
+        rowOf(n.id)?.let { (row, st) ->
+            return NodeLive(rowDot(st), row.sub, warn = row.subTone == "warn", done = st.tick, notStarted = st.dot.isEmpty() && !st.tick && tokens(n.id).isEmpty(), since = st.since?.takeIf { moving })
+        }
         val b = branchesAt(n.id)?.takeIf { it.list.isNotEmpty() }
         val clock = if (moving) since[n.id] else null
         return when (state(n)) {
@@ -361,12 +378,7 @@ internal class RunView(val run: FactoryRun?, val live: Boolean = false, val sinc
         val own = nodeLive(n) ?: return null
         val line = deptLine(n.id)
         val row = run?.view?.tree?.firstOrNull { it.target?.nodeId == n.id }
-        val x = row?.state?.let { st ->
-            NodeLive(
-                when (st.dot) { "live" -> if (still) DsDotKind.Parked else DsDotKind.Ok; "ok", "done" -> DsDotKind.Idle; "warn" -> DsDotKind.Warn; "bad" -> DsDotKind.Bad; else -> DsDotKind.Parked },
-                "", warn = row.subTone == "warn", done = st.tick, notStarted = false, since = st.since?.takeIf { moving },
-            )
-        } ?: own
+        val x = row?.state?.let { st -> NodeLive(rowDot(st), "", warn = row.subTone == "warn", done = st.tick, notStarted = false, since = st.since?.takeIf { moving }) } ?: own
         return x.copy(sub = line?.text.orEmpty(), warn = line?.tone == "warn" || (line?.tone != "idle" && x.warn), notStarted = line?.tone == "idle")
     }
 
@@ -520,6 +532,8 @@ class GraphEdit(
     val canConnectTo: (String) -> Boolean = { true },
     val onMove: (String, Position) -> Unit = { _, _ -> },
     val onLongPress: (String) -> Unit = {},
+    /** Nothing moves now (a dry run is on): a step held and dragged stays where it is, and [onMove] says why. */
+    val still: Boolean = false,
     val onEdge: (String) -> Unit = {},
     val onBackground: () -> Unit = {},
     /** The middle of what is on screen, in factory coordinates: where Add puts a step. */
@@ -644,8 +658,8 @@ fun FactoryGraph(
     val issues = remember(edit?.validation) { nodeIssues(edit?.validation) }
     // While a step is dragged its lines are drawn from the last settled drawing's; let go, every line is found again.
     val settled = remember { arrayOfNulls<GraphModel>(1) }
-    val model = remember(factory, closed, drag, issues) {
-        GraphModel(factory, closed, drag, nodeIssues = issues, draft = if (drag != null) settled[0]?.lines else null).also { if (drag == null) settled[0] = it }
+    val model = remember(factory, closed, drag, issues, edit?.issues) {
+        GraphModel(factory, closed, drag, nodeIssues = issues, errors = edit?.issues.orEmpty(), draft = if (drag != null) settled[0]?.lines else null).also { if (drag == null) settled[0] = it }
     }
     val ext = model.extent
     // While editing the origin stays where it was when the factory opened, so
@@ -810,7 +824,7 @@ fun FactoryGraph(
                             error = edit?.issues?.containsKey(n.id) == true,
                             gestures = if (edit == null) null else Modifier.editGestures(
                                 n.id, onTap = { onSelect(n.id) }, onLongPress = { edit.onLongPress(n.id) },
-                                onDrag = { d -> drag = n.id to d },
+                                onDrag = { d -> if (!edit.still) drag = n.id to d },
                                 onDragEnd = { d ->
                                     drag = null
                                     editMove.value(n.id, Position(n.position.x + d.x, n.position.y + d.y))
@@ -833,7 +847,8 @@ fun FactoryGraph(
                 }
                 // The errors, each beside its step (the editor only).
                 if (edit != null) for ((id, text) in edit.issues) {
-                    if (model.rects[id] == null || id in model.hiddenBy) continue
+                    // (A closed department's box has its own line for it.)
+                    if (model.rects[id] == null || id in model.hiddenBy || model.frameOf(id)?.closed == true) continue
                     Box(Modifier.layoutId("i:$id")) { InlineIssue(text) }
                 }
             },
@@ -896,7 +911,7 @@ fun FactoryGraph(
                         }
                         id.startsWith("i:") -> {
                             val r = model.rects[id.substring(2)] ?: continue
-                            p.place((gx(r.r + 12f) * density).roundToInt(), (gy(r.y) * density).roundToInt())
+                            p.place((gx(r.r + GraphSize.ISSUE_GAP) * density).roundToInt(), (gy(r.y) * density).roundToInt())
                         }
                     }
                 }
@@ -1256,16 +1271,16 @@ private fun GraphTag(text: String, picked: Boolean = false) {
     DsTag(text, Modifier.background(DsColors.Bg1, shape).then(if (picked) Modifier.border(DsDimens.Hairline, DsColors.Accent, shape) else Modifier))
 }
 
-/** An error beside its step: --bad-dim, a --bad edge at 50%, its icon and words in --bad. */
+/** An error beside its step, 148 wide: --bad-dim over the canvas, so no line shows through; a --bad edge at 50%, its icon and words in --bad. */
 @Composable
 private fun InlineIssue(text: String) {
     val shape = RoundedCornerShape(DsDimens.RCtl)
     Row(
-        Modifier.widthIn(max = IssueMaxW).background(DsColors.BadDim, shape).border(DsDimens.Hairline, DsColors.Bad.copy(alpha = .5f), shape).padding(horizontal = DsDimens.S2, vertical = DsDimens.S15),
+        Modifier.width(GraphSize.ISSUE_W.dp).background(DsColors.BadDim.compositeOver(DsColors.Bg0), shape).border(DsDimens.Hairline, DsColors.Bad.copy(alpha = .5f), shape).padding(horizontal = DsDimens.S2, vertical = DsDimens.S15),
         horizontalArrangement = Arrangement.spacedBy(DsDimens.S15),
     ) {
         DsIcon("alert-circle", size = DsDimens.IconRow, tint = DsColors.Bad, modifier = Modifier.padding(top = DsDimens.S05))
-        Text(text, style = DsType.Meta.copy(color = DsColors.Bad), maxLines = 5, overflow = TextOverflow.Ellipsis)
+        Text(text, style = DsType.Meta.copy(color = DsColors.Bad, lineHeight = IssueLine))
     }
 }
 
@@ -1471,7 +1486,7 @@ private val ChipH = 20.dp
 /** Where a connection starts: what takes the finger, and the ring drawn. */
 private val PortTouch = 30.dp
 private val PortDot = 10.dp
-private val IssueMaxW = 200.dp
+private val IssueLine = 16.sp
 /** The legend's sample. */
 private val KeyW = 24.dp
 private val KeyH = 12.dp

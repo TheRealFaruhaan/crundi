@@ -5,6 +5,8 @@
 //!
 //!   CRUNDI_CONFIG_DIR=<dir>   where the login is saved (crundi_core::store)
 //!   CRUNDI_TEST_PORT=<port>   the test driver (driver.rs)
+//!   --gallery, CRUNDI_GALLERY=1  debug builds: the shared controls' gallery
+//!                             (gallery.rs) instead of the Shell
 //!   ZED_MEASUREMENTS=1        gpui prints each drawn frame's duration on
 //!                             stderr ("frame duration: …"): tools/frames.mjs
 
@@ -15,6 +17,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod driver;
+#[cfg(debug_assertions)]
+mod gallery;
 #[cfg(feature = "frame-journal")]
 mod journal;
 
@@ -71,11 +75,25 @@ fn main() {
         // browser host is not started here: it starts with the first page.
         crundi_webview::start(&crundi_core::store::config_dir());
         crundi_desktop::init(cx);
+        // The downloads tray, over the viewer (its layer after it); Open's
+        // private folder emptied of what a crash left.
+        crundi_shell::downloads::init(cx);
 
         // Centred on the display when there is one; Xvfb reports none, so a
         // window centred on "nothing" would come out 10x10: place it instead.
         let wsize = start_size(crundi_core::driver::port().is_some());
         let bounds = if cx.primary_display().is_some() { Bounds::centered(None, wsize, cx) } else { Bounds { origin: point(px(0.), px(0.)), size: wsize } };
+        #[cfg(debug_assertions)]
+        if std::env::args().any(|a| a == "--gallery") || std::env::var_os("CRUNDI_GALLERY").is_some_and(|v| !v.is_empty()) {
+            let _ = driver::GALLERY.set(driver::Gallery { show: gallery::show, state: gallery::state });
+            let handle = open_gallery(bounds, cx);
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+            serve_driver(&stores, cx);
+            return;
+        }
+        // A panel's window of its own (the workbench's window.rs): the main
+        // window's identity and icon, so the desktop groups them.
+        crundi_workbench::window::set_base(cx, || WindowOptions { app_id: Some(crundi_shell::lifecycle::window_class(on_wayland()).into()), icon: app_icon(), ..Default::default() });
         let handle = open_main(&stores, bounds, cx);
         // In front with the keys, as Electron's mainWindow.show() and focus().
         let _ = handle.update(cx, |_, window, _| window.activate_window());
@@ -84,30 +102,35 @@ fn main() {
         crundi_desktop::set_reopen(cx, move |b, cx| { let h = open_main(&s, b, cx); let _ = h.update(cx, |_, window, _| window.activate_window()); });
         stores.session.update(cx, |s, cx| s.start(cx));
 
-        // The test driver: its commands arrive on a channel the UI thread
-        // awaits, and are answered in the window.
-        if let Some(port) = crundi_core::driver::port() {
-            let (tx, mut rx) = futures::channel::mpsc::unbounded::<crundi_core::driver::Request>();
-            crundi_core::driver::start(port, move |r| { let _ = tx.unbounded_send(r); });
-            let _ = handle;
-            let s = stores.clone();
-            cx.spawn(async move |cx: &mut AsyncApp| {
-                while let Some(r) = rx.next().await {
-                    let s = s.clone();
-                    // The window there is now (another after Wayland's hide opened it
-                    // again); none while hidden that way: the driver answers for the tray.
-                    match cx.update(|cx| cx.windows().into_iter().next()) {
-                        Some(w) => { let _ = cx.update_window(w, move |_, window, cx| driver::handle(r, &s, window, cx)); }
-                        None => driver::windowless(r),
-                    }
-                }
-            }).detach();
-        }
+        serve_driver(&stores, cx);
     });
     crundi_webview::shutdown();
     // An update installed: the new version starts (or its installer runs) now the app is gone.
     crundi_desktop::updater::after_quit();
     crundi_shell::lifecycle::log_line("[lifecycle] Quit");
+}
+
+/// The test driver: its commands arrive on a channel the UI thread
+/// awaits, and are answered in the window.
+fn serve_driver(stores: &crundi_shell::Stores, cx: &mut App) {
+    if let Some(port) = crundi_core::driver::port() {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<crundi_core::driver::Request>();
+        crundi_core::driver::start(port, move |r| { let _ = tx.unbounded_send(r); });
+        let s = stores.clone();
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            while let Some(r) = rx.next().await {
+                let s = s.clone();
+                // The window named (`"window"`), else the main one there is now
+                // (another after Wayland's hide opened it again); none while hidden
+                // that way: the driver answers for the tray.
+                match cx.update(|cx| driver::window_for(&r, cx)) {
+                    Ok(Some(w)) => { let _ = cx.update_window(w, move |_, window, cx| driver::handle(r, &s, window, cx)); }
+                    Ok(None) => driver::windowless(r),
+                    Err(e) => r.answer(serde_json::json!({ "ok": false, "error": e })),
+                }
+            }
+        }).detach();
+    }
 }
 
 /// The window's size at launch: Electron's 1100x750; under the test driver
@@ -120,10 +143,7 @@ fn start_size(driven: bool) -> Size<Pixels> {
 /// the Shell over the shared stores, the desktop area's views.
 fn open_main(stores: &crundi_shell::Stores, bounds: Bounds<Pixels>, cx: &mut App) -> WindowHandle<Root> {
     // Frameless, as the PC client: the top bar draws the window's buttons and moves it.
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    let wayland = gpui::guess_compositor() == "Wayland";
-    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-    let wayland = false;
+    let wayland = on_wayland();
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(T::WINDOW_MIN_W, T::WINDOW_MIN_H)),
@@ -135,11 +155,33 @@ fn open_main(stores: &crundi_shell::Stores, bounds: Bounds<Pixels>, cx: &mut App
     };
     let s = stores.clone();
     cx.open_window(opts, move |window, cx| {
+        // The main window (windows spec 3.10): its layers are `Slot::Main`'s,
+        // and `crundi_shell::main_window` finds it; named before anything in it is made.
+        crundi_widgets::set_main_window(window.window_handle(), cx);
         // The system's close goes the ×'s way (crundi_shell::close_window).
         window.on_window_should_close(cx, |window, cx| { crundi_shell::close_window(window, cx); false });
         let shell = cx.new(|cx| crundi_shell::Shell::new(s.clone(), window, cx));
         crundi_desktop::init_window(&shell, window, cx);
         cx.new(|cx| Root::new(shell, window, cx))
+    }).expect("window")
+}
+
+/// Running on Wayland (the window's identity is the .desktop id there).
+fn on_wayland() -> bool {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    { gpui::guess_compositor() == "Wayland" }
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    { false }
+}
+
+/// The gallery's window (debug builds, CRUNDI_GALLERY): the controls over
+/// no Shell, the same frame and size as the main window.
+#[cfg(debug_assertions)]
+fn open_gallery(bounds: Bounds<Pixels>, cx: &mut App) -> WindowHandle<Root> {
+    let opts = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), titlebar: None, window_decorations: Some(WindowDecorations::Client), icon: app_icon(), ..Default::default() };
+    cx.open_window(opts, |window, cx| {
+        let g = gallery::open(window, cx);
+        cx.new(|cx| Root::new(g, window, cx))
     }).expect("window")
 }
 

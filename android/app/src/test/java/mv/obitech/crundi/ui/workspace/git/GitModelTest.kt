@@ -1139,4 +1139,64 @@ class GitModelTest {
         assertEquals("deleted on one side", GitWords.conflict("deleted-by-us"))
         assertEquals("both changed it", GitWords.conflict("both-modified", sides))
     }
+
+    /** The branch a merge goes into, and the one a cherry-pick or revert was asked for, are always said (another one may be checked out meanwhile). */
+    @Test fun mergeCherryPickAndRevertSayTheirBranch() = runTest {
+        val t = FakeTransport().on("GET /api/git/repos", GitFx.git("repos-several")).on("GET /api/git/info", GitFx.git("info-mixed"))
+            .on("POST /api/git/preview", GitFx.git("preview-reset")).on("POST /api/git/do", GitFx.git("do-done"))
+        val s = store(t)
+        s.refresh(); advanceUntilIdle()
+        val head = s.headBranch("")!!
+        s.mergeForm("", "feature/x"); advanceUntilIdle()
+        assertEquals(head, s.state.value.form!!.args["into"])
+        assertEquals(head, (t.requests.last { it.path == "/api/git/preview" }.json as JsonObject).str("into"))
+        s.mergeForm("", "feature/x", into = "other"); advanceUntilIdle()
+        assertEquals("other", s.state.value.form!!.args["into"])
+        s.closeForm()
+        s.revert("", "02d568f"); advanceUntilIdle()
+        assertEquals(head, doBody(t).str("on"))
+        s.cherryPick("", listOf("02d568f")); advanceUntilIdle()
+        assertEquals(head, doBody(t).str("on"))
+    }
+
+    /** "On origin too" names the branch when it is called otherwise there, and the remote it is on. */
+    @Test fun deleteNamesTheRemoteBranchWhenItIsCalledOtherwise() = runTest {
+        val refs = """{"ok":true,"rev":"r","branches":[{"name":"dev-old","upstream":"origin/dev"},{"name":"same","upstream":"origin/same"},{"name":"mine","upstream":"team/fork/mine"}],"remotes":[{"name":"origin"},{"name":"team"},{"name":"team/fork"}],"tags":[]}"""
+        val confirm = """{"ok":false,"code":"confirm","error":"","preview":{"act":"branch-delete","title":"Delete?","confirm":"Delete","danger":true,"token":"tk"}}"""
+        val t = FakeTransport().on("GET /api/git/refs", refs).on("POST /api/git/do", confirm)
+        val s = store(t)
+        s.loadRefs(""); advanceUntilIdle()
+        for ((name, words) in listOf("dev-old" to "dev on origin too", "same" to "On origin too", "mine" to "On team/fork too")) {
+            s.branchDelete("", name, hasRemote = true); advanceUntilIdle()
+            assertEquals(words, s.state.value.ask!!.option!!.label)
+            s.dismissAsk()
+        }
+    }
+
+    /** A merge commit against its second parent: that side's own files, from a server that knows `against` and from one that does not. */
+    @Test fun aMergesOtherParentShowsItsOwnFiles() = runTest {
+        fun commit(file: String, against: String) = """{"ok":true,"commit":{"hash":"m1","short":"m1","subject":"Merge","parents":["p1","p2"],"files":[{"file":"$file","status":"M","add":1,"del":0}]$against}}"""
+        val t = FakeTransport().on("GET /api/git/show", commit("first.js", ""))
+        val s = store(t)
+        s.openCommit("", "m1"); advanceUntilIdle()
+        s.openDiff("", "first.js", "commit:m1"); advanceUntilIdle()
+        t.on("GET /api/git/show", commit("second.js", ""","against":"p2""""))
+        s.commitAgainst("", "m1", 1); advanceUntilIdle()
+        val v = s.state.value.commit("", "m1")!!
+        assertEquals(1, v.parent)
+        assertEquals(listOf("second.js"), v.shown!!.files.map { it.file })
+        // The open diff is of a file this side has.
+        assertEquals("second.js", s.state.value.diff!!.file); assertEquals("commit:m1:p2", s.state.value.diff!!.of)
+        s.commitAgainst("", "m1", 0); advanceUntilIdle()
+        assertEquals(listOf("first.js"), s.state.value.commit("", "m1")!!.shown!!.files.map { it.file })
+        // An older server answers with the first parent's: the compare of the two has the others.
+        val old = FakeTransport().on("GET /api/git/show", commit("first.js", ""))
+            .on("GET /api/git/compare", """{"ok":true,"files":[{"file":"side.js","status":"A","add":2,"del":0}],"filesCount":3}""")
+        val o = store(old)
+        o.openCommit("", "m1"); advanceUntilIdle()
+        o.commitAgainst("", "m1", 1); advanceUntilIdle()
+        val side = o.state.value.commit("", "m1")!!.shown!!
+        assertEquals(listOf("side.js"), side.files.map { it.file }); assertEquals(2, side.more)
+        assertEquals("p2", old.requests.last { it.path == "/api/git/compare" }.query["from"])
+    }
 }

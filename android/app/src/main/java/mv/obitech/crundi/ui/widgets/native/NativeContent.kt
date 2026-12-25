@@ -66,6 +66,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle as JTextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
@@ -788,12 +789,17 @@ internal fun NCalendarView(c: JsonObject, ctx: BindCtx, modifier: Modifier = Mod
     } else emptyMap()
     val min = bound(c["min"], ctx) { dayOf(NativeBind.evalValue(c["min"], ctx).str()) }
     val max = bound(c["max"], ctx) { dayOf(NativeBind.evalValue(c["max"], ctx).str()) }
-    NCalendarGrid(month0, selected, today, marked, min, max, modifier, onPick = if (selBind != null) ({ d -> rt.launch { rt.setBind(selBind, JsonPrimitive(d.toString())) } }) else null)
+    val kept = rememberKept()
+    Column(modifier) {
+        NCalendarGrid(month0, selected, today, marked, min, max, onPick = if (selBind != null) ({ d -> kept.set(selBind, JsonPrimitive(d.toString())) }) else null)
+        kept.Line(Modifier.padding(top = DsDimens.S2))
+    }
 }
 
 /** The month grid (4.6, D8): our own, so no Material picker shows; also the date field's popover and sheet. */
 @Composable
 internal fun NCalendarGrid(month0: YearMonth, selected: LocalDate?, today: LocalDate, marks: Map<LocalDate, String>, min: LocalDate?, max: LocalDate?, modifier: Modifier = Modifier, picker: Boolean = false, onPick: ((LocalDate) -> Unit)?) {
+    // Months from the bound one, begun again when that changes: a day chosen in another month is that month now.
     var offset by remember(month0) { mutableIntStateOf(0) }
     val month = month0.plusMonths(offset.toLong())
     // In a widget the 7 columns share the width, square cells min(48, fit), at least 32 (owner, 20 Dec: use the
@@ -828,7 +834,7 @@ internal fun NCalendarGrid(month0: YearMonth, selected: LocalDate?, today: Local
                         Modifier.size(cell - DsDimens.S05 * 2)
                             .background(if (sel) DsColors.Bg3 else Color.Transparent, DsDimens.ShapeCtl)
                             .then(if (day == today) Modifier.border(DsDimens.Hairline, DsColors.Line2, DsDimens.ShapeCtl) else Modifier)
-                            .then(if (onPick != null && able) Modifier.clickable(src, null, role = Role.Button, onClickLabel = day.toString()) { onPick(day) } else Modifier),
+                            .then(if (onPick != null && able) Modifier.clickable(src, null, role = Role.Button, onClickLabel = day.toString()) { offset = ChronoUnit.MONTHS.between(month0, YearMonth.from(day)).toInt(); onPick(day) } else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         val col = when { onPick != null && !able -> DsColors.T3.copy(alpha = DsDimens.DisabledAlpha); out -> DsColors.T3; else -> DsColors.T1 }
@@ -887,7 +893,8 @@ internal fun NHeatmap(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsWidgetDimens.HeatGap)) {
             Text(NativeWords.LESS, style = DsWidgetType.Mono11, modifier = Modifier.padding(end = DsDimens.S1))
-            for (l in 0..4) Box(Modifier.size(cellSize).background(heatColor(l), RoundedHeat))
+            // The key is a sign: its cells keep their own size, whatever the grid grows to.
+            for (l in 0..4) Box(Modifier.size(if (compact) DsWidgetDimens.HeatCellCompact else DsWidgetDimens.HeatCell).background(heatColor(l), RoundedHeat))
             Text(NativeWords.MORE, style = DsWidgetType.Mono11, modifier = Modifier.padding(start = DsDimens.S1))
         }
     }
@@ -1002,11 +1009,14 @@ internal fun NCode(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
 
 // ─── icon, alert, empty ───
 
+private val ICON_SIZES = setOf(13.0, 14.0, 15.0, 18.0, 20.0)
+
 @Composable
 internal fun NIcon(c: JsonObject, ctx: BindCtx, modifier: Modifier = Modifier) {
     val tone = boundTone(c["tone"], ctx)
-    val size = (c.n("size") ?: 16.0).dp
-    DsIcon(c.s("name") ?: return, modifier, size = if (LocalNativeChip.current) DsDimens.IconRow else size, tint = toneColor(tone, DsColors.T1), contentDescription = c.s("label"))
+    // The spec's sizes; none, or another, is 14 (the web's). At the start of the room a stack gives it, never in its middle.
+    val size = (c.n("size")?.takeIf { it in ICON_SIZES } ?: 14.0).dp
+    DsIcon(c.s("name") ?: return, modifier.wrapContentWidth(Alignment.Start), size = if (LocalNativeChip.current) DsDimens.IconRow else size, tint = toneColor(tone, DsColors.T1), contentDescription = c.s("label"))
 }
 
 /** An alert's or empty state's button label: its own, else "Open" (the web's). */

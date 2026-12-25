@@ -78,20 +78,22 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mv.obitech.crundi.api.ApiException
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.api.model.NoteSummary
-import mv.obitech.crundi.api.model.Pane
 import mv.obitech.crundi.api.str
-import mv.obitech.crundi.ui.chats.ChatDrafts
 import mv.obitech.crundi.ui.components.Highlighter
 import mv.obitech.crundi.ui.ds.DsActItem
 import mv.obitech.crundi.ui.ds.DsActionMenu
@@ -206,6 +208,11 @@ class NotesListCallbacks(
     val busy: (String) -> Boolean = { false },
 )
 
+/** What a page's saves have to tell once the page is closed. */
+private fun sayLater(ctx: android.content.Context, words: String) {
+    android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(ctx, words, android.widget.Toast.LENGTH_LONG).show() }
+}
+
 @Composable
 fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { project ->
     val api = LocalAppServices.current.api
@@ -221,8 +228,10 @@ fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { projec
     var open by rememberSaveable(project) { mutableStateOf(if (pane == null) prefs.last(project) else null) }
     var font by remember { mutableIntStateOf(prefs.font) }
     var checked by remember(project) { mutableStateOf(false) }
+    val appCtx = ctx.applicationContext
     LaunchedEffect(loader.load) {
         val l = loader.load as? Load.Ready ?: return@LaunchedEffect
+        NoteLines.rescue(project, l.value.mapTo(HashSet()) { it.id }, PlanningScope) { sayLater(appCtx, it) }
         if (checked) return@LaunchedEffect
         checked = true
         // A last page that has gone since, or went to the trash, is not reopened.
@@ -246,7 +255,7 @@ fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { projec
                 actions.run { api.notes.delete(project, s.id) }
             },
             onRestore = { s -> actions.run { api.notes.restore(project, s.id) } },
-            onPurge = { s -> actions.run { api.notes.purge(project, s.id) } },
+            onPurge = { s -> actions.run { api.notes.purge(project, s.id); NoteLines.of(project, s.id).forget() } },
             onRetry = { loader.refresh() },
             busy = { id -> pane?.busy(id) == true },
         )
@@ -256,13 +265,14 @@ fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { projec
             if (pane != null) NotesListScreen(loader.load, trash, { trash = it }, search, cb)
             else DsTwoPane(
                 open = open, onBack = { open = null }, listWidth = NtDimens.ListW,
-                none = { DsEmpty("No page open", icon = "note", body = "Open a page from the list, or start one with New page.") },
+                none = { NoPageOpen(loader.load, cb.onNew) },
                 list = { both -> NotesListScreen(loader.load, trash, { trash = it }, search, cb, selected = if (both) open else null, both = both) },
                 detail = { id, both ->
                     NotePageRoute(
                         id, onClose = { open = null }, both = both, font = font,
                         onFont = { font = it; prefs.font = it },
                         onGone = { open = null; prefs.setLast(project, null); loader.refresh() },
+                        onMoved = { to -> show(to); loader.refresh() },
                     )
                 },
             )
@@ -270,6 +280,15 @@ fun NotesRoute(pane: NotePickerHooks? = null) = WithProject(Area.Notes) { projec
         }
     }
 }
+
+/** The page's place with no page open, beside the list. In a project with no pages it says so, once: the list then does not. */
+@Composable
+internal fun NoPageOpen(pages: Load<List<NoteSummary>>, onNew: () -> Unit) =
+    if ((pages as? Load.Ready)?.value?.none { !it.deleted } == true) NoPages(onNew)
+    else DsEmpty("No page open", icon = "note", body = "Open a page from the list, or start one with New page.")
+
+@Composable
+private fun NoPages(onNew: () -> Unit) = DsEmpty("No pages yet", icon = "note", body = "Start this project’s first page.", action = "New page", onAction = onNew)
 
 /**
  * The pages (and the trash): the tab's list on the phone, its left column from 760, and a pane's picker. Search
@@ -323,7 +342,7 @@ fun NotesListScreen(
                     when {
                         list.isEmpty() && q.isNotEmpty() -> DsEmpty("Nothing matches “${search.text}”", icon = "search", body = "Try other words, or clear the search.")
                         list.isEmpty() && trash -> DsEmpty("The trash is empty", icon = "trash", body = "Pages you move to the trash wait here until you delete them for good.")
-                        list.isEmpty() -> DsEmpty("No pages yet", icon = "note", body = "Start one with New page.", action = "New page", onAction = cb.onNew)
+                        list.isEmpty() -> if (!both) NoPages(cb.onNew)
                         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(if (phone && !both) 0.dp else DsDimens.S2)) {
                             items(list, key = { it.id }) { p ->
                                 if (trash) TrashRow(p, cb, now, divider = phone && !both, onPurge = { purgeFor = p }, phone = phone)
@@ -402,12 +421,14 @@ private fun TrashRow(p: NoteSummary, cb: NotesListCallbacks, now: Long, divider:
 class NotePageHooks(
     val onCopy: (String) -> Unit = {},
     val onSend: (String) -> Unit = {},
+    /** Why there is no chat to send to; null when there is one. */
+    val sendWhy: () -> String? = { null },
 )
 
 @Composable
 fun NotePageRoute(
     id: String, pane: NotePaneHooks? = null, onClose: (() -> Unit)? = null, both: Boolean = false,
-    font: Int? = null, onFont: ((Int) -> Unit)? = null, onGone: (() -> Unit)? = null,
+    font: Int? = null, onFont: ((Int) -> Unit)? = null, onGone: (() -> Unit)? = null, onMoved: ((String) -> Unit)? = null,
 ) {
     val project = currentProject()
     if (project == null) { WithProject(Area.Notes) {}; return }
@@ -426,9 +447,9 @@ fun NotePageRoute(
     val scope = rememberCoroutineScope()
     // The page's line of saves, outliving this visit: words an earlier one left unsaved are the page (F70).
     val line = remember(project, id) { NoteLines.of(project, id) }
-    line.bind({ t, b, v -> api.notes.save(project, id, t, b, v) }, { t, b -> api.notes.create(project, t, b) })
+    line.bind({ t, b, v -> api.notes.save(project, line.saver.moved ?: id, t, b, v) }, { t, b -> api.notes.create(project, t, b) }, { t, b -> api.notes.create(project, t, b) })
     fun fetch() = scope.launch {
-        line.opened()?.let { load = Load.Ready(it); return@launch }
+        line.opened()?.let { load = Load.Ready(it); line.takenWords()?.let { w -> notice = w }; return@launch }
         load = try { Load.Ready(NoteEditor(api.notes.page(project, id))) } catch (e: ApiException) { Load.Failed(if (e.notFound) "This page could not be opened. It may have been deleted." else errorText(e)) }
     }
     LaunchedEffect(id) { fetch() }
@@ -438,6 +459,10 @@ fun NotePageRoute(
     // One save at a time (F29); a newer version from elsewhere only over nothing unsaved (F30).
     val saver = line.saver
     suspend fun saveNow(ed: NoteEditor) { saver.save(ed)?.let { notice = it } }
+    // Deleted for good elsewhere, its words now a page of their own: that page is the one open, with what was typed since.
+    if (editor != null && onMoved != null) LaunchedEffect(editor) {
+        snapshotFlow { editor.id }.first { it != id }.let { to -> NoteLines.of(project, to).take(editor, saver.movedWords); onMoved(to) }
+    }
 
     if (editor != null) {
         // Autosave: 700 ms after the last change; offline, try again every 4 s.
@@ -470,34 +495,40 @@ fun NotePageRoute(
         DisposableEffect(editor) {
             line.join(editor)
             onDispose {
-                line.leave(editor, PlanningScope, say = { words ->
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(appCtx, words, android.widget.Toast.LENGTH_LONG).show() }
-                })
+                // Moved to a page of its own: that page's line has them.
+                if (editor.id != id && onMoved != null) return@onDispose
+                line.leave(editor, PlanningScope, say = { words -> sayLater(appCtx, words) })
             }
         }
     }
 
-    val hooks = remember {
+    val noChat = remember(api, project) { api.events.state.map { SendToChat.why(it, project) }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(SendToChat.why(api.events.lastState, project))
+    val hooks = remember(noChat) {
         NotePageHooks(
             onCopy = { md -> if (md.isNotEmpty()) { clipboard.setText(AnnotatedString(md)); toast("Copied as Markdown") } },
-            onSend = { md -> if (md.isNotEmpty()) sendText = md },
+            onSend = { md ->
+                val why = noChat.value
+                when { md.isBlank() -> toast("Nothing to send: it is empty"); why != null -> toast(why); else -> sendText = md }
+            },
+            sendWhy = { noChat.value },
         )
     }
     NotePageScreen(
         load, onBack = back, onRetry = { fetch() },
         onTrash = {
             scope.launch {
-                try { api.notes.delete(project, id); if (onGone != null) onGone() else back() } catch (e: ApiException) { notice = errorText(e) }
+                try { api.notes.delete(project, editor?.id ?: id); if (onGone != null) onGone() else back() } catch (e: ApiException) { notice = errorText(e) }
             }
         },
         onRestore = {
-            scope.launch { try { api.notes.restore(project, id); fetch() } catch (e: ApiException) { notice = errorText(e) } }
+            scope.launch { try { api.notes.restore(project, editor?.id ?: id); fetch() } catch (e: ApiException) { notice = errorText(e) } }
         },
         both = both, font = size, onFont = setFont, hooks = hooks, notice = notice, onNotice = { notice = null },
         // A refused save keeps the words; Retry sends them again (F45).
         onRetrySave = { editor?.let { e -> scope.launch { try { saveNow(e) } catch (_: ApiException) {} } } },
     )
-    sendText?.let { md -> SendToChatSheet(project, md) { sendText = null } }
+    sendText?.let { md -> SendToChatSheet(project, md, "\n\n") { sendText = null } }
 }
 
 /** The page: its bar (title, saved state, text size, "…"), then the editor in a 720 column. */
@@ -558,8 +589,7 @@ fun NotePageScreen(
 @Composable
 private fun SaveWords(s: SaveStatus) {
     val ink = when (s) {
-        SaveStatus.Offline -> DsColors.Warn
-        SaveStatus.Failed -> DsColors.Bad
+        SaveStatus.Offline, SaveStatus.Failed -> DsColors.Bad
         else -> DsColors.T3
     }
     Text(s.label, style = DsType.Meta.copy(color = ink), maxLines = 1, modifier = Modifier.padding(horizontal = DsDimens.S1))
@@ -571,36 +601,6 @@ private fun textSizeActs(phone: Boolean, font: Int, onFont: (Int) -> Unit): List
         DsActItem("Smaller text", "zoom-out", why = if (font <= NotesFont.MIN) "The smallest size" else null, keepOpen = true) { onFont(NotesFont.step(font, -1)) },
         DsActItem("Larger text", "zoom-in", why = if (font >= NotesFont.MAX) "The largest size" else null, keepOpen = true) { onFont(NotesFont.step(font, 1)) },
     ) else emptyList()) + DsActItem("Reset text size", "rotate-ccw", value = "$font", keepOpen = true) { onFont(NotesFont.step(font, 0)) }
-
-/** Send to a chat: the project's chats; the Markdown goes into the chosen one's message box, and it opens. */
-@Composable
-private fun SendToChatSheet(project: String, markdown: String, onDone: () -> Unit) {
-    val api = LocalAppServices.current.api
-    val nav = LocalNavigator.current
-    val ctx = LocalContext.current
-    var chats by remember { mutableStateOf<Load<List<Pane>>>(Load.Loading) }
-    LaunchedEffect(project) {
-        chats = try { Load.Ready(api.chats.list().filter { it.project.equals(project, true) }) } catch (e: ApiException) { Load.Failed(errorText(e)) }
-    }
-    DsBottomSheet(onDone, title = "Send to a chat", description = "It goes into the chat's message box, to send from there.") {
-        when (val c = chats) {
-            is Load.Loading -> DsLoading(fill = false)
-            is Load.Failed -> DsFailed(c.message, null)
-            is Load.Ready -> if (c.value.isEmpty()) DsEmpty("No chats in this project", icon = "message-square", fill = false)
-            else for (p in c.value) DsListRow(
-                p.title.ifBlank { "Chat" }, lead = { DsIcon("message-square", size = DsDimens.IconRow, tint = DsColors.T3) },
-                onClick = {
-                    val host = runCatching { java.net.URI(api.transport.baseUrl).host }.getOrNull().orEmpty()
-                    val box = ChatDrafts.of(ctx, host).Composer(p.id)
-                    val had = box.load()
-                    box.save(if (had.isBlank()) markdown else had.trimEnd() + "\n\n" + markdown)
-                    onDone()
-                    nav.chat(p.id)
-                },
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -765,7 +765,7 @@ private fun BlockMenu(ed: NoteEditor, id: String, open: Boolean, onDismiss: () -
             ),
             listOf(
                 DsActItem("Copy as Markdown", "clipboard") { hooks.onCopy(ed.markdownOf(id)) },
-                DsActItem("Send to a chat", "send") { hooks.onSend(ed.markdownOf(id)) },
+                DsActItem("Send to a chat", "send", why = hooks.sendWhy()) { hooks.onSend(ed.markdownOf(id)) },
                 DsActItem("Select", "check-square") { ed.toggleSelect(id) },
             ),
             listOf(DsActItem("Delete", "trash", danger = true) { ed.delete(id) }),

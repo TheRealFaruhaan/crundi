@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Com
 import { createPortal } from 'react-dom';
 import { ReactFlow, ReactFlowProvider, Background, MiniMap, useReactFlow } from '@xyflow/react';
 import { validateFactory, normalizeFactory, genId, MANAGER_ID, flowGraph, reachable, layoutFactory } from '../../../src/factory-model.js';
-import { toFlow, AGENTS, isFixed, isManagerNode, isBranchEdge, departments, cannotUnmanage, cannotDeleteNode, reopenFactory, allowedDeletion, finishTargets, loadClosed, saveClosed, allDepartments, freeSpot } from './convert.js';
+import { toFlow, AGENTS, isFixed, isManagerNode, isBranchEdge, departments, cannotUnmanage, cannotDeleteNode, reopenFactory, allowedDeletion, finishTargets, loadClosed, saveClosed, allDepartments, freeSpot, connected } from './convert.js';
 import { nodeTypes, edgeTypes, Markers } from './nodes.jsx';
 import { Legend, ZoomStrip, useWidth, NARROW, miniColor, PRO, fitOptions, showsMap } from './canvas.jsx';
 import { Icon } from './icons.jsx';
@@ -10,7 +10,9 @@ import { NodeInspector, EdgeInspector, FactorySettings } from './Inspector.jsx';
 import { PersonPanel, IssuesPanel, LeftColumn, DRAG_TYPE, newEmployee, personaItems, addBranch, modelWindow, modelLabel } from './Panel.jsx';
 import { ReadView } from './ReadView.jsx';
 import { DryRun } from './DryRun.jsx';
+import { Held } from './held.jsx';
 import { hhmm } from './live.js';
+import { saver, leaveQuestion, notWithout, whyNot } from './saver.js';
 import { cx, Btn, IB, Seg, Crumbs, IssuesPill, Alert, useMenu, usePhone, ask } from './ui.jsx';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -34,7 +36,7 @@ function newNode(kind, position) {
 }
 
 
-function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, initial, workers = null, branches = null }) {
+function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, initial, workers = null, branches = null, gate = null }) {
   const rf = useReactFlow();
   const phone = usePhone();
   const [f, setF] = useState(initial.factory);
@@ -97,7 +99,6 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
   const past = useRef([]), future = useRef([]);
   const last = useRef({ key: '', at: 0 });
   const dragStart = useRef(null);
-  const dirty = useRef(false);
   const saveTimer = useRef(null);
   const wrap = useRef(null);
   const sheetRef = useRef(null);   // the phone's tab sheet (its height for the Dry run's fit, F204)
@@ -125,6 +126,22 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
   }, [initial.modelWindows]);
   const validation = useMemo(() => validateFactory(f, { skills: skills.length ? globalSkills : null, knownWorkers: workers, models }), [f, globalSkills, skills.length, workers, models]);
 
+  // ─── Saving: one at a time (saver.js) ───
+  const fRef = useRef(f); fRef.current = f;
+  const saves = useRef(null);
+  if (!saves.current) {
+    saves.current = saver({
+      version: initial.factory.version,
+      send: (baseVersion) => apiFetch('/api/factories', { method: 'POST', body: JSON.stringify({ action: 'save', id: factoryId, definition: fRef.current, baseVersion }) }).then(r => r.json()),
+      told: (state, more) => {
+        if (more.factory) { setVersion(more.factory.version); setSavedAt(stamp(more.factory)); setSaveWhy(''); }
+        if (more.why) setSaveWhy(more.why); else if (state === 'error') setSaveWhy('');
+        setSave(state);
+      },
+    });
+  }
+  const doSave = useCallback((forced = false) => { clearTimeout(saveTimer.current); return saves.current.save(forced === true); }, []);
+
   // ─── Changes, undo, redo ───
   const mutate = useCallback((fn, key = '') => {
     if (run) return;
@@ -138,37 +155,24 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
       fn(next);
       return next;
     });
-    dirty.current = true;
-    setSave('dirty');
+    saves.current.touch();
   }, [run]);
-  const undo = () => { if (!past.current.length || run) return; setF(cur => { future.current.push(cur); return past.current.pop(); }); last.current = { key: '', at: 0 }; dirty.current = true; setSave('dirty'); force(x => x + 1); };
-  const redo = () => { if (!future.current.length || run) return; setF(cur => { past.current.push(cur); return future.current.pop(); }); last.current = { key: '', at: 0 }; dirty.current = true; setSave('dirty'); force(x => x + 1); };
+  const undo = () => { if (!past.current.length || run) return; setF(cur => { future.current.push(cur); return past.current.pop(); }); last.current = { key: '', at: 0 }; saves.current.touch(); force(x => x + 1); };
+  const redo = () => { if (!future.current.length || run) return; setF(cur => { past.current.push(cur); return future.current.pop(); }); last.current = { key: '', at: 0 }; saves.current.touch(); force(x => x + 1); };
 
-  // ─── Saving ───
-  const fRef = useRef(f); fRef.current = f;
-  const vRef = useRef(version); vRef.current = version;
-  const doSave = useCallback(async () => {
-    clearTimeout(saveTimer.current);
-    if (!dirty.current) return true;
-    dirty.current = false;
-    setSave('saving');
-    try {
-      const res = await apiFetch('/api/factories', { method: 'POST', body: JSON.stringify({ action: 'save', id: factoryId, definition: fRef.current, baseVersion: vRef.current }) });
-      const j = await res.json();
-      if (j.ok) { setVersion(j.factory.version); setSaveWhy(''); setSavedAt(stamp(j.factory)); setSave(dirty.current ? 'dirty' : 'saved'); return true; }
-      if (j.conflict) { setSave('conflict'); return false; }
-      dirty.current = true; setSaveWhy(String(j.error || '')); setSave('error'); return false;
-    } catch (err) { dirty.current = true; setSaveWhy('The server could not be reached' + (err && err.message ? ' (' + err.message + ')' : '')); setSave('error'); return false; }
-  }, [apiFetch, factoryId]);
+  // ─── When it saves ───
   useEffect(() => {
-    if (!dirty.current) return;
+    if (!saves.current.dirty || saves.current.state === 'conflict') return;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(doSave, SAVE_DELAY);
   }, [f, doSave]);
-  useEffect(() => () => { clearTimeout(saveTimer.current); if (dirty.current && drawn.current) doSave(); }, []);
+  useEffect(() => () => { clearTimeout(saveTimer.current); if (saves.current.dirty && drawn.current) doSave(); }, []);
+  // After a conflict: the server's own factory. Until then the words, and Reload, stay whatever is typed.
   const reload = async () => {
-    const j = await apiFetch('/api/factories/get?id=' + encodeURIComponent(factoryId)).then(r => r.json());
-    if (j.ok) { setSrvTree({ v: j.factory.version, rows: Array.isArray(j.tree) ? j.tree : null }); setF(j.factory); setVersion(j.factory.version); setSavedAt(stamp(j.factory)); past.current = []; future.current = []; dirty.current = false; setSave('saved'); }
+    let j;
+    try { j = await apiFetch('/api/factories/get?id=' + encodeURIComponent(factoryId)).then(r => r.json()); } catch (err) { j = { error: whyNot(err) }; }
+    if (!j.ok) { flash('Could not reload it: ' + (j.error || 'the server gave no reason')); return; }
+    setSrvTree({ v: j.factory.version, rows: Array.isArray(j.tree) ? j.tree : null }); setF(j.factory); setVersion(j.factory.version); setSavedAt(stamp(j.factory)); past.current = []; future.current = []; saves.current.reset(j.factory.version);
   };
 
   // ─── Keyboard ───
@@ -214,7 +218,7 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
       });
       if (!dragging && dragStart.current) {
         past.current.push(dragStart.current); future.current = []; dragStart.current = null;
-        dirty.current = true; setSave('dirty');
+        saves.current.touch();
       }
     }
     if (removes.length) {
@@ -268,10 +272,11 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
   }, []);
   const onConnect = useCallback((c) => {
     if (!isValidConnection(c)) return;
+    // Drawn again to where it already leads: no edit, so its round limit and its note's rule and words stay.
+    if (connected(fRef.current, c)) return;
     let limited = false;
     mutate(d => {
       if (c.sourceHandle === 'note') {
-        if (d.edges.some(e => e.kind === 'note' && e.source === c.source && e.target === c.target)) return;
         d.edges.push({ id: genId('e_'), kind: 'note', source: c.source, sourceHandle: 'note', target: c.target, requireNote: false, noteLabel: '', maxRounds: 0 });
         return;
       }
@@ -394,9 +399,13 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
     personSel(id);
   };
   const dry = <DryRun f={normalizeFactory(f)} run={run} setRun={setRun} valid={validation.ok} onClose={closePanel} />;
+  // What is selected, its fields held while a dry run is on (held.jsx); always in the same place, so starting or ending one draws no field anew.
   const panel = () => {
     if (side === 'issues') return <IssuesPanel validation={validation} onPick={pickIssue} onClose={closePanel} />;
     if (side === 'dry') return dry;
+    return <Held held={!!run}>{fields()}</Held>;
+  };
+  const fields = () => {
     if (personId && f.roster.some(r => r.id === personId)) return <PersonPanel key={personId} f={f} rosterId={personId} ctx={panelCtx} />;
     if (selNode) return <NodeInspector f={f} node={selNode} issues={flow.issues.nodes.get(selNode.id) || []} skills={uniqueSkills} mutate={mutate} workers={workers} canBranch={canBranch} onClose={closePanel} flash={flash}
       remove={() => onNodesChange([{ type: 'remove', id: selNode.id }])} openRoster={openRoster} />;
@@ -404,7 +413,7 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
     return <FactorySettings f={f} mutate={mutate} skills={uniqueSkills} secretList={secretList} onClose={null} flash={flash} />;
   };
   const left = (
-    <LeftColumn f={f} selNode={selNode} selPerson={personId} canBranch={canBranch} errorsByEmployee={flow.issues.employees}
+    <LeftColumn f={f} selNode={selNode} selPerson={personId} canBranch={canBranch} dry={!!run} errorsByEmployee={flow.issues.employees}
       onAdd={(k) => addAt(k)} onPerson={(id) => { personSel(id); if (phone) setTab('edit'); }} onAddPerson={(tpl) => { addPerson(tpl, null); if (phone) setTab('edit'); }}
       onBranch={() => { if (selNode) mutate(d => addBranch(d, selNode.id)); }}
       onNote={(target) => { if (selNode) onConnect({ source: selNode.id, sourceHandle: 'note', target, targetHandle: 'notein' }); }} />
@@ -415,8 +424,15 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
   const closeAll = () => setClosedKept(allDepartments(f));
   const hasDepts = useMemo(() => departments(f).size > 0, [f]);
   const fit = () => rf.fitView(fitOptions(canvasWidth(), { duration: 300 }));
+  const settled = async (did) => {
+    clearTimeout(saveTimer.current);
+    if (await saves.current.settle()) return true;
+    flash(notWithout(did, saves.current));
+    return false;
+  };
+  // What the server copies or gives out is what it has: these go on once it has this, as Start does.
   const exportIt = async () => {
-    await doSave();
+    if (!(await settled('Not exported'))) return;
     try {
       const j = await apiFetch('/api/factories/export?id=' + encodeURIComponent(factoryId)).then(r => r.json());
       if (!j.ok) { flash(j.error || 'Could not export it'); return; }
@@ -425,31 +441,48 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
       a.download = (f.name || 'factory').replace(/[^a-z0-9-]+/gi, '-').toLowerCase() + '.factory.json';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    } catch (err) { flash('Could not export it: ' + String(err && err.message || err)); }
+    } catch (err) { flash('Could not export it: ' + whyNot(err)); }
   };
   const duplicate = async () => {
-    await doSave();
+    if (!(await settled('Not copied'))) return;
     try {
       const j = await apiFetch('/api/factories', { method: 'POST', body: JSON.stringify({ action: 'duplicate', id: factoryId }) }).then(r => r.json());
       flash(j.ok ? 'Copied as "' + (j.factory && j.factory.name || 'a copy') + '". It is in the Factories list.' : (j.error || 'Could not copy it'));
-    } catch (err) { flash('Could not copy it: ' + String(err && err.message || err)); }
+    } catch (err) { flash('Could not copy it: ' + whyNot(err)); }
   };
   const remove = async () => {
     if (!(await ask({ title: 'Delete "' + (f.name || 'Untitled factory') + '"?', body: 'Runs that already started keep their own copy', yes: 'Delete', danger: true }))) return;
     try {
       const j = await apiFetch('/api/factories', { method: 'POST', body: JSON.stringify({ action: 'delete', id: factoryId }) }).then(r => r.json());
       if (!j.ok) { flash(j.error || 'Could not delete it'); return; }
-      dirty.current = false; clearTimeout(saveTimer.current);
+      saves.current.drop(); clearTimeout(saveTimer.current);
       if (onClose) onClose();
-    } catch (err) { flash('Could not delete it: ' + String(err && err.message || err)); }
+    } catch (err) { flash('Could not delete it: ' + whyNot(err)); }
   };
-  const start = async () => { if (!onStart) return; await doSave(); onStart(factoryId); };
-  const back = async () => { await doSave(); if (onClose) onClose(); };
+  // A run starts from what the server has: not before it has this.
+  const start = async () => {
+    if (onStart && await settled('Not started')) onStart(factoryId);
+  };
+  // Out of the editor (Back, Runs): once everything is saved. It could not be: why, and Stay or go without it.
+  const leaving = useRef(false);
+  const leave = async (to) => {
+    if (leaving.current) return false;
+    leaving.current = true;
+    clearTimeout(saveTimer.current);
+    const s = saves.current;
+    const go = (await s.settle()) || await ask(leaveQuestion(fRef.current.name || '', s));
+    leaving.current = false;
+    if (go) { s.drop(); if (to) to(); }
+    return !!go;
+  };
+  // The host asks the same before it opens something else in the editor's place (a run opened from elsewhere).
+  if (gate) gate.leave = leave;
+  const back = () => leave(() => { if (onClose) onClose(); });
   const moreMenu = (el, phoneRead = false) => openMenu(el, {
     title: f.name || 'Untitled factory', label: 'More',
     items: [
       ...(phoneRead ? [{ id: 'edit', title: 'Edit the flow', icon: 'pencil' }, ...(onStart ? [{ id: 'start', title: 'Start a factory', icon: 'play', disabled: !validation.ok, desc: validation.ok ? '' : 'Fix the problems first' }] : [])] : [
-        { id: 'tidy', title: 'Tidy the layout', icon: 'layout', disabled: !!run },
+        { id: 'tidy', title: 'Tidy the layout', icon: 'layout', disabled: !!run, desc: run ? 'End the dry run first' : '' },
         { id: 'fit', title: 'Fit to screen', icon: 'fit' },
       ]),
       { id: 'settings', title: 'Settings', icon: 'settings' },
@@ -466,7 +499,7 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
     <span className={cx('ff-save', 'ff-save--' + save)} title={save === 'error' && saveWhy ? saveWhy : validation.ok ? '' : 'Saved as a draft: fix the problems to run it'}>
       {saveWords}{validation.ok ? '' : ' · draft'}
       {save === 'conflict' && <Btn sm onClick={reload}>Reload</Btn>}
-      {save === 'error' && <Btn sm onClick={() => { dirty.current = true; doSave(); }}>Retry</Btn>}
+      {save === 'error' && <Btn sm onClick={() => doSave(true)}>Retry</Btn>}
     </span>
   );
   const errs = validation.errors.length, warns = validation.warnings.length;
@@ -522,7 +555,7 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
   if (phone && !editing) {
     return (
       <div className="ff-editor ff-editor--read phone">
-        <ReadView f={f} version={version || 0} tree={srvTree.v === version && !dirty.current ? srvTree.rows : null} validation={validation} saveState={saveState} onMore={(el) => moreMenu(el, true)} onClose={onClose ? back : null}
+        <ReadView f={f} version={version || 0} tree={srvTree.v === version && !saves.current.dirty ? srvTree.rows : null} validation={validation} saveState={saveState} onMore={(el) => moreMenu(el, true)} onClose={onClose ? back : null}
           onEdit={() => setEditing(true)} onPick={pickIssue} onPerson={(id) => { personSel(id); setTab('edit'); }} onStep={(id) => { setSelection({ kind: 'node', id }); setSide(''); setTab('edit'); }} />
         {alerts}
         {tab === 'edit' && (selection || side) && <PhoneSheet onClose={closePanel}>{panel()}</PhoneSheet>}
@@ -602,18 +635,18 @@ function Inner({ apiFetch, factoryId, onClose, onStart = null, onRuns = null, in
     <div className={cx('ff-editor', run && 'dry')}>
       <div className="ds-bar ff-bar">
         <Crumbs items={[{ text: 'Factories', onClick: onClose ? back : null, keep: true }, { text: f.name || 'Untitled factory' }]} />
-        <Seg label="Editor or runs" value="editor" onChange={(v) => { if (v === 'runs' && onRuns) { doSave().then(() => onRuns(factoryId)); } }}
+        <Seg label="Editor or runs" value="editor" onChange={(v) => { if (v === 'runs' && onRuns) leave(() => onRuns(factoryId)); }}
           items={[{ id: 'editor', label: 'Editor' }, { id: 'runs', label: 'Runs', n: runs == null ? null : runs, disabled: !onRuns, title: onRuns ? 'This factory\'s runs' : '' }]} />
         {saveState}
         <span className="ds-bar__sp" />
-        {hasDepts && <Btn v="ghost" sm icon="max" title="Open every department" onClick={openAll}>Open all</Btn>}
-        {hasDepts && <Btn v="ghost" sm icon="min" title="Close every department" onClick={closeAll}>Close all</Btn>}
+        {hasDepts && <Btn v="ghost" sm icon="max" className="ff-bar__all" title="Open every department" onClick={openAll}>Open all</Btn>}
+        {hasDepts && <Btn v="ghost" sm icon="min" className="ff-bar__all" title="Close every department" onClick={closeAll}>Close all</Btn>}
         <IssuesPill errors={errs} warnings={warns} onClick={toggleIssues} pressed={side === 'issues'} />
         <IB icon="undo" label="Undo (Ctrl+Z)" disabled={!past.current.length || !!run} onClick={undo} />
         <IB icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!future.current.length || !!run} onClick={redo} />
         <IB icon="more" label="More: Tidy, Fit, Settings, Dry run, Export, Duplicate, Delete" onClick={(e) => moreMenu(e.currentTarget)} />
-        <Btn sm title="Save now (Ctrl+S)" disabled={save === 'saving'} onClick={() => { dirty.current = true; doSave(); }}>Save</Btn>
-        {onStart && <Btn v="primary" sm icon="play" disabled={!validation.ok} title={validation.ok ? '' : 'Fix the problems first'} onClick={start}>Start a factory</Btn>}
+        <Btn sm title="Save now (Ctrl+S)" disabled={save === 'saving'} onClick={() => doSave(true)}>Save</Btn>
+        {onStart && <Btn v="primary" sm icon="play" className="ff-bar__start" aria-label="Start a factory" disabled={!validation.ok} title={validation.ok ? '' : 'Fix the problems first'} onClick={start}>Start a factory</Btn>}
       </div>
       {alerts}
       <div className="ff-body">
