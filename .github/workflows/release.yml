@@ -64,7 +64,13 @@ jobs:
 
       # webapp-html.js is one big template literal, so a SyntaxError in the
       # page's own JS gets past `node --check`; this runs the full check.
+      # A real Chrome does not start on this Windows runner yet (each page
+      # waited 80 s and the job hit its limit): the UI suites that drive one
+      # SKIP here and are run on Linux before tagging. Kanban card: headless
+      # Chrome on Windows.
       - name: Check syntax and tests
+        env:
+          CRUNDI_NO_CHROME: '1'
         run: npm run check
 
   # The release itself, made before any upload (release-extra.yml waits for

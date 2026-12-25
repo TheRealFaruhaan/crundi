@@ -116,7 +116,9 @@ export function findChrome() {
   return '';
 }
 
-export function isSupported() { return !!findChrome(); }
+// CRUNDI_NO_CHROME=1: as if none were here. The Windows release check sets it while a real Chrome
+// does not start on its runner (the UI suites then say SKIP, NOT verified, and run on Linux instead).
+export function isSupported() { return process.env.CRUNDI_NO_CHROME !== '1' && !!findChrome(); }
 
 // ─── CDP plumbing ───
 
