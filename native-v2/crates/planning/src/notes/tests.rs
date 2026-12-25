@@ -3,7 +3,7 @@
 //! each as it happened. What the line of saves decides is tested in save.rs.
 
 // (No glob: gpui's own `test` would come with it.)
-use super::{attach, before_quit, block_menu_do, block_rows, edited, ed_mut, init, item_do, item_rows, jstr, list_err_words, nest, on_batch, on_pick, on_project, on_signed_in, on_signed_out, page_md, rd, remote_change, request_focus, restore, save_again, search, set_view, tab_list, tab_open, tab_reload, tail, title_edited, toggle_fold, trash_count, trash_page, when_of, with, Event, Say, Stores};
+use super::{attach, before_quit, block_menu_do, block_rows, menus::sel_send_rows, select::select_all, edited, ed_mut, init, item_do, item_rows, jstr, list_err_words, nest, on_batch, on_pick, on_project, on_signed_in, on_signed_out, page_md, rd, remote_change, request_focus, restore, save_again, search, set_view, tab_list, tab_open, tab_reload, tail, title_edited, toggle_fold, trash_count, trash_page, when_of, with, Event, Say, Stores};
 use crundi_core::api::{Api, Tokens};
 use gpui::TestAppContext;
 use serde_json::{json, Value};
@@ -528,6 +528,10 @@ fn the_blocks_menu_and_the_caret(cx: &mut TestAppContext) {
     t.cx.update(|cx| toggle_fold("", &first, cx));
     assert_eq!(t.cx.update(|cx| with(cx, |s| s.places[0].focus_gen)), n, "opened: the caret stays");
     assert_eq!(t.cx.update(|cx| page_md("", cx)), "# Plan\n\nhello\n\n  hello");
+    // The selection bar's send (the web's): it says why there is no chat to choose.
+    assert_eq!(t.cx.update(|cx| sel_send_rows("", cx).err()), Some("Nothing to send: it is empty"));
+    t.cx.update(|cx| select_all("", cx));
+    assert_eq!(t.cx.update(|cx| sel_send_rows("", cx).err()), Some("This project has no chat open"));
 }
 
 /// W-C: two panes of two projects side by side. A note event of one

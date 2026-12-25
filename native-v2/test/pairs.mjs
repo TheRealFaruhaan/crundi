@@ -41,7 +41,7 @@ const PARTS = [
   ['git', 'git-shots.mjs', { prefix: 'git-', webFirst: ['git-*'] }],
 ].map(([name, script, o = {}]) => ({ name, script, ...o }));
 // The other sizes a picture is taken at: its name ends so (1440 by 900 has none).
-const SIZES = { 1024: '1024x700', 1200: '1200x900' };
+const SIZES = { 1024: '1024x700', 1200: '1200x900', 1600: '1600x900' };
 
 const args = process.argv.slice(2), take = (f, d) => { const i = args.indexOf(f); return i < 0 ? d : args.splice(i, 2)[1]; };
 const OUT = resolve(take('--out', join(homedir(), 'crundi-work', 'pairs'))), PORT = Number(take('--port', '4600'));

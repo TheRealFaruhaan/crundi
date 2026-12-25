@@ -568,12 +568,16 @@ impl PlaceView {
                 (w::small_button(copy, "Copy", Some(IconName::Copy), w::Kind::Ghost).tooltip("Copy as Markdown (Ctrl+C)"), w::small_button(all, "Select all", None, w::Kind::Ghost).tooltip("Select every block (Ctrl+Shift+A)"),
                  w::small_button(del, "Delete", Some(IconName::Trash), w::Kind::Ghost).tooltip("Delete the selected blocks"))
             };
+            let send_at = w::Anchor::of(sid(format!("nt-sel-send-at-{key}")), window, cx);
+            let send = { let (k, at) = (key.clone(), send_at.clone()); w::icon_button(sid(format!("nt-sel-send-{key}")), IconName::Send, "Send to a chat")
+                .on_click(move |e, _, cx| super::menus::send_sel(&k, w::Placement::Below(at.bounds()), e.is_keyboard(), cx)) };
             over = over.child(div().id(sid(format!("nt-selbar-{key}"))).occlude().absolute().top_0().left_0().right_0().h(T::H_ROW).flex().items_center().gap(T::S_1).px(T::S_3)
                 .bg(T::bg1()).border_b_1().border_color(T::line())
                 .child(grip(&key, "", "Drag the selection onto a chat or terminal", false, cx))
                 .child(div().map(|d| if narrow { d.flex_initial().min_w_0().overflow_hidden().text_ellipsis() } else { d.flex_none() }).ml(T::S_1).mr(sizes::BLOCK_GAP).text_size(T::TX_DESC).text_color(T::t2()).whitespace_nowrap().child(if n == 1 { "1 block selected".to_string() } else { format!("{n} blocks selected") }))
                 .child(w::bar_space())
                 .child(copy.on_click(act("copy")))
+                .child(div().relative().flex_none().child(send).child(send_at.measure()))
                 .child(all.on_click(act("all")))
                 .child(del.text_color(T::bad()).on_click(act("delete")))
                 .child(w::icon_button(sid(format!("nt-sel-x-{key}")), IconName::X, "Clear the selection (Esc)").on_click(act("clear"))));

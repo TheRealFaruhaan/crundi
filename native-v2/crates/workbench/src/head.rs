@@ -640,7 +640,7 @@ impl Render for PaneHead {
             for b in self.buttons(&e) {
                 let a = b.action;
                 let bid = SharedString::from(format!("{id}-btn-{a}"));
-                let btn = match b.icon { Some(i) => w::icon_button(bid, i, b.tip.clone()), None => w::word_button(bid, b.text.clone(), b.tip.clone()) };
+                let btn = match (b.icon, b.ico) { (Some(i), _) => w::icon_button(bid, i, b.tip.clone()), (None, Some(i)) => w::ico_button(bid, i, b.tip.clone()), _ => w::word_button(bid, b.text.clone(), b.tip.clone()) };
                 head = head.tool(btn.on_click(cx.listener(move |this, _, window, cx| this.run(a, window, cx))));
             }
         }

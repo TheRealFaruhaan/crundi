@@ -23,7 +23,7 @@
 //! entry in the server's list (Projects.terminals): its plan pill (from the
 //! list's planStatus / permissionMode), collaborator, factory and "chat" tags.
 
-use crundi_theme::IconName;
+use crundi_theme::{Ico, IconName};
 use crundi_widgets::HeadTagLook;
 use gpui::*;
 use serde_json::Value;
@@ -75,13 +75,16 @@ impl HeadTag {
 pub struct HeadButton {
     pub action: &'static str,
     pub icon: Option<IconName>,
+    /// One of Crundi's own icons, where the kit's set has none (a zoom).
+    pub ico: Option<Ico>,
     pub text: SharedString,
     pub tip: SharedString,
 }
 
 impl HeadButton {
-    pub fn icon(action: &'static str, icon: IconName, tip: impl Into<SharedString>) -> Self { HeadButton { action, icon: Some(icon), text: "".into(), tip: tip.into() } }
-    pub fn text(action: &'static str, text: impl Into<SharedString>, tip: impl Into<SharedString>) -> Self { HeadButton { action, icon: None, text: text.into(), tip: tip.into() } }
+    pub fn icon(action: &'static str, icon: IconName, tip: impl Into<SharedString>) -> Self { HeadButton { action, icon: Some(icon), ico: None, text: "".into(), tip: tip.into() } }
+    pub fn ico(action: &'static str, ico: Ico, tip: impl Into<SharedString>) -> Self { HeadButton { action, icon: None, ico: Some(ico), text: "".into(), tip: tip.into() } }
+    pub fn text(action: &'static str, text: impl Into<SharedString>, tip: impl Into<SharedString>) -> Self { HeadButton { action, icon: None, ico: None, text: text.into(), tip: tip.into() } }
 }
 
 /// A count among a head's tools (a chat's Agents and Background commands):
