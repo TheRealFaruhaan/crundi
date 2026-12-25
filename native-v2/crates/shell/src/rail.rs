@@ -181,8 +181,10 @@ impl Render for Sidebar {
         let (s1, s2, s3, nav) = (self.stores.clone(), self.stores.clone(), self.stores.clone(), self.stores.nav.clone());
         let ib = self.ib.clone();
         // Add project: the dashed square; in the names list a row with its words.
+        // Narrow, it is found by its tip, as the foot's buttons are.
         let add = w::rail_add("add-project").when(wide, |d| d.w_full().h(T::H_CTL + T::S_1).justify_start().gap(T::S_2).px(T::S_2).rounded(T::R_CTL)
             .child(div().flex_1().text_size(T::TX).text_color(T::t2()).child("Add project")))
+            .when(!wide, |d| d.child(w::find::label_mark("Add project")))
             .tooltip(w::tooltip("Add project")).on_click(move |_, window, cx| { registry::run_action(&s1, "add-project", window, cx); });
         list = list.child(add);
         let count = (ib.unread > 0).then(|| SharedString::from(if ib.unread > 99 { "99+".to_string() } else { ib.unread.to_string() }));
