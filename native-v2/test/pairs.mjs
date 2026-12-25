@@ -27,7 +27,8 @@ const HERE = fileURLToPath(new URL('.', import.meta.url)), ROOT = resolve(HERE, 
 const LOCK = '/tmp/crundi-build.lock';
 
 // The native scripts, in the order they run (Git last: what it does changes the repositories). `session`: the script
-// is given the server's session file, not the front's address; `prefix`: the web's names are the script's with it.
+// is given the server's session file, not the front's address; `prefix`: the web's names are the script's with it;
+// `alone`: states the script takes only when run for them alone (another server's state), each on a fresh server.
 const PARTS = [
   ['shell', 'shell-shots.mjs'], ['around', 'around-shots.mjs'], ['workbench', 'workbench-shots.mjs'],
   ['chat-2', 'chat-shots-2.mjs'], ['parked', 'parked-shots.mjs'],
@@ -38,7 +39,7 @@ const PARTS = [
   ['secrets', 'secrets-shots.mjs'], ['settings', 'settings-shots.mjs'], ['settings-cru', 'settings-cru-shots.mjs'],
   ['media', 'media-shots.mjs'], ['notes', 'notes-shots.mjs'], ['mindmap', 'mindmap-shots.mjs'],
   ['schedule', 'schedule-shots.mjs'], ['services', 'services-shots.mjs'],
-  ['git', 'git-shots.mjs', { prefix: 'git-', webFirst: ['git-*'] }],
+  ['git', 'git-shots.mjs', { prefix: 'git-', webFirst: ['git-*'], alone: ['old-server'] }],
 ].map(([name, script, o = {}]) => ({ name, script, ...o }));
 // The other sizes a picture is taken at: its name ends so (1440 by 900 has none).
 const SIZES = { 1024: '1024x700', 1200: '1200x900', 1600: '1600x900' };
@@ -139,10 +140,13 @@ async function web(part, given) {
 
 async function native(p) {
   const tmp = join(OUT, `.native-${p.name}`); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
-  const target = p.session ? `/tmp/crundi-devtest-${PORT}/session.json` : front();
-  const r = await run(p.name, 'dbus-run-session', ['--', process.execPath, join(HERE, p.script), target],
-    { PAIRS_DIR: tmp, CRUNDI_TEST_PORT: String(PORT + 6), NATIVE_BIN: BIN, SMALL: '1' });
-  if (r.code) say(p.name, `${p.name}: test/${p.script} ended with ${r.code}: ${(r.text.trim().split('\n').filter((l) => !/dbus-daemon|xdg-desktop-portal|fusermount/.test(l) && /^\(not seen|fail|error|never|timed out|stopped/i.test(l)).pop() || r.text.trim().split('\n').pop() || '').slice(0, 200)} (logs/${p.name}.log)`);
+  for (const only of [[], ...(p.alone || []).map((n) => [n])]) {
+    if (only.length) fresh();
+    const target = p.session ? `/tmp/crundi-devtest-${PORT}/session.json` : front(), log = [p.name, ...only].join('-');
+    const r = await run(log, 'dbus-run-session', ['--', process.execPath, join(HERE, p.script), target, ...only],
+      { PAIRS_DIR: tmp, CRUNDI_TEST_PORT: String(PORT + 6), NATIVE_BIN: BIN, SMALL: '1' });
+    if (r.code) say(p.name, `${p.name}: test/${p.script} ${only.join(' ')}${only.length ? ' ' : ''}ended with ${r.code}: ${(r.text.trim().split('\n').filter((l) => !/dbus-daemon|xdg-desktop-portal|fusermount/.test(l) && /^\(not seen|fail|error|never|timed out|stopped/i.test(l)).pop() || r.text.trim().split('\n').pop() || '').slice(0, 200)} (logs/${log}.log)`);
+  }
   const names = [];
   for (const f of readdirSync(tmp)) {
     if (!f.endsWith('-native.png')) continue;
