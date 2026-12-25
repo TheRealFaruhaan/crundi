@@ -64,6 +64,44 @@ export async function run(T, t) {
   await T.until('pin: Unlock', (p) => !L(p).on && P(p).lock === 'Unlocked' && !D(p).windowLocked);
   await set('lock', 'full');
   p = await T.until('pin: Lock now, full', (p) => L(p).on && L(p).mode === 'full' && /^Locked since [^,]+$/.test(P(p).lock || ''));
+  // ─── The eye (the web's secret field, kind 'secret'): Show draws the digits; hidden again when the PIN goes ───
+  const eye = async (name) => { for (let i = 0; i < 20; i++) { const f = await T.ui('find', name); if (f?.ok) return f; await t.sleep(100); } return null; };
+  const click = (f) => T.mouse('click', f.x + f.w / 2, f.y + f.h / 2);
+  // (Invented digits; none of them in the state, the log or a name while hidden.)
+  for (const k of ['9', '7', '5', '3']) await T.act('lock-key', k);
+  let e = await eye('Show');
+  t.check('pin: the lock\'s box has the eye at its end, "Show"', !!e, e);
+  p = await T.state();
+  t.check('pin: …hidden, nothing of the digits in the state', L(p).pinLen === 4 && !JSON.stringify(p).includes('9753'), L(p));
+  if (e) {
+    await click(e);
+    const h = await eye('Hide');
+    // (find matches any label holding the words, and the page under the lock has others with "Show": none at the eye.)
+    const at = (f, g) => !!f?.ok && !!g?.ok && Math.abs(f.x - g.x) < 2 && Math.abs(f.y - g.y) < 2;
+    t.check('pin: a press on it shows them: "Hide" in its place', at(h, e) && !at(await T.ui('find', 'Show'), e), h);
+    p = await T.state();
+    t.check('pin: …the keys still the pad\'s, the digits still 4', L(p).pinFocused === true && L(p).pinLen === 4, L(p));
+    await T.snap('desktop', 'lock-pin-shown');
+    // Sent and refused: hidden again.
+    await T.act('lock-key', 'OK');
+    await T.until('pin: that PIN is refused', (p) => /not the PIN/.test(L(p).error) && L(p).on);
+    t.check('pin: …and the box is hidden again ("Show")', at(await eye('Show'), e) && !at(await T.ui('find', 'Hide'), e));
+    // Shown, then the lock goes and comes back: hidden.
+    await T.act('lock-key', '1');
+    await click(await eye('Show'));
+    await eye('Hide');
+    await set('unlock');
+    await T.until('pin: unlocked', (p) => !L(p).on);
+    await set('lock', 'visible');
+    await T.until('pin: locked again, screen visible', (p) => L(p).on && L(p).mode === 'visible');
+    const v = await eye('Show');
+    t.check('pin: the strip\'s box has the eye too, hidden again', !!v && !(await T.ui('find', 'Hide'))?.ok, v);
+    await T.snap('desktop', 'lock-strip-eye');
+    await set('unlock');
+    await T.until('pin: unlocked', (p) => !L(p).on);
+    await set('lock', 'full');
+    await T.until('pin: Lock now, full, again', (p) => L(p).on && L(p).mode === 'full');
+  }
   // The old PIN no longer opens it; the new one does.
   for (const k of ['1', '3', '5', '7', 'OK']) await T.act('lock-key', k);
   await T.until('pin: the old PIN is refused', (p) => /not the PIN/.test(L(p).error) && L(p).on);

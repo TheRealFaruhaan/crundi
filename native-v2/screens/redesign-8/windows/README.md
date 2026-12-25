@@ -1,26 +1,39 @@
 # The Windows check (redesign-8-gpu.md, done-when 6)
 
-24 Dec, round 11, Android developer 2, by `tools/win-check.mjs` through
-`tools/pc-win.sh`. Build: CI run 51625358571 (commit 789e323a), artifact
+25 Dec, round 13, Android developer 2, by `tools/win-check.mjs` through
+`tools/pc-win.sh` (one VM start, about 16 minutes with the waits for the
+build lock). Build: CI run 51684928531 (commit 2fbe0ad9), artifact
 crundi-v2-windows-x86_64. VM: Windows 11 Enterprise LTSC 10.0.26100, the
 GPU "Microsoft Basic Render Driver" (Direct3D 11.1). Stub server on the PC,
 invented data only. Each picture is the VM's whole screen, grabbed in its
 desktop session; the keys were real key presses (SendKeys), not the driver.
+(Round 11's, 24 Dec, build 789e323a, are in git history.)
 
 | Step | Works | Picture | Seen |
 |---|---|---|---|
 | The app starts and shows the sign-in page | yes | 1-sign-in | the Server step |
 | It signs in to the stub server | yes | 2-login, 3-signed-in | signed in, the project open, online |
-| The top bar: window buttons and tabs | yes (see note) | 4-top-bar | Minimize, Maximize, Close found; the tabs drawn |
+| The top bar: window buttons and tabs | yes | 4-top-bar | Minimize, Maximize, Close, Workbench, Git, Files found |
 | A chat with text, typed with real keys | yes | 5-chat | the window came to the front; the reply came |
 | A terminal, typed with real keys | yes | 6-terminal | the shell ran the typed line |
-| Cru opens and closes | yes | 7-cru-open | opened, closed (no voice on the stub: Unavailable) |
-| A page in the browser drawer | drawn; frame count 0 | 8-drawer | mode gpu, why "the check passed on Microsoft Basic Render Driver" |
+| Cru opens and closes | yes | 7-cru-open | opened, closed |
+| A page in the browser drawer | drawn, but the client never heard of it | 8-drawer | mode gpu, why "the check passed on Microsoft Basic Render Driver"; see below |
 | A widget | yes | 9-widget | task-progress Ready, loaded, on screen |
 | The PIN lock on and off | yes | 10-lock-on, 11-lock-off | off by the PIN typed with real keys |
 | Quitting ends every process | yes | (screen not kept) | crundi-v2 and six crundi-browser-host, none left 30 s after Quit; the log ends "exit 0" |
 
-Notes: the tabs are drawn (4-top-bar) but the script could not find Git and
-Files there: this build (789e323a) is from before the tabs had find marks
-(d3f26160). The drawer's page is on screen in the GPU mode, but the drawer
-tab's frame count (`drawer.tabs[].frames`) stayed 0 for 90 s.
+The drawer's page (round 12's diagnostics read): the picture shows the page
+drawn, its title in the tab, yet for the 90 s the check waited the client's
+own state for that tab stayed as at its start: no title, still loading, 0
+frames counted by the panel and 0 taken by its page texture, 0 imports, no
+lost or refused frame, the host up (1 start, 0 crashes). Its log has one
+line on it, "[browser] view 1 hidden (no frames until shown)" (the panel,
+not marked shown by a view within 500 ms, hidden in the host), and never
+"shown"; no frame reached the client to be refused (the round 12 log line
+for a frame with no owner never came). In the GPU mode the host writes the
+page into the shared texture itself, so the window shows it whenever it
+draws; the title, the load's end, the frames and the view's "shown" all
+come through the client's pump, which on Windows did not run for them. So
+the frame count of round 11 is not a count fault: the host's messages for
+the drawer tab are not taken in on Windows (their wake: `webview::wake`, the
+desktop area's pump task, GPUI's Windows dispatcher).

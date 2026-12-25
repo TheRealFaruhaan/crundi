@@ -23,13 +23,13 @@
 //   kill $(cat /tmp/crundi-devtest-4880/server.pid)
 
 import * as t from './lib.mjs';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // In this order: the drawer first (it opens the browser host), the host
 // process last (it kills the app).
-const PARTS = ['drawer', 'host', 'input', 'networks', 'passwords', 'browsers', 'inbox', 'tray', 'pin', 'node', 'cru', 'cruscreen', 'kid', 'kidcard', 'lock', 'wake', 'unload', 'hostproc'];
+const PARTS = ['drawer', 'host', 'input', 'networks', 'passwords', 'browsers', 'inbox', 'tray', 'pin', 'node', 'worker', 'cru', 'cruscreen', 'kid', 'kidcard', 'lock', 'wake', 'unload', 'hostproc'];
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 
 const bus = process.env.DBUS_SESSION_BUS_ADDRESS || '';
@@ -52,6 +52,24 @@ if (cef) process.env.CRUNDI_CEF_CACHE = cef;
 const dropFolders = () => { try { if (cef) rmSync(cef, { recursive: true, force: true }); } catch { /* gone */ } };
 process.on('exit', dropFolders);
 process.env.CRUNDI_PW_TEST_KEY ||= Array.from({ length: 32 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join('');
+// This PC as a worker: a stand-in worker program that says what a real one says (worker.mjs).
+const wk = mkdtempSync(join(tmpdir(), 'crundi-v2-desktop-worker-'));
+process.env.CRUNDI_WORKER_STUB = join(wk, 'crundi-worker');
+process.env.CRUNDI_WORKER_DIR = join(wk, 'work');
+writeFileSync(process.env.CRUNDI_WORKER_STUB, [
+  '#!/bin/sh',
+  'echo \'{"event":"status","online":true,"state":"online"}\'',
+  'sleep 1',
+  'echo \'{"event":"job","state":"started","job":"j1","command":"npm test","project":"demo"}\'',
+  'sleep 1',
+  'echo \'{"event":"job","state":"ended","job":"j1","command":"npm test","project":"demo","exitCode":0}\'',
+  'echo \'{"event":"job","state":"ended","job":"j2","command":"make","project":"demo","exitCode":2}\'',
+  'exec cat',
+  '',
+].join('\n'));
+chmodSync(process.env.CRUNDI_WORKER_STUB, 0o755);
+process.env.CRUNDI_WORKER = process.env.CRUNDI_WORKER_STUB;
+process.on('exit', () => { try { rmSync(wk, { recursive: true, force: true }); } catch { /* gone */ } });
 const T = await t.begin('desktop');
 // native-gpui's suites' names for the driver: act (a desktop action), props (the state).
 T.act = (n, ...args) => T.ui(`desktop:${n}`, ...args.map(String));

@@ -53,9 +53,13 @@ export async function run(T, t) {
   const seen = await T.until('…its page loaded and drawn', (p) => { const x = D(p).tabs.find((x) => x.id === tab); return x?.title === 'page /host' && !x.loading && x.frames > 0; }, 20000);
   {
     // Every frame its page texture took reached the panel's count too, in either mode (the Windows VM's drawer tab, 24 Dec: drawn, counted 0).
-    const x = seen && D(seen).tabs.find((x) => x.id === tab);
-    const mode = (seen && T.D(seen).browserHost?.gpu?.mode) || 'mode not said';
-    t.check(`…counted where the page took it (${mode} path: frames ${x?.frames}, drawn ${x?.drawn})`, !!x && x.view != null && x.drawn > 0 && x.frames >= x.drawn, x);
+    // (The texture takes a frame a step before the panel counts it: a read between the two sees one more drawn; read again.)
+    const met = (p) => { const x = D(p).tabs.find((x) => x.id === tab); return !!x && x.view != null && x.drawn > 0 && x.frames >= x.drawn; };
+    let p = seen;
+    for (let i = 0; p && i < 10 && !met(p); i++) { await t.sleep(100); p = await T.state(); }
+    const x = p && D(p).tabs.find((x) => x.id === tab);
+    const mode = (p && T.D(p).browserHost?.gpu?.mode) || 'mode not said';
+    t.check(`…counted where the page took it (${mode} path: frames ${x?.frames}, drawn ${x?.drawn})`, !!p && met(p), x);
   }
   // (And the drawer open: browser_point opens it unless show is false, and
   // a drawer opening draws its bars for the first time, the workbench round
@@ -98,6 +102,17 @@ export async function run(T, t) {
     const b = await T.state();
     const d = rendersSince(a, b);
     t.check('a chat\'s pointer moves on the page: no bar redraws', BARS.every((k) => !d[k]), d);
+  }
+  {
+    // Claude's cursor in the drawer (read until round 13): drawn where it points, a ripple where it presses, gone 1.8 s after.
+    const T0 = (p) => D(p).tabs.find((x) => x.id === tab) || {};
+    let p = await T.until('the chat\'s cursor is drawn where it points', (p) => JSON.stringify(T0(p).cursor) === '[60,60]', 3000);
+    const rip = p ? T0(p).ripples : 0;
+    r = await mcp('browser_mouse', { key, x: 120, y: 105, action: 'click' });
+    p = await T.until('…a press: there, with its ripple', (p) => JSON.stringify(T0(p).cursor) === '[120,105]' && T0(p).ripples === rip + 1, 3000);
+    await T.snap('desktop', 'drawer-chat-cursor');
+    await T.until('…gone 1.8 s after it last moved', (p) => T0(p).cursor == null, 4000);
+    r = await mcp('browser_eval', { key, code: 'document.getElementById("b").textContent = "clicked 2"' });
   }
   r = await mcp('browser_navigate', { key, url: `${PAGE}/next` });
   t.check('browser_navigate answers once loaded', r.ok, r);

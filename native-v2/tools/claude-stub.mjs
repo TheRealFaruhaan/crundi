@@ -42,7 +42,10 @@ const titleFor = (text) => {
   const p = String(text || '').toLowerCase();
   return p.includes('three hundred') || p.includes('one to forty') ? 'Number list in words' : p.includes('hash map') ? 'How hash maps work' : p.includes('cities') ? 'Largest cities' : p.includes('printing press') ? 'History of the printing press' : p.includes('single word') ? 'One word reply' : 'Test chat';
 };
-if (args.includes('-p')) {
+// `-p` with stream-json input is the streaming protocol (Cru's brain, src/voice/agent-cli.js): below.
+const streamIn = args.includes('--input-format') && args[args.indexOf('--input-format') + 1] === 'stream-json';
+const cruBrain = args.includes('-p') && streamIn;
+if (args.includes('-p') && !streamIn) {
   // The auto-titler: a title for the first message it is given.
   let input = '';
   process.stdin.on('data', (d) => { input += d; });
@@ -172,7 +175,8 @@ if (args.includes('-p')) {
     return false;
   };
   const turn = async (text) => {
-    if (await special(text)) { n++; return; }
+    // (Cru's brain sends her instructions with his words, whose phrases would set off these rules: none for her.)
+    if (!cruBrain && await special(text)) { n++; return; }
     n++;
     const full = replyTo(text);
     const id = 'msg_' + randomUUID().replace(/-/g, '').slice(0, 20);
