@@ -128,7 +128,9 @@ async function web(part, given) {
     to.set(size === '1440x900' ? `${row}-web.png` : `${row}-${size.split('x')[0]}-web.png`, `${n}-web.png`);
   }
   const tmp = join(OUT, `.web-${part}`); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
-  for (const [size, rows] of Object.entries(bySize)) {
+  for (const [k, [size, rows]] of Object.entries(bySize).entries()) {
+    // (Each size on a server of its own: what a row before did, a commit still running, stays on the server.)
+    if (k) fresh();
     const r = await run(`${part}-web-${size}`, process.execPath, [join(HERE, 'tools', 'web-shots.mjs'), front(), size, ...rows, '--out', tmp]);
     for (const m of r.text.matchAll(/^FAIL\s+(\S+): (.*)$/gm)) say(part, `${m[1]}: the web's row failed: ${m[2].slice(0, 160)}`);
     for (const m of r.text.matchAll(/^ok\s+(\S+)\s+\(the page threw: (.*)\)$/gm)) say(part, `${m[1]}: taken, but the page threw: ${m[2].slice(0, 160)}`);

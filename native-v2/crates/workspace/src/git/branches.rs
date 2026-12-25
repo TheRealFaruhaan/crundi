@@ -304,7 +304,8 @@ impl Render for Branches {
                 let me = me.clone();
                 cx.defer(move |cx| Self::menu(&me, i, w::Placement::Below(at), true, cx));
             }))
-            .child(div().pt(T::S_1).px(T::S_1).pb(T::S_2).child(w::search_field(&self.find)))
+            // (A field with the search icon, as the web's: no clear button; what it holds may become a branch's name.)
+            .child(div().pt(T::S_1).px(T::S_1).pb(T::S_2).child(w::input(&self.find).prefix(div().flex().flex_none().text_color(T::t3()).child(w::icon(IconName::Search, T::IC)))))
             .child(div().px(T::S_1).pb(T::S_1).child(list))
             .when(!note.is_empty(), |d| d.child(div().pt(S::POP_PAD).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(note)))
     }

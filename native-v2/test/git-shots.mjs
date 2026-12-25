@@ -72,8 +72,14 @@ const SERVER = () => file('src/server.js');
 const key = (text) => d.send({ cmd: 'key', text, mods: [] });
 /** The graph on show, its rows read. */
 const GRAPH = async () => { await act('show', 'graph'); await until('the graph', (g) => g.graph?.graph?.rows > 5 || g.graph?.graph?.rows?.length > 5); await sleep(900); };
-/** A press on words in the graph (a row's message, a branch's or tag's name), the right button for its menu. */
-const inGraph = (words, button) => async () => { await GRAPH(); await press(words, button); await sleep(button ? 500 : 1200); };
+/** A commit of the graph by its message (its rows are painted: no words to find), opened or its menu. */
+const inGraph = (subject, menu) => async () => {
+  await GRAPH();
+  const g = (await git()).graph || {}, i = (g.first || []).findIndex((r) => r.subject === subject);
+  if (i < 0) { console.log(`(not found: ${subject})`); return; }
+  await (menu ? act('show', 'menu', String(i + (g.work != null ? 1 : 0))) : act('show', 'commit', g.first[i].hash.slice(0, 7)));
+  await sleep(menu ? 500 : 1200);
+};
 async function panel(project, w = 420) {
   await open(project);
   await ui('tab', 'workbench');
@@ -96,15 +102,12 @@ const STATES = [
   ['history', T, async () => { await SERVER(); await act('tool', 'history', 'src/server.js'); await until('the history', (g) => g.tool?.diff?.view?.ready); await sleep(400); }],
   ['blame', T, async () => { await SERVER(); await act('tool', 'blame', 'src/server.js'); await until('the blame', (g) => g.tool?.data); await sleep(400); }],
   ['merge-side', T, async () => { await act('show', 'graph'); await until('the graph', (g) => JSON.stringify(g.graph || '').includes('8227363') || g.graph?.graph?.rows > 5 || g.graph?.graph?.rows?.length > 5); await act('show', 'commit', '8227363'); await sleep(1200); await act('show', 'against', '1'); await sleep(800); await press('src/part3.js'); await sleep(1200); }],
-  // The web's graph, branch and stash rows (shots-states-4a.mjs), as far as they leave the repositories as they are.
+  // The web's graph, branch and stash rows (shots-states-4a.mjs) that leave the repositories as they are and that the
+  // driver reaches (a branch's or tag's own menu is pressed on the painted graph: none).
   ['graph', T, GRAPH, null, true],
-  ['graph-search', T, async () => { await GRAPH(); if (await press('Message, author or hash')) await key('login'); await sleep(1200); }],
   ['commit', T, inGraph('Dev: README')],
   ['merge-commit', T, inGraph("Merge branch 'main' into dev")],
-  ['menu-commit', T, inGraph('Dev: README', 'right')],
-  ['menu-branch', T, inGraph('feature/ready', 'right')],
-  ['menu-worktree', T, inGraph('fix/login', 'right')],
-  ['menu-tag', T, inGraph('v1.0.3', 'right')],
+  ['menu-commit', T, inGraph('Dev: README', true)],
   ['branches', T, async () => { await press('dev'); await sleep(900); }],
   ['branch-new', T, async () => { await press('dev'); await sleep(900); await key('fix/basket'); await sleep(500); }],
   ['stashes', T, async () => { await press('Stashes'); await sleep(900); }],
