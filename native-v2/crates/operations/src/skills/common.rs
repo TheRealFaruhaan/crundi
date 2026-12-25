@@ -177,7 +177,7 @@ pub fn query(pairs: &[(&str, &str)]) -> String {
 /// Run `f` with the window, after the current update (a toast, a confirm).
 pub fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
     cx.defer(move |cx| {
-        let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+        let Some(win) = crundi_widgets::win::here(cx) else { return };
         let _ = win.update(cx, move |_, window, cx| f(window, cx));
     });
 }

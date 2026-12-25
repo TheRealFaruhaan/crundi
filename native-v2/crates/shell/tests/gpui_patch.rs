@@ -1037,6 +1037,15 @@ fn k_a_deferred_callback_runs_as_of_its_window(cx: &mut TestAppContext) {
     cx.update(|cx| cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now())));
     cx.run_until_parked();
     assert_eq!(std::mem::take(&mut *seen.borrow_mut()), vec![None]);
+    // As of a window taken earlier (a server call's answer): it, and a
+    // defer from inside it too; after it, none again.
+    let s = seen.clone();
+    cx.update(|cx| {
+        cx.crundi_as_of(Some(id1), |cx| { s.borrow_mut().push(cx.crundi_window_now()); let s = s.clone(); cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now())); });
+        s.borrow_mut().push(cx.crundi_window_now());
+    });
+    cx.run_until_parked();
+    assert_eq!(std::mem::take(&mut *seen.borrow_mut()), vec![Some(id1), None, Some(id1)]);
     // Its window closed before it runs: none.
     let s = seen.clone();
     w2.update(cx, |_, window, cx| { cx.defer(move |cx| s.borrow_mut().push(cx.crundi_window_now())); window.remove_window(); }).unwrap();

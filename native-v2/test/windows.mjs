@@ -9,7 +9,8 @@
 // menu and the jump list raising it, what is remembered (windows.json), the
 // PC lock in full (closed, back after) and with the screen visible (in
 // sight, nothing reaches it; a key typed there changes nothing), Ctrl K
-// from a panel window, a still window drawing nothing, Cru's "where" and
+// from a panel window, a reply (a toast, a dialog and its answer) in the
+// window the act came from, a still window drawing nothing, Cru's "where" and
 // its flash in the window the chat is in, a restart (the windows open again
 // at their size), a client started locked (none until unlocked, S4) and the
 // server lost (the window stays, its header "Reconnecting", S7).
@@ -24,10 +25,12 @@
 //     tools/pc-run.sh dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" node native-v2/test/windows.mjs
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as t from './lib.mjs';
 import { relaunch } from './desktop/drawer.mjs';
+import { picture } from './tools/shots-kit.mjs';
 
 // The window manager first, on this Xvfb (never anyone's desktop: lib.mjs refuses one).
 let wm = null;
@@ -200,6 +203,46 @@ for (const kind of ['git', 'kanban', 'mindmap', 'media', 'factory', 'widget']) {
   await uiIn(key, 'pane-close', key);
   await T.until(`${kind}: back`, (s) => !win(s, key) && s.panes.includes(key), 8000);
   await T.ui('pane-close', key);
+}
+
+// ─── A reply goes to the window the act came from (3.10): Media in its own window ───
+// (A server call's answer comes back as of the window it was asked from:
+// its toast, its dialog and the dialog's reply are that window's.)
+{
+  const untilIn = async (key, what, test, ms = 10000) => {
+    const stop = Date.now() + ms;
+    let last;
+    while (Date.now() < stop) { last = await stateIn(key); try { if (test(last)) { t.check(what, true); return last; } } catch { /* not yet */ } await t.sleep(200); }
+    t.check(what, false, last);
+    return null;
+  };
+  const toastOf = (s, id) => (s?.windows || []).find((w) => w.id === id)?.toast || '';
+  await T.ui('add-pane', 'media');
+  s = await T.until('Media added', (s) => s.panes.some((k) => k.startsWith('panel:media')), 8000);
+  const key = s?.panes.find((k) => k.startsWith('panel:media'));
+  if (key) {
+    await T.ui('pane-out', key);
+    await T.until('Media out in a window of its own', (s) => !!win(s, key), 8000);
+    await T.ui('toasts-clear');
+    const scratch = mkdtempSync(join(tmpdir(), 'crundi-v2-windows-'));
+    const pic = join(scratch, 'from-its-window.png');
+    writeFileSync(pic, picture(64, 40));
+    await uiIn(key, 'workspace:pick-next', pic);
+    await uiIn(key, 'workspace:media-upload');
+    s = await T.until('a toast from Media in its own window shows there (its upload\'s "Uploaded 1 file")', (s) => toastOf(s, name(key)) === 'Uploaded 1 file', 15000);
+    t.check('…not in the main window', !!s && toastOf(s, 'main') === '', (s?.windows || []).map((w) => ({ id: w.id, toast: w.toast })));
+    const id = s?.workspace?.media?.cards?.find((c) => c.name === 'from-its-window.png')?.id;
+    await uiIn(key, 'workspace:media-delete', id || '');
+    await untilIn(key, 'its Delete asks in its own window', (w) => w.dialog?.danger && /from-its-window/.test(w.dialog.title));
+    t.check('…not in the main one', !(await T.state()).dialog);
+    await uiIn(key, 'dialog-answer', 'true');
+    s = await T.until('…the reply closes it there and its toast "Deleted" shows there too', (s) => toastOf(s, name(key)) === 'Deleted' && !s.workspace?.media?.cards?.some((c) => c.name === 'from-its-window.png'), 10000);
+    t.check('…the dialog is gone from its window', !(await stateIn(key)).dialog);
+    rmSync(scratch, { recursive: true, force: true });
+    await uiIn(key, 'pane-close', key);
+    await T.until('Media back', (s) => !win(s, key) && s.panes.includes(key), 8000);
+    await T.ui('pane-close', key);
+  }
 }
 
 // ─── A still panel window draws nothing (3.11) ───

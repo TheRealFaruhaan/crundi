@@ -56,22 +56,24 @@ fn window_name(id: WindowId, cx: &App) -> String {
 /// stands still).
 fn windows(window: &mut Window, cx: &mut App) -> Value {
     let here = window.window_handle().window_id();
-    let info = |w: &Window, name: String, main: bool| {
+    let toast_in = crundi_widgets::toast_window(cx);
+    let info = |w: &Window, name: String, main: bool, cx: &App| {
         let b = w.bounds();
         let (project, panel) = name.split_once('/').map_or((Value::Null, Value::Null), |(p, k)| (json!(p), json!(k)));
+        let toast = if toast_in == Some(w.window_handle().window_id()) { json!(crundi_widgets::toast_text(cx).to_string()) } else { json!("") };
         json!({ "id": name, "main": main, "project": project, "panel": panel, "title": null, "maximized": w.is_maximized(),
-            "bounds": { "x": f32::from(b.origin.x), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
-            "active": w.is_window_active(), "visible": w.is_visible(), "draws": w.crundi_frames() })
+            "bounds": { "x": f32::from(b.origin.x) + x11_shift(w), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
+            "active": w.is_window_active(), "visible": w.is_visible(), "draws": w.crundi_frames(), "toast": toast })
     };
     // (This window is being updated: GPUI leaves it out of `cx.windows()`.)
     let name = window_name(here, cx);
     let main = name == "main";
-    let mut all = vec![info(window, name, main)];
+    let mut all = vec![info(window, name, main, cx)];
     for h in cx.windows() {
         if h.window_id() == here { continue; }
         let name = window_name(h.window_id(), cx);
         let main = name == "main";
-        if let Ok(v) = cx.update_window(h, |_, w, _| info(w, name, main)) { all.push(v); }
+        if let Ok(v) = cx.update_window(h, |_, w, cx| info(w, name, main, cx)) { all.push(v); }
     }
     // A panel window's title, "<panel>, <project>", as the system was told it.
     let pws = crundi_workbench::window::props(cx);
@@ -80,6 +82,18 @@ fn windows(window: &mut Window, cx: &mut App) -> Value {
     }
     all.sort_by_key(|v| !v["main"].as_bool().unwrap_or(false));
     Value::Array(all)
+}
+
+/// A window's x on the screen less its bounds' (the state's "window" and
+/// the windows list): on X11 gpui makes the window 2 px right of where it
+/// was asked (gpui-pre-linux x11/window.rs, create_window's
+/// `bounds.origin.x + 2`) and keeps the asked origin as its bounds while no
+/// window manager says otherwise, as under the tests' Xvfb. A capture at the
+/// asked x took 2 px of the bare screen at the left and lost 2 at the right;
+/// a pointer moved by the system landed 2 px short.
+fn x11_shift(window: &Window) -> f32 {
+    let x11 = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some();
+    if x11 && !window.is_maximized() && !window.is_fullscreen() { 2. } else { 0. }
 }
 
 /// With the window closed to hide it (Wayland, F127): the tray's state and picks.
@@ -116,16 +130,8 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     if let Some(g) = GALLERY.get() { m.insert("gallery".into(), (g.state)(cx)); }
     // The window as the system has it: active (mapped, in front, with the
     // keys: on Wayland, the compositor's "activated"), its bounds.
-    // Its x on the screen: on X11 gpui makes the window 2 px right of where
-    // it was asked (gpui-pre-linux x11/window.rs, create_window's
-    // `bounds.origin.x + 2`) and keeps the asked origin as its bounds while
-    // no window manager says otherwise, as under the tests' Xvfb. A capture
-    // at the asked x took 2 px of the bare screen at the left and lost 2 at
-    // the right; a pointer moved by the system landed 2 px short.
     let b = window.bounds();
-    let x11 = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some();
-    let shift = if x11 && !window.is_maximized() && !window.is_fullscreen() { 2. } else { 0. };
-    m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x) + shift, "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }));
+    m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x) + x11_shift(window), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }));
     m.insert("windows".into(), windows(window, cx));
     for a in registry::list(cx) {
         // Merged one level deep: two areas each giving "areas": {<theirs>}

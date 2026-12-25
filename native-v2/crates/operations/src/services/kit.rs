@@ -110,7 +110,7 @@ pub fn full_url(cx: &App, url: &str) -> String { if url.starts_with('/') { forma
 
 /// Run with the window (a server call's answer comes with the App only).
 pub fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App)) {
-    if let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) {
+    if let Some(h) = crundi_widgets::win::here(cx) {
         let _ = h.update(cx, |_, window, cx| f(window, cx));
     }
 }

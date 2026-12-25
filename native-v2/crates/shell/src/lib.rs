@@ -61,11 +61,12 @@ pub use usage::Usage;
 pub use views::{cru_room, shell, Drawer, Shell};
 
 /// A toast from code that has no window at hand (a server call's answer):
-/// in the main window (windows spec 3.2).
+/// in the window the act came from (`win::here`: `run` hands its answer back
+/// as of it), else in the main window (windows spec 3.2, 3.10).
 pub fn toast(cx: &mut App, text: impl Into<SharedString>, kind: crundi_widgets::Toast) {
     let text: SharedString = text.into();
     cx.defer(move |cx| {
-        let Some(h) = main_window(cx) else { return };
+        let Some(h) = crundi_widgets::win::here(cx) else { return };
         let _ = h.update(cx, move |_, window, cx| crundi_widgets::toast(window, cx, text, kind));
     });
 }
@@ -266,10 +267,13 @@ pub fn call(cx: &mut App, work: impl FnOnce(&Api) -> ApiResult + Send + 'static,
 
 /// Blocking work off the UI thread, then `done` on it.
 pub fn run<T: Send + 'static>(cx: &mut App, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T, &mut App) + 'static) {
+    // (The answer comes back as of the window the work was started from, GPUI
+    // patch (k): a toast or a dialog it brings goes there, a panel window too.)
+    let from = cx.crundi_window_now();
     let task = cx.background_spawn(async move { work() });
     cx.spawn(async move |cx: &mut AsyncApp| {
         let r = task.await;
-        let _ = cx.update(|cx| done(r, cx));
+        let _ = cx.update(|cx| cx.crundi_as_of(from, |cx| done(r, cx)));
     }).detach();
 }
 

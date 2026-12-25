@@ -2385,6 +2385,17 @@ impl App {
         self.window_update_stack.last().copied().or(self.crundi_deferred_in) // (k): a deferred callback's
     }
 
+    /// crundi patch (k): run `f` as of `window` (one taken with
+    /// `crundi_window_now` when work began: a server call's answer comes
+    /// back to the window it was asked from), while that window is open.
+    pub fn crundi_as_of<R>(&mut self, window: Option<WindowId>, f: impl FnOnce(&mut Self) -> R) -> R {
+        let window = window.filter(|id| self.windows.contains_key(*id));
+        let was = std::mem::replace(&mut self.crundi_deferred_in, window);
+        let r = f(self);
+        self.crundi_deferred_in = was;
+        r
+    }
+
     /// crundi patch (j): whether `window` is where a view's window listeners
     /// act now.
     pub(crate) fn crundi_hears(&self, view: EntityId, window: WindowId) -> bool {

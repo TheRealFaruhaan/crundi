@@ -255,6 +255,12 @@ fn go(cx: &mut App, work: impl FnOnce(&Api) -> ApiResult + Send + 'static, done:
 /// Why it did not come.
 fn failure(e: ApiError) -> w::LoadError { match e { ApiError::Status(code, m) => w::LoadError::of(code, &m), e => w::LoadError::Said(e.to_string().into()) } }
 fn reason(e: ApiError) -> String { match failure(e) { w::LoadError::Missing => "this server does not support it".into(), w::LoadError::Said(s) => s.into() } }
+/// What the inbox shows of the projects (their names and pictures): its
+/// views redraw for a change in it, not for every chat's state event.
+pub(crate) fn projects_shown(p: &crundi_shell::Projects) -> Vec<(String, String, usize)> {
+    p.list.iter().map(|x| (x.alias.clone(), x.name.clone(), p.icon_of(&x.alias).map_or(0, |i| std::sync::Arc::as_ptr(&i) as *const u8 as usize))).collect()
+}
+
 fn say(cx: &mut App, text: String) { crundi_shell::toast(cx, text, w::Toast::Error); }
 
 /// The conversations and the count; `then` hears why they did not come.
@@ -624,7 +630,7 @@ fn ask(title: &str, intro: String, body: Value, gone: impl Fn(&mut Store, &mut C
             Some(e) => reply.refused(e, None, cx),
             None => {
                 upd(cx, |s, cx| gone(s, cx));
-                cx.defer(move |cx| if let Some(h) = cx.active_window().or_else(|| cx.windows().first().copied()) { let _ = h.update(cx, |_, window, cx| reply.done(window, cx)); });
+                cx.defer(move |cx| if let Some(h) = crundi_widgets::win::here(cx) { let _ = h.update(cx, |_, window, cx| reply.done(window, cx)); });
             }
         });
     }, |_, _, _| {});
