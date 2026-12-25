@@ -79,8 +79,8 @@ pub fn set_open(open: bool, window: &mut Window, cx: &mut App) {
         Some(b) => (b.center().x, b.center().y),
         None => (window.mouse_position().x, T::TOPBAR_H + T::TABBAR_H / 2.),
     };
-    let x = (cx0 - T::ICON_BTN / 2.).min(vw - T::MENU_MIN_W - T::SP_6).max(T::SP_6);
-    let y = cy0 + T::ICON_BTN / 2. + T::SP_4;
+    let x = (cx0 - T::H_SM / 2.).min(vw - T::MENU_W - T::SP_6).max(T::SP_6);
+    let y = cy0 + T::H_SM / 2. + T::S_1;
     m.update(cx, |m, cx| {
         if m.open == open { return; }
         m.open = open;
@@ -98,7 +98,7 @@ pub fn props(cx: &App) -> serde_json::Value {
     let (x, y) = (f32::from(m.at.x), f32::from(m.at.y));
     let row = f32::from(row_h());
     let first = y + 1. + 6.;
-    let w = f32::from(T::MENU_MIN_W);
+    let w = f32::from(T::MENU_W);
     let shown = items(crundi_shell::collaborator(cx));
     let n = shown.len() as f32;
     let project = crundi_shell::project(cx);
@@ -107,7 +107,7 @@ pub fn props(cx: &App) -> serde_json::Value {
     let sep = sep_h();
     items.push(serde_json::json!({ "id": "fit", "label": "Share the width out again", "x": x + 7., "y": first + n * row + sep, "w": w - 12., "h": row }));
     items.push(serde_json::json!({ "id": "layout", "label": "Layout", "x": x + 7., "y": first + (n + 1.) * row + sep, "w": w - 12., "h": row }));
-    let sx = x + w + f32::from(T::SP_4);
+    let sx = x + w + f32::from(T::S_1);
     let sub: Vec<serde_json::Value> = PRESETS.iter().enumerate().map(|(i, (id, label, _))| serde_json::json!({ "id": format!("layout:{id}"), "label": label, "x": sx + 7., "y": first + (n + 1.) * row + sep + i as f32 * row, "w": w - 12., "h": row })).collect();
     serde_json::json!({ "open": true, "x": x, "y": y, "layouts": m.drawn.1, "items": items, "sub": sub })
 }
@@ -135,7 +135,7 @@ impl Render for AddMenu {
         self.drawn = (self.open, self.open && self.layouts);
         if !self.open { return div().into_any_element(); }
         let at = self.at;
-        let mut m = w::menu_panel("add-menu").absolute().left(at.x).top(at.y).w(T::MENU_MIN_W)
+        let mut m = w::menu_panel("add-menu").absolute().left(at.x).top(at.y).w(T::MENU_W)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let shown = items(crundi_shell::collaborator(cx));
         let n = shown.len();
@@ -149,7 +149,7 @@ impl Render for AddMenu {
                 .on_click(cx.listener(move |this, _, window, cx| this.pick(id, window, cx)));
             m = m.child(if tip.is_empty() { it } else { it.tooltip(w::tooltip(tip)) });
         }
-        m = m.child(div().flex_none().my(T::S_1).h(px(1.)).bg(T::line()));
+        m = m.child(w::rule().my(T::S_1));
         m = m.child(w::menu_item("add-fit", IconName::MoveHorizontal, "Share the width out again", false, false).tooltip(w::tooltip(FIT_TIP))
             .on_hover(cx.listener(|this, h: &bool, _, cx| if *h { this.sub(false, cx) }))
             .on_click(cx.listener(|this, _, window, cx| this.pick("fit", window, cx))));
@@ -160,7 +160,7 @@ impl Render for AddMenu {
         let row = row_h();
         let layout_top = at.y + px(1.) + T::SP_6 + row * (n as f32 + 1.) + px(sep_h());
         let sub = self.layouts.then(|| {
-            let mut s = w::menu_panel("add-layouts").absolute().left(at.x + T::MENU_MIN_W + T::SP_4).top(layout_top - T::SP_6 - px(1.)).w(T::MENU_MIN_W)
+            let mut s = w::menu_panel("add-layouts").absolute().left(at.x + T::MENU_W + T::S_1).top(layout_top - T::SP_6 - px(1.)).w(T::MENU_W)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
             for (id, label, icon) in PRESETS {
                 s = s.child(w::menu_item(SharedString::from(format!("layout-{id}")), icon, label, false, false)

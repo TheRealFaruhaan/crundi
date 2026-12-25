@@ -211,7 +211,7 @@ fn mini_at(t: f32) -> Div {
     let sy = blink(t);
     let circle = |cx_: f32, cy: f32, r: f32, c: Hsla| div().absolute().left(at(cx_ - r)).top(at(cy - r)).size(at(2. * r)).rounded_full().bg(c);
     let eye = |x: f32| { let h = 13. * sy; div().absolute().left(at(x)).top(at(33.5 - h / 2.)).w(at(7.5)).h(at(h)).rounded(at(3.7_f32.min(h / 2.))).bg(T::bg0()) };
-    let amber: Hsla = rgb(0xfbbf24).into();
+    let amber: Hsla = T::brand_warm();
     let (head, body, arm) = (layer(Layer::Head), layer(Layer::Body), layer(Layer::Arm((wave * 28.).round() as u8)));
     div().relative().size(BOOT_MINI)
         .child(img(body).absolute().top_0().left_0().size(BOOT_MINI))

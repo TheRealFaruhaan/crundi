@@ -39,14 +39,15 @@ its own.
    store). There is **no `cx.refresh_windows()` and no `window.refresh()`
    anywhere** (both drop every view cache in the window); `tools/check.sh`
    fails the build on one, and CI runs it.
-3. **Every view is cached at the right level** (`Entity::cached(style)`),
-   and **only leaves are cached**. A fact of gpui (`view.rs`,
+3. **Every view is cached at the right level** (`Entity::cached(style)`).
+   A fact of gpui (`view.rs`,
    `window.rs`) decides where: a notify marks the view *and all its
    ancestors* dirty (`Window::mark_view_dirty`). (Upstream gpui 0.3.12 also
    re-renders every cached view inside a cached view that re-renders; the
    patch in `vendor/gpui` keeps the clean ones (PATCH.md (a)), so a layout
-   view that changes seldom, such as the browser drawer's, may itself be
-   cached around its leaves.) So:
+   view that changes seldom, such as the browser drawer's, a pane's
+   `PanelFrame` around its cached head and body, or the TopBar around its
+   `TopChips`, may itself be cached around its leaves.) So:
    - a **layout view** (the Shell, a tab's root, the Workbench) holds child
      views and little else; it is an ancestor of everything that changes
      and re-renders with any of it, so it must be cheap: no text, no
@@ -68,9 +69,10 @@ its own.
      hosts, replayed (before the patch, a host would have re-rendered all
      its leaves, and an uncached one every pane's: F31, 2164 ChatPane
      renders in 541 frames);
-   - a **leaf view** (TopBar, Sidebar, ProjectBar, a PaneHead, a LogView, a
-     Composer, a kanban column…) is cached and holds **no cached view
-     inside it**; the top cached views sit side by side;
+   - a **leaf view** (Sidebar, ProjectBar, a PaneHead, a LogView, a
+     Composer, a kanban column…) is cached and holds no cached view inside
+     it; a view cached around leaves (`PanelFrame`, `TopBar`) is cheap
+     layout over them, replayed with them by PATCH.md (a);
    - a part of a leaf that changes often (a streaming row, a clock, a dot)
      is its own leaf view beside it, never a cached view inside it.
    A cached view needs a definite size from its style (`size_full`, a fixed
@@ -91,10 +93,10 @@ its own.
    (a chat's events, logs, the event stream) are **batched to at most one
    update per frame**, as Zed's terminal and agent panel do (below).
 6. **Animations are capped and run only while visible.** Every
-   `with_animation` uses `Animation::with_max_fps` (30 unless the
-   reference needs smoother); an animation runs only while its element is
-   drawn and its reason holds (a spinner while working, the sidebar's fold
-   for its 220 ms). `window.request_animation_frame()` only inside such an
+   `with_animation` uses `Animation::with_max_fps` (`T::ANIM_FPS`, 24,
+   unless the reference needs smoother); an animation runs only while its
+   element is drawn and its reason holds (a spinner while working, a fade
+   for its length). `window.request_animation_frame()` only inside such an
    animation's own view, only until it ends. **Nothing redraws while
    nothing changes**: no polling timers that touch views, no periodic
    notify. A clock that must tick ("updated 3 min ago") is its own tiny
@@ -155,7 +157,7 @@ software Vulkan under Xvfb give the *idle* check and relative numbers.
    one `update`: chat messages grouped by chat to that chat's
    `ChatStore::apply_batch` (one notify per chat per batch), the state
    event (only the last of the batch) to `Projects`, usage to `Usage`,
-   other events to the areas' `on_event` hooks. Then it waits one frame
+   and the whole batch to every area's `on_batch` hook. Then it waits one frame
    (`FRAME`, 1/144 s rounded up to 8 ms) before taking the next batch:
    at most one update per frame, however fast the server streams.
 3. A store derives its rows only for what the batch touched
@@ -176,9 +178,9 @@ software Vulkan under Xvfb give the *idle* check and relative numbers.
 Root (gpui-component)
 └─ Shell                 layout   the frame; sign-in or the signed-in tree
    ├─ top bar            elements its leaves side by side, each cached at its measured width:
-   │                              UsageRows, TopBar (brand, project), UsagePill, TopRight (Telegram,
-   │                              Push / Ask to merge), CruButton (Cru's mark: its 24 fps breathing
-   │                              redraws it alone, F66), Approvals, ConnBadge, WinButtons, ReconnLine
+   │                              CruButton (Cru's mark, still), TopBar (brand, project, TopChips),
+   │                              TopRight (Telegram, Push / Ask to merge), Approvals, MetersLeaf,
+   │                              ConnBadge, WinButtons, ReconnLine (its sweep only while reconnecting)
    ├─ Sidebar            cached   PROJECTS, fold, the projects and their dots, + Add project, Inbox
    ├─ ProjectBar         cached   the tabs, "+", Browser
    ├─ <tab's root>       layout   one per tab, made when first shown; the workbench tab's is the Workbench
@@ -191,7 +193,7 @@ Root (gpui-component)
    │     │  ├─ TailView  cached   while a reply streams at the log's end: its last block
    │     │  ├─ ActivityView cached while a turn runs at the log's end: "Working…" and its spinner
    │     │  └─ Composer  cached   the box, Send / Stop
-   │     └─ Launcher     cached   ("pend:" panes) New terminal: Empty Shell, UI Mode, Terminal
+   │     └─ Launcher     cached   ("pend:" panes, "New panel") Empty shell, and Claude's Chat or Terminal
    ├─ Drawer             cached   the browser drawer (Desktop)
    ├─ (overlays)         cached   the areas' layers over the window (register_overlay), side by side
    ├─ w::layers          layout   this window's modal layer, then its ask layer (toast, menus, confirm, prompt): one set per window (widgets/src/win.rs)
@@ -242,17 +244,17 @@ Root (gpui-component)
   each pane's body (a few divs around cached views); nothing under them
   that is not dirty is rebuilt. The driver's `renders` shows it: a wheel
   over one log renders `log` once a frame and no `composer` or `head`.
-- An animation (the launcher's gradient and caret, 30 fps) re-renders its
-  view and that view's ancestors once per animated frame, and nothing else.
+- An animation (a spinner, `T::ANIM_FPS`) re-renders its view and that
+  view's ancestors once per animated frame, and nothing else.
 - An empty workbench is never blank (F18): with no panes it puts in a
-  "New terminal" launcher pane (the web's placeholder cell), the first
+  "New panel" launcher pane (the web's placeholder cell), the first
   screen of a fresh project and after the last pane closes; the next pane
   placed (a chat at sign-in) takes the launcher's place. The empty leaf
   ("Drop a panel here…") appears only for a split, as in the web.
 - The SignIn view replaces the signed-in tree while signed out (one cached
   view; its fields are its own `InputState`s).
-- Any view that changes per frame during an animation (the sidebar's fold)
-  is the animated view alone; its siblings stay cached.
+- Any view that changes per frame during an animation (a spinner, a
+  fade) is the animated view alone; its siblings stay cached.
 - Focus listeners (`on_focus`, `on_blur`, `on_focus_in/out`, an input's
   Focus and Blur events) run inside the draw, after paint. A notify there
   marks the view dirty but asks for no frame (gpui's `invalidate_view`
@@ -272,8 +274,8 @@ Root (gpui-component)
   Rows are the store's: `ChatStore.rows: Vec<Row>` where a row is a typed
   record (user bubble, tool card, thinking, result, error, notice) or **one
   markdown block of an assistant text** (`Rc<webmd::Block>`: its kind and
-  its text as styled runs, parsed once). `render_item` reads a row and lays
-  it out; it never parses.
+  its text as styled runs, parsed once). The log's row functions (one per
+  kind, `chat/src/log`) read a row and lay it out; they never parse.
 - **Claude's text is drawn as the web draws it** (F19/F24): `core::webmd`
   is a port of app/vendor/claude-chat.js's `md()`, `inline()` and
   `linkify()` (headings `#` 14 px bold, `##` bold at body size, `###`+ the
@@ -281,7 +283,7 @@ Root (gpui-component)
   browser's `hr`; code spans, links, bare URLs and paths), and the log
   gives each block the margins the web's `.cc-assistant` CSS gives it,
   collapsed with its neighbour's as CSS collapses them
-  (`chat::log::margins`). Two things differ from the web by the owner's
+  (`chat/src/log/text.rs`, `margins`). Two things differ from the web by the owner's
   call (19 Nov): a GFM table is drawn as a table, and a code block's text
   is coloured by its language (`core::syntax`: syntect with bat's syntaxes,
   the crates gpui-component builds; colours from the theme's `syn_*`
@@ -385,16 +387,16 @@ inside theirs.
   a notify dirties the view and every view above it, and a cached view
   that re-renders drew every cached view inside it again
   (`window.refreshing`). The patch in `vendor/gpui` (PATCH.md (a) to
-  (e)) keeps clean nested caches, replays a view that only moved (and,
+  (l)) keeps clean nested caches, replays a view that only moved (and,
   inside a wide clip, one coming into view), keeps
   a click's press, its release and a tooltip from redrawing the whole
   window, and replays a clean view's scene with its draw orders shifted
   rather than one bounds-tree insert per primitive (F245). The dirty chain (the Shell, the tab's root, the Workbench)
   still renders with each change below it, so it stays cheap; the
   leaves (heads, logs, composers, the panels' views) are where the work is
-  cached. A pane made a cached view of its own would draw its log, its
-  composer and its head again on every frame that any one of them
-  changes. What a frame costs is the dirty leaves' work plus replaying
+  cached. A pane's `PanelFrame` and `PaneBody` are cached around its
+  head, log and composer: with the patch a change in one renders the
+  frame around the others, replayed. What a frame costs is the dirty leaves' work plus replaying
   every clean leaf (scene, hitboxes, element states, text layouts) and
   presenting it all; keeping the dirty leaves small (the tail, a block per
   element, the map's paint) is what is left to us without a fork.
@@ -454,7 +456,7 @@ inside theirs.
   render it), and a pane moved by its head redraws its card alone (the
   card places itself) and the Workbench only when the lit leaf changes
   (F105). It spends as few elements as it can: a
-  pane is its panel's box (`w::panel_box`, which is also the leaf), its
+  pane is its frame (`w::panel_frame`, in the cached `PanelFrame`), its
   cached head, its body's box and the kind's body.
 
 ## Text and selection
@@ -505,7 +507,8 @@ inside theirs.
   ends). After a reconnect the chats re-subscribe and the server sends
   their history again; the stores replace their rows (`reset`).
 - Every (re)connection and every silence-reconnect is counted
-  (`Session.online`, the driver's `live` state), so a test can see it.
+  (`core::live::Stats`, read through `Session::stats`: the driver's `live`
+  state), so a test can see it.
 
 ## Background parsing
 
@@ -519,27 +522,25 @@ inside theirs.
 
 ## Animations
 
-- `with_animation(id, Animation::new(d).repeat().with_max_fps(30), …)` for
-  spinners, shimmers, the breathing Cru mark; a one-off ease (the
-  sidebar's fold, 220 ms) requests frames only while it runs.
+- `with_animation(id, Animation::new(d).repeat().with_max_fps(T::ANIM_FPS), …)`
+  for spinners and a live dot (agents at work), only while their reason
+  holds; a one-off ease (a fade) requests frames only while it runs. The
+  sidebar folds at once.
 - An animation lives in the smallest view that shows it, inside its own
   cached parent, so its frames redraw that view alone.
 - Nothing animates in an idle window: no cursor blink outside a focused
   input, no spinner without work, no polling redraw.
-- A focused text box's caret blinks (500 ms) and rests, visible, 10 s after
-  the last key or move (the theme's `CursorBlink` idle timeout; written
-  through `gpui_component::Theme` and pushed to gpui_base's copy with
-  `Theme::sync_base`, which the caret reads: F109). A box that loses the
-  keys stops its caret at once (gpui-component's blur), and so does one in
-  a window that goes to the background (GPUI sends the blur then).
+- A text box's caret stands still (`CursorBlink::steady()`, written through
+  `gpui_component::Theme` and pushed to gpui_base's copy with
+  `Theme::sync_base`, which the caret reads: F109). A terminal's caret
+  blinks (500 ms) only while it has the keys, its window is in front and
+  the program shows a caret (`workspace/src/terms.rs`, `TermCursor`).
 - An animation's frame notifies its view, and GPUI marks the view's
-  ancestors dirty with it: an animated mark is a leaf placed **beside** its
-  neighbours (Cru's mark beside TopRight), never inside a view that does
-  work in its render.
-- Never a cached view around cached leaves to save their replay: while a
-  cached view re-renders, GPUI renders everything inside it afresh
-  (`window.refreshing`), so one leaf's notify would re-render all of them
-  (tried for the top bar and the overlays in round 9: the suites caught it).
+  ancestors dirty with it: an animated part is a leaf placed **beside** its
+  neighbours, never inside a view that does work in its render.
+- A cached view around cached leaves re-renders around them replayed
+  (PATCH.md (a)); upstream it rendered everything inside it afresh
+  (`window.refreshing`), so keep the patch's tests green before nesting.
 
 ## The crates
 
@@ -547,19 +548,22 @@ inside theirs.
 |---|---|
 | `crates/core` (`crundi-core`) | No GPUI. API, sign-in, live link (batched channel, heartbeat), saved login, `Conversation` (with changed-entry tracking), mosaic, rules, driver protocol |
 | `crates/theme` (`crundi-theme`) | The design system's tokens (`T`), registered as gpui-component's theme; Geist and Geist Mono; Crundi's icons (`Ico`, generated from the web's ICON_PATHS) |
-| `crates/widgets` (`crundi-widgets`) | Every control once, from tokens (ported from native-gpui) |
-| `crates/shell` (`crundi-shell`) | The stores' handles (`Stores`), `Session`, `Projects`, `Usage`, the live hub, the area registry; the window's views: Shell, TopBar, Sidebar, ProjectBar, TabBody, SignIn, the drawer's place |
-| `crates/workbench` (`crundi-workbench`) | The pane host: the mosaic's layout, pane kinds, PaneHead, PaneBody, gutters, moving panes, "+" menu; a panel in a window of its own (`window.rs`: out and back, what is remembered, the gate, the keys' table) |
+| `crates/widgets` (`crundi-widgets`) | Every control once, from tokens; the per-window layers (`win.rs`) |
+| `crates/shell` (`crundi-shell`) | The stores' handles (`Stores`), `Session`, `Projects`, `Usage`, the live hub, the area registry; the window's views: Shell, TopBar, Sidebar, ProjectBar, SignIn, the drawer's place; the panel windows' gate (`gate.rs`) |
+| `crates/workbench` (`crundi-workbench`) | The pane host: the mosaic's layout, pane kinds, PaneHead, PaneBody, gutters, moving panes, "+" menu; a panel in a window of its own (`window.rs`: out and back, the keys' table; what is remembered is `core/src/panel_windows.rs`) |
 | `crates/chat` (`crundi-chat`) | `Chats`, `ChatStore`, ChatPane, LogView (virtualised), Composer, the streaming path |
 | `crates/app` (`crundi-app`) | The binary (`crundi-v2`): makes the stores, inits the areas, opens the window, the test driver (never redraws the whole window) |
-| `crates/browser-link`, `crates/browser-host` | The browser host process and its link (ported from native-gpui; the only CEF) |
+| `crates/browser-link`, `crates/browser-host` | The browser host process and its link (the only CEF) |
+| `crates/webview` (`crundi-webview`) | The browser bridge: off-screen Chromium pages (CEF, in the browser host) drawn from their textures, input passed back |
+| `crates/native-widgets` (`crundi-native-widgets`) | Native widgets: a widget whose view is data, drawn from the design system's components |
+| `crates/testkit` (`crundi-testkit`) | For the areas' tests (a dev-dependency): a small answering server and a window signed in to it |
 
 The areas' crates (workspace, planning, operations, desktop) are added by
 their owners on these rules (`AREAS.md`).
 
 ## The test driver
 
-`CRUNDI_TEST_PORT=<port>`: the native-gpui protocol (`core::driver`: one
+`CRUNDI_TEST_PORT=<port>`: the Slint client's testctl protocol (`core::driver`: one
 JSON command per line, one answer per line). Its requests arrive on a
 channel the app awaits (no polling timer). It reads state through the
 stores' handles and acts through the same methods the views call. It
@@ -574,9 +578,9 @@ window manager does), so focus, blur and carets behave as on a display.
 Its `state` also holds `window` (active, as the system has it, and the
 bounds): on Wayland "active" is the compositor's activated state, so it
 shows the window is mapped and in front. A suite never reaches the
-desktop's own session bus: `test/lib.mjs` drops the login session's bus
-(the tray icon would show on that person's panel with its window on
-Xvfb); test/desktop.mjs runs under `dbus-run-session`.
+desktop's own session bus: every suite runs under `dbus-run-session`
+(`test/lib.mjs` refuses the login session's bus: the tray icon would show
+on that person's panel with its window on Xvfb).
 
 ## Building
 

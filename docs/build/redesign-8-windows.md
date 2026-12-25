@@ -240,6 +240,16 @@ So 1 holds on X11 and 2 does not as a move: it needs the release point. 3 confir
 
 **Tests and builds.** On 2fbe0ad9 with this round's work: `test/windows.mjs` 85 passed, 0 failed (openbox under Xvfb; two notes: openbox declines an activation without a real press, so the "+" menu's and Cru's raise are on the owner's list); `test/workbench.mjs` 102 passed (F213's check unmoved: the entering chat's log and composer 0 renders in 17 frames); `gpui_patch` 20 passed; `crundi-core` panel_windows 4, `crundi-workbench --lib` 21, `crundi-shell --lib` 47. Client builds at -j6, 31 to 161 s, peaks 2.3 to 3.1 GB, at least 6 GB left, no kill (`~/.cache/crundi-native-logs/builds.tsv`). GNOME on Wayland, the private headless shell of section 5: out by a header dragged past the main window and back by the icon let go over it, 3 runs of 4 (the first press in a fresh shell started no drag; the next three did, no pause needed).
 
+### 4.3 Round 11 (Native, 25 Dec, on 267bdeea)
+
+**A reply goes to the window the act came from.** `crundi_shell::run` takes `crundi_window_now()` when the work starts and hands the answer back as of that window (GPUI patch (k)'s `App::crundi_as_of`), so `win::here` in an answer is the window the act came from: a toast, a dialog and the dialog's reply from a panel in its own window are that window's. The six last "first window" sites take `win::here` (operations `panels.rs`, `skills/common.rs`, `services/kit.rs`, planning `util.rs`, desktop `inbox/store.rs`), and Media's show the main window (it opens Planning's tab there); `crundi_shell::toast` goes to `win::here` too. `tools/check.sh` lets no file through any more. `test/windows.mjs`: Media in its own window, its upload's toast there and not in the main one, its Delete asking there and the reply closing it there.
+
+**The drag's card outside** is the label alone, as wide as its words, on a solid `--bg2` with the accent edge (it was the pane's width at 0.92, the dimmed header showing through).
+
+**Wayland's first press.** GPUI drops a press only before the pointer has entered the surface, and the out-drag keeps no serial (the press serial is used for the later raise alone): the one missed first drag in a fresh headless shell was the compositor's start (a new virtual pointer's press before its enter), not ours.
+
+**Builds and tests (on 267bdeea plus this round, PC farhan-RP-15, -j6, 10G cap, lock).** Client 147 s, peak 2436 MB, then 172 s, peak 2444 MB (least free 6.5 to 6.9 GB); gpui_patch 63 s, 1538 MB; lib tests 155 s, 1766 MB; no OOM kill, so -j6 stays. gpui_patch 20/20; lib tests of shell, widgets, workbench, workspace, desktop, chat, planning and operations pass except operations' `panels::words` on W-B's lines (the Director's words.rs fix, not taken here); windows.mjs 94/94, workbench.mjs 106/106.
+
 ## 5. Tests
 
 | Where | What |

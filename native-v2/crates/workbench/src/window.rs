@@ -501,7 +501,7 @@ impl Render for PanelWindow {
                 let _ = m.update(cx, |this, cx| this.drop_back(e.position, window, cx));
             });
         }).absolute().size_0() });
-        div().key_context("CrundiWindow").id("panel-window").relative().size_full().bg(T::bg1()).text_color(T::text()).text_size(T::TEXT_13).font(crundi_theme::ui_font())
+        div().key_context("CrundiWindow").id("panel-window").relative().size_full().bg(T::bg1()).text_color(T::t1()).text_size(T::TX).font(crundi_theme::ui_font())
             .when(self.dragging, |d| d.cursor_grabbing())
             .child(div().absolute().size_0().track_focus(&self.focus))
             // Every move of the pointer, for the tips; a press or the wheel is somebody there.

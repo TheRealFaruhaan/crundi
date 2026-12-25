@@ -401,7 +401,7 @@ impl Render for Launcher {
         // the primary), and its words in the tooltip.
         let mark = move |b: gpui_component::button::Button, mode: &str, primary: bool| {
             if last != mode { return b; }
-            b.child(div().absolute().top(T::S_1).right(T::S_1).size(px(6.)).rounded_full().bg(if primary { T::bg0() } else { T::t2() }))
+            b.child(div().absolute().top(T::S_1).right(T::S_1).size(T::DOT_DS).rounded_full().bg(if primary { T::bg0() } else { T::t2() }))
                 .tooltip("Last used for this project")
         };
         // Busy: the pressed one shows the still ring alone, the others are off (0.4).

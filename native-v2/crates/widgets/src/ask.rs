@@ -12,8 +12,8 @@
 //! client's "dialog" names; `menu_props`: its "menu") and answerable
 //! (`ask_answer`: "dialog-answer"; `menu_pick`: "menu-pick").
 //!
-//! Drawn by `ask_layer(cx)`, a view a host renders once (anywhere: it draws
-//! over the whole window). The operations tab renders it until the shell does.
+//! Drawn by `ask_layer(cx)`, a view drawn once per window over everything
+//! (through `layers`, win.rs: the Shell's and each panel window's).
 //!
 //! One ask layer for each window (win.rs): a call with a window goes to
 //! that window's, one with only `cx` to the window being updated now (a
