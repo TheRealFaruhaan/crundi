@@ -22,6 +22,7 @@ import { join, dirname, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { sandbox, runner } from './git-fixture.mjs';
+import { insideTry } from './try-guard.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const { ok, end } = runner('git safety');
@@ -263,7 +264,8 @@ try {
     try { sbx('x', { at: join(HERE, '..', 'never-here') }); } catch (e) { threw = e.message; }
     ok(/refusing/.test(threw) && !existsSync(join(HERE, '..', 'never-here')), 'git-fixture refuses a folder in this repository', threw);
     threw = '';
-    const home = join(env.HOME && !env.HOME.startsWith(tmpdir()) ? env.HOME : '/nonexistent-home', 'crundi-never-here');
+    // (Compared as the fixture does: on Windows a temp HOME may be spelt RUNNER~1 or in another case.)
+    const home = join(env.HOME && !insideTry(tmpdir(), env.HOME) ? env.HOME : '/nonexistent-home', 'crundi-never-here');
     try { sbx('x', { at: home }); } catch (e) { threw = e.message; }
     ok(/outside the temporary folder/.test(threw) && !existsSync(home), 'git-fixture refuses a folder outside the temporary folder and the try\'s', threw);
     Object.assign(process.env, env);
