@@ -65,6 +65,9 @@ export async function run(T, t) {
     if (C(await T.state()).open) { await T.key('Escape'); await T.until('Cru closed first', (p) => !C(p).open, 5000); }
     await T.act('cru');
     let p = await T.until('Cru\'s popover open, the chat view', (p) => C(p).open && U(p).view === 'chat' && U(p).w > 0, 10000);
+    // The opening loads the conversation itself once she listens or after 1 s (open_rest, as the web's
+    // loadChat): waited out, or its answer (none on this server) replaces the turns put in below.
+    await t.sleep(1500); await T.settle(300, 4000);
     // Over the conversation: the popover's middle (it floats from its left, as the web's).
     const at = { x: U(p).left + U(p).w / 2, y: U(p).top + U(p).h * 0.45 };
     const long = (i) => `Answer ${i}: ` + Array.from({ length: 6 }, (_, k) => `line ${k + 1} of a longer reply`).join('. ');
@@ -72,17 +75,19 @@ export async function run(T, t) {
     await T.act('cru-turns', JSON.stringify(turns));
     await T.until('the conversation shown, at its end', (p) => U(p).bubbles === 20 && J(p).dist < 60 && J(p).shown === false, 8000);
     // A reply streaming in: its words grow, the popover keeps the end in view.
+    // One turn growing: its time stays (a turn is known by it, as the server keeps it).
     let reply = 'Streaming';
+    const sAt = Date.now();
     for (let k = 0; k < 4; k++) {
       reply += ' ' + Array.from({ length: 8 }, (_, j) => `word${k}-${j}`).join(' ') + '.';
-      await T.act('cru-turns', JSON.stringify([...turns, { at: Date.now(), said: 'and now?', speak: reply }]));
+      await T.act('cru-turns', JSON.stringify([...turns, { at: sAt, said: 'and now?', speak: reply }]));
       await T.until(`…streamed words ${k + 1}: still at the end`, (p) => U(p).bubbles === 22 && J(p).dist < 60, 5000);
     }
     // Up the list (a real wheel), a new message does not pull it down: the jump lights its dot.
     for (let i = 0; i < 30; i++) { await T.mouse('wheel', at.x, at.y, { dy: 60 }); await t.sleep(12); }
     p = await T.until('scrolled up: "Go to the newest message" shows', (p) => J(p).shown && !J(p).new, 5000);
     const up = p ? J(p).dist : 0;
-    await T.act('cru-turns', JSON.stringify([...turns, { at: Date.now(), said: 'and now?', speak: reply }, { at: Date.now(), said: '', speak: 'One more thing.' }]));
+    await T.act('cru-turns', JSON.stringify([...turns, { at: sAt, said: 'and now?', speak: reply }, { at: Date.now(), said: '', speak: 'One more thing.' }]));
     p = await T.until('…a new message while up: the dot, the place kept', (p) => U(p).bubbles === 23 && J(p).new && J(p).dist >= up, 5000);
     const b = await T.ui('find', 'Go to the newest message');
     t.check('…the jump is on screen', b?.ok, b);
