@@ -199,7 +199,17 @@ pub(crate) fn open(id: PanelId, frame: Entity<PanelFrame>, want: Size<Pixels>, a
     if id.key.starts_with("pend:") { return; }
     let mut opts = cx.try_global::<Wins>().and_then(|w| w.base.clone()).map(|f| f()).unwrap_or_default();
     let min = size(px(pw::MIN_W + 2. * INSET), px(pw::MIN_H + 2. * INSET));
-    let sz = want.max(&min);
+    let mut sz = want.max(&min);
+    // At a point: wholly on the screen it is on (or the nearest), at its own size, and that
+    // screen named to the system (pw::fit: else Windows gives a whole screen, round 15).
+    let at = at.map(|o| {
+        let shown = cx.displays();
+        let screens: Vec<pw::Screen> = shown.iter().map(|d| { let b = d.visible_bounds(); pw::Screen { name: String::new(), b: (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)) } }).collect();
+        let Some((i, (x, y), (w, h))) = pw::fit((f32::from(o.x), f32::from(o.y)), (f32::from(sz.width), f32::from(sz.height)), &screens) else { return o };
+        opts.display_id = Some(shown[i].id());
+        sz = size(px(w), px(h));
+        point(px(x), px(y))
+    });
     let bounds = match at { Some(o) => Bounds::new(o, sz), None => Bounds::centered(None, sz, cx) };
     opts.window_bounds = Some(if max { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) });
     opts.window_min_size = Some(min);

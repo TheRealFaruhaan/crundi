@@ -120,6 +120,27 @@ pub fn place(e: &Entry, screens: &[Screen], main: Option<&Screen>) -> (Option<(f
     (Some((x, y)), (w, h))
 }
 
+/// A window opened at a point (let go there, or a leaf's corner): on the
+/// screen that point is on, else the nearest; at its own size, no larger
+/// than that screen; moved until it is wholly on it. The screen's index
+/// too: the system is told which screen (one that does not hold the
+/// window's middle gets the system's default size and place, the whole
+/// screen on Windows: round 15's VM start).
+pub fn fit(at: (f32, f32), size: (f32, f32), screens: &[Screen]) -> Option<(usize, (f32, f32), (f32, f32))> {
+    let dist = |s: &Screen| {
+        let (sx, sy, sw, sh) = s.b;
+        let dx = if at.0 < sx { sx - at.0 } else if at.0 > sx + sw { at.0 - sx - sw } else { 0. };
+        let dy = if at.1 < sy { sy - at.1 } else if at.1 > sy + sh { at.1 - sy - sh } else { 0. };
+        dx * dx + dy * dy
+    };
+    let (i, s) = screens.iter().enumerate().min_by(|a, b| dist(a.1).total_cmp(&dist(b.1)))?;
+    let (sx, sy, sw, sh) = s.b;
+    let (w, h) = (size.0.min(sw), size.1.min(sh));
+    let x = at.0.clamp(sx, sx + sw - w);
+    let y = at.1.clamp(sy, sy + sh - h);
+    Some((i, (x, y), (w, h)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,5 +212,29 @@ mod tests {
         // No position (Wayland): the size alone; never under the least.
         let tiny = Entry { w: 100., h: 50., ..e("p", "live:c") };
         assert_eq!(place(&tiny, &[left], None), (None, (MIN_W, MIN_H)));
+    }
+
+    #[test]
+    fn a_window_let_go_near_an_edge_stays_wholly_on_that_screen_at_its_size() {
+        let one = [Screen { name: "a".into(), b: (0., 0., 1280., 752.) }];
+        // Round 15: let go left of the screen, a 399x656 panel.
+        assert_eq!(fit((-38., 120.), (399., 656.), &one), Some((0, (0., 96.), (399., 656.))));
+        // Inside: where it was let go.
+        assert_eq!(fit((300., 50.), (400., 300.), &one), Some((0, (300., 50.), (400., 300.))));
+        // Past the right and the bottom: pulled in.
+        assert_eq!(fit((1200., 700.), (400., 300.), &one), Some((0, (880., 452.), (400., 300.))));
+        // Larger than the screen: the screen's size, at its corner.
+        assert_eq!(fit((10., 10.), (2000., 900.), &one), Some((0, (0., 0.), (1280., 752.))));
+        assert_eq!(fit((10., 10.), (400., 300.), &[]), None);
+    }
+
+    #[test]
+    fn a_window_goes_to_the_screen_it_was_let_go_on_or_the_nearest() {
+        let two = [Screen { name: "a".into(), b: (0., 0., 1920., 1040.) }, Screen { name: "b".into(), b: (1920., 0., 1280., 1000.) }];
+        assert_eq!(fit((2500., 100.), (500., 400.), &two), Some((1, (2500., 100.), (500., 400.))));
+        // Near the second's right edge: kept on the second.
+        assert_eq!(fit((3150., 900.), (500., 400.), &two), Some((1, (2700., 600.), (500., 400.))));
+        // Off both, nearer the first.
+        assert_eq!(fit((-300., 500.), (500., 400.), &two), Some((0, (0., 500.), (500., 400.))));
     }
 }
