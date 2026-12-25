@@ -19,7 +19,8 @@ try {
 
   // A follow reports on every turn.
   s.watch('f', 'Viber-api Docker', 'viber-api-linux', { follow: true });
-  for (let i = 0; i < 3; i++) assert.equal(s.turnEnded('f').follow, true);
+  for (let i = 0; i < 3; i++) assert.equal(s.turnEnded('f', { text: `t${i}` }).turns.length, i + 1);
+  assert.equal(s.get('f').follow, true);
   assert.equal(s.has('f'), true);
 
   // Watched again (send_to_chat, a job, watch_chat without follow): still followed.
@@ -32,6 +33,11 @@ try {
   s.get('f').told.add('p1');
   s.turnEnded('f');
   assert.equal(s.get('f').told.size, 0);
+
+  // What is held until Cru was told is in the file too (when and how: test-voice-chat-reports).
+  assert.equal(JSON.parse(readFileSync(file, 'utf-8')).f.held.turns.length, 4);
+  assert.equal(createWatchStore({ file }).held('f').turns[0].text, 't0');
+  s.drop('f'); s.drop('a');
 
   // A server restart keeps the follow (park and resume keep the chat id, so it carries over too).
   const saved = JSON.parse(readFileSync(file, 'utf-8'));

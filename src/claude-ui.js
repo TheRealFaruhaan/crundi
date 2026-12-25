@@ -3316,7 +3316,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     scheduleIdleRecap(s);
     // How full the context is after this turn (never asked mid-turn).
     refreshContext(s).catch(() => {});
-    if (!s.factory && !s.background) for (const cb of turnEndCbs) { try { cb(s.id); } catch { /* the listener's problem */ } }
+    if (!s.factory && !s.background) for (const cb of turnEndCbs) { try { cb(s.id, s.messages); } catch { /* the listener's problem */ } }
   }
 
   /**
@@ -3379,6 +3379,8 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
   // a scheduled job's): the moment to see whether its title still fits.
   // Several may listen: retitling, the voice assistant's watches. (One slot
   // here let the second silently replace the first.)
+  // The second argument is the chat's messages, there also when it was closed
+  // before its last turn's end was read.
   const turnEndCbs = [];
   function onTurnEnd(cb) { if (typeof cb === 'function') turnEndCbs.push(cb); }
 
