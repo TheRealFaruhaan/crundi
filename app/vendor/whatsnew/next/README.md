@@ -10,7 +10,7 @@ or docks beside the browser; the usage rings; Cru keeps what you typed; Workings
 under a reply; hold the mic to talk), and phase 6a's widgets (docs/build/redesign-6.md, section 9: open a widget as a pane, widgets in the chat on Android), and phase 7b's Git and Files
 (docs/build/redesign-7b.md, section 12: several repositories, the graph and full git management,
 resolving conflicts, staging single lines; and Files with tabs, a tree, New folder and Rename), and phase 7c's
-Settings (docs/build/redesign-7c.md, section 2: the list of pages, and the PIN on a page of its own).
+Settings (docs/build/redesign-7c.md, section 2: the list of pages, and the PIN on a page of its own), and phase 8's panels in a window of their own in the PC app (docs/build/redesign-8-windows.md, section 7).
 The folder name is not a version, so the tour does not read it. When the version is
 set, move `steps.json` and the `.html` files into `app/vendor/whatsnew/<version>/` (bump
 `package.json` first) and delete this folder.

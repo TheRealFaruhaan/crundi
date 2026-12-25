@@ -1505,6 +1505,13 @@ pub fn ui_where() -> String {
     let c = kit::get();
     let name = c.projects.iter().find(|p| kit::s(p, "alias") == c.project).map(|p| { let n = kit::s(p, "name"); if n.is_empty() { kit::s(p, "alias") } else { n } });
     let mut bits = vec![name.map(|n| format!("project {n}")).unwrap_or_else(|| "no project open".into()), format!("{} tab", door_tab(&c.tab, false))];
+    // A panel window of ours in front (windows spec 3.10): what it shows, and its project when not the open one.
+    if let Some((p, key, title)) = &c.front {
+        let what = if key.starts_with("live:") { format!("chat \"{}\"", title.chars().take(60).collect::<String>()) } else { title.chars().take(60).collect() };
+        let of = if *p == c.project { String::new() } else { format!(" of project {}", c.projects.iter().find(|x| kit::s(x, "alias") == *p).map(|x| kit::s(x, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| p.clone())) };
+        bits.push(format!("{what}{of} in its own window"));
+        return bits.join(", ");
+    }
     if c.tab == "workbench" && !c.focused.is_empty() {
         if let Some(t) = c.terminals.iter().find(|t| kit::s(t, "id") == c.focused && kit::s(t, "kind") == "ui") {
             bits.push(format!("chat \"{}\"", kit::s(t, "title").chars().take(60).collect::<String>()));
@@ -1554,7 +1561,11 @@ pub fn ui_go(d: &Value) {
     if !chat.is_empty() {
         let key = format!("live:{chat}");
         let k2 = key.clone();
-        kit::on_app(move |_, cx| if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| { w.place(&k2, cx); w.focus_key(&k2, cx); }); });
+        kit::on_app(move |_, cx| {
+            // In a panel window of its own: that window is raised and flashed there (windows spec 3.10).
+            if let Some((id, _)) = crundi_workbench::window::all(cx).into_iter().find(|(id, _)| id.key == k2) { crundi_workbench::window::raise(cx, &id.project, &id.key); return; }
+            if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| { w.place(&k2, cx); w.focus_key(&k2, cx); }); }
+        });
         // Flashed once it is laid out (flashEl), unless words are to be rung.
         if highlight.is_empty() {
             let t = Target::Chat(key.clone());

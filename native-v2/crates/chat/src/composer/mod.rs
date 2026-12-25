@@ -518,14 +518,14 @@ fn parked_model(cx: &App, id: &str) -> String {
     }).unwrap_or_default()
 }
 
-/// Something in the first window (a give-back, a toast) from a callback with only the App.
+/// Something in the window being updated, else the main one (a give-back, a toast) from a callback with only the App.
 pub(crate) fn in_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
-    if let Some(h) = cx.windows().first().copied() { let _ = cx.update_window(h, |_, window, cx| f(window, cx)); }
+    if let Some(h) = crundi_widgets::win::here(cx) { let _ = cx.update_window(h, |_, window, cx| f(window, cx)); }
 }
 
 /// The same, with what `f` answers (None: no window).
 pub(crate) fn in_window_ret<R>(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) -> R) -> Option<R> {
-    let h = cx.windows().first().copied()?;
+    let h = crundi_widgets::win::here(cx)?;
     cx.update_window(h, |_, window, cx| f(window, cx)).ok()
 }
 

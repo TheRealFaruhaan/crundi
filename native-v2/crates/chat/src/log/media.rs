@@ -456,7 +456,7 @@ pub fn open_frame(chat: &str, name: &str, url: &str, cx: &mut App) {
 }
 
 fn toast(cx: &mut App, text: &str) {
-    let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+    let Some(win) = crundi_widgets::win::here(cx) else { return };
     let t = text.to_string();
     let _ = win.update(cx, move |_, window, cx| w::toast(window, cx, t, w::Toast::Error));
 }

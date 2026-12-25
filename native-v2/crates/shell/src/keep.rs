@@ -45,10 +45,26 @@ pub fn open(cx: &App) -> Vec<String> {
     cx.try_global::<Keeper>().map(|k| k.entries.iter().filter(|e| e.open).map(|e| e.project.clone()).collect()).unwrap_or_default()
 }
 
-/// The projects shown now. One no longer shown is left now (its time
-/// starts); one never seen is added. The live link's streams come back in
-/// this order after a reconnect.
-pub fn set_open(cx: &mut App, open: Vec<String>) {
+/// The projects with a panel in a window of its own (the workbench's
+/// window.rs): open as long as it is, whichever the main window shows.
+#[derive(Default)]
+struct Windowed(Vec<String>);
+impl Global for Windowed {}
+
+/// The panel windows' projects changed: the main window's project and these
+/// are the open ones now (worked out again only on a change).
+pub fn set_windowed(cx: &mut App, projects: Vec<String>) {
+    if cx.try_global::<Windowed>().is_some_and(|w| w.0 == projects) { return; }
+    cx.set_global(Windowed(projects));
+    let main = crate::project(cx);
+    set_open(cx, if main.is_empty() { vec![] } else { vec![main] });
+}
+
+/// The projects shown now (the main window's; the panel windows' are added).
+/// One no longer shown is left now (its time starts); one never seen is
+/// added. The live link's streams come back in this order after a reconnect.
+pub fn set_open(cx: &mut App, mut open: Vec<String>) {
+    for p in cx.try_global::<Windowed>().map(|w| w.0.clone()).unwrap_or_default() { if !open.contains(&p) { open.push(p); } }
     let now = Instant::now();
     {
         let k = cx.default_global::<Keeper>();

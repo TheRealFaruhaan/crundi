@@ -389,6 +389,8 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
 /// Cru" act here; anything that needs the window (Open, Kid mode, Server…,
 /// a lock, a notification's click) opens it again first and is done there.
 fn windowless(cx: &mut App) {
+    sync_gate(cx);
+    for f in ctx::take_app_effects() { f(cx); }
     let picks = tray::take_picks();
     let mut need = ctx::has_effects();
     let mut keep = vec![];
@@ -404,6 +406,18 @@ fn windowless(cx: &mut App) {
     for f in ctx::take_main() { f(); }
     local::pump(cx);
     if need { tray::requeue(keep); reopen(cx); }
+}
+
+/// The lock's part of the panel windows' gate (windows spec 3.8, S1 to S4):
+/// kid mode and the full lock shut it (the panel windows close, to open
+/// again after); the visible lock leaves them in sight, nothing reaching
+/// them. Told once the lock's state is first known, so that a client
+/// started locked opens none before (S4). Only a change moves anything.
+fn sync_gate(cx: &mut App) {
+    use crundi_shell::Gate;
+    let g = if cru_kid::on() || (pclock::on() && pclock::with(|l| l.mode != "visible")) { Gate::Shut } else if pclock::on() { Gate::ReadOnly } else { Gate::Open };
+    crundi_shell::gate::set_lock(g, cx);
+    if pclock::known() { crundi_shell::gate::set_known(cx); }
 }
 
 /// Open the window again where it was (the app's hook), shown.
@@ -452,6 +466,8 @@ fn next_due() -> Option<Instant> {
 /// for, and the views' copies.
 pub fn pump(window: &mut Window, cx: &mut App) {
     PUMPS.with(|p| p.set(p.get() + 1));
+    // The panel windows' gate first, before anything hears of a lock (3.8).
+    sync_gate(cx);
     // Why this pump ran (the driver's "pumpWhy": the last few), so an idle
     // check that sees pumps can say what woke them (F155).
     static DRIVEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -488,7 +504,9 @@ pub fn pump(window: &mut Window, cx: &mut App) {
     updater::pump(window, cx);
     // The tray's menu follows the kid lock and "Hey Cru" (told only of a change).
     tray::refresh();
+    for f in ctx::take_app_effects() { f(cx); }
     for f in ctx::take_effects() { f(window, cx); }
+    sync_gate(cx);
     // The sidebar's Inbox button: its count (notifies only on a change).
     let (supported, unread) = inbox::with(|i| (i.supported, i.unread));
     crundi_shell::set_inbox_badge(cx, supported, unread);
@@ -539,6 +557,7 @@ fn refresh(cx: &mut App) {
     })).unwrap_or_default();
     c.panes = panes;
     c.focused = focused;
+    c.front = crundi_workbench::window::front(cx).map(|(id, t)| (id.project, id.key, t));
     if c.project != ctx::project() { let p = c.project.clone(); ctx::set(c); drawer::set_project(&p); } else { ctx::set(c); }
 }
 

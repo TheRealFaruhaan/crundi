@@ -20,9 +20,50 @@ pub enum Gate { #[default] Open, ReadOnly, Shut }
 struct Lock(Gate);
 impl Global for Lock {}
 
+/// Who hears the gate move (the panel windows: window.rs `sync_gate`).
+#[derive(Default)]
+struct Hooks(Vec<std::rc::Rc<dyn Fn(&mut App)>>);
+impl Global for Hooks {}
+
+/// `f` runs each time the gate moves by the lock's part (the shell's own
+/// part moves with the session, which its hearers observe).
+pub fn on_change(cx: &mut App, f: impl Fn(&mut App) + 'static) { cx.default_global::<Hooks>().0.push(std::rc::Rc::new(f)); }
+
 /// The lock's and kid mode's part (desktop's pclock and kidlock), set before
-/// they tell anyone else of their change.
-pub fn set_lock(g: Gate, cx: &mut App) { cx.set_global(Lock(g)); }
+/// they tell anyone else of their change: the hearers run at once.
+pub fn set_lock(g: Gate, cx: &mut App) {
+    if cx.try_global::<Lock>().is_some_and(|l| l.0 == g) { return; }
+    let was = gate(cx);
+    cx.set_global(Lock(g));
+    if gate(cx) != was { hear(cx); }
+}
+
+/// The shell's own part moved without a session change (too old, S6): the
+/// hearers run.
+pub fn moved(cx: &mut App) { hear(cx); }
+
+fn hear(cx: &mut App) {
+    let hooks = cx.try_global::<Hooks>().map(|h| h.0.clone()).unwrap_or_default();
+    for h in hooks { h(cx); }
+}
+
+/// Whether the lock's part is known yet (the lock's state asked of the
+/// server after sign-in): until then a client that may start locked opens
+/// no panel window (S4).
+struct Known(bool);
+impl Global for Known {}
+
+/// The lock's state is known now (once per sign-in; the hearers run).
+pub fn set_known(cx: &mut App) {
+    if cx.try_global::<Known>().is_some_and(|k| k.0) { return; }
+    cx.set_global(Known(true));
+    hear(cx);
+}
+
+/// Signed out: the next sign-in's lock is not known yet.
+pub fn forget_known(cx: &mut App) { if cx.try_global::<Known>().is_some_and(|k| k.0) { cx.set_global(Known(false)); } }
+
+pub fn lock_known(cx: &App) -> bool { cx.try_global::<Known>().is_some_and(|k| k.0) }
 
 /// The gate now: the stricter of the lock's part and the shell's own.
 pub fn gate(cx: &App) -> Gate {

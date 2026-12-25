@@ -70,6 +70,7 @@ mod nw_marks;
 pub mod nw_names;
 pub mod nw_view;
 pub mod pace;
+pub mod panel_windows;
 pub mod parked;
 pub mod pc_job;
 pub mod plain_text;

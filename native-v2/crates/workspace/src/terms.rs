@@ -1367,7 +1367,7 @@ pub fn create_body(project: &str, shell: bool, mode: &str, resume_id: &str, plac
 /// refused or failed, a toast.
 fn create(project: &str, key: &str, shell: bool, mode: &str, resume_id: &str, place: &str, cx: &mut App) {
     let body = create_body(project, shell, mode, resume_id, place);
-    let key = key.to_string();
+    let (key, project) = (key.to_string(), project.to_string());
     // The pressed button is busy until the server answers. (Deferred: a
     // click on it runs this inside the launcher's own update.)
     let (k, busy) = (key.clone(), if shell { 3 } else { 4 });
@@ -1383,7 +1383,8 @@ fn create(project: &str, key: &str, shell: bool, mode: &str, resume_id: &str, pl
             Err(e) => return crate::toast(cx, format!("Failed to launch terminal: {e}"), w::Toast::Error),
         };
         let Some(id) = v.get("id").and_then(|i| i.as_str()).map(String::from) else { return };
-        if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| w.replace(&key, &key_of(&id), cx)); }
+        // (In the launcher's own project: the open one's workbench, or a kept project's layout.)
+        if let Some(wb) = crundi_workbench::workbench(cx) { let p = project.clone(); wb.update(cx, |w, cx| w.replace_in(&p, &key, &key_of(&id), cx)); }
     });
 }
 

@@ -180,6 +180,8 @@ pub fn send_to_chat(text: &str, png: Option<Vec<u8>>, window: &mut Window, cx: &
 
 /// The chat in the focused pane (else the first).
 pub fn focused_chat(cx: &mut App) -> String {
+    // In a panel window of its own: that window's chat (windows spec 3.10).
+    if let Some(id) = cx.crundi_window_now().and_then(|w| wb::window::name_of(cx, w)) { return id.key.strip_prefix("live:").map(String::from).unwrap_or_default(); }
     wb::workbench(cx).and_then(|w| w.update(cx, |w, _| w.focused_key())).and_then(|k| k.strip_prefix("live:").map(String::from)).unwrap_or_default()
 }
 

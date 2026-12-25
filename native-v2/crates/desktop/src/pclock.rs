@@ -69,12 +69,22 @@ pub fn on() -> bool { with(|l| l.on) }
 pub const NEEDS_PIN: &str = "The PC lock needs your PIN: set it in Settings, PIN and PC lock";
 
 /// At sign-in: the lock as the server keeps it (a restarted app locks again).
+/// Answered either way, the lock's state is known (panel windows wait for it, S4).
 pub fn load() {
-    ctx::call(|api| api.get("/api/lock"), |r| if let Ok(st) = r {
+    KNOWN.set(false);
+    ctx::call(|api| api.get("/api/lock"), |r| {
+        KNOWN.set(true);
+        ctx::dirty();
+        let Ok(st) = r else { return };
         if !ctx::truthy(&st["ok"]) { return; }
         if ctx::truthy(&st["on"]) { apply(&st); } else { keep(&st); set_auto(&st["auto"]); }
     });
 }
+
+thread_local! { static KNOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// The server has said whether it is locked, since the last sign-in.
+pub fn known() -> bool { KNOWN.get() }
 
 /// The server's lock state (its `pc-lock` event, an answer).
 pub fn apply(st: &Value) {
