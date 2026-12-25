@@ -23,6 +23,7 @@ for (const s of SCREENS) {
   if (ONLY.length && !ONLY.includes(s)) continue;
   console.log(`\n── ${s} ──`);
   const m = await import(`./planning/${s}.mjs`);
-  await m.run(T, t);
+  // A part that stops on a failed step is one failure, and the parts after it still run (as electron.mjs).
+  try { await m.run(T, t); } catch (e) { t.check(`${s}: ran to the end`, false, String(e?.stack || e)); }
 }
 await T.end();
