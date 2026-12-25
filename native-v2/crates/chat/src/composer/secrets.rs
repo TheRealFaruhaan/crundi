@@ -85,6 +85,37 @@ fn set_grants(cx: &mut App, chat: &str, g: Value) {
         s.grants.insert(chat, g);
         cx.notify();
     });
+    tick(cx);
+}
+
+thread_local! { static TICKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// A grant still to run out (an `expiresAt` ahead): only then does the
+/// half-minute look run (nothing wakes the app for grants that never end).
+fn can_expire(s: &Secrets, now: f64) -> bool {
+    s.grants.values().any(|g| g.as_array().is_some_and(|l| l.iter().any(|x| x.get("expiresAt").and_then(|e| e.as_str()).and_then(time::parse_iso).is_some_and(|t| t > now))))
+}
+
+/// The look every 30 s while a grant can run out: a count that changed
+/// redraws the head, the open dialog's grants that changed redraw it.
+fn tick(cx: &mut App) {
+    if TICKING.with(|t| t.get()) || !can_expire(secrets_entity(cx).read(cx), time::now_secs()) { return; }
+    TICKING.with(|t| t.set(true));
+    cx.spawn(async move |cx: &mut AsyncApp| loop {
+        cx.background_executor().timer(Duration::from_secs(30)).await;
+        let go = cx.update(|cx| {
+            let e = secrets_entity(cx);
+            e.update(cx, |s, cx| {
+                let now = time::now_secs();
+                let fresh: HashMap<String, usize> = s.grants.iter().map(|(k, g)| (k.clone(), head::grant_count(Some(g), now))).collect();
+                if fresh != s.counts { s.counts = fresh; cx.notify(); }
+            });
+            // (The open dialog's "until" words: redrawn only when they changed.)
+            if let Some(d) = dialog(cx) && grants_of(&d.read(cx).chat, cx) != d.read(cx).drawn { d.update(cx, |_, cx| cx.notify()); }
+            can_expire(e.read(cx), time::now_secs())
+        });
+        if !go { TICKING.with(|t| t.set(false)); break; }
+    }).detach();
 }
 
 fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
@@ -114,8 +145,7 @@ fn load(cx: &mut App) {
 }
 
 /// The part (lib.rs's init, through composer::init): sign-in loads, the
-/// live event keeps it, a grant running out redraws the count (checked
-/// every 30 s; nothing is notified unless a count changed).
+/// live event keeps it, a grant running out redraws the count (`tick`).
 pub fn init(cx: &mut App) {
     let _ = secrets_entity(cx);
     crundi_shell::register(cx, Area::new("chat-secrets")
@@ -134,19 +164,6 @@ pub fn init(cx: &mut App) {
         })
         .test_ui(|_, name, args, window, cx| test_ui(name, args, window, cx))
         .state(|_, _, cx| state(cx)));
-    cx.spawn(async move |cx: &mut AsyncApp| loop {
-        cx.background_executor().timer(Duration::from_secs(30)).await;
-        let _ = cx.update(|cx| {
-            let e = secrets_entity(cx);
-            e.update(cx, |s, cx| {
-                let now = time::now_secs();
-                let fresh: HashMap<String, usize> = s.grants.iter().map(|(k, g)| (k.clone(), head::grant_count(Some(g), now))).collect();
-                if fresh != s.counts { s.counts = fresh; cx.notify(); }
-            });
-            // (The open dialog's "until" words: redrawn only when they changed.)
-            if let Some(d) = dialog(cx) && grants_of(&d.read(cx).chat, cx) != d.read(cx).drawn { d.update(cx, |_, cx| cx.notify()); }
-        });
-    }).detach();
 }
 
 // ─── The dialog ───

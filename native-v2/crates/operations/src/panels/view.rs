@@ -350,12 +350,16 @@ pub(crate) fn on_message(key: &str, m: &Value, cx: &mut App) {
             if changed { bump(cx); }
         }
         "height" => {
-            with(cx, |st| if let Some(v) = st.views.get_mut(key) {
-                v.height = n(m, "h") as f32;
+            // A measure that changes nothing draws nothing (a widget reports its height on every layout).
+            let changed = with(cx, |st| st.views.get_mut(key).is_some_and(|v| {
+                let (h, w) = (n(m, "h") as f32, m.get("w").map(|_| n(m, "w") as f32));
+                let was = (v.height, v.measured, v.chip_w);
+                v.height = h;
                 v.measured = true;
-                if m.get("w").is_some() { v.chip_w = n(m, "w") as f32; }
-            });
-            bump(cx);
+                if let Some(w) = w { v.chip_w = w; }
+                was != (v.height, v.measured, v.chip_w)
+            }));
+            if changed { bump(cx); }
         }
         "fault" => {
             let Some((alias, id, k)) = with(cx, |st| st.views.get_mut(key).map(|v| { v.faults += 1; (v.alias.clone(), v.id.clone(), v.faults) })) else { return };
