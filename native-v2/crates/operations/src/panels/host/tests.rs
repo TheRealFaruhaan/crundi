@@ -250,6 +250,17 @@ fn full(view: Value) -> (Fake, Files) {
 /// What came of something, in order.
 type Heard<T> = Rc<RefCell<Vec<T>>>;
 fn heard<T>() -> Heard<T> { Rc::default() }
+/// Until it is so, at most ten seconds of real time (the clock stands): what
+/// comes over a socket is waited for itself, however slow the machine.
+fn until(what: &str, mut so: impl FnMut() -> bool, cx: &mut VisualTestContext) {
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if so() { return; }
+        assert!(std::time::Instant::now() < end, "not in ten seconds: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
 fn wait(ms: u64, cx: &mut VisualTestContext) { cx.executor().advance_clock(Duration::from_millis(ms)); cx.run_until_parked(); }
 fn live(cx: &mut VisualTestContext) -> Rc<widget::Live> { let w = the(cx); cx.update(|_, cx| w.read(cx).live.clone()) }
 fn act(live: &Rc<widget::Live>, what: Do, cx: &mut VisualTestContext) -> Heard<Result<Value, String>> {
@@ -413,7 +424,7 @@ fn a_field_is_brought_into_view(cx: &mut TestAppContext) {
 
 /// What a speaker was given: `(begin or not, its rate, its samples)`.
 #[derive(Clone, Default)]
-struct Ears(Rc<RefCell<Vec<mpsc::Receiver<Out>>>>);
+struct Ears(Rc<RefCell<Vec<mpsc::Receiver<Out>>>>, Rc<Cell<u32>>);
 impl Ears {
     /// No speaker: each opening is kept here. `deaf`: it is through at once, as a PC without one.
     fn listen(deaf: bool, cx: &mut VisualTestContext) -> Ears {
@@ -429,11 +440,20 @@ impl Ears {
     }
     fn opened(&self) -> usize { self.0.borrow().len() }
     /// The seconds the last speaker was given since it was asked.
-    fn given(&self) -> f64 {
-        let (mut rate, mut s) = (1, 0.);
-        for o in self.0.borrow().last().unwrap().try_iter() { match o { Out::Begin(_, r) => rate = r, Out::Pcm(_, p) => s += p.len() as f64 / rate as f64, _ => {} } }
+    fn given(&self) -> f64 { (self.taken() * 100.).round() / 100. }
+    fn taken(&self) -> f64 {
+        let (rate, mut s) = (&self.1, 0.);
+        for o in self.0.borrow().last().expect("no speaker was opened").try_iter() { match o { Out::Begin(_, r) => rate.set(r), Out::Pcm(_, p) => s += p.len() as f64 / rate.get().max(1) as f64, _ => {} } }
+        s
+    }
+    /// What comes as it is read (speech): waited for until there is so much of it.
+    fn given_by(&self, seconds: f64, cx: &mut VisualTestContext) -> f64 {
+        let mut s = 0.;
+        until(&format!("{seconds} s given"), || { if self.opened() > 0 { s += self.taken(); } s >= seconds - 0.005 }, cx);
         (s * 100.).round() / 100.
     }
+    /// So many speakers opened, waited for.
+    fn opened_by(&self, n: usize, cx: &mut VisualTestContext) -> usize { until(&format!("{n} speakers"), || self.opened() >= n, cx); self.opened() }
     /// The last speaker is closed: nothing more is heard of it.
     fn closed(&self) -> bool { loop { match self.0.borrow().last().unwrap().try_recv() { Err(e) => return e == mpsc::TryRecvError::Disconnected, Ok(_) => {} } } }
 }
@@ -441,7 +461,7 @@ fn play(live: &Rc<widget::Live>, track: Track, looped: bool, cx: &mut VisualTest
     let told = heard();
     let to = told.clone();
     let p = cx.update(|_, cx| live.play(Play { track, looped, told: Rc::new(move |p, _| to.borrow_mut().push(p)) }, cx));
-    cx.run_until_parked();
+    until("the track is here or cannot play", || !told.borrow().is_empty(), cx);
     (p, told)
 }
 fn file(p: &str) -> Track { Track::File(p.into()) }
@@ -504,8 +524,9 @@ fn one_sound_a_widget(cx: &mut TestAppContext) {
     wait(620, cx);
     assert!(!cx.update(|_, cx| the_busy(cx)));
     // At most so many seconds of a file.
+    let n = ears.opened();
     act(&live, Do::Sound { name: None, file: "chime.wav".into(), seconds: 2.5 }, cx);
-    cx.run_until_parked();
+    ears.opened_by(n + 1, cx);
     assert_eq!(ears.given(), 2.5);
 }
 fn the_busy(cx: &App) -> bool { find("demo", "w", cx).unwrap().read(cx).busy() }
@@ -540,6 +561,7 @@ fn without_a_sound_device(cx: &mut TestAppContext) {
     assert_eq!(told.borrow().last(), Some(&Played::Failed("no sound device was found".into())));
     act(&live, Do::Sound { name: Some("chime".into()), file: String::new(), seconds: 10. }, cx);
     wait(200, cx);
+    until("Claude is told", || !log.posted().is_empty(), cx);
     assert_eq!(log.posted().last().unwrap()["args"], json!({ "name": "$sound-skipped", "payload": { "reason": "no sound device was found" } }));
     // The person who pressed for it is told too, not left in silence.
     assert_eq!(cx.update(|_, cx| crundi_widgets::toast_text(cx)), "No sound was played: this PC has no sound device");
@@ -552,20 +574,19 @@ fn crundis_voice(cx: &mut TestAppContext) {
     two(cx);
     let (live, ears) = (live(cx), Ears::listen(false, cx));
     act(&live, Do::Speak { text: "The build is done".into() }, cx);
-    cx.run_until_parked();
-    assert_eq!((ears.given(), log.posted().len()), (1., 0));
+    assert_eq!((ears.given_by(1., cx), log.posted().len()), (1., 0));
     wait(3000, cx);
     assert!(ears.closed() && !cx.update(|_, cx| the_busy(cx)));
     act(&live, Do::Speak { text: "no".into() }, cx);
-    cx.run_until_parked();
+    until("Claude is told", || !log.posted().is_empty(), cx);
     assert_eq!(log.posted().last().unwrap()["args"]["payload"]["reason"], "the limit is reached");
 }
 
 #[gpui::test]
 fn muted_it_is_silent_and_its_time_goes_on(cx: &mut TestAppContext) {
-    // (The only test of this crate that sets it.)
+    // Its own client.json, for this test's thread only.
     let d = std::env::temp_dir().join(format!("crundi-nwm-{}", std::process::id()));
-    unsafe { std::env::set_var("CRUNDI_CONFIG_DIR", &d); }
+    sound::KEPT.with(|k| *k.borrow_mut() = Some(d.join("client.json")));
     let (f, _) = full(json!([]));
     let cx = window(cx, &f);
     two(cx);
@@ -584,7 +605,7 @@ fn muted_it_is_silent_and_its_time_goes_on(cx: &mut TestAppContext) {
     mute(false, cx);
     assert_eq!((ears.opened(), ears.given(), p.at()), (2, 6., 4.));
     assert!(!sound::is_muted("demo/w"));
-    unsafe { std::env::remove_var("CRUNDI_CONFIG_DIR"); }
+    sound::KEPT.with(|k| k.take());
     std::fs::remove_dir_all(&d).ok();
 }
 
@@ -614,7 +635,8 @@ fn a_rule_sounds_once_for_all_copies(cx: &mut TestAppContext) {
         let mut own = cx.clone();
         let cx = window(&mut own, &f);
         let ears = Ears::listen(false, cx);
-        let turn = |up: bool, rev: u64, cx: &mut VisualTestContext| { has.set("/data/d", json!({ "value": { "up": up }, "rev": rev })); event("data", "d", cx); cx.run_until_parked(); };
+        let has_rev = |rev: u64, cx: &mut VisualTestContext| { let l = live(cx); until(&format!("rev {rev}"), || l.rev("d") == Some(rev), cx); };
+        let turn = |up: bool, rev: u64, cx: &mut VisualTestContext| { has.set("/data/d", json!({ "value": { "up": up }, "rev": rev })); event("data", "d", cx); has_rev(rev, cx); };
         if slow {
             // It is asked, and there is news of it before the first answer is here.
             let w = cx.update(|_, cx| host("demo", "w", cx));
@@ -623,7 +645,7 @@ fn a_rule_sounds_once_for_all_copies(cx: &mut TestAppContext) {
             two(cx);
             drop(w);
         } else { two(cx); }
-        cx.run_until_parked();
+        has_rev(1, cx);
         assert_eq!((copies(cx).len(), ears.opened()), (2, 0), "what stood there makes no sound");
         turn(false, 2, cx);
         assert_eq!(ears.opened(), 0);
@@ -633,7 +655,7 @@ fn a_rule_sounds_once_for_all_copies(cx: &mut TestAppContext) {
         turn(false, 4, cx);
         has.set("/data/d", json!({ "value": { "up": true }, "rev": 5 }));
         cx.update(|_, cx| for w in every(cx) { w.update(cx, |w, cx| w.connected(cx)); });
-        cx.run_until_parked();
+        has_rev(5, cx);
         assert_eq!(ears.opened(), 2);
         cx.update(|_, cx| signed_out(cx));
     }
