@@ -142,14 +142,5 @@ pub fn spot(at: &Spot, b: impl IntoElement) -> Div {
     div().relative().flex_none().child(b).child(canvas(move |b, _, _| at.set(b), |_, _, _, _| {}).absolute().inset_0())
 }
 
-/// A small button with one of Crundi's own icons (`.ds-btn--sm`): its words, cut short where they are too long, a
-/// figure after them, and a chevron where a menu opens.
-#[derive(Default)]
-pub struct Face { pub icon: Option<Ico>, /** The icon is a quiet one. */ pub faint: bool, pub words: SharedString, pub mono: bool, pub n: usize, pub chevron: bool, pub max: Option<Pixels> }
-pub fn button(id: impl Into<ElementId>, f: Face, kind: w::Kind) -> Button {
-    w::look(Button::new(id), kind).h(T::H_SM).px(sizes::BTN_PAD).gap(T::S_2).rounded(T::R_CTL).flex_none().when_some(f.max, |b, m| b.max_w(m)).child(w::find::mark(f.words.clone()))
-        .when_some(f.icon, |b, i| b.child(if f.faint { w::ico(i, T::IC).text_color(T::t3()) } else { w::ico(i, T::IC) }))
-        .when(!f.words.is_empty(), |b| b.child(div().min_w_0().truncate().text_size(T::TX_META).font_weight(T::W_500).when(f.mono, |d| d.font_family(T::MONO_DS)).child(f.words)))
-        .when(f.n > 0, |b| b.child(div().flex_none().text_size(T::TX_META).font_family(T::MONO_DS).when(kind != w::Kind::Primary, |d| d.text_color(T::t1())).child(f.n.to_string())))
-        .when(f.chevron, |b| b.child(div().flex_none().text_color(T::t3()).child(w::ico(Ico::ChevronDown, T::IC_CHEV))))
-}
+/// Git's small buttons are the set's (`w::small_face`), with all a `Face` holds.
+pub use crundi_widgets::{small_face as button, Face};

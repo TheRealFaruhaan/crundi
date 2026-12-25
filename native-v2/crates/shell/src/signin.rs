@@ -550,7 +550,7 @@ impl Render for SignIn {
                 let way = |id: &'static str, label: &'static str, provider: &'static str| {
                     let session = session.clone();
                     // The provider's mark before the words (signin_marks.rs).
-                    let b = w::look(gpui_component::button::Button::new(id), w::Kind::Default).children(crate::signin_marks::mark(provider));
+                    let b = w::face_button(id, w::Kind::Default).children(crate::signin_marks::mark(provider));
                     wide(w::disabled(w::sized_text(b, label.into(), T::BTN_TEXT, w::Ctl::Normal), busy)).on_click(move |_, _, cx| session.update(cx, |s, cx| s.sign_in_oauth(provider, cx)))
                 };
                 let mut ways = div().flex().flex_col().gap(T::S_2);

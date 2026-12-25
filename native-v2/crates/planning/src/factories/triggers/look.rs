@@ -183,7 +183,7 @@ impl Render for Form {
         let working = self.work;
         let (mut left, mut right) = (vec![], vec![]);
         if self.saved.is_some() {
-            left.push(w::disabled(w::sized(w::look(gpui_component::button::Button::new("tr-delete"), w::Kind::Ghost), Some("Delete".into()), Some(IconName::Trash), false, w::Ctl::Normal).text_color(T::bad()), !working.is_empty()).on_click(on(cx, Form::delete)).into_any_element());
+            left.push(w::disabled(w::btn("tr-delete", Some("Delete".into()), Some(IconName::Trash), w::Kind::GhostDanger, w::Ctl::Normal), !working.is_empty()).on_click(on(cx, Form::delete)).into_any_element());
             right.push(if working == "run" { w::busy("tr-run", "Run now", w::Kind::Default, w::Ctl::Normal).into_any_element() } else { w::disabled(w::icon_label_button("tr-run", IconName::Play, "Run now"), !working.is_empty()).on_click(on(cx, Form::run)).into_any_element() });
         }
         right.push(if working == "save" { w::busy("tr-save", "Save", w::Kind::Primary, w::Ctl::Normal).into_any_element() } else { w::disabled(w::primary_icon("tr-save", IconName::Check, "Save"), !working.is_empty()).on_click(on(cx, Form::save)).into_any_element() });

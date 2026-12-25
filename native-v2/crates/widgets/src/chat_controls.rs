@@ -130,8 +130,10 @@ pub fn suggest_bubble(id: impl Into<ElementId>, fs: f32) -> Stateful<Div> {
         .hover(|d| d.bg(T::bg3())).active(|d| d.bg(T::bg3()))
 }
 
-/// A short id that copies on a click: mono, a dashed underline, brighter on hover.
-pub fn id_link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
-    div().id(id).font_family(T::MONO).cursor_pointer().border_b_1().border_dashed().border_color(T::border())
-        .hover(|d| d.text_color(T::text_secondary())).child(text.into())
+/// A short hash or id that does something on a press (a commit's hash
+/// copies it, a parent's opens it): mono `t2`, its icon 4 beside it, `t1`
+/// under the pointer, a key stop with `bg3` behind it when the keys are
+/// on it. The caller adds the words and the icon.
+pub fn mono_link(id: impl Into<ElementId>) -> Stateful<Div> {
+    div().id(id).flex().flex_none().items_center().gap(T::S_1).cursor_pointer().text_color(T::t2()).font_family(T::MONO_DS).rounded(T::R_KEY).tab_index(0).focus_visible(|d| d.bg(T::bg3())).hover(|d| d.text_color(T::t1()))
 }

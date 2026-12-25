@@ -35,7 +35,7 @@ pub mod in_focus; pub use in_focus::{in_focus, InFocus};
 pub mod field; pub use field::{search_field, secret_field, secret_state};
 pub mod icon_count; pub use icon_count::{icon_count, icon_count_open, icon_count_toned};
 pub mod split_button; pub use split_button::{split, split_button, Split};
-pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot};
+pub mod pill; pub use pill::{count, plan_pill, pill, pill_box, select_pill, status_dot, tag_link};
 pub mod seg;
 pub mod menu; pub use menu::{menu_card, still_menu, sub_rows, Anchor, MenuOpts, MenuPic, MenuRow, Placement, RowKind};
 pub use gpui_component::input::{Input, InputEvent, InputState};
@@ -101,7 +101,7 @@ pub mod code_input; pub use code_input::{code_input, digits_state};
 pub mod project_marks; pub use project_marks::{drop_line, factory_mark, remove_mark, sched_mark, update_dot};
 pub mod head_tag; pub use head_tag::{head_label_button, head_tag, state_badge, HeadTagLook};
 pub mod title_input; pub use title_input::title_input;
-pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_aside, call_card, call_head, call_mark, dock_badge, id_link, log_copy, log_jump, pick_card, suggest_bubble, suggest_caption};
+pub mod chat_controls; pub use chat_controls::{agent_list_row, agent_row, call_aside, call_card, call_head, call_mark, dock_badge, mono_link, log_copy, log_jump, pick_card, suggest_bubble, suggest_caption};
 
 // The page parts (docs/build/redesign-8.md 6.3, redesign-8-4a.md 4, redesign-8-4b.md 4).
 mod sizes;
@@ -214,11 +214,38 @@ pub fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>, ic
 /// The same with one of Crundi's own icons before the words (`Ico`: Cru's
 /// "Normal view" with minimize, as the web's `.ds-btn--sm` with its icon).
 pub fn small_ico_button(id: impl Into<ElementId>, label: impl Into<SharedString>, icon: crundi_theme::Ico, kind: Kind) -> Button {
-    let l: SharedString = label.into();
-    look(Button::new(id), kind).rounded(T::BTN_RADIUS).flex_none().h(T::BTN_H_SM).px(T::BTN_PAD_X_SM).gap(T::BTN_GAP)
-        .child(find::mark(l.clone())).child(ico(icon, T::BTN_ICON))
-        .child(div().min_w_0().whitespace_nowrap().text_size(T::BTN_TEXT_SM).font_weight(T::BTN_WEIGHT).child(l))
+    small_face(id, Face { icon: Some(icon), words: label.into(), ..Default::default() }, kind)
 }
+
+/// What a small button shows (`small_face`): one of Crundi's icons (quiet in
+/// `t3`, or in a colour of its own, as Mindmap's filter while it filters),
+/// the words (cut short past `max`, in mono), a figure after them, and a
+/// chevron where a menu opens.
+#[derive(Default)]
+pub struct Face { pub icon: Option<crundi_theme::Ico>, /** The icon is a quiet one. */ pub faint: bool, pub tint: Option<Hsla>, pub words: SharedString, pub mono: bool, pub n: usize, pub chevron: bool, pub max: Option<Pixels> }
+
+/// The small button (`.ds-btn--sm`: 28, 10 in, 8 apart, its icon 14, its
+/// words 12/500) with all a `Face` holds.
+pub fn small_face(id: impl Into<ElementId>, f: Face, kind: Kind) -> Button {
+    look(Button::new(id), kind).rounded(T::R_CTL).flex_none().h(T::H_SM).px(T::SP_10).gap(T::S_2).when_some(f.max, |b, m| b.max_w(m)).child(find::mark(f.words.clone()))
+        .when_some(f.icon, |b, i| b.child(match (f.tint, f.faint) { (Some(c), _) => ico(i, T::IC).text_color(c), (None, true) => ico(i, T::IC).text_color(T::t3()), _ => ico(i, T::IC) }))
+        .when(!f.words.is_empty(), |b| b.child(div().min_w_0().truncate().text_size(T::TX_META).font_weight(T::W_500).when(f.mono, |d| d.font_family(T::MONO_DS)).child(f.words)))
+        .when(f.n > 0, |b| b.child(div().flex_none().text_size(T::TX_META).font_family(T::MONO_DS).when(kind != Kind::Primary, |d| d.text_color(T::t1())).child(f.n.to_string())))
+        .when(f.chevron, |b| b.child(div().flex_none().text_color(T::t3()).child(ico(crundi_theme::Ico::ChevronDown, T::IC_CHEV))))
+}
+
+/// Any button of the set by its look and size: the words (or none, a square
+/// of the size's height) and a kit icon before them. The named ones above
+/// are this with their look; a screen that picks the look at run time (a
+/// sheet's OK, Delete while a list is chosen) takes this.
+pub fn btn(id: impl Into<ElementId>, label: Option<SharedString>, icon: Option<IconName>, kind: Kind, ctl: Ctl) -> Button {
+    sized(look(Button::new(id), kind), label, icon, false, ctl)
+}
+
+/// A button whose face the caller draws (a sign-in provider's own mark, a
+/// select-like field), in one of the set's looks; the size is the caller's
+/// from the theme (`sized_text`, or its own height and padding).
+pub fn face_button(id: impl Into<ElementId>, kind: Kind) -> Button { look(Button::new(id), kind) }
 
 /// A button while its action runs ("Saving…"): the spinner in the icon's
 /// place, the words after it, and it does nothing by mouse or keyboard
@@ -236,9 +263,30 @@ pub fn icon_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<Shar
 
 /// The same with one of Crundi's own icons (`Ico`: Leave full screen's
 /// minimize, the crop's zoom-in and zoom-out).
-pub fn ico_button(id: impl Into<ElementId>, icon: crundi_theme::Ico, tip: impl Into<SharedString>) -> Button {
+pub fn ico_button(id: impl Into<ElementId>, icon: crundi_theme::Ico, tip: impl Into<SharedString>) -> Button { ico_button_tint(id, icon, tip, None) }
+
+/// `ico_button` whose icon keeps a colour of its own (Mindmap's filter while
+/// it filters: the accent), at rest and hovered.
+pub fn ico_button_tint(id: impl Into<ElementId>, icon: crundi_theme::Ico, tip: impl Into<SharedString>, tint: Option<Hsla>) -> Button { ico_square(id, icon, tip.into(), tint, Kind::Icon) }
+
+fn ico_square(id: impl Into<ElementId>, icon: crundi_theme::Ico, tip: SharedString, tint: Option<Hsla>, kind: Kind) -> Button {
+    let i = crate::ico(icon, T::IC);
+    inner(sized(look(Button::new(id), kind), None, None, false, Ctl::Normal).child(match tint { Some(c) => i.text_color(c), None => i }).child(find::label_mark(tip.clone())).tooltip(tip))
+}
+
+/// An icon button while its action runs (the drawer's Reload while the page
+/// loads): the icon turns (the capped spinner), in `t2`.
+pub fn icon_button_busy(id: impl Into<ElementId>, icon: IconName, tip: impl Into<SharedString>) -> Button {
     let tip = tip.into();
-    inner(sized(look(Button::new(id), Kind::Icon), None, None, false, Ctl::Normal).child(crate::ico(icon, T::ICON_BTN_ICON)).child(find::label_mark(tip.clone())).tooltip(tip))
+    inner(sized(look(Button::new(id), Kind::Icon), None, None, false, Ctl::Normal).child(spinner(T::IC).icon(icon).color(T::t2())).child(find::label_mark(tip.clone())).tooltip(tip))
+}
+
+/// A canvas's tool (the factory canvas's zoom and legend buttons, the flow
+/// editor's `.rf-ctl`): an icon `side` square, radius 6, its icon `size`;
+/// `on`, lit (`bg3`, `t1`).
+pub fn canvas_tool(id: impl Into<ElementId>, icon: crundi_theme::Ico, tip: &'static str, side: Pixels, size: Pixels, on: bool) -> Button {
+    look(Button::new(id), if on { Kind::Open } else { Kind::Icon }).w(side).h(side).p_0().rounded(T::R_ITEM)
+        .child(div().flex().text_size(size).child(icon)).child(find::label_mark(SharedString::from(tip))).tooltip(tip)
 }
 
 /// An icon button whose face is a short word, 12/500 (a panel's Text size,
@@ -256,6 +304,11 @@ pub fn row_icon_button(id: impl Into<ElementId>, icon: IconName, tip: impl Into<
     let tip = tip.into();
     inner(look(Button::new(id), Kind::Icon).w(T::ICON_BTN_ROW).h(T::ICON_BTN_ROW).px(px(0.)).flex_none().rounded(T::R_CTL)
         .child(control::icon_of(icon, T::IC_ROW)).child(find::label_mark(tip.clone())).tooltip(tip))
+}
+
+/// `icon_toggle` with one of Crundi's own icons (the diff's view tools).
+pub fn ico_toggle(id: impl Into<ElementId>, icon: crundi_theme::Ico, tip: impl Into<SharedString>, on: bool) -> Button {
+    ico_square(id, icon, tip.into(), None, if on { Kind::IconOn } else { Kind::Icon })
 }
 
 /// An icon button that stays on while `on` (Annotate, pin): its icon `t1`.
@@ -648,7 +701,8 @@ pub fn tab_with(lead: Option<AnyElement>, title: impl Into<SharedString>, on: bo
         .rounded_t(T::R_CONTROL).text_size(T::TEXT_11)
         .when_some(lead, |d, l| d.child(l))
         .child(div().flex_1().min_w_0().truncate().when(asleep, |t| t.opacity(0.5).italic()).child(title.into()));
-    if on { d.bg(T::bg_secondary()).border_1().border_b_0().border_color(T::border()).text_color(T::text()) } else { d.text_color(T::text_secondary()) }
+    // The one not chosen lights under the pointer (.brd-tab:hover).
+    if on { d.bg(T::bg_secondary()).border_1().border_b_0().border_color(T::border()).text_color(T::text()) } else { d.text_color(T::text_secondary()).cursor_pointer().hover(|s| s.bg(T::bg_tertiary())) }
 }
 
 /// A project-bar tab (DS › Tabs, ds.css `.ds-tab`): 28 high, 10 in, its
@@ -795,7 +849,23 @@ pub fn row(id: impl Into<ElementId>, icon: Option<IconName>, name: impl Into<Sha
 /// `row` to press (its `on_click` added by the caller): the pointer, hover
 /// `bg2` unless on, the ring inside under the keys.
 pub fn pressable_row(id: impl Into<ElementId>, icon: Option<IconName>, name: impl Into<SharedString>, sub: impl Into<SharedString>, value: impl Into<SharedString>, on: bool, small: bool) -> Stateful<Div> {
-    row(id, icon, name, sub, value, on, small).cursor_pointer().when(!on, |d| d.hover(|d| d.bg(T::bg2()))).focus_visible(|s| s.shadow(part::ring_in()))
+    pressable(row(id, icon, name, sub, value, on, small), on)
+}
+
+/// A row made pressable (`pressable_row`'s look on any of the rows here).
+pub fn pressable(d: Stateful<Div>, on: bool) -> Stateful<Div> {
+    d.cursor_pointer().when(!on, |d| d.hover(|d| d.bg(T::bg2()))).focus_visible(|s| s.shadow(part::ring_in()))
+}
+
+/// `row` with its name dimmed (`t3`: a widget already open in this place)
+/// and a tag before its value (a widget waiting for approval).
+pub fn row_tagged(id: impl Into<ElementId>, icon: Option<IconName>, name: impl Into<SharedString>, dim: bool, tag: Option<AnyElement>, value: impl Into<SharedString>, small: bool) -> Stateful<Div> {
+    let (value, tagged): (SharedString, bool) = (value.into(), tag.is_some());
+    div().id(id).flex().flex_none().items_center().gap(T::S_2).h(if small { T::H_SM } else { T::H_CTL }).px(T::S_2).rounded(T::R_CTL).text_size(T::TX)
+        .when_some(icon, |d, i| d.child(div().flex().text_color(T::t3()).child(crate::icon(i, T::IC_ROW))))
+        .child(div().flex_shrink(1.).min_w_0().truncate().text_color(if dim { T::t3() } else { T::t1() }).child(name.into()))
+        .when_some(tag, |d, t| d.child(div().flex_none().ml_auto().child(t)))
+        .when(!value.is_empty(), |d| d.child(div().flex_none().when(!tagged, |d| d.ml_auto()).text_size(T::TX_META).text_color(T::t3()).child(value)))
 }
 
 /// `list_row` with no icon, its second line in the monospace face (an

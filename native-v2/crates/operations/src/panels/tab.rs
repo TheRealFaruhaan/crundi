@@ -592,14 +592,10 @@ pub(crate) fn picker(key: &str, cx: &App) -> AnyElement {
         let here = place == "cell";
         let (k, id) = (key.to_string(), s(wv, "id"));
         let grant = flag(wv, "needsGrant");
-        let row = div().id(("wg-pick", i)).flex().flex_none().items_center().gap(T::S_2).h(T::H_CTL).px(T::S_2).rounded(T::R_CTL).text_size(T::TX)
+        let row = w::row_tagged(("wg-pick", i), Some(IconName::LayoutGrid), s(wv, "title"), here, grant.then(|| badge("approve", "warn").into_any_element()), where_word(wv, place), false)
             .aria_label(SharedString::from(format!("{}, {}", s(wv, "title"), where_word(wv, place))))
-            .child(div().flex().text_color(T::t3()).child(w::icon(IconName::LayoutGrid, T::IC_ROW)))
-            .child(div().flex_shrink(1.).min_w_0().truncate().text_color(if here { T::t3() } else { T::t1() }).child(s(wv, "title")))
-            .when(grant, |d| d.child(div().flex_none().ml_auto().child(badge("approve", "warn"))))
-            .child(div().flex_none().when(!grant, |d| d.ml_auto()).text_size(T::TX_META).text_color(T::t3()).child(where_word(wv, place)))
             .when(here, |d| d.cursor_default())
-            .when(!here, |d| d.cursor_pointer().hover(|d| d.bg(T::bg2())).on_click(move |_, _, cx| pick(&k, &id, cx)));
+            .when(!here, |d| w::pressable(d, false).on_click(move |_, _, cx| pick(&k, &id, cx)));
         col = col.child(row);
     }
     col.into_any_element()

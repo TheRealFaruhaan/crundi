@@ -284,9 +284,7 @@ impl Render for TabsBar {
             let tab = w::tab_with(lead, t.title.clone(), t.active, t.sleeping)
                 .child(w::icon_button(("tab-x", n), IconName::X, "Close tab").on_click(move |_, _, _| { let id = id2.clone(); browser::defer(move || drawer::close_tab(&id)); }));
             // The tip stays away after a press until the pointer leaves (w::tip, F213).
-            row = row.child(w::tip(div().id(("tab", n)).min_w_0().cursor_pointer().rounded_t(T::R_CONTROL)
-                .when(!t.active, |d| d.hover(|s| s.bg(T::bg_tertiary())))
-                .child(tab), t.tip.clone())
+            row = row.child(w::tip(div().id(("tab", n)).min_w_0().child(tab), t.tip.clone())
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)))
                 .on_click(move |_, _, _| { let id = id.clone(); browser::defer(move || drawer::activate(&id)); })
                 // A middle click closes it (the tabs' auxclick).
@@ -377,8 +375,7 @@ impl Render for AddressBar {
         let logins = c.logins;
         // Reload: its arrow turns while the page loads (.brd-loading), still Reload.
         let reload = if c.loading {
-            w::sized(Button::new("reload").ghost(), None, None, false, w::Ctl::Normal).tooltip("Reload")
-                .child(w::spinner(T::ICON_BTN_ICON).icon(IconName::RefreshCw).color(T::text_secondary()))
+            w::icon_button_busy("reload", IconName::RefreshCw, "Reload")
         } else { w::icon_button("reload", IconName::RefreshCw, "Reload") };
         let bar = w::toolbar()
             .child(w::disabled(w::icon_button("back", IconName::ChevronLeft, "Back"), !c.back).on_click(hist(-1)))

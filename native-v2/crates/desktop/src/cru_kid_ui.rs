@@ -294,6 +294,7 @@ fn family(cx: &App) -> SharedString {
 fn face(cx: &App) -> Font { Font { family: family(cx), features: Default::default(), fallbacks: Some(FontFallbacks::from_fonts(vec![T::SANS.into()])), weight: T::W_BOLD, style: FontStyle::Normal } }
 
 /// The grown-ups' lock (.crv-lock): calm until it is pointed at. Over a break too: the PIN is the grown-ups' way out.
+// (Its own, not w::icon_button: the kid screen's palette and an opacity hover, .crv-lock.)
 fn lock() -> Stateful<Div> {
     div().id("kid-lock").flex().flex_none().items_center().justify_center().size(T::H_SM).rounded(T::R_CTL).cursor_pointer()
         .text_color(T::kid_lock()).opacity(T::KID_LOCK_O).hover(|s| s.opacity(T::KID_LOCK_O_HOVER))

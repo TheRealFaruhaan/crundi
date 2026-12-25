@@ -159,7 +159,7 @@ impl Render for Form {
         } });
         let me = cx.weak_entity();
         let rm = if self.working { w::busy("clean-delete", "Delete selected", w::Kind::Danger, w::Ctl::Normal) } else {
-            w::disabled(w::sized(w::look(gpui_component::button::Button::new("clean-delete"), w::Kind::Danger), Some("Delete selected".into()), Some(IconName::Trash), false, w::Ctl::Normal), self.picks.is_empty()).on_click(move |_, _, cx| { let _ = me.update(cx, |f, cx| f.delete(cx)); })
+            w::disabled(w::btn("clean-delete", Some("Delete selected".into()), Some(IconName::Trash), w::Kind::Danger, w::Ctl::Normal), self.picks.is_empty()).on_click(move |_, _, cx| { let _ = me.update(cx, |f, cx| f.delete(cx)); })
         };
         let close = w::button("clean-close", "Close").on_click(|_, window, cx| window.defer(cx, w::modal_leave)).into_any_element();
         frame("fac-cleanup", "Cleanup", &self.trap, None, body, Some((vec![close], vec![rm.into_any_element()])))

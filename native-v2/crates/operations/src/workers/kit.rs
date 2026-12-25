@@ -34,11 +34,6 @@ pub fn figure(t: &str) -> w::Words {
     let to = t[from..].match_indices(' ').nth(1).map_or(t.len(), |(i, _)| from + i);
     w::words(&t[..from]).mono(&t[from..to]).text(&t[to..])
 }
-/// A small button with one of Crundi's own icons (`w::small_button` takes the lucide names alone: 4a).
-pub fn small_ico(key: &'static str, label: &'static str, icon: Ico, kind: w::Kind) -> Button {
-    w::look(Button::new(key), kind).rounded(T::R_CTL).flex_none().h(T::H_SM).px(sizes::BTN_PAD).gap(T::S_2)
-        .child(w::find::mark(label)).child(w::ico(icon, T::IC)).child(div().whitespace_nowrap().text_size(T::TX_META).font_weight(T::W_500).child(label))
-}
 /// Every figure with its unit in mono: "Copies 13.4 GB, of which caches 10.2 GB".
 pub fn figures(t: &str) -> w::Words {
     let mut out = w::words("");

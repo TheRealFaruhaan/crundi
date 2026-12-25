@@ -1,7 +1,7 @@
 //! What chats ran on a PC (`drawJobs`): the newest fifteen, and the one that is
 //! open with what it printed.
 
-use super::{kit::{acts, meta, small_ico}, store::{self, Store}};
+use super::{kit::{acts, meta}, store::{self, Store}};
 use crate::services::kit;
 use crundi_core::workers as rules;
 use crundi_theme::{Ico, T};
@@ -17,7 +17,7 @@ fn body(s: &Store, j: &rules::Job, output: &Entity<w::LogView>) -> Div {
     let said = |t: String, bad: bool| (!t.is_empty()).then(|| meta(t).when(bad, |d| d.text_color(T::bad())));
     // Under its words, past its dot.
     div().pr(T::S_2).pb(T::S_2).pl(T::S_2 + T::S_4 + T::S_3).flex().flex_col()
-        .when(j.running, |d| d.child(acts().child(small_ico("workers-job-cancel", "Cancel", Ico::Stop, w::Kind::Danger).on_click(move |_, _, cx| store::cancel_job(&id, cx)))))
+        .when(j.running, |d| d.child(acts().child(w::small_ico_button("workers-job-cancel", "Cancel", Ico::Stop, w::Kind::Danger).on_click(move |_, _, cx| store::cancel_job(&id, cx)))))
         .map(|d| match &s.output {
             Some(v) => {
                 let (error, notes) = (kit::s(v, "error"), kit::strs(v, "notes").join("\n"));

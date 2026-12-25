@@ -2,7 +2,7 @@
 //! labels, what it may do, what Crundi keeps on it, its jobs, a terminal, its
 //! tools, what it said, its history, its key.
 
-use super::{dialogs, jobs, kit::{command, meta, section, small_ico, stop}, sizes, storage, store::{self, Store}, term};
+use super::{dialogs, jobs, kit::{command, meta, section, stop}, sizes, storage, store::{self, Store}, term};
 use crate::{services::kit, shell_term::{self, ShellViews}};
 use crundi_core::workers as rules;
 use crundi_theme::{Ico, IconName, T};
@@ -92,7 +92,7 @@ fn figures(pc: &Value) -> Div {
             if f.copy { r.copy() } else { r }
         }))).into_any_element()
     };
-    let edit = small_ico("workers-labels", "Edit", Ico::Tag, w::Kind::Ghost).on_click(|_, window, cx| dialogs::labels(window, cx));
+    let edit = w::small_ico_button("workers-labels", "Edit", Ico::Tag, w::Kind::Ghost).on_click(|_, window, cx| dialogs::labels(window, cx));
     let name = w::sect("workers-labels-head", "Labels").n(labels.len()).right(edit);
     div().flex().flex_col().min_w_0().child(div().mb(T::S_6).child(card))
         .child(section(name).child(meta("Jobs ask for labels. The ones in grey come from the PC itself; yours are in white."))
@@ -158,7 +158,7 @@ impl Page {
         out.push(section(name).child(if n > 0 { div().mt(T::S_1).child(w::output_box(&self.log)) } else { meta("Nothing logged yet.") }).into_any_element());
         let hist = s.history.get(&id);
         let words = if hist.is_some() { "Refresh" } else { "Show" };
-        let show = if s.reading_history { w::busy("workers-history", words, w::Kind::Ghost, w::Ctl::Small) } else { small_ico("workers-history", words, Ico::History, w::Kind::Ghost).on_click(|_, _, cx| store::read_history(cx)) };
+        let show = if s.reading_history { w::busy("workers-history", words, w::Kind::Ghost, w::Ctl::Small) } else { w::small_ico_button("workers-history", words, Ico::History, w::Kind::Ghost).on_click(|_, _, cx| store::read_history(cx)) };
         out.push(section(w::sect("workers-history-head", "History").right(show)).children(hist.map(|h| if h.is_empty() { meta("Nothing yet.") } else { div().mt(T::S_1).child(w::output_box(&self.hist)) })).into_any_element());
         out
     }

@@ -685,6 +685,7 @@ pub(crate) fn detail_count(t: &str) -> String {
 
 /// The folded row of Workings and of a written detail (.crv-wk__h): the chevron (or the spinner while it runs), the
 /// words, how many in mono, then what `rest` adds.
+// (Cru's work list head, .crv-wk__h: a filled row with a count and a spinner, not w::disclosure's text link.)
 fn fold_head(id: impl Into<ElementId>, words: &'static str, count: String, open: bool, running: bool) -> Stateful<Div> {
     div().id(id).flex().items_center().gap(px(6.)).w_full().h(T::H_SM).px(T::S_1).rounded(T::R_CTL).cursor_pointer().hover(|d| d.bg(T::bg3()))
         .text_size(T::TX_META).font_weight(T::W_500).text_color(T::t2())

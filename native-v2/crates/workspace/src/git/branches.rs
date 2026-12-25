@@ -239,6 +239,7 @@ impl Branches {
             Row::CreateAt(_) => (Ico::GitCommit, "Create it from another place…".into(), String::new(), end),
             Row::Group(_) => return div().into_any_element(),
         };
+        // (A virtualised list with its search, a "…" on hover and a right-click menu: not the set's menu rows, which a floating menu holds.)
         let (on, key, off) = (matches!(r, Row::Branch(b) if b.current), self.key == Some(i), !r.takes());
         let more = matches!(r, Row::Branch(_) | Row::Remote(..));
         let me = cx.entity();

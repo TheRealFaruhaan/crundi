@@ -179,12 +179,6 @@ fn note(n: &Note, _: &mut Window, _: &mut App) -> AnyElement {
     }
 }
 
-/// A small button with one of Crundi's own icons (`small_button` takes the kit's names, which have no history).
-fn small_ico(id: &'static str, icon: Ico, words: &'static str) -> gpui_component::button::Button {
-    w::look(gpui_component::button::Button::new(id), w::Kind::Ghost).rounded(T::R_CTL).flex_none().child(w::find::mark(words)).h(T::H_SM).px(z::BTN_PX).gap(T::S_2)
-        .child(w::ico(icon, T::IC)).child(div().min_w_0().whitespace_nowrap().text_size(T::TX_META).font_weight(T::W_500).child(words))
-}
-
 fn bar(x: &Bar, window: &mut Window, cx: &mut App) -> AnyElement {
     let at = w::Anchor::of("fac-new-at", window, cx);
     let (a, open) = (at.clone(), w::menu_opener(cx).is_some_and(|o| o == "fac-new"));
@@ -193,7 +187,7 @@ fn bar(x: &Bar, window: &mut Window, cx: &mut App) -> AnyElement {
         .child(div().flex().items_center().min_w_0().child(w::crumbs("fac-crumbs", Some(Ico::Factory), trail))
             .when_some(x.n.filter(|_| !x.all), |d, n| d.child(div().flex_none().ml(T::S_2).font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t3()).child(n.to_string()))))
         .child(w::bar_space())
-        .when(!x.all, |d| d.child(small_ico("fac-all-runs", Ico::History, "All runs").on_click(|_, _, cx| act("view", "runs", "", cx))))
+        .when(!x.all, |d| d.child(w::small_ico_button("fac-all-runs", "All runs", Ico::History, w::Kind::Ghost).on_click(|_, _, cx| act("view", "runs", "", cx))))
         .child(w::small_button("fac-cleanup", "Cleanup", Some(IconName::Trash), w::Kind::Ghost).on_click(|_, _, cx| cx.defer(cleanup::open)))
         .child(w::small_button("fac-import", "Import", Some(IconName::Upload), w::Kind::Ghost).on_click(|_, _, cx| act("import", "", "", cx)))
         .child(div().relative().flex_none().child(at.measure()).child(w::small_button("fac-new", "New factory", Some(IconName::Plus), if open { w::Kind::Open } else { w::Kind::Default })
