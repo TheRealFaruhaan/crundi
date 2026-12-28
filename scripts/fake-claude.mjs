@@ -9,7 +9,8 @@
  * an allow or skip flag), set_model. A user message gets system/init, one
  * text block and a result; "HOLD" in it keeps the turn running for
  * FAKE_HOLD_MS (default 1500) first; "NOLOGIN" answers as Claude Code does
- * when it is not signed in (error authentication_failed). For looking at
+ * when it is not signed in (error authentication_failed), and so does every
+ * message while FAKE_LOGIN_FILE is set and missing ("auth login" makes it). For looking at
  * the transcript in a dev Crundi (not used by the tests): "DEMO" answers with
  * thinking, tool calls (Read, Grep, Edit with a diff, a failed Bash, TodoWrite)
  * and Markdown; "ASK" asks two questions (AskUserQuestion) and "PERM" asks to
@@ -54,6 +55,21 @@ const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0); }
 fs.appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n');
 fs.appendFileSync(${JSON.stringify(envLog)}, JSON.stringify({ acw: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === undefined ? null : process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW }) + '\\n');
+// "auth login" as 2.1.358 does it without a terminal: the address, then the code on stdin. "good#code" signs in
+// (the file FAKE_LOGIN_FILE), "bad#code" is refused, one without "#" is asked for again.
+if (args[0] === 'auth' && args[1] === 'login') {
+  const n = fs.readFileSync(${JSON.stringify(argsLog)}, 'utf8').split('\\n').filter((l) => l.startsWith('["auth"')).length;
+  process.stdout.write("Opening browser to sign in\\u2026\\nIf the browser didn't open, visit:\\nhttps://claude.ai/oauth/authorize?try=" + n + '\\nPaste code here if prompted > ');
+  let b = '';
+  process.stdin.on('data', (d) => {
+    b += d; if (!b.includes('\\n')) return;
+    const code = b.trim(); b = '';
+    if (!code.includes('#')) return console.error("That doesn't look like the full code. Copy all of it, including the # in the middle.");
+    if (code !== 'good#code') { console.error("Couldn't log in: That code wasn't accepted. Sign in again to get a new code."); process.exit(1); }
+    fs.writeFileSync(process.env.FAKE_LOGIN_FILE, 'in'); process.exit(0);
+  });
+  return;
+}
 if (!args.includes('stream-json')) { process.stdin.resume(); setInterval(() => {}, 1000); } else {
   const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
   const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : ''; };
@@ -158,7 +174,7 @@ if (!args.includes('stream-json')) { process.stdin.resume(); setInterval(() => {
     out({ type: 'system', subtype: 'init', session_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', model, tools: [], per_turn_effort_active: process.env.FAKE_PER_TURN_EFFORT !== '0' });
     // "NOLOGIN": Claude Code not signed in, as 2.1.347 answers then (a
     // synthetic message with error authentication_failed, a failed result).
-    if (/NOLOGIN/.test(text)) {
+    if (/NOLOGIN/.test(text) || (process.env.FAKE_LOGIN_FILE && !fs.existsSync(process.env.FAKE_LOGIN_FILE))) {
       out({ type: 'assistant', message: { id: 'n' + Date.now(), model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Not logged in \u00b7 Please run /login' }] }, parent_tool_use_id: null, error: 'authentication_failed' });
       return out({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in \u00b7 Please run /login', num_turns: 1, total_cost_usd: 0, duration_ms: 5 });
     }

@@ -117,6 +117,7 @@ import { modelStore, currentModelStore, windowOf, nameOf as modelNameOf, EFFORT_
 import { savedFor, readAutocompact, writeAutocompact, envWindow, ENV_WINDOW } from './claude-settings.js';
 import { chatDefaults, normalAutocompact, autocompactArgs, launchPermissionArgs } from './chat-defaults.js';
 import { waitingOf, waitingKey } from './chat-waiting.js';
+import { createClaudeSignin, signinApplies } from './claude-signin.js';
 
 const isWin = process.platform === 'win32';
 const MAX_MESSAGES = 2000;      // conversation entries kept per session
@@ -743,6 +744,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
   // conversation that ended WAITING on you replayed with no trace of the ask:
   // the transcript simply stopped, and nothing said why. The one entry that
   // explains where a conversation got to was the one being thrown away.
+  const persisted = (m) => PERSIST_KINDS.has(m.kind) && !m.signin;   // a sign-in's link and card die with it
   const PERSIST_KINDS = new Set(['user', 'assistant-text', 'thinking', 'tool', 'result', 'error',
     'question', 'permission', 'homepool']);
   // Only a tail is kept. A long agentic session runs to thousands of entries
@@ -788,14 +790,14 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     // A freshly spawned session holds nothing but a startup notice. With one
     // file per project, writing that would wipe the transcript we are about to
     // replay, so hold off until there is something real to record.
-    if (!s.messages.some(m => PERSIST_KINDS.has(m.kind))) return;
+    if (!s.messages.some(persisted)) return;
     try {
       mkdirSync(HISTORY_DIR, { recursive: true });
       const head = {
         uuid: s.sessionId, project: s.alias, title: s.title, cwd: s.cwd,
         model: s.model, savedAt: Date.now(),
       };
-      let msgs = s.messages.filter(m => PERSIST_KINDS.has(m.kind)).slice(-PERSIST_MAX_MESSAGES);
+      let msgs = s.messages.filter(persisted).slice(-PERSIST_MAX_MESSAGES);
       let agents = [...s.agents.values()].slice(-PERSIST_MAX_AGENTS).map(a => ({
         ...a, messages: a.messages.slice(-PERSIST_MAX_AGENT_MESSAGES),
       }));
@@ -1440,6 +1442,126 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
 
   /** The model list, as the clients show it (GET /api/chat-models). */
   function modelsList() { return models.list(); }
+
+  // ─── Signing in to Claude (claude-signin.js) ───
+  //
+  // Claude Code on this server signed out, or its login expired: the turn fails with 'authentication_failed'.
+  // The chat then shows the sign-in link and a question card to paste the code into, both drawn by every
+  // client as it is. A running Claude Code reads a new login at its next request (seen on 2.1.358), so
+  // nothing is restarted: each waiting chat is told to carry on. The owner's own chats here only: a
+  // collaborator cannot sign the server in, a PC has a login of its own, and nobody watches a factory's or a
+  // scheduled job's chat.
+
+  const SIGNIN_QUESTION = 'Paste the code Claude gave you into "Something else"';
+  const SIGNIN_NEW_LINK = 'Get a new link';
+  const signin = createClaudeSignin({ bin: resolveClaudeBin, onSignedIn: () => signedIn() });
+  const canSignin = (s) => !!s.proc && !s.where && !s.collaborator && !s.factory && !s.background && signinApplies();
+  const signinChats = () => [...sessions.values()].filter((s) => s.signin);
+
+  /** A turn ended: signed out opens the card, a turn that worked closes one (signed in some other way). */
+  function noteSignin(s, failed) {
+    const out = failed && s.authFailed;
+    s.authFailed = false;
+    if (out && canSignin(s)) openSignin(s, { carryOn: true });
+    else if (!failed && s.signin) closeSignin(s, 'Signed in to Claude.', { answer: 'Signed in' });
+    if (s.signin && s.signin.requestId) setState(s, 'needs-input');
+  }
+
+  /**
+   * Show the link and the card. `why`: what went wrong with the last try.
+   * @param {{ carryOn?: boolean, why?: string }} [o]  carryOn: a turn failed, so it goes on once signed in
+   */
+  async function openSignin(s, { carryOn = false, why = '' } = {}) {
+    if (s.signin) { s.signin.carryOn = s.signin.carryOn || carryOn; return; }
+    const own = s.signin = { carryOn, requestId: '', card: null, link: null };
+    const r = await signin.start();
+    if (s.signin !== own || !s.proc) return;
+    if (!r.ok) {
+      s.signin = null;
+      emitEntry(s, { id: genId(), kind: 'notice', text: `Could not start the Claude sign-in: ${r.error}. Send /login to try again, or run "claude auth login" on the server.` });
+      return;
+    }
+    own.link = emitEntry(s, {
+      id: genId(), kind: 'assistant-text', signin: true,
+      text: `${why ? why + '\n\n' : ''}${carryOn ? 'Claude is signed out on this server. ' : ''}[Sign in to Claude](${r.url}), then copy the code it gives you and paste it below.`,
+    });
+    const input = { questions: [{ question: SIGNIN_QUESTION, header: 'Sign in', multiSelect: false, options: [{ label: SIGNIN_NEW_LINK, description: 'If the link does not open or has expired' }] }] };
+    own.requestId = 'signin-' + genId();
+    own.card = { id: genId(), kind: 'question', signin: true, requestId: own.requestId, toolUseId: '', toolName: 'AskUserQuestion', displayName: 'Sign in to Claude', description: '', title: '', input, suggestions: [], requiresUserInteraction: true, status: 'pending' };
+    s.pending.set(own.requestId, { entry: own.card, request: { tool_name: 'AskUserQuestion', input } });
+    setState(s, 'needs-input');
+    emitEntry(s, own.card);
+    pendingChanged(s);
+  }
+
+  /** Take the card and the link away; `said` stands in the link's place. */
+  function closeSignin(s, said, { answer = '' } = {}) {
+    const own = s.signin;
+    if (!own) return;
+    s.signin = null;
+    if (own.link) patchEntry(s, own.link, { text: said });
+    if (own.card) {
+      s.pending.delete(own.requestId);
+      patchEntry(s, own.card, answer
+        ? { status: 'allowed', answeredInput: { ...own.card.input, answers: { [SIGNIN_QUESTION]: answer } } }
+        : { status: 'denied' });
+      pendingChanged(s);
+      if (s.state === 'needs-input' && !s.pending.size) setState(s, 'idle');
+    }
+    if (!signinChats().length) signin.cancel();
+  }
+
+  /** The card was answered. The code itself is never put on the card, in the transcript or in a log. */
+  function answerSignin(s, { behavior, updatedInput }) {
+    const own = s.signin;
+    if (!own) return { ok: false, error: 'That request is no longer pending' };
+    if (behavior === 'deny') { closeSignin(s, 'Not signed in to Claude. Send /login to sign in.'); return { ok: true }; }
+    const answer = String(Object.values((updatedInput && updatedInput.answers) || {})[0] || '').trim();
+    const again = async (why, fresh) => {
+      // A new link makes the old one useless, so every chat showing it gets the new one.
+      const chats = (fresh ? signinChats() : [s]).map((c) => ({ c, carryOn: c.signin ? c.signin.carryOn : own.carryOn }));
+      if (fresh) await signin.start({ fresh: true });
+      for (const { c, carryOn } of chats) {
+        if (!sessions.has(c.id)) continue;
+        // Swapped in one go: closeSignin ends the sign-in when no chat is left waiting for it.
+        const old = c.signin; c.signin = null;
+        await openSignin(c, { carryOn, why: c === s ? why : '' });
+        if (old) dropCard(c, old);
+      }
+    };
+    if (!answer || answer === SIGNIN_NEW_LINK) { markCard(s, own, SIGNIN_NEW_LINK); again('', true); return { ok: true }; }
+    markCard(s, own, 'Code sent');
+    signin.submit(answer).then((r) => {
+      if (r.ok || s.signin !== own) return;   // signed in: signedIn() has told every chat
+      again(r.error, !r.retry);
+    });
+    return { ok: true };
+  }
+
+  /** The card as answered, with words that are not the code. */
+  function markCard(s, own, answer) {
+    s.pending.delete(own.requestId);
+    patchEntry(s, own.card, { status: 'allowed', answeredInput: { ...own.card.input, answers: { [SIGNIN_QUESTION]: answer } } });
+    pendingChanged(s);
+    if (s.state === 'needs-input' && !s.pending.size) setState(s, 'idle');
+  }
+  /** A card and link a newer pair replaces. */
+  function dropCard(s, old) {
+    if (old.link) patchEntry(s, old.link, { text: 'That sign-in try did not finish.' });
+    if (old.card && s.pending.delete(old.requestId)) {
+      patchEntry(s, old.card, { status: 'denied' });
+      pendingChanged(s);
+    }
+  }
+
+  /** Signed in: every waiting chat says so, and the ones a turn failed in carry on. */
+  function signedIn() {
+    for (const s of signinChats()) {
+      const { carryOn } = s.signin;
+      closeSignin(s, 'Signed in to Claude.', { answer: 'Signed in' });
+      if (carryOn) sendMessage(s.id, 'Claude is signed in again. Please carry on with my last message.', { by: 'system' });
+    }
+  }
 
   /** Whether a running chat can be told about a change now, or from its next request. */
   const busy = (s) => s.state === 'working' || s.state === 'needs-input';
@@ -2378,6 +2500,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       // Ended before its first turn: "Starting Claude…" must not stand above the exit line.
       if (s.startupNotice) { patchEntry(s, s.startupNotice, { kind: 'gone', text: '' }); s.startupNotice = null; }
       // Fail-closed: nothing can answer a parked prompt once the CLI is gone.
+      closeSignin(s, 'Not signed in to Claude.');
       for (const [, p] of s.pending) patchEntry(s, p.entry, { status: 'cancelled' });
       s.pending.clear();
       pendingChanged(s);
@@ -2731,6 +2854,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     const mainTools = new Set(s.messages.filter(e => e.kind === 'tool' && e.toolUseId).map(e => e.toolUseId));
     let changed = false;
     for (const [key, p] of [...s.pending]) {
+      if (p.entry && p.entry.signin) continue;   // Crundi's own: it waits on the person, not on this turn
       const tid = p.entry && p.entry.toolUseId;
       if (bgRunning && tid && !mainTools.has(tid)) continue;
       patchEntry(s, p.entry, { status: 'cancelled' });
@@ -2791,6 +2915,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     // A subagent's own turn — never the main transcript, and crucially never
     // allowed near streamedQueue (see the Subagents section above).
     if (msg.parent_tool_use_id) return handleAgentAssistant(s, msg, msg.parent_tool_use_id);
+    s.authFailed = String(msg.error || '') === 'authentication_failed';
     if (s.where) notePcWaiting(s, PC_ONLY_ERRORS.has(String(msg.error || '')));
     // Output means it is working, whoever started the turn.
     //
@@ -3312,6 +3437,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     const known = retireTriggers(s);
     setState(s, activeTriggers(s) ? 'waiting' : 'idle');
     if (!known) s.waiting.clear();
+    noteSignin(s, !!msg.is_error);
     s.turns = (s.turns || 0) + 1;
     scheduleIdleRecap(s);
     // How full the context is after this turn (never asked mid-turn).
@@ -3812,6 +3938,17 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       // Raised since it tripped: the next crossing should stop it again.
       s.limitStopped = false;
     }
+    if (/^\/login\s*$/i.test(body.trim()) && canSignin(s)) {
+      openSignin(s);
+      settleState(s);
+      return { ok: true, injected: false, uuid: randomUUID(), command: 'login' };
+    }
+    // The code pasted into the message box instead of the card: it goes to the sign-in, never to Claude.
+    if (s.signin && s.pending.has(s.signin.requestId) && /^[\w-]{8,}#[\w-]{8,}$/.test(body.trim())) {
+      answerSignin(s, { behavior: 'allow', updatedInput: { answers: { code: body } } });
+      settleState(s);
+      return { ok: true, injected: false, uuid: randomUUID(), command: 'login' };
+    }
     const ac = /^\/autocompact(?:\s+(\S+))?\s*$/i.exec(body.trim());
     if (ac) {
       const r = typedAutocompact(s, ac[1]);
@@ -3919,6 +4056,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     const pending = s.pending.get(requestId);
     if (!pending) return { ok: false, error: 'That request is no longer pending' };
     const { entry, request } = pending;
+    if (entry.signin) return answerSignin(s, { behavior, updatedInput });
 
     let response;
     if (behavior === 'deny') {
@@ -4114,6 +4252,7 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
       try { s.proc.stdin.end(); } catch { /* ignore */ }
       try { s.proc.kill(); } catch { /* ignore */ }
     }
+    closeSignin(s, 'Not signed in to Claude.');
     // A collaborator chat's own tool config holds their scoped key.
     if (s.collabMcpFile) { try { unlinkSync(s.collabMcpFile); } catch { /* already gone */ } }
     if (s.recapTimer) { clearTimeout(s.recapTimer); s.recapTimer = null; }

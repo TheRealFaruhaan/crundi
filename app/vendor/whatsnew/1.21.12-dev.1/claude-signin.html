@@ -1,0 +1,29 @@
+<div class="wna a-csi">
+  <div class="bg"></div>
+  <div class="me">Fix the tide table</div>
+  <div class="ln">Claude is signed out on this server. <b>Sign in to Claude</b></div>
+  <div class="cd"><span class="h">Sign in</span><div class="in"><span class="ty">kX2v9mQ#8dLw</span></div><span class="bt">Send</span></div>
+  <div class="ok"><i></i>Signed in to Claude</div>
+  <div class="dn">The tide table is fixed. All tests pass.</div>
+  <style>
+    .a-csi{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:13px;line-height:1.5}
+    .a-csi .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-csi .me{position:absolute;right:120px;top:36px;padding:8px 14px;border-radius:12px;background:var(--bg-tertiary)}
+    .a-csi .ln{position:absolute;left:120px;top:92px;color:var(--text-secondary)}
+    .a-csi .ln b{font-weight:500;color:var(--accent-hover);text-decoration:underline;text-underline-offset:3px}
+    .a-csi .cd{position:absolute;left:120px;right:120px;top:126px;height:112px;box-sizing:border-box;padding:12px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+    .a-csi .h{color:var(--text-muted);font-size:12px}
+    .a-csi .in{position:absolute;left:16px;right:92px;top:46px;height:38px;box-sizing:border-box;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-secondary)}
+    .a-csi .ty{display:inline-block;overflow:hidden;white-space:nowrap;width:100px;font:13px/18px var(--mono);animation:csT 5s steps(12) both}
+    .a-csi .bt{position:absolute;right:16px;top:48px;padding:7px 14px;border-radius:8px;background:var(--accent);color:#fff;animation:csB 5s both}
+    .a-csi .ok{position:absolute;left:120px;top:262px;display:flex;align-items:center;gap:8px;color:var(--green);animation:csO 5s both}
+    .a-csi .ok i{width:8px;height:8px;border-radius:50%;background:var(--green)}
+    .a-csi .dn{position:absolute;left:120px;top:296px;animation:csD 5s both}
+    @keyframes csT{0%,14%{width:0}42%,100%{width:100px}}
+    @keyframes csB{0%,46%{transform:none}51%{transform:scale(.94)}56%,100%{transform:none}}
+    @keyframes csO{0%,60%{opacity:0}68%,100%{opacity:1}}
+    @keyframes csD{0%,78%{opacity:0}88%,100%{opacity:1}}
+    /* Plays once and stays on its last frame; with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-csi *{animation:none !important}}
+  </style>
+</div>

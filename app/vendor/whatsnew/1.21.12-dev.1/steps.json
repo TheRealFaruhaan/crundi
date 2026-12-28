@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "id": "claude-signin-chat",
+      "tag": "Chats",
+      "title": "Sign in to Claude from the chat",
+      "body": "When the server's Claude login ends, the chat gives you the sign-in link and a place to paste the code. Every chat that was stopped then carries on by itself. Send /login to sign in again before it ends.",
+      "art": "claude-signin.html",
+      "artTitle": "Sign in"
+    }
+  ]
+}

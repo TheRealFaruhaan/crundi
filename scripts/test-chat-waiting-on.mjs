@@ -145,7 +145,7 @@ ok(W.waitingKey(null) === '' && W.waitingKey(w) !== W.waitingKey({ ...w, more: 3
     const MAX_TEXT = 4000, MAX_MESSAGES = 500;
     let n = 0; const nextSeq = () => ++n; const genId = () => 'i' + (++n);
     function handleAgentAssistant(){} function handleAgentUser(){} function handleHookFeedback(){}
-    function patchEntry(s, e, p){ Object.assign(e, p); } function emitGoal(){} function emitEntry(s, e){ s.messages.push(e); return e; } function noteUsage(){} function expireStalePending(){} function clearSuggestion(){} function scheduleIdleRecap(){} const turnEndCbs = []; function clearRecap(){}
+    function patchEntry(s, e, p){ Object.assign(e, p); } function emitGoal(){} function emitEntry(s, e){ s.messages.push(e); return e; } function noteUsage(){} function noteSignin(){} function expireStalePending(){} function clearSuggestion(){} function scheduleIdleRecap(){} const turnEndCbs = []; function clearRecap(){}
     function noteWaiting(s){ deps.seen.push([s.state, waitingOf({ state: s.state, waiting: s.waiting, pending: new Map(), messages: [] })]); }
     function refreshContext(){ return Promise.resolve(null); }
     ${setStateFn}
