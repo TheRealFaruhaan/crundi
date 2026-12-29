@@ -125,7 +125,13 @@ A library: no HTTP, no screens, no projects or aliases.
 
 - The root first, then sub-folders breadth first to depth 4, at most 50 (`truncated: true` past it). Skipped: ignored folders (`git check-ignore` where a parent repository exists), `node_modules`, `.git`, `dist`, `build`, `target`, `.next`, `.venv`, `venv`, `__pycache__`, `.gradle`, symlinked folders, and the worktree roots.
 - The worktree roots, passed in by the routes: the factory's (`FACTORY_WORKTREES_DIR` or `~/crundi-factory-worktrees`), collaborators' (`COLLAB_WORKTREES_DIR` or `~/crundi-worktrees`), the workers' (`<data>/workers/worktrees`), and `~/crundi-project-worktrees`.
-- A `.git` **file** pointing into another repository's `worktrees/` is a linked worktree. It goes under its main repository, never as one of its own. When the main one is outside the project and the worktree is the root itself, it is the root repository with `linkedTo`. When it is a sub-folder whose main repository is outside the project, it is left out.
+- A `.git` **file** pointing into another repository's `worktrees/` is a linked worktree. When its main repository is in the project, it goes under that repository, never as one of its own.
+  - When the main one is outside the project, the worktree is one of the project's repositories, with `linkedTo` the main working copy (null for a bare one):
+    - the root repository, when it is the root itself;
+    - `nested`, in a sub-folder, whether the project's folder is a plain folder or a repository.
+  - Two worktrees of the same outside repository are both listed, neither under the other.
+  - When the project's folder is itself a worktree, the other worktrees of its repository inside it stay under it, as do those of a repository the project is a sub-folder of.
+  - (Owner, 29 Dec, card `479bbbd8bfca876e`: a folder that holds worktrees of repositories kept elsewhere. Until then, a worktree in a sub-folder whose main repository was outside the project was left out, F16.)
 - A `.git` file pointing into `modules/` is a `submodule`. One that is not checked out is left out.
 - The project may be a sub-folder of a larger repository. That repository is then the root one: `dir` is its real top, `above: true`, and its paths are from that top. (Today this case shows but staging fails.)
 - Cached 60 s per root; `fresh=1`, any write of ours and a missing folder clear it.

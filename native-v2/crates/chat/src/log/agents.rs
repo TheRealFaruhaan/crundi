@@ -171,9 +171,14 @@ fn head(back_link: Option<&'static str>, title: String, sub: String, fs: f32, cx
 fn entry_el(v: &mut LogView, e: &Shown, task: bool, fs: f32, cx: &mut Context<LogView>) -> Option<AnyElement> {
     let line = || div().flex_1().h(px(1.)).bg(T::line());
     Some(match e.kind {
-        "user" => div().flex().justify_end().child(div().max_w(relative(0.85)).px(T::S_3).py(T::S_2)
-            .rounded_tl(T::R_CARD).rounded_tr(T::R_CARD).rounded_bl(T::R_CARD).rounded_br(T::S_1).bg(T::bg3())
-            .text_size(T::TX * fs).line_height(relative(T::LH)).text_color(T::t1()).child(e.text.clone())).into_any_element(),
+        "user" => {
+            // Folded when long, as in the log (long.rs).
+            let text = SharedString::from(e.text.clone());
+            let words = super::long::fold(v, &format!("agp-{}", e.id), None, text.clone(), None, super::long::plain(&text), fs, false, cx);
+            div().flex().justify_end().child(div().max_w(relative(0.85)).px(T::S_3).py(T::S_2)
+                .rounded_tl(T::R_CARD).rounded_tr(T::R_CARD).rounded_bl(T::R_CARD).rounded_br(T::S_1).bg(T::bg3())
+                .text_size(T::TX * fs).line_height(relative(T::LH)).text_color(T::t1()).child(words)).into_any_element()
+        }
         "assistant" => {
             let b = v.ui.md.blocks(&format!("agp-{}", e.id), &e.text);
             div().flex().flex_col().children(super::md::draw(&b, fs, T::t1())).into_any_element()

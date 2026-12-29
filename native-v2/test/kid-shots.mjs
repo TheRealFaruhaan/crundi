@@ -45,7 +45,8 @@ wav.write('RIFF', 0); wav.writeUInt32LE(36 + 32000, 4); wav.write('WAVEfmt ', 8)
 wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(32000, 40);
 writeFileSync(join(configDir, 'silence.wav'), wav);
 const log = createWriteStream(join(tmpdir(), 'crundi-v2-kid-shots.log'), { flags: 'a' });
-const env = { ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt'),
+// CRUNDI_TEST_PAGE_ID: this client's page id, fixed so a scene's kid `screen` can name it (phase 2, D).
+const env = { ...process.env, CRUNDI_TEST_PAGE_ID: 'shots-pc-page', CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt'),
   CRUNDI_TEST_MIC_WAV: join(configDir, 'silence.wav'), CRUNDI_WAKE_MODELS: join(configDir, 'cru.json', 'none') };
 delete env.WAYLAND_DISPLAY;
 let exited = false;
@@ -86,6 +87,25 @@ async function onKid(sc) {
   await act('cru-state', 'listen');
   await sleep(900);
 }
+/** Phase 2, D (row 8): kid mode as the server has it, with `screen` naming where it runs; the client does not
+ * mark itself (no kid-device): this PC opens the kid screen only when the page is its own (CRUNDI_TEST_PAGE_ID). */
+async function onKidAt(sc, page) {
+  await scene(sc);
+  await d.send({ cmd: 'mouse', kind: 'move', x: 1000, y: 690 });
+  await act('cru-freeze', '0,0');
+  await act('kid-state', JSON.stringify(C.kid({ screen: { page, device: page === 'shots-pc-page' ? 'harbour-desk' : 'Studio PC', kind: 'pc' } })({}, Date.now())));
+  if (page === 'shots-pc-page') {
+    if (!await until('the kid screen, here (the page id is CRUNDI_TEST_PAGE_ID)', (s) => kid(s).on && cru(s).open)) return 'the kid screen never opened from the server\'s `screen` (the client takes no CRUNDI_TEST_PAGE_ID yet)';
+    await act('cru-keyboard', 'false'); await act('cru-state', 'listen');
+  } else {
+    // (Elsewhere: nothing opens here, a while later still.)
+    await sleep(2500);
+    const s = await state();
+    if (kid(s).on || cru(s).open) { console.log('(seen: the kid screen opened here, for another PC\'s page)'); missed++; }
+  }
+  await sleep(900);
+  return '';
+}
 const offKid = async () => { await act('kid-state', '{"on":false}'); await until('kid mode over', (s) => !kid(s).on, 5000); await act('cru-reset'); };
 // The stub server under the front locks and unlocks; the scene answers the tries.
 async function onLock(sc) {
@@ -110,6 +130,9 @@ const STATES = [
   ['kid-pin', async () => { await onKid('kid-listen'); await act('kid-pin'); await keys('kid-key', '12'); await until('two digits', (s) => kid(s).pinLen === 2); }, offKid],
   ['kid-pin-wrong', async () => { await onKid('kid-listen'); await act('kid-pin'); await keys('kid-key', ['1', '2', '3', '4', 'OK']); await until('refused', (s) => kid(s).pinError); }, offKid],
   ['kid-break', () => onKid('kid-break'), offKid],
+  // Phase 2, D (row 8): the kid screen on this PC (it opens) and on another PC (this one stays as it was).
+  ['kid-screen-this-pc', () => onKidAt('kid-screen-this-pc', 'shots-pc-page'), offKid],
+  ['kid-screen-other-pc', () => onKidAt('kid-screen-other-pc', 'shots-other-page'), offKid],
   // 21, 22
   ['lock', () => onLock('lock-full'), offLock],
   ['lock-digits', async () => { await onLock('lock-full'); await keys('lock-key', '123'); }, offLock],
@@ -142,7 +165,8 @@ for (const [w, h, tag] of [[1440, 900, '']].concat(process.env.SMALL ? [[1024, 7
   for (const [name, how, undo, small] of STATES) {
     if (tag && !small) continue;
     if (only.length && !only.includes(name)) continue;
-    await how();
+    const skip = await how();
+    if (typeof skip === 'string' && skip) { console.log(`SKIP  ${name}: ${skip}`); await undo(); continue; }
     // (Locked, the window goes full screen: its size for the picture comes after.)
     await d.send({ cmd: 'resize', w, h });
     await sleep(700);

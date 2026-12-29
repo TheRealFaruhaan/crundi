@@ -87,7 +87,7 @@ ok(/e\.name === 'AskUserQuestion' && e\.toolUseId && questionFor\.has\(e\.toolUs
 // Nothing removed: '+N' alone (F12).
 ok(/\(del === 0 \? '' : ' <span class="cc-del">/.test(T), 'an edit that removed nothing reads +N, no red −0');
 // A rebuilt log re-tracks a running row's timer (F44).
-ok(/had\.node !== node\) \{[\s\S]{0,200}runIO\.unobserve\(had\.node\);[\s\S]{0,80}runIO\.observe\(node\);/.test(T) && /runReset\(msgs\);\n\s*msgs\.forEach\(addEntry\);/.test(chat.slice(kAt, tAt)) && /function runReset\(msgs\)/.test(T),
+ok(/had\.node !== node\) \{[\s\S]{0,200}runIO\.unobserve\(had\.node\);[\s\S]{0,80}runIO\.observe\(node\);/.test(T) && /runReset\(msgs\);[\s\S]{0,80}msgs\.forEach\(addEntry\);/.test(chat.slice(kAt, tAt)) && /function runReset\(msgs\)/.test(T),
   'a rebuilt row is observed again and the old rows are forgotten');
 
 // The question card's keys.

@@ -1,6 +1,7 @@
 package mv.obitech.crundi.ui.nav
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.navigation.NavGraph
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import java.net.URLDecoder
@@ -66,17 +67,127 @@ class Navigator(private val nav: NavHostController?, private val openUsage: () -
     /** Go to an area's front page, as tapping its tab does (one entry per area, state kept). */
     fun area(area: Area) {
         if (area == Area.Usage) { openUsage(); return }
+        tab(area.key)
+    }
+
+    /**
+     * Show a tab's page ([route]: an area's key, or Homepool's and Workers' pages), as tapping it in the bar or the
+     * rail does: one entry per tab, its own state kept. What was opened over the tab one is on and is not that tab's
+     * (the Inbox, App settings, a notification's chat) goes first, unsaved: a tab's saved state is only its own, so
+     * what was tapped is always what shows (card bb9d07a541a4907e: the Inbox, saved under the Workbench and restored
+     * with it, made the Workbench tab do nothing). The start (the Workbench) is never popped, so its state is its own
+     * entry's: nothing saved under its id is ever restored over it.
+     */
+    fun tab(route: String) {
         val n = nav ?: return
-        leaving {
-            n.navigate(area.key) {
-                popUpTo(n.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
+        leaving { tabNow(n, route) }
+    }
+
+    /** [tab], the leave check already asked. */
+    private fun tabNow(n: NavHostController, route: String) {
+        repeat(overlaysOver(routes(n))) { n.popBackStack() }
+        val start = n.graph.findStartDestination()
+        n.navigate(route) {
+            popUpTo(start.id) { saveState = true }
+            launchSingleTop = true
+            restoreState = start.route != route
         }
     }
 
-    /** Open a route on top of the current one. */
+    /** The Inbox, a place of its own: opened over the tab one is on (back goes there); already open, back to its list. */
+    fun inbox() {
+        val n = nav ?: return
+        leaving {
+            val st = routes(n)
+            if (st.contains(Routes.INBOX)) { n.popBackStack(Routes.INBOX, inclusive = false); return@leaving }
+            // A thread opened by itself (a notification): the list in its place.
+            var top = st.size - 1
+            while (top > 0 && isInbox(st[top])) { n.popBackStack(); top-- }
+            n.navigate(Routes.INBOX) { launchSingleTop = true }
+        }
+    }
+
+    /** The Inbox's own close (its x): back to the tab it was opened over. False when it is not open. */
+    fun closeInbox(): Boolean {
+        val n = nav ?: return false
+        val st = routes(n)
+        val at = st.indexOfFirst { isInbox(it) }
+        if (at <= 0) return false
+        repeat(st.size - at) { n.popBackStack() }
+        return true
+    }
+
+    /**
+     * Follow a link (a notification, an Inbox item, a link in a chat, a waiting card): the one way in from outside
+     * (F26). A tab's own page is a tab change ([tab]); a page of another tab's (a Settings page from Kanban) is that
+     * tab, then the page on it, so it is never left over the tab one was on; the Inbox is [inbox]; anything that is
+     * no tab's (a chat, the approvals) opens over what is shown ([to]).
+     */
+    fun open(route: String) {
+        if (route == Area.Usage.key) { openUsage(); return }
+        val n = nav ?: return
+        if (route == Routes.INBOX) { inbox(); return }
+        if (isInbox(route)) {
+            // A thread over a thread: one thread at a time, its list under it when it was open.
+            leaving {
+                var st = routes(n)
+                while (st.size > 1 && isInbox(st.last()) && st.last() != Routes.INBOX) { n.popBackStack(); st = routes(n) }
+                n.navigate(route) { launchSingleTop = true }
+            }
+            return
+        }
+        val tab = ShellTabs.of(route)
+        if (tab == null) { to(route); return }
+        if (route == tab.target) { tab(route); return }
+        // The tab, then its page: one move, so the leave check (the factory editor's) is asked once for both (F51).
+        leaving {
+            val here = routes(n)
+            if (currentTab(here) != tab || overlaysOver(here) > 0) tabNow(n, tab.target)
+            n.navigate(route) { launchSingleTop = true }
+            linked = n.currentBackStackEntry?.id
+        }
+    }
+
+    /**
+     * The page a link last opened on a tab (a factory's run, a file), while it is still on top: a project change that
+     * comes with it (the link's project) keeps it (F46). Anything else on top, and it is forgotten ([stackChanged]).
+     */
+    private var linked: String? = null
+
+    /** The back stack changed: a page a link opened is no longer kept from a project change once another is on top. */
+    fun stackChanged() {
+        val n = nav ?: return
+        if (linked != null && n.currentBackStackEntry?.id != linked) linked = null
+    }
+
+    /**
+     * The project shown changed from [from]: what the project's tabs kept of the old one (an open file, a card) is
+     * dropped, so a tab tapped next opens at its own page, not at the old project's file (F34). Never what a person
+     * just opened (F46):
+     * - no project before (the saved one arriving as the app starts, after a notification opened a page): nothing;
+     * - on the tab one is on, only its own pages directly over its page (a file, a card, a git page), and only when
+     *   nothing else is over them: a chat, the Inbox, Approvals, Settings or another tab's page stays, and so does
+     *   everything under it;
+     * - a page a link opened with the change (the link's project) stays.
+     * What the other project tabs saved when they were left is dropped in every case but the first.
+     */
+    fun projectChanged(from: String?) {
+        val n = nav ?: return
+        if (from == null) return
+        val st = routes(n)
+        val root = tabRootAt(st)
+        val tab = ShellTabs.of(st.getOrNull(root))
+        if (tab?.group == mv.obitech.crundi.ui.shell.TabGroup.Project && root > 0) {
+            val above = (root + 1 until st.size)
+            val own = above.all { ShellTabs.of(st[it]) == tab && !isInbox(st[it]) }
+            val keep = linked != null && n.currentBackStack.value.filter { it.destination !is NavGraph }.drop(root + 1).any { it.id == linked }
+            if (own && !keep) repeat(st.size - 1 - root) { n.popBackStack() }
+        }
+        linked = null
+        for (t in ShellTabs.all) if (t.group == mv.obitech.crundi.ui.shell.TabGroup.Project && t.target !in routes(n)) runCatching { n.clearBackStack(t.target) }
+    }
+
+    /** Open a route on top of the current one (a screen's own detail: a card, a file, a run). A link from outside goes through [open]. */
     fun to(route: String) {
         if (route == Area.Usage.key) { openUsage(); return }
         val n = nav ?: return
@@ -90,6 +201,36 @@ class Navigator(private val nav: NavHostController?, private val openUsage: () -
     companion object {
         /** For tests and previews: goes nowhere. */
         val None = Navigator(null)
+
+        /** The back stack's routes, bottom first (the graph itself left out). */
+        private fun routes(n: NavHostController): List<String?> = n.currentBackStack.value.filter { it.destination !is NavGraph }.map { it.destination.route }
+
+        private fun isInbox(route: String?) = route == Routes.INBOX || route?.startsWith(Routes.INBOX + "/") == true
+
+        /** A tab's own page: an area's front page, or a tab that is a page (Homepool, Workers). */
+        private fun isTabRoot(route: String?) = route != null && ShellTabs.all.any { it.target == route }
+
+        /**
+         * Where the tab one is on starts: the lowest tab page above the start (a link once put another tab's page
+         * over it, F26), else the start.
+         */
+        private fun tabRootAt(routes: List<String?>): Int = (1 until routes.size).firstOrNull { isTabRoot(routes[it]) } ?: 0
+
+        /** The tab one is on. */
+        private fun currentTab(routes: List<String?>) = ShellTabs.of(routes.getOrNull(tabRootAt(routes)))
+
+        /**
+         * How many routes at the top of [routes] (bottom first) are not the current tab's own: everything from the first
+         * route above the tab's page that belongs to another tab, or to none (the Inbox, a chat, App settings over the
+         * Workbench). The tab's own details above its page (a Kanban card) stay; they are its state.
+         */
+        fun overlaysOver(routes: List<String?>): Int {
+            if (routes.isEmpty()) return 0
+            val root = tabRootAt(routes)
+            val tab = ShellTabs.of(routes[root])
+            val foreign = (root + 1 until routes.size).firstOrNull { ShellTabs.of(routes[it]) != tab || isInbox(routes[it]) } ?: return 0
+            return routes.size - foreign
+        }
     }
 }
 

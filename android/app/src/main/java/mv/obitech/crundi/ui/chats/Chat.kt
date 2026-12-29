@@ -893,7 +893,7 @@ internal fun chatPillShown(): Boolean = LocalConfiguration.current.screenWidthDp
 internal fun ChatPlanPanel(ui: ChatUi, a: ChatActions, onClose: () -> Unit) {
     val plan = ui.chat.plan
     DsTheme {
-        DsPopover(true, onClose, "Plan", Modifier.testTag("chat-plan"), description = planWords(plan?.status?.ifEmpty { null } ?: ui.pane?.planStatus)) {
+        DsPopover(true, onClose, "Plan", Modifier.testTag("chat-plan"), description = planWords(plan?.status?.ifEmpty { null } ?: ui.pane?.planStatus), closeButton = false) {
             if (plan == null || plan.text.isBlank()) Text("There is no plan in this chat yet.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S2))
             else Column(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S2)) {
                 ChatEntryView(ChatEntry("plan", "assistant-text", text = plan.text), ui.chat.id, ui.open, a)
@@ -981,15 +981,21 @@ internal fun PcBar(pc: ChatPc, pulling: Boolean, onPull: () -> Unit, sheet: Bool
     }
 }
 
-/** A sheet drawn over the screen (in the window, so screenshots see it). */
+/**
+ * A sheet drawn over the screen (in the window, so screenshots see it). The same ways out as the chat's menu
+ * (ChatMenuOverlay), however small the window (a bubble, card bc0daefd4fe05691): system back closes it and never the
+ * bubble under it, and a strip of scrim at least [mv.obitech.crundi.ui.ds.dsSheetScrimTop] high is always left above and below it to tap.
+ */
 @Composable
 fun SheetOverlay(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Box(
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    androidx.compose.foundation.layout.BoxWithConstraints(
         // Above the keyboard: a sheet with PIN boxes keeps its buttons in view while typing.
         Modifier.fillMaxSize().background(DsColors.Scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss).imePadding().padding(DsDimens.S4),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) { content() }
+        val room = (maxHeight - (mv.obitech.crundi.ui.ds.dsSheetScrimTop() - DsDimens.S4) * 2).coerceAtLeast(0.dp)
+        Box(Modifier.heightIn(max = room).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) { content() }
     }
 }
 
@@ -1391,7 +1397,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
             when {
                 host.isBubble -> host.openInMain(to.path)
                 to.area != null -> nav.area(to.area)
-                to.route != null -> nav.to(to.route)
+                to.route != null -> nav.open(to.route)
             }
         }
         // Sent as the person's: the server holds it against Claude's titles. Not sent when nothing was changed.

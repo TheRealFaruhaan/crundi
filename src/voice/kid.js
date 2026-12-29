@@ -21,6 +21,7 @@ import { existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { writePrivateFile } from '../private-fs.js';
 import { makeScreenTools, SCREEN_TOOL_NAMES } from './screen.js';
+import { OLD_PC } from './kid-screen.js';
 
 export const KID_FILE = '/memories/kid-mode.md';
 
@@ -422,8 +423,13 @@ export function makeStartKidTool({ canStart, start }) {
     run: () => {
       const why = canStart();
       if (why) return { ok: false, error: why };
-      start('cru');
-      return { ok: true, started: true, note: 'Kid mode is on. Say a short goodbye to the owner; the kid screen takes over.' };
+      // start answers where the kid screen shows (voice/kid-screen.js), or why it cannot start (no PC client connected).
+      const r = start('cru') || {};
+      if (r.ok === false) return { ok: false, error: r.error || 'Kid mode could not start.' };
+      const at = r.where ? ` The kid screen shows ${r.where}.` : '';
+      // Only an older PC client is connected (it says no page): it may not open the screen by itself (F22).
+      const old = r.old ? ` ${OLD_PC} Say that too.` : '';
+      return { ok: true, started: true, where: r.where || '', note: `Kid mode is on.${at}${old} Say a short goodbye to the owner${r.where ? ' and where the kid screen is' : ''}; the kid screen takes over.` };
     },
   };
 }

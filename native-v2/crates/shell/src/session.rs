@@ -93,7 +93,21 @@ pub struct Session {
     /// page) and the page to open again.
     pub oauth_label: String,
     pub oauth_url: String,
+    /// The saved login not reached this many times in a row (the asking again of `retry_while`).
+    unreached: u32,
+    /// The server answered and no login stands: none saved, the saved one
+    /// refused (signed out elsewhere, a new password), or a sign-in that
+    /// ended by itself. Only signing in goes on from here (the kid screen
+    /// steps aside for it, F36). Not while the server is not reached.
+    pub needs_sign_in: bool,
 }
+
+thread_local! { static HELD: std::cell::Cell<Option<fn(&App) -> bool>> = const { std::cell::Cell::new(None) }; }
+/// While `held` says so, nobody can press the start-up screen's Try again
+/// (the kid screen holds the window, up again after a restart, F16): a
+/// saved login the server did not answer is asked again by itself, after
+/// 2 s, then 4, 8, 16 and every 30 s, until it is answered.
+pub fn retry_while(held: fn(&App) -> bool) { HELD.with(|h| h.set(Some(held))); }
 
 /// Signed in (the live link's channel waits in `take_events`) or out.
 pub enum SessionEvent { SignedIn, SignedOut, ServerScreen }
@@ -117,11 +131,13 @@ impl Session {
         self.signin_server = host_of(&saved.server);
         if saved.server.is_empty() {
             self.step = Step::Server;
+            self.needs_sign_in = true;
         } else if !saved.refresh_token.is_empty() {
             self.resume(saved, cx);
         } else {
             let s = saved.server.clone();
             self.step = Step::Login;
+            self.needs_sign_in = true;
             self.check_server(&s, cx);
         }
         cx.notify();
@@ -188,7 +204,7 @@ impl Session {
         // (The saved name and who it is hold for the saved login alone.)
         let (base, token, username, who) = (saved.server.clone(), saved.refresh_token.clone(), saved.username.clone(), saved.who.clone());
         Self::run(cx, move || api::refresh(&base, &token).map(|tokens| SignedIn { base, tokens, username, who }), move |s, r, cx| if s.boot_gen == g { match r {
-            Ok(si) => { s.busy(false, "", cx); s.start_session(si, cx); }
+            Ok(si) => { s.unreached = 0; s.busy(false, "", cx); s.start_session(si, cx); }
             // Not reached: the login stays for the next try (the screen
             // that could not reach the server says so, with Try again).
             Err(ApiError::Net(raw)) => {
@@ -196,6 +212,16 @@ impl Session {
                 s.boot_stuck = false;
                 s.step = Step::Login;
                 s.unreachable = net_words(&raw);
+                s.unreached += 1;
+                if HELD.with(|h| h.get()).is_some_and(|held| held(cx)) {
+                    let wait = std::time::Duration::from_secs((1u64 << s.unreached.min(5)).min(30));
+                    let t = cx.background_executor().timer(wait);
+                    cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                        t.await;
+                        // Still not reached, and nothing else asked meanwhile (a Try again, a sign-in).
+                        let _ = this.update(cx, |s, cx| if s.boot_gen == g && s.step == Step::Login && !s.unreachable.is_empty() { s.retry_start(cx) });
+                    }).detach();
+                }
                 cx.notify();
             }
             Err(_) => {
@@ -203,6 +229,7 @@ impl Session {
                 s.busy(false, "", cx);
                 let srv = store::load().server;
                 s.step = Step::Login;
+                s.needs_sign_in = true;
                 s.check_server(&srv, cx);
             }
         } });
@@ -509,6 +536,7 @@ impl Session {
             s.who = keep.clone();
         });
         self.who = who;
+        self.needs_sign_in = false;
         let gate = TokenGate::default();
         let api = Api::new(&base, tokens, gate.writer(|t| store::update(|s| s.refresh_token = t.refresh.clone())));
         if let Some(old) = self.tokens_gate.replace(gate) { old.shut(); }
@@ -551,6 +579,7 @@ impl Session {
         self.online = false;
         self.signin_error = why.to_string();
         self.step = Step::Login;
+        self.needs_sign_in = true;
         self.collab = false;
         self.enrol = None;
         // What the server offers now (the web asks again on its login page:

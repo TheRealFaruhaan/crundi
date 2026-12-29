@@ -2,10 +2,12 @@
 
 This is the published `gpui-pre-windows` 0.3.12 (crates.io; Zed's
 `gpui_windows` at d2a4fb6, the Windows window and renderer of `gpui-pre`)
-with three changes: one marked `crundi patch (w)`, in `src/vsync.rs`,
-the page texture, marked `crundi patch (h)`, in `src/directx_atlas.rs`, and
-the dashes, marked `crundi patch (k)`, in `src/shaders.hlsl`. Card
-69a19e4d ("PC client on Windows: spinners don't turn").
+with four changes: one marked `crundi patch (w)`, in `src/vsync.rs` (card
+69a19e4d, "PC client on Windows: spinners don't turn"), the page texture,
+marked `crundi patch (h)`, in `src/directx_atlas.rs`, the dashes, marked
+`crundi patch (k)`, in `src/shaders.hlsl`, and the modifiers after an
+activation, marked `crundi patch (i)`, in `src/events.rs` and
+`src/window.rs`.
 
 It is wired in by `[patch.crates-io]` in `native-v2/Cargo.toml`. To go back
 to the published crate, delete that line and this folder. Cargo.lock then
@@ -79,3 +81,39 @@ it in the step "Renderer tests".
 ## (k) Dashes as the web's
 
 Marked `crundi patch (k)`, in `src/shaders.hlsl`: a dashed border's dash is 3 times its width and its gap 2 (was 2 and 1), as Chrome draws `border: 1px dashed` (3 on, 2 off). At 1 px the old pattern read as a fine dotted line beside the web's dashes: the rail's "+", an empty pane, the drop outlines. Nothing else in the shader moves.
+
+## (i) The modifiers' report after an activation, and none for a window let go
+
+Card `1d1c2d01c0435cac` (next-2.md G; `screens/redesign-8/windows/README.md`,
+"Not mended"). Upstream, `handle_activate_msg` (`src/events.rs`) sends a
+`ModifiersChanged` from inside the window's `WM_ACTIVATE`. A window is
+activated while the app opens, closes or raises another one with the app
+borrowed (a panel dragged out, × on a panel window, the lock): that report
+found the app held and was lost, so a Ctrl or Shift let go in another
+window stayed held for GPUI in this one. The report now goes from the task
+that already reports the active state, after the message
+(`crundi_report_modifiers`). And `WindowsWindow::drop` (`src/window.rs`)
+lets go of the activation and input callbacks, as of the visibility one:
+that task may run after the window is gone ("Window not found"). A window
+is often let go inside one of those callbacks (a panel window's × is
+pressed in its input callback; a window that closes itself as it is
+deactivated, in its activation callback), when the callback is out of its
+cell to run and the drop finds nothing to take: so the drop also sets
+`Callbacks::closed`, and the handlers put a callback back only while it is
+not set (`Callbacks::put_input`, `put_active`; F39), the others too
+(`Callbacks::put`: the visibility's, whose task may run after the window
+went, the move's, the size's, the close's, the hover's, the display's and
+the title bar's hit test; F59).
+
+Lines marked `crundi patch (i)`. Checked in the VM (`tools/win-check.mjs`,
+"Ctrl held as a panel window comes and goes", by each window's
+modifiers-changed listener, the driver's `heard`, not `window.modifiers()`
+which GPUI sets on every activation, patched or not): Ctrl, then Shift,
+held by Windows' own input in the main window, its pane out in a window
+(its listener must hear the key held), let go there, that window closed by
+the driver's × (the main window's listener must hear it let go). Run on a
+build with only this report's hunk taken out (`.bin/windows-before`,
+`WIN_G_ONLY=1`) it must fail (next-2-review/vm.md 7a). Unit tests in
+`src/events.rs` (`crundi_tests`): the report and its callback kept, and a
+window closed inside its callback not given it back (input, activation,
+visibility), one still there given it back.

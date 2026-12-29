@@ -31,19 +31,27 @@ pub fn title(e: &Value) -> String {
     if f.is_empty() { "Factory result".into() } else { format!("Factory result · {f}") }
 }
 
-/// The files line's parts: "+A", "−R", "in N file(s)", the branch.
+/// The files line's parts: "+A", "−R" ("" for none removed: the web's
+/// countsHtml, never a red "−0"), "in N file(s)".
 pub fn counts(e: &Value) -> (String, String, String) {
     let d = e.get("diff").cloned().unwrap_or(Value::Null);
     let n = num(&d, "count") as u64;
-    (format!("+{}", num(&d, "added") as u64), format!("−{}", num(&d, "removed") as u64), format!("in {n} file{}", if n == 1 { "" } else { "s" }))
+    (format!("+{}", num(&d, "added") as u64), removed(num(&d, "removed") as u64), format!("in {n} file{}", if n == 1 { "" } else { "s" }))
 }
 
-/// The file rows (name, "+a", "−r"; "?" for null) and "and N more".
+fn removed(r: u64) -> String { if r == 0 { String::new() } else { format!("−{r}") } }
+
+/// The file rows (name, "+a", "−r"; "?" for null; a zero part "", F44: no
+/// "−0", no "+0" beside a "−r") and "and N more".
 pub fn files(e: &Value) -> (Vec<(String, String, String)>, String) {
     let d = e.get("diff").cloned().unwrap_or(Value::Null);
     let list = d.get("files").and_then(|f| f.as_array()).cloned().unwrap_or_default();
     let n = |f: &Value, k: &str| f.get(k).and_then(|x| x.as_f64()).map(|x| (x as u64).to_string()).unwrap_or_else(|| "?".into());
-    let rows: Vec<(String, String, String)> = list.iter().map(|f| (st(f, "file"), format!("+{}", n(f, "added")), format!("−{}", n(f, "removed")))).collect();
+    // (A zero part is left out, "+0" only where nothing else would show.)
+    let rows: Vec<(String, String, String)> = list.iter().map(|f| {
+        let (a, r) = (n(f, "added"), n(f, "removed"));
+        (st(f, "file"), if a == "0" && r != "0" { String::new() } else { format!("+{a}") }, if r == "0" { String::new() } else { format!("−{r}") })
+    }).collect();
     let count = num(&d, "count") as usize;
     let more = if count > rows.len() { format!("and {} more", count - rows.len()) } else { String::new() };
     (rows, more)
@@ -155,6 +163,11 @@ mod tests {
         assert_eq!(counts(&e), ("+130".into(), "−33".into(), "in 42 files".into()));
         let (rows, more) = files(&e);
         assert_eq!(rows[1], ("logo.png".into(), "+?".into(), "−?".into()));
+        // F44: nothing removed is no "−0" (the web's countsHtml), nor nothing added a "+0" beside a "−r".
+        let mut none = card("ask");
+        none["diff"] = json!({ "added": 32, "removed": 0, "count": 2, "files": [{ "file": "t.js", "added": 32, "removed": 0 }, { "file": "u.js", "added": 0, "removed": 4 }] });
+        assert_eq!(counts(&none), ("+32".into(), "".into(), "in 2 files".into()));
+        assert_eq!(files(&none).0, vec![("t.js".into(), "+32".into(), "".into()), ("u.js".into(), "".into(), "−4".into())]);
         assert_eq!(more, "and 40 more");
         assert!(can_diff(&e) && !can_diff(&card("merged")));
         assert_eq!(usage(&e), "$0.18 · 1 turn · 1 handoff · 1 chat");

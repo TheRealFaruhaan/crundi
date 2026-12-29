@@ -1,0 +1,32 @@
+next-2.md D, the whole way against the stub server (native-v2/test/kid-page.mjs; its proxy plays the server's part until the stub has it)
+
+node test/tools/shots-server.mjs up 4440
+
+== before (HEAD 2d5f33f4's client): CRUNDI_TEST_PORT=4448 NATIVE_BIN=.bin/before-bin/crundi-v2 tools/pc-run.sh dbus-run-session -- node test/kid-page.mjs 4440 4446
+ok    the login step
+ok    signed in
+ok    a PIN set on the stub
+FAIL  the client sends its page id on /ws   {"wsPages":[""],"state":""}
+FAIL  Cru's turn → the event → the kid screen up, over everything   {"kid":{"on":false,"paused":false,"muted":false,"pin":false,"pinLen":0,"pinError":"","pinDead":false},"locked":false}
+FAIL  …its window locked   {"kid":{"on":false,"paused":false,"muted":false,"pin":false,"pinLen":0,"pinError":"","pinDead":false},"locked":false}
+FAIL  …the turn named the page the socket named   {"turnPages":["pgmy81v28w1vc6cc"],"wsPages":[""]}
+ok    …the PIN: out, the window let go
+ok    another PC named: no kid screen here
+FAIL  …the parent's card says where it runs: "On the PC, office-pc"   {"kid":{"on":false,"paused":false,"muted":false,"pin":false,"pinLen":0,"pinError":"","pinDead":false},"locked":false}
+   card: {"folded":false,"line":"0 min","pill":"Kid mode · 0 min","ask":null,"paused":false,"failed":"","going":null,"ticking":true,"focus":""} server: {"ok":true,"on":true,"since":1798509091299,"pinSet":true,"by":"settings","paused":false,"extraMinutes":0,"playing":"","asks":[],"fails":0,"lockouts":0,"lockedUntil":0}
+ok    no screen named (an older server): as before, none on an unmarked PC
+5 failed
+
+== after (this step's client): CRUNDI_TEST_PORT=4447 NATIVE_BIN=.bin/debug/crundi-v2 tools/pc-run.sh dbus-run-session -- node test/kid-page.mjs 4440 4446
+ok    the login step
+ok    signed in
+ok    a PIN set on the stub
+ok    the client sends its page id on /ws
+ok    Cru's turn → the event → the kid screen up, over everything
+ok    …its window locked
+ok    …the turn named the page the socket named
+ok    …the PIN: out, the window let go
+ok    another PC named: no kid screen here
+ok    …the parent's card says where it runs: "On the PC, office-pc"
+ok    no screen named (an older server): as before, none on an unmarked PC
+all passed

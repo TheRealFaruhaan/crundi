@@ -121,7 +121,7 @@
       "id": "chat-compact-resume",
       "tag": "Chats",
       "title": "Compact and resume",
-      "body": "Every parked chat offers Compact and resume beside Resume, and for a long conversation it comes first: it summarises the chat once, so later turns stay small. Peek shows the conversation with its message box, and sending from there resumes it.",
+      "body": "A parked chat with a conversation offers Compact and resume beside Resume, and for a long one it is the main button: it summarises the chat once, so later turns stay small. Peek shows the conversation with its message box, and sending from there resumes it.",
       "art": "chat-compact-resume.html",
       "artTitle": "Parked chat"
     },
@@ -129,7 +129,7 @@
       "id": "chat-auto-compact",
       "tag": "Chats",
       "title": "Choose when Claude auto-compacts",
-      "body": "Pick a size for Auto-compact in the model menu and it applies at once, to every chat of that model. Settings, Chats shows and sets it for each model.",
+      "body": "Pick a size for Auto-compact in the model menu and it applies to every chat and terminal of that model, from the end of the turn if Claude is working. Settings, New chats shows and sets it for each model.",
       "art": "chat-auto-compact.html",
       "artTitle": "Model menu"
     },
@@ -137,7 +137,7 @@
       "id": "chat-homepool",
       "tag": "Homepool",
       "title": "Answer homepool requests in the chat",
-      "body": "When a chat asks for homepool access, the request is a card in that chat: set the networks, when it expires and a daily cap, then Approve or Refuse. Answered there, in Settings or in Things waiting on you, it shows as answered everywhere at once, and the chat carries on at once.",
+      "body": "When a chat asks for homepool access, the request is a card in that chat: set the networks, when it expires and a daily cap, then Approve or Refuse. Answered there, on the Homepool tab or in Things waiting on you, it shows as answered everywhere at once, and the chat carries on at once.",
       "art": "chat-homepool.html",
       "artTitle": "Homepool"
     },
@@ -145,7 +145,7 @@
       "id": "cru-mark",
       "tag": "Cru",
       "title": "The mark opens Cru",
-      "body": "Click the mark at the top left, or hover over it, and Cru, the voice assistant, opens floating over the workbench. Dock it from its header and it becomes a column at the right, beside the browser when that is open. On a phone Cru fills the screen, and Back leaves it.",
+      "body": "Click the mark at the top left (or hover over it while Cru floats) and Cru, the voice assistant, opens floating over the workbench. Dock it from its header and it becomes a column at the right, beside the browser when that is open. On a phone Cru fills the screen, and Back leaves it.",
       "art": "cru-mark.html",
       "artTitle": "Crundi"
     },
@@ -202,7 +202,7 @@
       "id": "widget-inputs",
       "tag": "Widgets",
       "title": "Widgets that keep what you enter",
-      "body": "Switches, choices, text fields and forms in a widget save as you go, and every copy of it, on every device, shows the same. Claude can read what you entered.",
+      "body": "Switches, choices and text fields in a widget save as you go, and a form saves when you send it. Every copy of it, on every device, shows the same. Claude can read what you entered.",
       "art": "widget-inputs.html",
       "artTitle": "Widget"
     },
@@ -250,7 +250,7 @@
       "id": "git-several-repos",
       "tag": "Git",
       "title": "Every repository in the project",
-      "body": "The Git tab finds each git repository in the project folder and lists them together: its branch, its changes and its own commit box. Fold away the ones you are not working on. Branches, Pull and Push act on the one you choose.",
+      "body": "The Git tab finds each git repository in the project folder and lists them together: its branch, its changes and its own commit box. Fold away the ones you are not working on. Switching branch, Pull and Push act on the one you choose.",
       "art": "git-repos.html",
       "artTitle": "Git"
     },
@@ -306,7 +306,7 @@
       "id": "factory-answer-requests",
       "tag": "Factories",
       "title": "Answer your team's requests in the Director's chat",
-      "body": "When someone on the team asks for something only you can allow, the request appears in the Director's chat: Allow once, Allow for this run, or Deny. Whoever answers first, you or the Director, decides.",
+      "body": "When someone on the team asks for something the Director has to allow, the request appears in the Director's chat too: Allow once, Allow for this run, or Deny. Whoever answers first, you or the Director, decides.",
       "art": "factory-answer-requests.html",
       "artTitle": "Director"
     },
@@ -330,7 +330,7 @@
       "id": "factory-employee-autocompact",
       "tag": "Factories",
       "title": "Auto-compact for each person on a team",
-      "body": "Each person in a factory has their own Auto-compact setting, from Auto to 1M, used whenever their chat starts.",
+      "body": "Each person in a factory has their own Auto-compact setting, from Auto up to the model's whole window, used whenever their chat starts.",
       "art": "factory-employee-autocompact.html",
       "artTitle": "Factory editor"
     },
@@ -338,7 +338,7 @@
       "id": "settings-list",
       "tag": "Settings",
       "title": "Settings is a list, and the PIN has its own page",
-      "body": "Every part of Settings is a page you pick from a list, with what needs you shown beside its name. The PIN that opens the PC lock and ends kid mode moved out of the voice settings: it is under Access, in PIN and PC lock, with Lock now and Auto lock.",
+      "body": "Every part of Settings is a page you pick from a list, with what needs you shown under its name. The PIN that opens the PC lock and ends kid mode moved out of the voice settings: it is under Access, in PIN and PC lock, with Lock now and Auto lock.",
       "art": "settings-list.html",
       "artTitle": "Settings"
     },

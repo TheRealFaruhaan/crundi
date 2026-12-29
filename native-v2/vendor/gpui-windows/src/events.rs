@@ -198,7 +198,7 @@ impl WindowsWindowInner {
         }
         if let Some(mut callback) = self.state.callbacks.moved.take() {
             callback();
-            self.state.callbacks.moved.set(Some(callback));
+            self.state.callbacks.put(&self.state.callbacks.moved, callback);
         }
         Some(0)
     }
@@ -270,7 +270,7 @@ impl WindowsWindowInner {
         }
         if let Some(mut callback) = self.state.callbacks.resize.take() {
             callback(new_logical_size, scale_factor);
-            self.state.callbacks.resize.set(Some(callback));
+            self.state.callbacks.put(&self.state.callbacks.resize, callback);
         }
     }
 
@@ -318,7 +318,7 @@ impl WindowsWindowInner {
     fn handle_close_msg(&self) -> Option<isize> {
         let mut callback = self.state.callbacks.should_close.take()?;
         let should_close = callback();
-        self.state.callbacks.should_close.set(Some(callback));
+        self.state.callbacks.put(&self.state.callbacks.should_close, callback);
         if should_close { None } else { Some(0) }
     }
 
@@ -388,7 +388,7 @@ impl WindowsWindowInner {
             modifiers: current_modifiers(),
         });
         let handled = !func(input).propagate;
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
         if handled { Some(0) } else { Some(1) }
     }
 
@@ -399,10 +399,7 @@ impl WindowsWindowInner {
         self.state.cursor_visible.store(true, Ordering::Relaxed);
         if let Some(mut callback) = self.state.callbacks.hovered_status_change.take() {
             callback(false);
-            self.state
-                .callbacks
-                .hovered_status_change
-                .set(Some(callback));
+            self.state.callbacks.put(&self.state.callbacks.hovered_status_change, callback);
         }
 
         Some(0)
@@ -415,7 +412,7 @@ impl WindowsWindowInner {
         let mut func = self.state.callbacks.input.take()?;
 
         func(input);
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
 
         // Always return 0 to indicate that the message was handled, so we could properly handle `ModifiersChanged` event.
         Some(0)
@@ -445,7 +442,7 @@ impl WindowsWindowInner {
 
         let handled = !func(input).propagate;
 
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -462,7 +459,7 @@ impl WindowsWindowInner {
         };
 
         let handled = !func(input).propagate;
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -501,7 +498,7 @@ impl WindowsWindowInner {
             first_mouse: false,
         });
         let handled = !func(input).propagate;
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -529,7 +526,7 @@ impl WindowsWindowInner {
             click_count,
         });
         let handled = !func(input).propagate;
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -598,7 +595,7 @@ impl WindowsWindowInner {
             source: ScrollSource::Pointer,
         });
         let handled = !func(input).propagate;
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -637,7 +634,7 @@ impl WindowsWindowInner {
             source: ScrollSource::Pointer,
         });
         let handled = !func(event).propagate;
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
 
         if handled { Some(0) } else { Some(1) }
     }
@@ -821,22 +818,22 @@ impl WindowsWindowInner {
         if activated {
             this.state.last_reported_modifiers.set(None);
             this.state.last_reported_capslock.set(None);
-
-            if let Some(mut func) = this.state.callbacks.input.take() {
-                let input = PlatformInput::ModifiersChanged(ModifiersChangedEvent {
-                    modifiers: current_modifiers(),
-                    capslock: current_capslock(),
-                });
-                func(input);
-                this.state.callbacks.input.set(Some(func));
-            }
         }
 
+        // crundi patch (i): the modifiers' report goes from the task that
+        // reports the active state, after this message, not from inside it.
+        // A window is activated while the app opens, closes or raises another
+        // one with the app borrowed (a panel dragged out, × on a panel
+        // window, the lock): a report sent then found the app held and was
+        // lost, and Ctrl or Shift stayed held for GPUI after they were let go.
         self.executor
             .spawn(async move {
+                if activated {
+                    crundi_report_modifiers(&this.state.callbacks);
+                }
                 if let Some(mut func) = this.state.callbacks.active_status_change.take() {
                     func(activated);
-                    this.state.callbacks.active_status_change.set(Some(func));
+                    this.state.callbacks.put_active(func);
                 }
             })
             .detach();
@@ -959,7 +956,7 @@ impl WindowsWindowInner {
         self.state.display.set(display);
         if let Some(mut callback) = self.state.callbacks.display_changed.take() {
             callback();
-            self.state.callbacks.display_changed.set(Some(callback));
+            self.state.callbacks.put(&self.state.callbacks.display_changed, callback);
         }
     }
 
@@ -971,10 +968,7 @@ impl WindowsWindowInner {
         let callback = self.state.callbacks.hit_test_window_control.take();
         let drag_area = if let Some(mut callback) = callback {
             let area = callback();
-            self.state
-                .callbacks
-                .hit_test_window_control
-                .set(Some(callback));
+            self.state.callbacks.put(&self.state.callbacks.hit_test_window_control, callback);
             area.and_then(|area| match area {
                 WindowControlArea::Drag if self.is_movable => Some(HTCAPTION as _),
                 WindowControlArea::Drag => None,
@@ -1049,7 +1043,7 @@ impl WindowsWindowInner {
             modifiers: current_modifiers(),
         });
         let handled = !func(input).propagate;
-        self.state.callbacks.input.set(Some(func));
+        self.state.callbacks.put_input(func);
 
         if handled { Some(0) } else { None }
     }
@@ -1079,7 +1073,7 @@ impl WindowsWindowInner {
                 first_mouse: false,
             });
             let handled = !func(input).propagate;
-            self.state.callbacks.input.set(Some(func));
+            self.state.callbacks.put_input(func);
 
             if handled {
                 return Some(0);
@@ -1123,7 +1117,7 @@ impl WindowsWindowInner {
                 click_count: 1,
             });
             let handled = !func(input).propagate;
-            self.state.callbacks.input.set(Some(func));
+            self.state.callbacks.put_input(func);
 
             if handled {
                 return Some(0);
@@ -1298,7 +1292,7 @@ impl WindowsWindowInner {
                 this.state.last_visibility.set(Some(visibility));
                 if let Some(mut callback) = this.state.callbacks.visibility_change.take() {
                     callback(visibility);
-                    this.state.callbacks.visibility_change.set(Some(callback));
+                    this.state.callbacks.put(&this.state.callbacks.visibility_change, callback);
                 }
             })
             .detach();
@@ -1375,7 +1369,7 @@ impl WindowsWindowInner {
                 for event in events {
                     func(event);
                 }
-                self.state.callbacks.input.set(Some(func));
+                self.state.callbacks.put_input(func);
             }
         }
 
@@ -1832,5 +1826,83 @@ fn notify_frame_changed(handle: HWND) {
                 | SWP_NOZORDER,
         )
         .log_err();
+    }
+}
+
+/// crundi patch (i): the keys' modifiers as Windows has them now, to the
+/// window's input callback (when it has one: none once the window is gone).
+fn crundi_report_modifiers(callbacks: &crate::window::Callbacks) -> bool {
+    let Some(mut func) = callbacks.input.take() else {
+        return false;
+    };
+    func(PlatformInput::ModifiersChanged(ModifiersChangedEvent {
+        modifiers: current_modifiers(),
+        capslock: current_capslock(),
+    }));
+    callbacks.put_input(func);
+    true
+}
+
+#[cfg(test)]
+mod crundi_tests {
+    // (Named, not `super::*`: gpui's `test` would stand for the attribute.)
+    use super::crundi_report_modifiers;
+    use crate::window::Callbacks;
+    use gpui::{DispatchEventResult, PlatformInput};
+    use std::{cell::RefCell, rc::Rc};
+
+    /// crundi patch (i): the report reaches the input callback and leaves it
+    /// in place; with none (the window let go) there is nothing to report to.
+    #[::core::prelude::v1::test]
+    fn the_modifiers_report_goes_to_the_input_callback_and_keeps_it() {
+        let seen = Rc::new(RefCell::new(vec![]));
+        let s2 = seen.clone();
+        let cb = Callbacks::default();
+        cb.input.set(Some(Box::new(move |e| {
+            s2.borrow_mut().push(matches!(e, PlatformInput::ModifiersChanged(_)));
+            DispatchEventResult::default()
+        })));
+        assert!(crundi_report_modifiers(&cb));
+        assert!(crundi_report_modifiers(&cb), "the callback was put back");
+        assert_eq!(*seen.borrow(), [true, true]);
+        cb.input.take();
+        assert!(!crundi_report_modifiers(&cb), "no callback: no report, no panic");
+    }
+
+    /// crundi patch (i), F39: a window let go while its callback runs (a
+    /// panel window's × in its input, a window that closes itself as it is
+    /// deactivated) does not get the callback back after it.
+    #[::core::prelude::v1::test]
+    fn a_window_closed_inside_its_callback_does_not_get_it_back() {
+        let cb = Rc::new(Callbacks::default());
+        let c2 = cb.clone();
+        cb.input.set(Some(Box::new(move |_| {
+            // (What `WindowsWindow::drop` does, inside the call.)
+            c2.closed.set(true);
+            c2.input.take();
+            DispatchEventResult::default()
+        })));
+        assert!(crundi_report_modifiers(&cb));
+        assert!(cb.input.take().is_none(), "the callback stayed let go");
+        let c3 = cb.clone();
+        cb.closed.set(false);
+        cb.active_status_change.set(Some(Box::new(move |_| { c3.closed.set(true); })));
+        let mut f = cb.active_status_change.take().unwrap();
+        f(false);
+        cb.put_active(f);
+        assert!(cb.active_status_change.take().is_none(), "nor the activation's");
+        // F59: nor any other (the visibility's task, which can run after the window went).
+        let c4 = cb.clone();
+        cb.closed.set(false);
+        cb.visibility_change.set(Some(Box::new(move |_| { c4.closed.set(true); })));
+        let mut f = cb.visibility_change.take().unwrap();
+        f(gpui::WindowVisibility::Hidden);
+        cb.put(&cb.visibility_change, f);
+        assert!(cb.visibility_change.take().is_none(), "nor the visibility's");
+        cb.closed.set(false);
+        cb.moved.set(Some(Box::new(|| {})));
+        let f = cb.moved.take().unwrap();
+        cb.put(&cb.moved, f);
+        assert!(cb.moved.take().is_some(), "a window still there gets it back");
     }
 }

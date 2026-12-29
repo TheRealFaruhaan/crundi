@@ -410,6 +410,35 @@ pub(crate) struct Callbacks {
     pub(crate) close: Cell<Option<Box<dyn FnOnce()>>>,
     pub(crate) hit_test_window_control: Cell<Option<Box<dyn FnMut() -> Option<WindowControlArea>>>>,
     pub(crate) appearance_changed: Cell<Option<Box<dyn FnMut()>>>,
+    /// crundi patch (i): the window was let go (`WindowsWindow::drop`).
+    pub(crate) closed: Cell<bool>,
+}
+
+impl Callbacks {
+    /// crundi patch (i): the input callback back after its call, unless the
+    /// window was let go meanwhile (a panel window's × is pressed in it).
+    pub(crate) fn put_input(&self, func: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>) {
+        if !self.closed.get() {
+            self.input.set(Some(func));
+        }
+    }
+
+    /// crundi patch (i): the same for the activation callback (a window
+    /// that closes itself as it is deactivated).
+    pub(crate) fn put_active(&self, func: Box<dyn FnMut(bool)>) {
+        if !self.closed.get() {
+            self.active_status_change.set(Some(func));
+        }
+    }
+
+    /// crundi patch (i), F59: any other callback back in its `slot` after its
+    /// call, unless the window was let go meanwhile (the visibility's runs in
+    /// a task of its own, which can come after the window went).
+    pub(crate) fn put<T>(&self, slot: &Cell<Option<T>>, func: T) {
+        if !self.closed.get() {
+            slot.set(Some(func));
+        }
+    }
 }
 
 struct WindowCreateContext {
@@ -617,6 +646,13 @@ impl Drop for WindowsWindow {
         // `DestroyWindow` below sends `WM_SHOWWINDOW`; without a callback the
         // resulting visibility report has nothing to notify.
         self.0.state.callbacks.visibility_change.take();
+        // crundi patch (i): nor an activation report, nor an input: the
+        // active-state task (events.rs) may run after the window is let go,
+        // and found no window ("Window not found"). Nor are they put back by
+        // a handler this drop runs inside (`Callbacks::put_input`).
+        self.0.state.callbacks.closed.set(true);
+        self.0.state.callbacks.active_status_change.take();
+        self.0.state.callbacks.input.take();
         // clone this `Rc` to prevent early release of the pointer
         let this = self.0.clone();
         self.0
@@ -1150,7 +1186,7 @@ impl WindowsDragDropHandler {
     fn handle_drag_drop(&self, input: PlatformInput) {
         if let Some(mut func) = self.0.state.callbacks.input.take() {
             func(input);
-            self.0.state.callbacks.input.set(Some(func));
+            self.0.state.callbacks.put_input(func);
         }
     }
 }

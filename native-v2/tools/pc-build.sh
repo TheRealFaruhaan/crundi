@@ -16,6 +16,9 @@
 #   CRUNDI_BUILD_JOBS=<n>   jobs (default 6 since 23 Dec: the first builds at -j4
 #                           left over 8 GB free; 2 after any kill)
 #   CRUNDI_BUILD_CAP=<n>G   the cap (default 10G)
+#   CRUNDI_AFTER="<cmd>"    run after a build that worked, the lock still held
+#                           (copy what it made out of the shared folder before
+#                           another tree's build replaces it); its fail fails the run
 #
 # Refuses on a machine under 13 GB (the Crundi server): never build there.
 # Each run adds a line to ~/.cache/crundi-native-logs/builds.tsv: when, HEAD,
@@ -55,6 +58,8 @@ S=$(date +%s)
   done ) 8>&- & SP=$!
 systemd-run --user --scope --quiet --unit="$UNIT" -p MemoryMax="$CAP" -p MemorySwapMax=0 tools/build.sh "$@" 8>&-
 RC=$?
+# (The lock is ours until this script ends: fd 8 is still open here.)
+if [ $RC = 0 ] && [ -n "${CRUNDI_AFTER:-}" ]; then bash -c "$CRUNDI_AFTER" 8>&- || RC=$?; fi
 rm -f "$OUT"; wait $SP 2>/dev/null
 read -r PEAK LOW < "$OUT.v"; rm -f "$OUT.v"
 SECS=$(( $(date +%s) - S ))

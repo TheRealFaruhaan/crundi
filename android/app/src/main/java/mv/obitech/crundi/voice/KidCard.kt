@@ -184,6 +184,7 @@ private fun kidNow(k: KidStatus, start: Long): Long {
 /** "12 min, +15 added · Letters · paused". */
 fun kidLine(kid: KidStatus, now: Long): String =
     listOfNotNull(
+        kid.screen.where().takeIf { it.isNotEmpty() },
         "${kid.minutes(now)} min" + (if (kid.extraMinutes > 0) ", +${kid.extraMinutes} added" else ""),
         kid.playing.takeIf { it.isNotBlank() },
         if (kid.paused) "paused" else null,

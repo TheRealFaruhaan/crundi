@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -266,7 +267,9 @@ fun AsideSheet(s: ChatSheet.Aside, actions: ChatActions, onDismiss: () -> Unit) 
                 val wide = LocalConfiguration.current.screenWidthDp > DsDimens.PhoneMaxWidth.value
                 val round = RoundedCornerShape(DsDimens.RSheet)
                 Column(
-                    Modifier.widthIn(max = DsDimens.AsideSheetMaxW).fillMaxWidth()
+                    // The strip of scrim above it at every size, as the design system's sheet leaves (F27).
+                    Modifier.statusBarsPadding().padding(top = mv.obitech.crundi.ui.ds.dsSheetScrimTop())
+                        .widthIn(max = DsDimens.AsideSheetMaxW).fillMaxWidth()
                         .then(if (wide) Modifier.padding(bottom = DsDimens.S4).clip(round).border(DsDimens.Hairline, DsColors.Line2, round) else Modifier)
                         .pointerInput(Unit) { detectTapGestures { } },
                 ) {

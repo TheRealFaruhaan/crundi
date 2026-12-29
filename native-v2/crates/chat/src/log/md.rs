@@ -40,7 +40,22 @@ fn styled(inl: &webmd::Inline, look: Look) -> StyledText { StyledText::new(inl.t
 
 /// The blocks as elements, their margins collapsed as the browser does (the
 /// last one's bottom margin dropped), at text scale `fs` in colour `color`.
-pub fn draw(blocks: &[Block], fs: f32, color: Hsla) -> Vec<AnyElement> {
+pub fn draw(blocks: &[Block], fs: f32, color: Hsla) -> Vec<AnyElement> { draw_in(blocks, fs, color, false) }
+
+/// The same, its paragraphs' and items' code spans on chips as the log's
+/// prose draws them (`.cc-assistant code`: a padded `bg3` box, radius 4;
+/// the log's own `BlockEl`), for a card in the log (a factory's summary, F44).
+pub fn draw_chips(blocks: &[Block], fs: f32, color: Hsla) -> Vec<AnyElement> { draw_in(blocks, fs, color, true) }
+
+/// One paragraph's text as the log draws it, code spans on their chips.
+fn chip_text(b: &Block, look: Look, fs: f32) -> AnyElement {
+    let Some(inl) = b.parts.first() else { return div().into_any_element() };
+    super::text::BlockEl { slot: Default::default(), blk: Rc::new(b.clone()), text: SharedString::from(inl.text.clone()), look, sel: None, fs,
+        font_size: T::TX * fs, pad: (px(0.), px(0.)), left: px(0.), edge: px(0.), bar: false, rule: false,
+        marker: None, marker_right: px(0.), row: 0, hits: Default::default(), hot: None, caret: None }.into_any_element()
+}
+
+fn draw_in(blocks: &[Block], fs: f32, color: Hsla, chips: bool) -> Vec<AnyElement> {
     let n = blocks.len();
     let body = T::TX * fs;
     let lh = relative(T::LH);
@@ -48,14 +63,15 @@ pub fn draw(blocks: &[Block], fs: f32, color: Hsla) -> Vec<AnyElement> {
         let (top, _) = margins(&b.kind, fs);
         let above = if i == 0 { 0. } else { margins(&blocks[i - 1].kind, fs).1.max(top) };
         let p0 = |look: Look| b.parts.first().map(|x| styled(x, look).into_any_element()).unwrap_or_else(|| div().into_any_element());
+        let p1 = |look: Look| if chips { chip_text(b, look, fs) } else { p0(look) };
         let el = match &b.kind {
-            Kind::Para => div().text_size(body).line_height(lh).child(p0(base(color))),
+            Kind::Para => div().text_size(body).line_height(lh).child(p1(base(color))),
             Kind::Heading(lv) => div().text_size(heading_size(*lv, fs)).line_height(lh).child(p0(Look { bold: true, ..base(color) })),
             Kind::Quote => div().text_size(body).line_height(lh).child(div().pl(T::S_3).border_l_1().border_color(T::line_2()).child(p0(base(T::t2())))),
             Kind::Item { ordered, n, .. } => div().flex().text_size(body).line_height(lh)
                 .child(div().flex_none().w(T::MD_LIST_INDENT).flex().justify_end().pr(T::MD_MARKER_GAP * fs).text_color(color)
                     .child(if *ordered { SharedString::from(format!("{n}.")) } else { SharedString::from("\u{2022}") }))
-                .child(div().flex_1().min_w_0().child(p0(base(color)))),
+                .child(div().flex_1().min_w_0().child(p1(base(color)))),
             Kind::Code => div().child(div().id(SharedString::from(format!("mdc-{i}-{}", b.parts.first().map_or(0, |p| p.text.len())))).w_full().flex().rounded(T::R_CTL).bg(T::bg0())
                 .px(T::S_3).py(T::S_2).overflow_x_scroll()
                 .child(div().flex_none().text_size(T::TX_META * fs).line_height(relative(T::LH)).whitespace_nowrap().child(p0(Look { mono: true, ..base(color) })))),

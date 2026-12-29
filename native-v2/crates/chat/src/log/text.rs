@@ -22,7 +22,17 @@ pub(crate) const CARET_H: f32 = 13.;
 pub(crate) fn caret_room(kind: &Kind, fs: f32) -> f32 { margins(kind, fs).1 + 13. * fs * T::LH }
 
 /// A text drawn this frame: where it is, to map the pointer onto it.
-pub(crate) struct Hit { pub(crate) row: usize, pub(crate) part: usize, pub(crate) layout: HitLayout }
+pub(crate) struct Hit { pub(crate) row: usize, pub(crate) part: usize, pub(crate) layout: HitLayout,
+    /// Where it is shown, when less of it is (a folded message: long.rs).
+    pub(crate) clip: Option<Bounds<Pixels>> }
+
+impl Hit {
+    /// Where it is drawn and shown: its bounds, cut to its clip.
+    pub(crate) fn seen(&self) -> Bounds<Pixels> {
+        let b = self.layout.bounds();
+        match self.clip { Some(c) => b.intersect(&c), None => b }
+    }
+}
 
 /// Where a drawn text's characters are: a StyledText's layout, or a block
 /// element's cached lines (BlockEl) at the bounds it was drawn at.
@@ -334,7 +344,7 @@ impl Element for HitText {
     }
     fn prepaint(&mut self, id: Option<&GlobalElementId>, iid: Option<&InspectorElementId>, bounds: Bounds<Pixels>, rl: &mut (), window: &mut Window, cx: &mut App) {
         self.st.prepaint(id, iid, bounds, rl, window, cx);
-        self.hits.borrow_mut().push(Hit { row: self.row, part: self.part, layout: HitLayout::Text(self.st.layout().clone()) });
+        self.hits.borrow_mut().push(Hit { row: self.row, part: self.part, layout: HitLayout::Text(self.st.layout().clone()), clip: None });
     }
     fn paint(&mut self, id: Option<&GlobalElementId>, iid: Option<&InspectorElementId>, bounds: Bounds<Pixels>, rl: &mut (), pp: &mut (), window: &mut Window, cx: &mut App) {
         self.st.paint(id, iid, bounds, rl, pp, window, cx);
@@ -411,7 +421,7 @@ impl Element for BlockEl {
         let tb = Bounds { origin: bounds.origin + point(self.left, self.pad.0), size: size((bounds.size.width - self.left - self.edge).max(px(0.)), h) };
         if !self.rule && !self.blk.parts.is_empty() {
             if let Some(l) = self.slot.borrow().as_ref() {
-                self.hits.borrow_mut().push(Hit { row: self.row, part: 0, layout: HitLayout::Lines { lines: l.text.clone(), bounds: tb, text: self.text.clone() } });
+                self.hits.borrow_mut().push(Hit { row: self.row, part: 0, layout: HitLayout::Lines { lines: l.text.clone(), bounds: tb, text: self.text.clone() }, clip: None });
             }
         }
         tb
@@ -586,7 +596,7 @@ impl Element for TableEl {
         let mut hits = self.hits.borrow_mut();
         for (k, ((_, at, w), text)) in g.cells.iter().zip(&l.cells).enumerate() {
             if self.blk.parts.get(k).is_none() { continue; }
-            hits.push(Hit { row: self.row, part: k, layout: HitLayout::Lines { lines: text.clone(), bounds: Bounds { origin: *at, size: size(*w, text.h) }, text: self.parts.get(k).cloned().unwrap_or_default() } });
+            hits.push(Hit { row: self.row, part: k, layout: HitLayout::Lines { lines: text.clone(), bounds: Bounds { origin: *at, size: size(*w, text.h) }, text: self.parts.get(k).cloned().unwrap_or_default() }, clip: None });
         }
         Some(g)
     }

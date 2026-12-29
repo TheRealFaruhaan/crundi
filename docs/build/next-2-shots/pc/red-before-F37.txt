@@ -1,0 +1,16 @@
+F37: crates/chat/src/log/wait.rs log_tests::the_logs_wait_line_ends_in_an_ellipsis_its_code_at_12_and_8_in
+(the log's own wait::WaitLine in a LogView 1384 and 968 wide, the chat panel at 1440 and 1024; x in the panel, the rail's 56 off: 290 = the web's 346)
+
+== red on round 2 (HEAD 2997e69b; the WaitLine 4 in, not .cc-wait's 8) ==
+thread 'log::wait::log_tests::the_logs_wait_line_ends_in_an_ellipsis_its_code_at_12_and_8_in' (1809015) panicked at crates/chat/src/log/wait.rs:196:13:
+1384: the ring 8 into the column (at 290px), the words after it and 8: the words at Bounds { origin: Point { x: 310px, y: 675.5px }, size: Size { 194px × 21px } }
+
+== red on round 1 (8c61efde's wait line: one text, mono 13, 4 in) ==
+thread 'log::wait::log_tests::the_logs_wait_line_ends_in_an_ellipsis_its_code_at_12_and_8_in' (1810840) panicked at crates/chat/src/log/wait.rs:196:13:
+1384: the ring 8 into the column (at 290px), the words after it and 8: the words at Bounds { origin: Point { x: 310px, y: 675.5px }, size: Size { 788px × 21px } }
+
+thread 'log::wait::log_tests::the_logs_wait_line_ends_in_an_ellipsis_its_code_at_12_and_8_in' (1811638) panicked at crates/chat/src/log/wait.rs:198:13:
+1384: the command ends inside the column (Bounds { origin: Point { x: 310px, y: 675.5px }, size: Size { 788px × 21px } }, column 282px + 820)
+(second line: with the inset check switched off, to show what comes next)
+
+== green, this round: test result: ok (2 passed) ==

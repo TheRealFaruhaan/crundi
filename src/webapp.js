@@ -142,6 +142,7 @@ import { makeReplyMediaTools } from './voice/reply-media.js';
 import { makeUiNavTools, createUiTarget, createAcks as createUiAcks } from './voice/ui-nav.js';
 import { makeSayNowTools, createSayAcks, foldUpdates } from './voice/say-now.js';
 import { parseYoutubeLine, parseInstructions as parseKidInstructions, KID_FILE, KID_SYSTEM_PROMPT, kidIntro, kidContextLine, makeKidTools, makeStartKidTool, createPinGuard, hashPin, PIN_RE as KID_PIN_RE, createHandleResolver, createGameWatch, splitMood, GAME_EVENTS, createParentNotes, createParentAsks } from './voice/kid.js';
+import { createKidScreens, screenSaid as kidScreenSaid, OLD_PC as KID_OLD_PC } from './voice/kid-screen.js';
 import { createSkills as createKidSkills, TAXONOMY as KID_TAXONOMY } from './voice/kid-skills.js';
 import { createGameLibrary } from './voice/kid-games.js';
 import { createWorkshop as createKidWorkshop } from './voice/kid-workshop.js';
@@ -3284,6 +3285,17 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // the PC app, whose connection is always open even with the dropdown shut.
   const voiceListeners = new Set();
   const desktopSockets = new Set();
+  // The PC clients connected, and which one shows the kid screen (capability 'voice-kid-screen').
+  const kidScreens = createKidScreens();
+  /** A person's own act from a PC client (by its sign-in, which its socket shares): that PC client is the one used last. */
+  function kidUsedBy(req) {
+    try {
+      if (clientVersion.identifyClient(req).kind !== 'desktop') return;
+      const fam = tokens.get(extractToken(req))?.familyId || '';
+      if (!fam) return;
+      for (const ws of desktopSockets) if (ws.family === fam) kidScreens.used(ws);
+    } catch { /* not worth a failure */ }
+  }
   const lastSaidBy = (id) => {
     const h = claudeUi && claudeUi.history ? claudeUi.history(id) : null;
     const m = (h && h.messages || []).filter(x => x.kind === 'assistant-text' && String(x.text || '').trim()).pop();
@@ -3864,9 +3876,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const m = JSON.stringify({ type: 'kid-mode', kid: st });
     for (const ws of desktopSockets) { try { if (ws.readyState === 1) ws.send(m); } catch { /* gone */ } }
   }
-  function kidStart(by) {
+  /** Kid mode on, shown by [screen] (voice/kid-screen.js pick). */
+  function kidStart(by, screen = null) {
     if (kidOn()) return { ok: true, ...kidPublic() };
-    const r = voiceSettings.setKidOn(true, by);
+    const r = voiceSettings.setKidOn(true, by, screen);
     if (!r.ok) return r;
     Object.assign(kidSession, { extraMinutes: 0, paused: false, onceVideos: [] });
     kidAsks.clear();
@@ -3941,12 +3954,20 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   };
   /** Is it the owner asking (typed, or his recognised voice when one is enrolled)? Set per turn in beforeTurn. */
   let voiceTurnOwner = false;
+  /** Where this turn came from ({ kind, page }), for start_kid_mode's kid screen. Set per turn in beforeTurn. */
+  let voiceTurnFrom = null;
   const kidStartTool = makeStartKidTool({
     canStart: () => (!voiceSettings.kidPinHash() ? 'No PIN is set yet. The owner sets it in Settings, PIN and PC lock; say so.'
       : kidOn() ? 'Kid mode is already on.'
         : voiceCtx.locked() ? 'The phone is locked: kid mode waits for an unlock.'
           : !voiceTurnOwner ? 'Only the owner can switch kid mode on: typed, or said in his recognised voice.' : ''),
-    start: (by) => setTimeout(() => kidStart(by), 1500),
+    // Where the kid screen goes: the PC client this turn came from, else the one used last; none connected, not started.
+    start: (by) => {
+      const p = kidScreens.pick(voiceTurnFrom || {});
+      if (!p.ok) return p;
+      setTimeout(() => kidStart(by, p.screen), 1500);
+      return { ok: true, where: kidScreenSaid(p.screen), ...(p.old ? { old: true } : {}) };
+    },
   });
   /** How the child is doing, for the owner (read only). */
   const kidProgressTool = {
@@ -4049,12 +4070,12 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // Each step is counted for the routine nudge (cruStepDone). The turn's signals go through (say_now needs them).
     tools: [...voiceTools, ...cruBrowser.read, ...voiceActions, voiceMemory.notebook.tool, voiceMemory.searchTool, ...attachmentToolDefs(cruFiles), ...voiceAdminTools, ...makeVoiceScreenTools(voiceScreen), ...cruReplyMediaTools, ...cruUiNavTools, ...cruSayTools, kidStartTool, kidProgressTool, pcLockTool]
       .map((t) => ({ ...t, run: async (i, sig) => { let out; try { out = await t.run(i, sig); } catch (e) { cruStepDone(t.name, null); throw e; } try { cruStepDone(t.name, out); } catch { /* counting only */ } return out; } })),
-    beforeTurn: ({ locked, unrecognised, voice, confirmOk }) => { voiceCtx.locked = () => !!locked; voiceCtx.unrecognised = () => !!unrecognised; voiceCtx.confirmOk = () => !!confirmOk; voiceCtx.verified = () => !unrecognised && !!(voice && voice.owner === true); voiceOwnerVerdict = voice || null; voiceTurnOwner = !locked && !unrecognised && !!(voice && voice.owner === true); voiceCtx.unattended = () => false; cruTurnBegins(); voicePending.newTurn(); },
+    beforeTurn: ({ locked, unrecognised, voice, confirmOk, from }) => { voiceTurnFrom = from || null; voiceCtx.locked = () => !!locked; voiceCtx.unrecognised = () => !!unrecognised; voiceCtx.confirmOk = () => !!confirmOk; voiceCtx.verified = () => !unrecognised && !!(voice && voice.owner === true); voiceOwnerVerdict = voice || null; voiceTurnOwner = !locked && !unrecognised && !!(voice && voice.owner === true); voiceCtx.unattended = () => false; cruTurnBegins(); voicePending.newTurn(); },
     turnNote: () => [kidNews(), cruSteps.nudge].filter(Boolean).join('\n'),
     // Cru speaking up by itself: nobody spoke. Admin mode (when on) gives it full
     // access then too, to look after the server unattended (the owner, 10 Nov):
     // no voice to check; every command it runs is in the day's log (admin.js).
-    beforeReport: () => { voiceCtx.unrecognised = () => false; voiceCtx.unattended = () => true; cruTurnBegins(); voiceTurnOwner = false; voiceOwnerVerdict = { owner: true, reason: 'nobody spoke: Cru on its own' }; },
+    beforeReport: () => { voiceTurnFrom = null; voiceCtx.unrecognised = () => false; voiceCtx.unattended = () => true; cruTurnBegins(); voiceTurnOwner = false; voiceOwnerVerdict = { owner: true, reason: 'nobody spoke: Cru on its own' }; },
     onTurnDone: (t) => voiceMemory.remember(t),
     // Each step of a turn, live (capability 'cru-workings'): the open Cru screens show the one under way.
     onStep: (e) => { try { broadcastOwnerSSE('voice-step', e); } catch { /* no page */ } },
@@ -6168,8 +6189,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (path === '/api/voice/kid/start' && req.method === 'POST') {
       let body = {};
       try { body = JSON.parse(await readBody(req) || '{}'); } catch { body = {}; }
-      const r = kidStart(['settings', 'tray', 'screen'].includes(body.by) ? body.by : 'settings');
-      return json(res, r, r.ok ? 200 : 400);
+      const by = ['settings', 'tray', 'screen'].includes(body.by) ? body.by : 'settings';
+      if (kidOn()) return json(res, kidStart(by));
+      // Which device shows it (voice/kid-screen.js): a PC client its own (page), a browser itself, else the PC client used last.
+      const cl = clientVersion.identifyClient(req);
+      const p = kidScreens.pick({ kind: cl.kind, page: body.page, here: by === 'settings' || by === 'screen', browser: voiceDevice({ kind: cl.kind, ua: req.headers['user-agent'] }).label });
+      if (!p.ok) return json(res, p, 409);
+      const r = kidStart(by, p.screen);
+      // Only an older PC client to show it: say how to make it appear (F22).
+      return json(res, p.old && r.ok ? { ...r, note: KID_OLD_PC } : r, r.ok ? 200 : 400);
     }
     // The only way out: the PIN, a few tries, then a lockout that grows.
     if (path === '/api/voice/kid/exit' && req.method === 'POST') {
@@ -6314,9 +6342,12 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const device = dev.label;
       // The page Cru may move (capability 'voice-ui-nav'): the web/PC page this came from, or the phone.
       cruUiTarget.note({ page: body.page, deviceId: dev.id, device });
+      // The PC client he talks from is the one in use (the kid screen goes to the one used last).
+      const turnFrom = { kind: clientVersion.identifyClient(req).kind, page: String(body.page || '') };
+      if (turnFrom.kind === 'desktop') kidScreens.usedPage(turnFrom.page);
       // sayNow (capability 'voice-say-now'): this screen shows what Cru says during the turn as its own messages; else it is put in front of the reply.
       const sayNow = body.sayNow === true && !!String(body.requestId || '').trim();
-      let r = await cruTurnGate.run(body.requestId, () => voiceAgent.turn(said, { where, device, locked: body.locked === true, unrecognised: rules.unrecognised, confirmOk: rules.confirmOk, voice: rules.voice, speaker: rules.who, requestId: String(body.requestId || '').trim().slice(0, 100), sayNow }));
+      let r = await cruTurnGate.run(body.requestId, () => voiceAgent.turn(said, { where, device, from: turnFrom, locked: body.locked === true, unrecognised: rules.unrecognised, confirmOk: rules.confirmOk, voice: rules.voice, speaker: rules.who, requestId: String(body.requestId || '').trim().slice(0, 100), sayNow }));
       if (!sayNow) r = foldUpdates(r);
       if (r && r.ok) r.speaker = rules.speaker;
       // The volume to say it at (Cru may have just changed it).
@@ -7236,6 +7267,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // collaborator could read or drive somebody else's chat simply by
       // holding its id — including its whole transcript, via `history`.
       if (isConfined(principal) && !ownChatOf(principal, sid)) return json(res, { ok: false, error: 'No such session' }, 404);
+      // A message or an answer to a chat from a PC client: the owner is using that PC (the kid screen's "used last", F21).
+      if (req.method === 'POST' && (action === 'send' || action === 'respond' || action === 'aside')) kidUsedBy(req);
 
       if (action === 'history' && req.method === 'GET') {
         const h = claudeUi.history(sid);
@@ -10016,7 +10049,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // The owner's PC app: its connection is always open, so Cru can speak there unasked.
       if (!confined && req && clientVersion.identifyClient(req).kind === 'desktop') {
         desktopSockets.add(ws);
-        ws.on('close', () => desktopSockets.delete(ws));
+        // Which window it is, for the kid screen (voice/kid-screen.js): &page=<id>, and &device=<the PC's name>.
+        let q = null;
+        try { q = new URL(req.url, 'http://localhost').searchParams; } catch { /* no query */ }
+        kidScreens.add(ws, { page: q ? q.get('page') : '', device: q ? q.get('device') : '' });
+        // "Used last" counts only what a person does there (F21): typing in a terminal (below), a message or an answer
+        // to a chat (kidUsedBy), a Cru turn. What the client sends by itself (presence, subscribing again) does not.
+        ws.on('close', () => { desktopSockets.delete(ws); kidScreens.remove(ws); });
       }
       // A collaborator's ends with their access, to the second, as their event stream does: one that asks for nothing
       // would hear their chat until the sweep closes it. A longer access is seen when the old end comes.
@@ -10218,11 +10257,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           if (!workerTerms) return;
           const op = msg.type.slice('worker-term-'.length);
           if (['open', 'input', 'resize', 'close'].includes(op)) workerTerms[op](msg);
+          if (op === 'input') kidScreens.used(ws);
           return;
         }
 
         if (typeof msg.type === 'string' && msg.type.startsWith('docker-')) {
           if (confined) return;
+          if (msg.type === 'docker-shell-input') kidScreens.used(ws);
           handleDockerMessage(msg);
           return;
         }
@@ -10260,7 +10301,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             break;
           }
           case 'input': {
-            if (id && msg.data) claudeTerminals.write(id, msg.data);
+            if (id && msg.data) { claudeTerminals.write(id, msg.data); kidScreens.used(ws); }
             break;
           }
           case 'resize': {

@@ -21,11 +21,26 @@ pub struct Note {
 
 fn minutes(k: &Value, now: f64) -> i64 { let since = n(k, "since"); if k["on"] == true && since > 0. { ((now - since) / 60_000.).floor().max(0.) as i64 } else { 0 } }
 
-/// "12 min, +15 added · Letters · paused".
+/// Where the kid screen runs (`screen`, capability `voice-kid-screen`): the
+/// web's crundi-kid.js `where`, in its words.
+fn where_(k: &Value) -> String {
+    let sc = &k["screen"];
+    let dev = s(sc, "device");
+    let dev = dev.trim();
+    match s(sc, "kind").as_str() {
+        "pc" if !dev.is_empty() => format!("On the PC, {dev}"),
+        "pc" => "On the PC".into(),
+        "web" => "In a browser".into(),
+        _ => String::new(),
+    }
+}
+
+/// "On the PC, Studio PC · 12 min, +15 added · Letters · paused": where
+/// first, as the web's `line` and the parent's card (F57).
 pub(super) fn line(k: &Value, now: f64) -> String {
     let more = n(k, "extraMinutes");
     let time = format!("{} min{}", minutes(k, now), if more > 0. { format!(", +{} added", kit::num(more)) } else { String::new() });
-    [time, s(k, "playing"), if k["paused"] == true { "paused".into() } else { String::new() }].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+    [where_(k), time, s(k, "playing"), if k["paused"] == true { "paused".into() } else { String::new() }].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 impl Note {
@@ -108,5 +123,9 @@ mod tests {
         assert_eq!(line(&k(json!({})), 60_000. * 13.9), "12 min");
         assert_eq!(line(&k(json!({ "extraMinutes": 15, "playing": "Letters", "paused": true })), 60_000. * 13.), "12 min, +15 added \u{b7} Letters \u{b7} paused");
         assert_eq!(line(&json!({ "on": true, "since": 90_000 }), 60_000.), "0 min");
+        // F57: where first, in the web's words.
+        assert_eq!(line(&k(json!({ "playing": "Count the boats", "screen": { "kind": "pc", "device": "Studio PC", "page": "pg1" } })), 60_000. * 19.), "On the PC, Studio PC \u{b7} 18 min \u{b7} Count the boats");
+        assert_eq!(line(&k(json!({ "screen": { "kind": "pc", "device": " " } })), 60_000. * 2.), "On the PC \u{b7} 1 min");
+        assert_eq!(line(&k(json!({ "screen": { "kind": "web" } })), 60_000. * 2.), "In a browser \u{b7} 1 min");
     }
 }

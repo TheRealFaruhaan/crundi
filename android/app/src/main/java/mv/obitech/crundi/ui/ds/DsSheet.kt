@@ -140,6 +140,13 @@ fun DsBottomSheet(
     dialog: Boolean = false,
     /** A form sheet that asks before it closes (ruling 34), as DsDialog's; a drag down then settles back and asks. */
     leave: DsLeave? = null,
+    /**
+     * An x at the title's end that closes it ([closeLabel] to a screen reader): a form's, a question's or a popover's
+     * sheet with no Cancel or Close of its own (DsDialog, DsPopover). A menu's rows close it as they are chosen.
+     */
+    closeButton: Boolean = false,
+    /** Drawn where it is composed (over the screen it belongs to, a bubble's chat), not in a window of its own; Back closes it. */
+    inPlace: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val guard = rememberDsLeaveGuard(leave, onDismiss)
@@ -220,8 +227,14 @@ fun DsBottomSheet(
             }
         }
     }
+    // In place, its own window gives no Back: it takes Back itself (a handler composed inside it is asked first).
+    if (inPlace) androidx.activity.compose.BackHandler(onBack = onDismiss)
+    // Its head: what the caller puts there, then its close.
+    val head: (@Composable () -> Unit)? = if (closeButton && title != null) {
+        { headAction?.invoke(); DsIconButton("x", closeLabel, onDismiss, row = true) }
+    } else headAction
     // Under inspection (the screenshots) it draws in place, where a picture sees it, as DsWindowLayer does.
-    DsSheetWindow(onDismiss, inspect) {
+    DsSheetWindow(onDismiss, inspect || inPlace) {
         // The dialog is a window of its own: the smallest touch area is set again inside it.
         CompositionLocalProvider(LocalDsLeave provides guard) { DsTouchArea {
             // The empty pointerInput is a place in the path of every touch on the sheet that stands still.
@@ -242,13 +255,16 @@ fun DsBottomSheet(
                 SheetBody(
                     title = title,
                     description = description,
-                    headAction = headAction,
+                    headAction = head,
                     form = form,
                     dialog = dialog,
                     insets = true,
                     modifier = modifier
                         .align(Alignment.BottomCenter)
                         .statusBarsPadding()
+                        // A strip of the scrim always stays above it, at every size, to tap it shut (F27): the sheet
+                        // is never taller than the window less this. The strip takes no touch of the sheet's.
+                        .padding(top = dsSheetScrimTop())
                         .imePadding()
                         // How far down is off the screen: the sheet stands on the bottom edge, so its own height.
                         .onSizeChanged { leaving.height = it.height.toFloat() }
@@ -281,6 +297,11 @@ fun DsBottomSheet(
 internal fun dsSheetScrimAlpha(shown: Float, gone: Float): Float = shown * (1f - gone.coerceIn(0f, 1f))
 
 /** A sheet's own window (a dialog with no dimming: the sheet has its own scrim), or in place under inspection. */
+/** The strip of scrim left above a sheet: [DsDimens.SheetScrimTop], or in a short window [DsDimens.SheetScrimTopShort] (F52). */
+@Composable
+fun dsSheetScrimTop(): androidx.compose.ui.unit.Dp =
+    if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < DsDimens.SheetShortWindow.value) DsDimens.SheetScrimTopShort else DsDimens.SheetScrimTop
+
 @Composable
 private fun DsSheetWindow(onDismiss: () -> Unit, inPlace: Boolean, content: @Composable () -> Unit) {
     if (inPlace) {

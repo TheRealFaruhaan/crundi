@@ -7,6 +7,8 @@
 //!   12 `t2`, the result mono 12 `t3` (its own icon 13 before it); `bg2` on
 //!   hover and while it runs (a spinner and the time it has run, the one
 //!   clock), the result `bad` when it failed. The ring inside for the keys.
+//!   What it was given is one line, its line breaks spaces (GPUI PATCH.md
+//!   (m)); at a chat text over 18 px the row is as high as its line.
 //! - `diff_view` (`.cc-diff`): `bg0`, a `line` edge, radius 10, 12 mono: the
 //!   head (the path, cut at its end, and "+N −M" in `ok` and `bad`) over the
 //!   lines, at most 420 high, scrolling both ways; each line a 12 gutter (the
@@ -75,7 +77,9 @@ impl RenderOnce for ToolRow {
         let res_c = if failed { T::bad() } else { T::t3() };
         let (tx, meta) = (T::TX * fs, T::TX_META * fs);
         let mono = |d: Div| d.font_family(T::MONO_DS).text_size(meta);
-        let d = div().id(id).flex().items_center().gap(T::S_2).min_w_0().h(T::H_SM).mx(-T::S_2).px(T::S_2).rounded(T::R_CTL)
+        // (28 high, as the web's; at a large chat text the row is as high as
+        // its line, so a row's words never reach into the next row's: E.)
+        let d = div().id(id).flex().items_center().gap(T::S_2).min_w_0().h(T::H_SM.max((tx * T::LH).ceil())).mx(-T::S_2).px(T::S_2).rounded(T::R_CTL)
             .text_size(tx).line_height(relative(T::LH)).text_color(T::t1())
             .when(running || busy, |d| d.bg(T::bg2()))
             .aria_label(name.clone()).when_some(group, |d, open| d.aria_expanded(open))
@@ -223,8 +227,111 @@ pub fn sched_more(id: impl Into<ElementId>, label: impl Into<SharedString>, f: i
 }
 
 #[cfg(test)]
+#[path = "../../testkit/src/overlap.rs"]
+mod overlap;
+
+#[cfg(test)]
 mod tests {
     use super::thousands;
+    use super::overlap::{crossing, find, texts};
+    use crundi_theme::{Ico, T};
+    use gpui::{div, prelude::*, px, size, Context, IntoElement, Render, TestAppContext, Window};
+
+    /// A Bash call's folded row with a 20-line command (a heredoc), and a row under it.
+    struct Rows { fs: f32 }
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let cmd = format!("cat > notes.txt <<'EOF'\n{}\nEOF", (1..=20).map(|i| format!("line {i} of the note")).collect::<Vec<_>>().join("\n"));
+            div().size_full().p(px(16.)).flex().flex_col()
+                .child(super::tool_row("a", Ico::Terminal, "Bash").arg(cmd).result_runs(vec![("12 lines".into(), T::t3())]).fs(self.fs))
+                .child(super::tool_row("b", Ico::Terminal, "Bash").arg("ls -la").fs(self.fs))
+        }
+    }
+
+    #[gpui::test]
+    fn a_folded_rows_command_is_one_line_however_many_it_has(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        for fs in [1., 24. / 13.] {
+            for w in [360., 1200.] {
+                let (_, vcx) = cx.add_window_view(|_, _| Rows { fs });
+                vcx.simulate_resize(size(px(w), px(400.)));
+                let all = texts(vcx);
+                let (cmd, under) = (find(&all, "line 1 of"), find(&all, "ls -la"));
+                assert_eq!(cmd.lines, 1, "{w} wide at {fs}: the command in one line, not {}", cmd.lines);
+                assert!(cmd.at.bottom() <= under.at.top(), "{w} at {fs}: the command ends ({:?}) above the row under it ({:?})", cmd.at, under.at);
+                assert_eq!(crossing(&all), vec![], "{w} at {fs}: no text over another");
+            }
+        }
+    }
+
+    /// The approval's wait line, its command longer than the line (next-2.md E).
+    struct Wait { w: f32 }
+    impl Render for Wait {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // (As the server words it: the command, lines and all, after "allow ".)
+            let cmd = "set -e\nscp dist/lane-1.json deploy@tides.example.com:/srv/market/lanes/lane-1.json\nscp dist/lane-2.json deploy@tides.example.com:/srv/market/lanes/lane-2.json";
+            let words = crate::words("Waiting for you: allow ").mono(cmd);
+            // (Where the chat puts it: under the log, in its column, 8 in.)
+            div().size_full().p(px(16.)).flex().flex_col()
+                .child(div().w_full().max_w(px(self.w)).flex_none().px(px(8.)).child(crate::wait_line("wait-line", words).code(T::TX_META)))
+        }
+    }
+
+    #[gpui::test]
+    fn a_wait_line_too_long_for_its_width_ends_with_an_ellipsis(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        for w in [420., 836.] {
+            let (_, vcx) = cx.add_window_view(|_, _| Wait { w });
+            vcx.simulate_resize(size(px(1440.), px(300.)));
+            let all = texts(vcx);
+            let (line, cmd) = (find(&all, "Waiting for you"), find(&all, "set -e"));
+            assert!(cmd.drawn.ends_with('\u{2026}'), "{w} wide: the line is cut with an ellipsis, it draws {:?}", cmd.drawn);
+            assert!(cmd.at.right() <= px(16. + w - 8. + 0.5) && cmd.at.left() >= line.at.right() - px(0.5), "{w} wide: the command after the words, inside the line ({:?}, {:?})", line.at, cmd.at);
+            // F18: the code at the chat's 12 (the web's `.cc-wait .ds-wait__words code`), the words at 14, on one line.
+            assert_eq!(cmd.at.size.height, (T::TX_META * T::LH).round(), "{w} wide: the command drawn at 12 ({:?})", cmd.at);
+            assert_eq!(line.at.size.height, (T::TX_TITLE * T::LH).round(), "{w} wide: the words at 14 ({:?})", line.at);
+            assert!((cmd.at.center().y - line.at.center().y).abs() <= px(0.5), "{w} wide: the command on the words' line ({:?}, {:?})", line.at, cmd.at);
+        }
+    }
+
+    /// A cut text's line breaks as one space each (vendor/gpui PATCH.md (m), F41): `\r\n` one
+    /// (a no-break space, byte for byte), `\r` and `\n` one each; a highlight that ends between
+    /// the `\r` and the `\n` (a run's end inside the pair) still draws, on one line.
+    struct Breaks;
+    impl Render for Breaks {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let t = "one\r\ntwo\rthree\nfour";
+            let hl = gpui::HighlightStyle { color: Some(T::bad()), ..Default::default() };
+            div().size_full().p(px(16.)).flex().flex_col()
+                .child(div().w(px(600.)).truncate().child(gpui::StyledText::new(t).with_highlights([(0..4, hl)])))
+                .child(div().w(px(600.)).child("under"))
+        }
+    }
+
+    #[gpui::test]
+    fn a_cut_texts_line_breaks_draw_as_one_space_each(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); crate::init(cx); });
+        let (_, vcx) = cx.add_window_view(|_, _| Breaks);
+        vcx.simulate_resize(size(px(900.), px(300.)));
+        let all = texts(vcx);
+        let t = find(&all, "one");
+        assert_eq!(t.drawn, "one\u{a0}two three four", "one space a break, \\r\\n one");
+        assert_eq!((t.lines, t.text.len()), (1, "one\r\ntwo\rthree\nfour".len()), "one line, byte for byte");
+        assert_eq!(crossing(&all), vec![], "nothing drawn over the line under it");
+    }
+
+    /// F58: runs whose ends fall inside two `\r\n` pairs, one emptied on the way: each end moves
+    /// past its pair once, and no run ends inside a character.
+    #[test]
+    fn runs_ending_inside_two_line_break_pairs_end_after_them() {
+        let style = gpui::TextStyle { white_space: gpui::WhiteSpace::Nowrap, text_overflow: Some(gpui::TextOverflow::Truncate("\u{2026}".into())), ..Default::default() };
+        let run = |len| style.to_run(len);
+        let mut runs = vec![run(2), run(1), run(2), run(2)];
+        let text = gpui::crundi_one_line("a\r\nb\r\nc".into(), &style, &mut runs);
+        assert_eq!(text.as_ref(), "a\u{a0}b\u{a0}c");
+        assert_eq!(runs.iter().map(|r| r.len).collect::<Vec<_>>(), [3, 3, 1]);
+        assert!(runs.iter().scan(0, |at, r| { *at += r.len; Some(*at) }).all(|at| text.is_char_boundary(at)));
+    }
 
     #[test]
     fn counts_read_with_their_thousands_apart() {

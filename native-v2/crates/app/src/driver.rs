@@ -63,7 +63,9 @@ fn windows(window: &mut Window, cx: &mut App) -> Value {
         let toast = if toast_in == Some(w.window_handle().window_id()) { json!(crundi_widgets::toast_text(cx).to_string()) } else { json!("") };
         json!({ "id": name, "main": main, "project": project, "panel": panel, "title": null, "maximized": w.is_maximized(),
             "bounds": { "x": f32::from(b.origin.x) + x11_shift(w), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) },
-            "active": w.is_window_active(), "visible": w.is_visible(), "draws": w.crundi_frames(), "toast": toast })
+            "active": w.is_window_active(), "visible": w.is_visible(), "draws": w.crundi_frames(), "toast": toast,
+            // What its modifiers-changed listener heard (next-2.md G, F38): not `held`, which GPUI sets on every activation.
+            "heard": crundi_widgets::heard::props(w.window_handle().window_id()) })
     };
     // (This window is being updated: GPUI leaves it out of `cx.windows()`.)
     let name = window_name(here, cx);
@@ -115,6 +117,8 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     let s = stores.session.read(cx);
     let live = s.stats().map(|st| json!({ "connects": st.connects.load(Ordering::Relaxed), "silentDrops": st.silent_drops.load(Ordering::Relaxed), "streams": st.streams.load(Ordering::Relaxed) })).unwrap_or(Value::Null);
     m.insert("signedIn".into(), json!(s.signed_in()));
+    // The page id this client sends on /ws and with each of Cru's turns (next-2.md D; CRUNDI_TEST_PAGE_ID names it).
+    m.insert("page".into(), json!(crundi_core::api::page_id()));
     m.insert("online".into(), json!(s.online));
     m.insert("signinError".into(), json!(s.signin_error));
     m.insert("signinStep".into(), json!(format!("{:?}", s.step)));
@@ -131,7 +135,10 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     // The window as the system has it: active (mapped, in front, with the
     // keys: on Wayland, the compositor's "activated"), its bounds.
     let b = window.bounds();
-    m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x) + x11_shift(window), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height) }));
+    // (And the keys it takes for held: next-2.md G, a Ctrl or Shift left held after a window switch.)
+    let k = window.modifiers();
+    m.insert("window".into(), json!({ "active": window.is_window_active(), "gliding": window.gliding(), "x": f32::from(b.origin.x) + x11_shift(window), "y": f32::from(b.origin.y), "w": f32::from(b.size.width), "h": f32::from(b.size.height),
+        "held": { "control": k.control, "shift": k.shift, "alt": k.alt, "platform": k.platform }, "heard": crundi_widgets::heard::props(window.window_handle().window_id()) }));
     m.insert("windows".into(), windows(window, cx));
     for a in registry::list(cx) {
         // Merged one level deep: two areas each giving "areas": {<theirs>}
@@ -163,6 +170,8 @@ fn ui(r: &Request, stores: &Stores, window: &mut Window, cx: &mut App) -> Value 
         "drawer" => stores.nav.update(cx, |n, cx| n.set_drawer(a(0) == "true", cx)),
         "stub" => crundi_core::driver::push_stub(&a(0), serde_json::from_str(&a(1)).unwrap_or(Value::Null)),
         "dialog-answer" => { let v = r.args().get(1).cloned(); if !crundi_widgets::ask_answer(a(0) == "true", v, window, cx) { crundi_widgets::close_dialog(window, cx) } }
+        // Words into the open dialog's first box, not sent (next-2.md: the side question).
+        "dialog-type" => { crundi_widgets::ask_type(&a(0), window, cx); }
         "menu-pick" => { crundi_widgets::menu_pick(&a(0), window, cx); }
         "toasts-clear" => crundi_widgets::clear_toasts(window, cx),
         // The updater's state as its status would bring it (the notices strip's pictures).

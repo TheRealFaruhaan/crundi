@@ -74,3 +74,6 @@ tray-icon = "=0.21.2"
 # Notifications' clicks (notify.rs): the notification centre, waited on for a click.
 mac-notification-sys = "=0.6.15"
 keyring = { version = "=3.6.3", default-features = false, features = ["apple-native"] }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

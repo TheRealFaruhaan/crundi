@@ -51,6 +51,8 @@
     var back = el('button', 'ds-btn'); back.type = 'button'; back.innerHTML = ic('chevron-left'); back.appendChild(document.createTextNode('Back'));
     var dots = el('div', 'wn-dots'), count = el('span', 'wn-count');
     var next = el('button', 'ds-btn ds-btn--primary'); next.type = 'button';
+    // A long tour on a phone shows the count ("6 / 42") in place of its dots: 42 of them wrap and are too small to tap.
+    if (N > 12) foot.classList.add('wn-many');
     foot.appendChild(dots); foot.appendChild(count); foot.appendChild(el('span', 'wn-sp'));
     foot.appendChild(txt('span', 'wn-hint', 'Arrow keys, or swipe')); foot.appendChild(back); foot.appendChild(next);
     root.appendChild(top); root.appendChild(copy); root.appendChild(art); root.appendChild(foot);
@@ -80,7 +82,8 @@
         var eb = el('div', 'wn-eyebrow'); eb.appendChild(document.createTextNode('That is everything'));
         inner.appendChild(eb);
         inner.appendChild(txt('h2', 'wn-title', 'You are up to date'));
-        inner.appendChild(txt('p', 'wn-body', "This shows once after each update. You can open it again any time from Settings, under What's new."));
+        // Where its row is, as the host lays it out: Settings, or on a phone More, then Settings (F54).
+        inner.appendChild(txt('p', 'wn-body', "This shows once after each update. You can open it again any time from " + (opts.where || 'Settings') + ", under What's new."));
         bar.appendChild(document.createTextNode('In this update')); frame.appendChild(bar);
         var list = el('div', 'wn-recap');
         steps.forEach(function (st, i) {
@@ -120,6 +123,9 @@
     function close(how) {
       if (!root.isConnected) return;
       document.removeEventListener('keydown', onKey, true);
+      // The page under it is the page again: only what this made inert, so what was inert before stays so.
+      walled.forEach(function (n) { n.inert = false; }); walled = [];
+      document.documentElement.style.overscrollBehaviorX = overscrollWas;
       window.removeEventListener('resize', fit);
       if (current && current.root === root) current = null;
       root.classList.remove('in');
@@ -149,8 +155,17 @@
     window.addEventListener('resize', fit);
 
     document.body.appendChild(root);
+    // A modal in fact, not only in name: Tab and a screen reader stay in the tour while it is up.
+    var walled = [];
+    Array.prototype.forEach.call(document.body.children, function (n) { if (n !== root && !n.inert && n.tagName !== 'SCRIPT') { n.inert = true; walled.push(n); } });
+    // A sideways swipe steps through the tour: without this the browser takes it as Back too, and leaves Crundi.
+    // (On the page, not the root: the root is not what scrolls. Set here, as the tabs' stylesheets style only their own.)
+    var overscrollWas = document.documentElement.style.overscrollBehaviorX;
+    document.documentElement.style.overscrollBehaviorX = 'none';
     draw();
-    requestAnimationFrame(function () { root.classList.add('in'); fit(); next.focus({ preventScroll: true }); });
+    // Focus goes to Next where there is a keyboard; on a touch screen a ring left on it for the whole tour is noise.
+    var keyboard = !(window.matchMedia && window.matchMedia('(hover: none)').matches);
+    requestAnimationFrame(function () { root.classList.add('in'); fit(); if (keyboard) next.focus({ preventScroll: true }); });
     current = { root: root, close: close, go: go };
     return current;
   }

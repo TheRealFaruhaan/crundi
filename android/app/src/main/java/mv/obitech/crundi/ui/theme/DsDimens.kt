@@ -167,6 +167,12 @@ object DsDimens {
     val SheetDismissDrag = 80.dp
     /** Let go moving faster than this (in a second): down, a sheet closes however far it was dragged; up, it stays open. */
     val SheetFling = 500.dp
+    /** The least of the scrim always left above a sheet, to tap it shut, at every size (a bubble's window is small). */
+    val SheetScrimTop = 56.dp
+    /** The strip in a short window (under [SheetShortWindow] high, a phone on its side): enough to tap, more room for rows (F52). */
+    val SheetScrimTopShort = 24.dp
+    /** A window shorter than this is short: its sheets keep [SheetScrimTopShort] above them. A 320 x 420 bubble is not. */
+    val SheetShortWindow = 360.dp
     // Switch.
     val SwitchW = 36.dp
     val SwitchH = 22.dp

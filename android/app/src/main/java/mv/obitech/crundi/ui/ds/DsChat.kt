@@ -212,12 +212,14 @@ fun DsPopover(
     note: String? = null,
     alignEnd: Boolean = true,
     headAction: (@Composable () -> Unit)? = null,
+    /** On a phone, an x at the title's end; false for one with a Close of its own (the chat's Plan). */
+    closeButton: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!expanded) return
     if (dsPhone()) {
         // The head action on the title's line, the description straight under the title (F22, F23).
-        DsBottomSheet(onDismiss = onDismiss, modifier = modifier, title = title, description = description, headAction = headAction, form = true) {
+        DsBottomSheet(onDismiss = onDismiss, modifier = modifier, title = title, description = description, headAction = headAction, form = true, closeButton = closeButton) {
             content()
             if (note != null) DsSheetNote(note, padH = DsDimens.S2)
         }

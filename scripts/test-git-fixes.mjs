@@ -4,7 +4,7 @@
 // repository: lost or damaged work (F2-F8, F11, F134, F151), the push place (F1), names
 // checked before git sees them (F10), busy and cancel (F12), the contracts of the README
 // (3 amend expect, 6 short, 7 doing.message, 9 no repository, 10 a gone branch) and the
-// nits that change an answer (F15, F16, F80, F142, F144, F157). Never a bare git stash.
+// nits that change an answer (F15, F16 as the owner turned it round on 29 Dec, F80, F142, F144, F157). Never a bare git stash.
 import { mkdirSync, writeFileSync, readFileSync, existsSync, symlinkSync, lstatSync, readlinkSync, readdirSync, rmSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -115,12 +115,55 @@ const plain = join(sb.root, 'plain');
 mkdirSync(plain, { recursive: true });
 writeFileSync(join(plain, 'x.txt'), 'x\n');
 
-// F16: a linked worktree, in a sub-folder, of a repository outside the project.
+// F16, turned round by the owner (29 Dec, card 479bbbd8bfca876e): a linked worktree, in a
+// sub-folder, of a repository outside the project is one of its repositories. One of the
+// project's own repository stays under it.
 const outside = sb.repo('outside-repo');
 sb.change(outside, { 'o.txt': 'o\n' }, 'Outside');
 const host = sb.repo('host');
-sb.change(host, { 'h.txt': 'h\n', '.gitignore': 'wt/\n' }, 'Host');
+sb.change(host, { 'h.txt': 'h\n', '.gitignore': 'wt/\nown/\n' }, 'Host');
 sb.sh(outside, 'worktree', 'add', '-q', '-b', 'in-host', join(host, 'wt'));
+sb.sh(host, 'worktree', 'add', '-q', '-b', 'own-b', join(host, 'own'));
+
+// The owner's layout (29 Dec): the repositories in ~/projects, the project a plain folder
+// ~/worktrees/feature-name holding a linked worktree of each, and a second one of the first
+// in a folder of the same name. Each repository has a bare origin next to it.
+const ms1 = sb.repo('projects/microservice1');
+const ms2 = sb.repo('projects/microservice2');
+const ms1Origin = sb.repo('origins/microservice1.git', { bare: true });
+const ms2Origin = sb.repo('origins/microservice2.git', { bare: true });
+for (const [m, o, f] of [[ms1, ms1Origin, 'one.txt'], [ms2, ms2Origin, 'two.txt']]) {
+  sb.change(m, { [f]: 'base\n' }, 'Base');
+  sb.sh(m, 'remote', 'add', 'origin', o);
+  sb.sh(m, 'push', '-q', '-u', 'origin', 'main');
+}
+const feature = join(sb.root, 'worktrees', 'feature-name');
+mkdirSync(feature, { recursive: true });
+const wt1 = join(feature, 'microservice1'), wt2 = join(feature, 'microservice2'), wt1b = join(feature, 'second', 'microservice1');
+sb.sh(ms1, 'worktree', 'add', '-q', '-b', 'feature-name', wt1);
+sb.sh(ms2, 'worktree', 'add', '-q', '-b', 'feature-name', wt2);
+sb.sh(ms1, 'worktree', 'add', '-q', '-b', 'feature-name-2', wt1b);
+sb.sh(ms1, 'worktree', 'add', '-q', '-b', 'elsewhere', join(sb.root, 'worktrees', 'other-feature', 'microservice1'));
+sb.sh(wt1, 'push', '-q', '-u', 'origin', 'feature-name');
+sb.sh(ms1, 'branch', 'spare');
+// Beside it: a worktree of a bare repository, and one whose main repository was deleted.
+const odd = join(sb.root, 'worktrees', 'odd');
+mkdirSync(odd, { recursive: true });
+const bareMain = sb.repo('projects/bare-main.git', { bare: true });
+const seed = sb.repo('seed');
+sb.change(seed, { 's.txt': 's\n' }, 'Seed');
+sb.sh(seed, 'push', '-q', bareMain, 'main');
+sb.sh(bareMain, 'worktree', 'add', '-q', '-b', 'from-bare', join(odd, 'from-bare'));
+const gone = sb.repo('projects/gone');
+sb.change(gone, { 'g.txt': 'g\n' }, 'Gone');
+sb.sh(gone, 'worktree', 'add', '-q', '-b', 'orphan', join(odd, 'orphan'));
+rmSync(gone, { recursive: true, force: true });
+sb.sh(ms2, 'worktree', 'add', '-q', '-b', 'odd-two', join(odd, 'microservice2'));
+// The project's folder a worktree itself, with another of the same repository inside it.
+const wtTop = join(sb.root, 'worktrees', 'top-is-one');
+sb.sh(ms2, 'worktree', 'add', '-q', '-b', 'top-is-one', wtTop);
+sb.write(wtTop, '.gitignore', 'inner/\n'); sb.commit(wtTop, 'Ignore inner');
+sb.sh(ms2, 'worktree', 'add', '-q', '-b', 'inner', join(wtTop, 'inner'));
 
 // F6: a conflicted link (not on systems without links).
 const lnk = sb.repo('lnk');
@@ -159,7 +202,7 @@ sb.sh(oth, 'checkout', '-q', '-b', 'clash', 'main'); sb.change(oth, { 'c.txt': '
 sb.sh(oth, 'checkout', '-q', '-b', 'dev', 'main'); sb.change(oth, { 'c.txt': 'dev\n' }, 'Dev');
 sb.sh(oth, 'branch', 'wtb', 'main'); sb.sh(oth, 'worktree', 'add', '-q', join(sb.root, 'oth-wt'), 'wtb');
 
-const projects = { oth, disc, co, lat, st, st2, crlf, rem, leg, mg, plain, host, lnk, sk };
+const projects = { oth, disc, co, lat, st, st2, crlf, rem, leg, mg, plain, host, lnk, sk, feature, odd, topwt: wtTop };
 writeFileSync(join(data, 'projects.json'), JSON.stringify(Object.fromEntries(Object.entries(projects).map(([k, v]) => [k, { path: v, name: k }]))));
 const { config } = await import('../src/config.js');
 config.tlsMode = 'off'; config.webPort = 0; config.webHost = '127.0.0.1';
@@ -539,9 +582,98 @@ try {
   r = await get('/api/git/repos', { project: 'plain' });
   ok(r.d.ok === true && Array.isArray(r.d.repos) && r.d.repos.length === 0, 'a folder that is no repository: ok, no repos (contract 9)', r.d);
 
-  // ─── F16: a worktree of a repository outside the project ───
-  r = await get('/api/git/repos', { project: 'host' });
-  ok(r.d.ok && r.d.repos.length === 1 && r.d.repos[0].kind === 'root', 'a linked worktree in a sub-folder whose main repository is outside: not listed (F16)', (r.d.repos || []).map((x) => x.path));
+  // ─── A worktree of a repository outside the project is one of its repositories (owner, 29 Dec; was F16) ───
+  {
+    const paths = (d) => (d.repos || []).map((x) => x.repo);
+    const of = (d, path) => (d.repos || []).find((x) => x.repo === path);
+    const at = (dir, x = 'HEAD') => String(sb.sh(dir, 'rev-parse', x)).trim();
+    const on = (dir) => String(sb.sh(dir, 'rev-parse', '--abbrev-ref', 'HEAD')).trim();
+    const clean = (dir) => !String(sb.sh(dir, 'status', '--porcelain')).trim();
+    r = await get('/api/git/repos', { project: 'host' });
+    const wtE = of(r.d, 'wt');
+    ok(r.d.ok && paths(r.d).join() === ',wt' && r.d.repos[0].kind === 'root' && wtE?.kind === 'nested' && wtE.linkedTo?.dir === outside && wtE.head?.branch === 'in-host',
+      'the project a repository: a worktree in a sub-folder of a repository outside is listed, nested, linkedTo its main working copy', r.d.repos);
+    ok(r.d.ok && !of(r.d, 'own') && (r.d.repos[0].worktrees || []).some((w) => w.dir === join(host, 'own') && w.branch === 'own-b'),
+      'one of the project\'s own repository stays under it only', r.d.repos?.[0]?.worktrees);
+
+    // The owner's layout: a plain folder of worktrees.
+    r = await get('/api/git/repos', { project: 'feature' });
+    const e1 = of(r.d, 'microservice1'), e2 = of(r.d, 'microservice2'), e1b = of(r.d, 'second/microservice1');
+    ok(r.d.ok && paths(r.d).join() === 'microservice1,microservice2,second/microservice1', 'a plain folder of worktrees: each is a repository of the project, the second of the same repository too', paths(r.d));
+    ok(e1?.kind === 'nested' && e2?.kind === 'nested' && e1b?.kind === 'nested' && !e1.above, 'all three nested, none above', r.d.repos);
+    ok(e1?.linkedTo?.dir === ms1 && e1b?.linkedTo?.dir === ms1 && e2?.linkedTo?.dir === ms2 && e1.linkedTo.branch === 'main' && !!e1.linkedTo.short,
+      'each linkedTo its main working copy, with its branch and a short place', [e1?.linkedTo, e2?.linkedTo, e1b?.linkedTo]);
+    ok(e1?.head?.branch === 'feature-name' && e2?.head?.branch === 'feature-name' && e1b?.head?.branch === 'feature-name-2', 'each on its own branch', r.d.repos?.map((x) => x.head));
+    const wtNames = (e) => (e?.worktrees || []).map((w) => w.dir).sort().join();
+    ok(wtNames(e1) === [ms1, wt1b, join(sb.root, 'worktrees', 'other-feature', 'microservice1')].sort().join() && wtNames(e1b) === [ms1, wt1, join(sb.root, 'worktrees', 'other-feature', 'microservice1')].sort().join(),
+      'each lists the other worktrees of its repository (not itself), neither under the other', [e1?.worktrees, e1b?.worktrees]);
+    ok(!!e1 && !!e1b && e1.name === e1b.name && e1.repo !== e1b.repo && e1.dir !== e1b.dir, 'two of the same folder name: told apart by their path', [e1?.repo, e1b?.repo]);
+
+    // Every route on one of them, by its path: only that worktree changes.
+    const q = { project: 'feature', repo: 'microservice1' };
+    const mainWas = at(ms1), mainOn = on(ms1), otherWas = at(wt1b);
+    sb.write(wt1, 'one.txt', 'changed\n'); sb.write(wt1, 'new.txt', 'new\n');
+    r = await get('/api/git/info', q);
+    ok(r.d.ok && r.d.branch === 'feature-name' && (r.d.files || []).map((f) => f.file).sort().join() === 'new.txt,one.txt' && r.d.linkedTo?.dir === ms1, 'info: its branch and its two changes', r.d);
+    r = await get('/api/git/diff', { ...q, file: 'one.txt' });
+    ok(r.d.ok !== false && /\+changed/.test(JSON.stringify(r.d)), 'diff: its change', r.d);
+    r = await post('/api/git/stage', { ...q, files: ['one.txt', 'new.txt'] });
+    ok(r.d.ok, 'stage', r.d);
+    r = await post('/api/git/commit', { ...q, message: 'In the worktree' });
+    ok(r.d.ok && String(sb.sh(wt1, 'log', '-1', '--format=%s')).trim() === 'In the worktree' && at(ms1) === mainWas && on(ms1) === mainOn && at(wt1b) === otherWas && clean(ms1),
+      'commit: on its branch; the main repository and the other worktree did not move', r.d);
+    r = await get('/api/git/log', q);
+    ok(r.d.ok && r.d.commits?.[0]?.subject === 'In the worktree', 'log: its history', r.d.commits?.[0]);
+    r = await get('/api/git/refs', q);
+    const br = (r.d.branches || []).map((b) => b.name);
+    ok(r.d.ok && ['main', 'feature-name', 'feature-name-2', 'spare', 'elsewhere'].every((n) => br.includes(n)) && (r.d.branches || []).find((b) => b.name === 'feature-name')?.current,
+      'branch list: the repository\'s branches, its own the current one', r.d.branches?.map((b) => [b.name, b.current, b.worktree]));
+    r = await act('feature', { repo: 'microservice1', act: 'branch-create', name: 'made-here', checkout: false });
+    ok(r.d.ok && r.d.op?.state !== 'failed' && at(ms1, 'made-here') === at(wt1) && on(wt1) === 'feature-name' && on(ms1) === mainOn, 'branch create: at its HEAD, nothing checked out elsewhere', r.d);
+    for (const [ref, where, label] of [['main', ms1, 'the main repository'], ['feature-name-2', wt1b, 'another worktree in the project'], ['elsewhere', join(sb.root, 'worktrees', 'other-feature', 'microservice1'), 'a worktree outside the project']]) {
+      r = await act('feature', { repo: 'microservice1', act: 'checkout', ref });
+      ok(failedWith(r) === 'checked-out-elsewhere' && on(wt1) === 'feature-name' && (r.d.worktree === where || r.d.op?.error?.worktree === where || JSON.stringify(r.d).includes(where)),
+        `switch to a branch checked out in ${label}: 'checked out elsewhere', naming it`, r.d);
+    }
+    r = await act('feature', { repo: 'microservice1', act: 'checkout', ref: 'spare' });
+    ok(r.d.ok && r.d.op?.state !== 'failed' && on(wt1) === 'spare' && on(ms1) === mainOn, 'switch to a free branch: only this worktree switches', r.d);
+    r = await act('feature', { repo: 'microservice1', act: 'checkout', ref: 'feature-name' });
+    ok(on(wt1) === 'feature-name', 'and back', r.d);
+    sb.write(wt1, 'one.txt', 'stash me\n');
+    r = await act('feature', { repo: 'microservice1', act: 'stash-save', message: 'In the worktree' });
+    ok(r.d.ok && r.d.op?.state !== 'failed' && clean(wt1) && clean(ms1), 'stash save: its change put away', r.d);
+    const stashHash = at(wt1, 'stash@{0}');
+    r = await act('feature', { repo: 'microservice1', act: 'stash-pop', hash: stashHash });
+    ok(r.d.ok && r.d.op?.state !== 'failed' && read(wt1, 'one.txt') === 'stash me\n' && clean(ms1), 'stash pop: back in this worktree', r.d);
+    r = await act('feature', { repo: 'microservice1', act: 'discard', files: ['one.txt'] });
+    ok(r.d.ok && r.d.op?.state !== 'failed' && clean(wt1) && read(wt1, 'one.txt') === 'changed\n', 'discard: its change gone', r.d);
+    r = await act('feature', { repo: 'microservice1', act: 'push' });
+    ok(r.d.ok && r.d.op?.state !== 'failed' && String(sb.sh(ms1Origin, 'rev-parse', 'feature-name')).trim() === at(wt1) && String(sb.sh(ms1Origin, 'rev-parse', 'main')).trim() === mainWas, 'push: its branch to the bare origin, main there untouched', r.d);
+    pushFromElsewhere(sb, ms1Origin, { branch: 'feature-name', file: 'theirs.txt' });
+    r = await act('feature', { repo: 'microservice1', act: 'fetch' });
+    ok(r.d.ok && r.d.op?.state !== 'failed', 'fetch', r.d);
+    r = await get('/api/git/repos', { project: 'feature' });
+    ok(of(r.d, 'microservice1')?.behind === 1 && of(r.d, 'second/microservice1')?.behind === 0, 'and it is one behind; the other worktree is not', r.d.repos?.map((x) => [x.repo, x.ahead, x.behind]));
+    r = await act('feature', { repo: 'microservice1', act: 'pull' });
+    ok(r.d.ok && r.d.op?.state !== 'failed' && existsSync(join(wt1, 'theirs.txt')) && !existsSync(join(ms1, 'theirs.txt')) && at(ms1) === mainWas && on(ms1) === mainOn && at(wt1b) === otherWas, 'pull: into this worktree only', r.d);
+    r = await get('/api/git/info', { project: 'feature', repo: 'microservice2' });
+    ok(r.d.ok && r.d.branch === 'feature-name' && !(r.d.files || []).length && r.d.linkedTo?.dir === ms2, 'the other repository\'s worktree: its own', r.d);
+
+    // A bare repository's worktree, one whose main repository is gone, and a good one beside them.
+    r = await get('/api/git/repos', { project: 'odd' });
+    const fb = of(r.d, 'from-bare'), orph = of(r.d, 'orphan'), good = of(r.d, 'microservice2');
+    ok(r.d.ok && paths(r.d).join() === 'from-bare,microservice2,orphan', 'odd ones beside a good one: all three listed, the list not broken', r.d.repos);
+    ok(fb?.kind === 'nested' && fb.linkedTo === null && fb.head?.branch === 'from-bare' && !fb.error, 'a worktree of a bare repository: listed, linkedTo null', fb);
+    ok(good?.linkedTo?.dir === ms2 && good.head?.branch === 'odd-two' && !good.error, 'the good one as ever', good);
+    ok(orph?.kind === 'nested' && !!orph.error && !orph.head, 'a worktree whose main repository is gone: listed with what is wrong', orph);
+    r = await get('/api/git/info', { project: 'odd', repo: 'orphan' });
+    ok(!r.d.ok && !!r.d.code, 'and its info says so, no crash', r.d);
+
+    // The project's folder is a worktree: another of the same repository inside it stays under it.
+    r = await get('/api/git/repos', { project: 'topwt' });
+    ok(r.d.ok && paths(r.d).join() === '' && r.d.repos[0].kind === 'root' && r.d.repos[0].linkedTo?.dir === ms2 && (r.d.repos[0].worktrees || []).some((w) => w.dir === join(wtTop, 'inner')),
+      'the project a worktree: another of its repository inside it stays under it', r.d);
+  }
 
   // ─── F80: the files git lists, both forms ───
   const { listedFiles } = await import('../src/git/run.js');

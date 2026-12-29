@@ -10,7 +10,7 @@
 // message from the client's own box streams live. Every attempt is logged.
 //
 //   native-v2/tools/stub-server.sh 4550
-//   CRUNDI_TEST_SERVER=http://localhost:4550 CRUNDI_TEST_PORT=4551 \
+//   CRUNDI_TEST_SERVER=http://127.0.0.1:4550 CRUNDI_TEST_PORT=4551 \
 //     dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" node native-v2/test/reconnect.mjs
 //   kill $(cat /tmp/crundi-devtest-4550/server.pid)
 import * as t from './lib.mjs';
@@ -53,7 +53,8 @@ t.check('the server stopped (by its PID)', !existsSync(`/proc/${pid}`));
 // The origin down behind Cloudflare: 521 for everything, the upgrade too.
 const down = http.createServer((q, r) => { r.writeHead(521, { 'Content-Type': 'text/plain' }); r.end('error code: 521'); });
 down.on('upgrade', (q, sock) => { sock.end('HTTP/1.1 521 Origin Down\r\nContent-Length: 15\r\nConnection: close\r\n\r\nerror code: 521'); });
-await new Promise((res) => down.listen(port, '0.0.0.0', res));
+// (Loopback only, as every test server: next-runs.md, F66.)
+await new Promise((res) => down.listen(port, '127.0.0.1', res));
 await T.until('the badge says reconnecting while the server is down', (st) => badge(st) === 'reconnecting', 20000);
 await t.sleep(6000);
 const log = () => { try { return readFileSync(join(T.configDir, 'crundi.log'), 'utf8'); } catch { return ''; } };

@@ -614,3 +614,41 @@ includes it, a style made from a `TextStyle` has none. Notes' inline code
 is in the code font with it (`planning/src/notes/rich.rs`), as on the web.
 Lines marked `crundi patch (l)` in `src/style.rs`. Platform-independent.
 Test in `crates/shell/tests/gpui_patch.rs`.
+
+## (m) A text cut to one line draws its line breaks as spaces
+
+A text kept to one line and cut at its end (`truncate()`: `white-space:
+nowrap` with an ellipsis) laid its line breaks out as lines of their own,
+each drawn under the one before, over whatever was under its row: a folded
+Bash row whose command had a heredoc drew 22 lines in a row 28 high (card
+`81f5ba0665af5828`, next-2.md E). Such a text now draws each line break
+as one space, as CSS draws one in a `white-space: nowrap` box: `\n` and
+`\r` each a space, `\r\n` one (a no-break space, U+00A0, two bytes for its
+two); one line, cut with its ellipsis. One byte for one byte, so runs,
+highlights and hit-testing keep their offsets (a run that ended between
+the `\r` and the `\n` ends after them, once each, F58). Unlike CSS, only
+for a cut text (`nowrap` and `text_overflow` set): a text that is merely
+`nowrap` (a code block's lines) keeps its lines; nor are spaces folded
+together. Left as it is: a text cut by `line_clamp(1).text_ellipsis()`
+without `nowrap` still lays out its line breaks as lines
+(`truncate_wrapped_line` returns early), so a caller that keeps a text to
+one line adds `nowrap` (`truncate()` does; a widget's text with `lines: 1`,
+`crates/native-widgets/src/content.rs`, adds `whitespace_nowrap()`, F58).
+Lines marked `crundi patch (m)` in `src/elements/text.rs`
+(`crundi_one_line`, called in `TextLayout::layout`). Platform-independent.
+
+For tests only (`test-support`): `crundi_texts::start()` and `take()`
+record every text laid out and placed meanwhile, with what it draws (a cut
+one with its ellipsis), its bounds and its number of lines
+(`TextLayout::prepaint`), so a test measures that no text
+is drawn over another (`crates/testkit/src/overlap.rs`). Nothing is kept
+unless a test starts it.
+
+Tests: `crates/widgets/src/chat_rows.rs` (a folded row with a 20-line
+command, narrow and wide, at 100% and the largest chat text; a cut text's
+`\r\n`, `\r` and `\n` one space each, a highlight ending inside a `\r\n`,
+`a_cut_texts_line_breaks_draw_as_one_space_each`; runs ending inside two
+`\r\n`, one emptied, `runs_ending_inside_two_line_break_pairs_end_after_them`),
+`crates/native-widgets/src/tests.rs` (a widget's text with `lines: 1`,
+`a_text_kept_to_one_line_lays_its_breaks_out_on_that_line`) and
+`crates/operations/src/secrets/request.rs` (the secret prompt).

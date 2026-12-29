@@ -58,6 +58,10 @@ pub struct LogView {
     _tick: Option<Task<()>>,
     /// The room at the right its Copy takes.
     pad_r: Pixels,
+    /// An output's most height (`T::PRE_MAX_H` unless its place says less:
+    /// `OutputBox::max_h`). Its lines are measured to it, so the box is never
+    /// drawn taller than the room laid out for it.
+    cap: Pixels,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -67,7 +71,7 @@ impl LogView {
     /// A log that fills what it is put in.
     pub fn new(label: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         LogView { buf: LogBuf::new(), grows: false, label: label.into(), wrap: true, follow: true, off: point(px(0.), px(0.)), sel: None, last: Some(String::new()), held: false, past: Point::default(), _edge: None, focus: cx.focus_handle().tab_stop(true).tab_index(0),
-            seen: Seen::default(), drawn: None, waits: false, _tick: None, pad_r: T::S_3 }
+            seen: Seen::default(), drawn: None, waits: false, _tick: None, pad_r: T::S_3, cap: T::PRE_MAX_H }
     }
     /// An output: as high as its words, up to 320.
     pub fn output(label: impl Into<SharedString>, cx: &mut Context<Self>) -> Self { LogView { grows: true, pad_r: PRE_COPY_PAD, ..Self::new(label, cx) } }
@@ -77,6 +81,8 @@ impl LogView {
     pub fn max(mut self, n: usize) -> Self { self.buf.set_max(n); self }
 
     pub fn buf(&self) -> &LogBuf { &self.buf }
+    /// Where its lines were last drawn (window coordinates).
+    pub fn drawn_at(&self) -> Bounds<Pixels> { self.seen.bounds }
     pub fn focus_handle(&self) -> FocusHandle { self.focus.clone() }
     pub fn follows(&self) -> bool { self.follow }
     pub fn wraps(&self) -> bool { self.wrap }
@@ -289,7 +295,7 @@ impl Element for Lines {
             let ch = ch(window);
             view.update(cx, |v, _| {
                 v.buf.set_cols(if v.wrap { cols(w, v.pad_r, ch) } else { 0 });
-                size(w, (LOG_ROW * v.buf.rows() as f32 + T::S_2 * 2.).clamp(PRE_MIN_H, T::PRE_MAX_H))
+                size(w, (LOG_ROW * v.buf.rows() as f32 + T::S_2 * 2.).clamp(PRE_MIN_H, v.cap.max(PRE_MIN_H)))
             })
         });
         (id, ())
@@ -425,24 +431,31 @@ fn runs(seg: &Range<usize>, base: Hsla, cuts: &[(Range<usize>, Hsla)], hits: &[R
 }
 
 /// An output (`LogView::output`), its Copy in the corner.
-pub fn output_box(state: &Entity<LogView>) -> OutputBox { OutputBox { state: state.clone(), fill: false, copy: true } }
+pub fn output_box(state: &Entity<LogView>) -> OutputBox { OutputBox { state: state.clone(), fill: false, copy: true, max_h: T::PRE_MAX_H } }
 
 #[derive(IntoElement)]
-pub struct OutputBox { state: Entity<LogView>, fill: bool, copy: bool }
+pub struct OutputBox { state: Entity<LogView>, fill: bool, copy: bool, max_h: Pixels }
 
 impl OutputBox {
     /// All the room it has (over a `LogView::new`).
     pub fn fill(mut self) -> Self { self.fill = true; self }
     pub fn no_copy(mut self) -> Self { self.copy = false; self }
+    /// At most this high (320 unless the place says less, as the web's
+    /// `.cc-req .ds-pre__t` 140): it scrolls within that. Never a `max_h` on
+    /// a box around it: its lines are measured to their own height, and a
+    /// smaller box around them would let them be drawn over what follows.
+    pub fn max_h(mut self, h: Pixels) -> Self { self.max_h = h; self }
 }
 
 impl RenderOnce for OutputBox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let OutputBox { state, fill, copy } = self;
+        let OutputBox { state, fill, copy, max_h } = self;
         let pad = if copy { PRE_COPY_PAD } else { T::S_3 };
-        if state.read(cx).pad_r != pad { state.update(cx, |s, _| s.pad_r = pad); }
+        if state.read(cx).pad_r != pad || state.read(cx).cap != max_h { state.update(cx, |s, _| { s.pad_r = pad; s.cap = max_h; }); }
         let s = state.clone();
-        div().relative().w_full().min_w_0().rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0()).when(fill, |d| d.flex().flex_1().min_h_0())
+        // (As high as its lines, never squeezed by a column short of room: it
+        // pushes what follows down, and the column scrolls.)
+        div().relative().w_full().min_w_0().rounded(T::R_CTL).border_1().border_color(T::line()).bg(T::bg0()).map(|d| if fill { d.flex().flex_1().min_h_0() } else { d.flex_none() })
             .child(state.clone())
             .when(copy, |d| d.child(div().absolute().top(T::S_1).right(T::S_1).rounded(T::R_CTL).bg(T::bg0())
                 .child(crate::copy_button(("pre-copy", state.entity_id()), "Copy", move |cx| s.read(cx).buf.text(false)))))

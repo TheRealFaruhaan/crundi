@@ -167,6 +167,8 @@ struct St {
     add_open: bool,
     wn: Option<Wn>,
     wn_tries: u32,
+    /// The step the driver's `extras-wn-at` opens the tour at (taken as it opens).
+    wn_first: usize,
     wn_gen: u32,
     /// The tour's view (drawn again when its page paints) and each page
     /// view's number (a fresh key per view: a closing one's late callbacks
@@ -525,7 +527,7 @@ pub fn open_whatsnew(all: bool, cx: &mut App) {
             let view = cx.new(|cx| WhatsNew { focus: cx.focus_handle(), _sub: cx.observe(&sig, |_, _, cx| cx.notify()) });
             let fh = view.read(cx).focus.clone();
             let weak = view.downgrade();
-            with(cx, |st| { st.wn = Some(Wn { version: s(&v, "version"), steps, at: 0, all, page: None }); st.wn_view = Some(weak); });
+            with(cx, |st| { let at = std::mem::take(&mut st.wn_first).min(steps.len()); st.wn = Some(Wn { version: s(&v, "version"), steps, at, all, page: None }); st.wn_view = Some(weak); });
             // A full-window view: drawn by the modal host (its own card is
             // hidden under it), so it covers every tab and takes the keys.
             w::modal(window, cx, T::ASK_W, view.into(), |_, cx| { wn_finish(cx); });
@@ -827,6 +829,12 @@ pub fn test_ui(name: &str, args: &[String], window: &mut Window, cx: &mut App) -
         "extras-wn-open" => open_whatsnew(a(0) == "true", cx),
         "extras-wn-auto" => { let g = with(cx, |st| { st.wn_tries = 0; st.wn_gen += 1; st.wn_gen }); maybe_show(g, cx); }
         "extras-wn-go" => wn_go(a(0).parse().unwrap_or(0), cx),
+        // The tour at step n (0 the first; past the steps, the recap): the
+        // one open goes there, else it opens there (every step, as Settings' "What's new").
+        "extras-wn-at" => {
+            let n: usize = a(0).parse().unwrap_or(0);
+            if with(cx, |st| st.wn.is_some()) { wn_go(n as i64, cx); } else { with(cx, |st| st.wn_first = n); open_whatsnew(true, cx); }
+        }
         "extras-wn-close" => wn_close(window, cx),
         // The visible step's page path replaced (the fallback's check: a page that isn't there).
         "extras-wn-page" => {

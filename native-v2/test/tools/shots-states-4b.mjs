@@ -88,9 +88,18 @@ const settings = [
   ['settings-kid-games', ...sets('4b-plain', 'kid', to('Games'))],
   ['settings-kid-remembers', ...sets('4b-plain', 'kid', to('What kid Cru remembers'))],
   ['settings-kid-running', ...sets('4b-kid-on', 'kid')],
+  // Phase 2 (next-2.md D; compare.md row 9): where the kid screen runs, said on the parent's card: this PC client,
+  // another PC (its name), a browser, and a server that does not say (older, or started by an older client).
+  ...['this-pc', 'other-pc', 'browser', 'unknown'].map((n) => [`settings-kid-${n}`, ...sets(`4b-kid-${n}`, 'kid')]),
+  ...['other-pc', 'browser'].map((n) => [`kid-card-${n}`, chain(wait('.kid-card .kid-box')), { layout: undefined, scene: `4b-kid-${n}` }]),
   ['settings-kid-no-pin', ...sets('4b-no-pin', 'kid')],
   ['settings-notifications', ...sets('4b-plain', 'notifications')],
   ['settings-signin', ...sets('4b-plain', 'signin')],
+  // The web halves of the PC's rows that had none (F55): Google's dialog from its row's menu, the new password too
+  // short, Connect a phone.
+  ['settings-oauth', ...sets('4b-plain', 'signin', chain(on(`${saying('.ds-set', 'Google')}.querySelector('[aria-haspopup],.ds-ib')`), wait(MENU), quiet(250), press('Edit', MENU), wait(DLG), quiet(600)))],
+  ['settings-password', ...sets('4b-plain', 'signin', chain(press('Change', '.ds-page'), wait(DLG), quiet(300), type('too short'), quiet(500)))],
+  ['settings-pairing', ...sets('4b-plain', 'phone', chain(press('Connect', '.ds-page'), wait(DLG), quiet(1200)))],
   ['settings-pin-none', ...sets('4b-no-pin', 'pin')],
   ['settings-pin-setting', ...sets('4b-no-pin', 'pin', chain(press('Set', '.ds-page'), wait(DLG), quiet(300)))],
   ['settings-pin-set', ...sets('4b-plain', 'pin')],
@@ -122,6 +131,9 @@ const notesPages = [
   ['notes-chosen', ...notes(chain(page('Moorings'), caret('Before the first frost'), shift('ArrowDown'), shift('ArrowDown'), shift('ArrowDown'), quiet(300)), QUAY)],
   ['notes-format', ...notes(chain(page('Moorings'), caret('Who lies'), js(`(() => { const t = document.activeElement, g = getSelection(), r = document.createRange(); r.selectNodeContents(t.querySelector('strong') || t); g.removeAllRanges(); g.addRange(r); document.dispatchEvent(new Event('selectionchange')); t.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); })()`), quiet(500)), QUAY)],
   ['notes-more', ...notes(chain(page('Moorings'), click('.nt-main [aria-label="More for this page"]'), wait(MENU), quiet(300)), QUAY)],
+  // (F55) A page's row menu in the list, and a block's menu from its grip.
+  ['notes-row-menu', ...notes(chain(page('Moorings'), on(`document.querySelector('.nt-side [aria-label="More for Moorings"]')`), wait(MENU), quiet(300)), QUAY)],
+  ['notes-block-menu', ...notes(chain(page('Moorings'), on(`document.querySelectorAll('.nt-main .nt-grip[aria-label="Block menu"]')[1]`), wait(MENU), quiet(300)), QUAY)],
   ['notes-trash', ...notes(chain(click('.nt-foot .ds-lrow'), wait('.nt-trow'), quiet(300)), QUAY)],
   ['notes-empty', ...notes(null, ATLAS)],
   ['notes-nothing', ...notes(chain(click('.nt-side .ds-search input, .nt-side .ds-search__open'), type('barnacle'), quiet(300)), QUAY)],
@@ -246,6 +258,8 @@ const vault = [
   ['secrets-old-pin', ...secrets(chain(secret('Show the value of GRAFANA_WEBHOOK_SECRET'), wait(DLG), quiet(300)))],
   ['secrets-delete', ...secrets(chain(secret('More for DEPLOY_SSH_KEY'), wait(MENU), press('Delete', '.ds-menu'), wait(DLG), quiet(300)))],
   ['secrets-request', ...secrets(null, { scene: '4b-secret-asked' })],
+  // Phase 2 (next-2.md E; compare.md row 10): the request whose command is 20 lines, wide and narrow.
+  ['secrets-request-long', ...secrets(null, { scene: '4b-secret-long', small: true })],
   ['secrets-request-elsewhere', chain(tab('kanban'), wait('.sec-dock'), quiet(700)), { ...HARBOUR, scene: '4b-secret-asked' }],
   ['secrets-empty', ...secrets(null, { scene: '4b-no-secrets' })],
 ];

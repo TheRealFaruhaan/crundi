@@ -85,6 +85,7 @@ const menu = (row) => async () => { await ui('menu-pick', row); await sleep(400)
 
 // [name, scene, beside, small, how]
 const STATES = [
+  ['widget-text-one-line', 'w-line', false, false, inTab('gate-notice')],
   ['widgets-tab', 'w-tab', false, true, inTab('sailings')],
   ['widgets-tab-none', 'w-none', false, true, inTab('')],
   ['widgets-tab-failed', 'w-list-failed', false, true, inTab('')],

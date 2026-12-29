@@ -295,11 +295,25 @@ pub fn best(want: &str, cands: impl IntoIterator<Item = Found>, viewport: Size<P
 
 /// The control on screen in `window` that best shows `want`, its bounds in
 /// the window (as it was last laid out). In handlers and timers only.
+/// While a dialog is up, what lies in it first (F64: its "Schedule", not the
+/// top bar's tab of that name under its scrim); only words it does not hold
+/// are looked for under it (Cru may point at something there).
 pub fn find(want: &str, window: &Window) -> Option<Bounds<Pixels>> {
     let wid = window.window_handle().window_id();
     let live: Vec<Rc<Mark>> = MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).filter(|m| m.win.get() == wid).collect());
     let win = Bounds::new(Point::default(), window.viewport_size());
-    best(want, live.iter().map(|m| Found { text: m.text.to_string(), label: m.label, bounds: m.seen.get().intersect(&win) }), window.viewport_size())
+    let all: Vec<Found> = live.iter().map(|m| Found { text: m.text.to_string(), label: m.label, bounds: m.seen.get().intersect(&win) }).collect();
+    let vp = window.viewport_size();
+    let top = top_cover(window);
+    let inside = |b: &Bounds<Pixels>| top.is_some_and(|t| t.contains(&b.center()));
+    let first = best(want, all.iter().filter(|f| inside(&f.bounds)).map(|f| Found { text: f.text.clone(), label: f.label, bounds: f.bounds }), vp);
+    first.or_else(|| best(want, all, vp))
+}
+
+/// The top dialog's card in `window`, while one is up.
+fn top_cover(window: &Window) -> Option<Bounds<Pixels>> {
+    let wid = window.window_handle().window_id();
+    COVERS.with(|v| v.borrow().iter().filter_map(|w| w.upgrade()).filter(|c| c.win.get() == wid && c.seen.get().size.width > px(0.)).max_by_key(|c| c.seq.get()).map(|c| c.seen.get()))
 }
 
 /// Where the controls on screen are (window coordinates, within the window):
@@ -310,7 +324,7 @@ pub fn find(want: &str, window: &Window) -> Option<Bounds<Pixels>> {
 pub fn controls(window: &Window) -> Vec<Bounds<Pixels>> {
     let wid = window.window_handle().window_id();
     let win = Bounds::new(Point::default(), window.viewport_size());
-    let top = COVERS.with(|v| v.borrow().iter().filter_map(|w| w.upgrade()).filter(|c| c.win.get() == wid && c.seen.get().size.width > px(0.)).max_by_key(|c| c.seq.get()).map(|c| c.seen.get()));
+    let top = top_cover(window);
     let live: Vec<Rc<Mark>> = MARKS.with(|v| v.borrow().0.iter().filter_map(|w| w.upgrade()).filter(|m| m.win.get() == wid).collect());
     live.iter().filter(|m| !m.own).map(|m| m.seen.get().intersect(&win))
         .filter(|b| b.size.width >= px(2.) && b.size.height >= px(2.))
@@ -339,5 +353,38 @@ mod tests {
         assert!(best("a", [f("a", 1., 1.)], vp).is_none());
         assert!(best("a", [Found { text: "a".into(), label: false, bounds: Bounds::new(point(px(0.), px(0.)), size(px(1000.), px(800.))) }], vp).is_none());
         assert!(best("", [f("a", 1., 80.)], vp).is_none());
+    }
+}
+
+/// F64: a dialog up over a control with the same words (the picker's "Schedule" over the top bar's tab).
+#[cfg(test)]
+mod dialog_tests {
+    use super::{cover, find, mark};
+    use gpui::{div, px, size, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window};
+
+    struct Page { words: &'static str }
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // (Each control with an id of its own, as the client's: their marks are apart.)
+            let control = |id: &'static str, w: &'static str| div().id(id).relative().w(px(99.)).h(px(28.)).child(w).child(mark(w));
+            div().size_full().relative()
+                // The page: its controls at the top.
+                .child(div().flex().gap(px(8.)).child(control("tab", "Schedule")).child(control("other", self.words)))
+                // The dialog over it, in its middle.
+                .child(div().id("dialog").absolute().top(px(300.)).left(px(300.)).w(px(400.)).h(px(200.)).child(cover())
+                    .child(div().absolute().top(px(150.)).left(px(280.)).child(control("ok", "Schedule"))))
+        }
+    }
+
+    #[gpui::test]
+    fn with_a_dialog_up_its_own_control_is_found_first(cx: &mut TestAppContext) {
+        let (_, vcx) = cx.add_window_view(|_, _| Page { words: "Only under it" });
+        vcx.simulate_resize(size(px(1000.), px(800.)));
+        vcx.run_until_parked();
+        let at = vcx.update(|window, _| find("Schedule", window)).expect("found");
+        assert!(at.origin.y >= px(300.) && at.origin.x >= px(300.), "the dialog's Schedule, not the page's under it ({at:?})");
+        // Words the dialog does not hold: still found under it (Cru may point there).
+        let under = vcx.update(|window, _| find("Only under it", window)).expect("found under the dialog");
+        assert!(under.origin.y < px(300.), "{under:?}");
     }
 }

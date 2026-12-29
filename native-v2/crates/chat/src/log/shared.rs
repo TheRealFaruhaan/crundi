@@ -46,6 +46,9 @@ pub struct Shared {
     /// conversation was asked for.
     pub park_busy: String,
     pub park_preview: bool,
+    /// next-2.md C: the long messages opened (Show more), by key (long.rs):
+    /// on this client, while the chat is open; never saved.
+    pub long: HashSet<String>,
 }
 
 fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }

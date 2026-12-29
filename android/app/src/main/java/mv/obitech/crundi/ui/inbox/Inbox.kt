@@ -204,6 +204,8 @@ class InboxThreadsEvents(
     val onMarkRead: (InboxThread) -> Unit = {},
     val onDelete: (InboxThread) -> Unit = {},
     val onMarkAllRead: () -> Unit = {},
+    /** The Inbox's own close in its head (card bb9d07a541a4907e): back to the tab it was opened over. Null: no close. */
+    val onClose: (() -> Unit)? = null,
 )
 
 /** [current] is the open one's key, beside the list. [onGone]: that key was deleted here. */
@@ -251,6 +253,8 @@ private fun InboxThreadsRoute(current: String?, onGone: (String) -> Unit, onOpen
         onMarkRead = { t -> change(ui.list.markRead(t.key)) { api.inbox.markThreadRead(t.key) } },
         onDelete = { t -> change(ui.list.delete(t.key)) { api.inbox.deleteThread(t.key) }; onGone(t.key) },
         onMarkAllRead = { change(ui.list.markAllRead()) { api.inbox.markAllRead() } },
+        // In a bubble the inbox is the window's own: its close is the bubble's.
+        onClose = if (host.isBubble) null else { { nav.closeInbox() } },
     ), current = current)
 }
 
@@ -271,6 +275,7 @@ fun InboxThreadsScreen(ui: InboxThreadsUi, events: InboxThreadsEvents = InboxThr
         }) {
             if (list.unread > 0) DsButton("Mark all read", events.onMarkAllRead, small = true, icon = "check", variant = DsButtonVariant.Ghost)
             DsIconButton("refresh", "Refresh", events.onRefresh, enabled = !ui.refreshing)
+            events.onClose?.let { DsIconButton("x", "Close the inbox", it) }
         }
     }
     if (barHost != null) {
@@ -496,7 +501,7 @@ fun InboxThreadRoute(key: String?, open: String? = null, beside: Boolean = false
             val chat = CHAT_LINK.find(item.link)?.groupValues?.get(1)
             when {
                 chat != null -> if (!host.openChat(chat, item.chatTitle, item.project)) nav.chat(chat)
-                route != null && !host.isBubble -> nav.to(route)
+                route != null && !host.isBubble -> nav.open(route)
                 item.link.startsWith("https://") || item.link.startsWith("http://") -> host.openExternal(item.link)
                 else -> host.openInMain(item.link)
             }

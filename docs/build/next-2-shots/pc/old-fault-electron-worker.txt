@@ -1,0 +1,23 @@
+# test/electron.mjs, local part: "the worker: joined, crundi-worker running and online": not this run's (round 4)
+
+The client starts crundi-worker with its key in CRUNDI_WORKER_KEY (since b707e3cb, 25 Dec: "older PC clients
+start the worker with --key", worker/src/main.rs:159). The local part runs WORKER_BIN, else the packed worker
+~/.cache/crundi-pack/worker-target/release/crundi-worker. On this PC that one is 1.21.8-dev.8 (23 Nov), which
+takes the key only as --key: its log says "crundi-worker: --embedded needs --key and --server", every 3 s, and
+it never comes online. The shared folder's worker/debug/crundi-worker (0.1.0, 24 Dec) is older than the change too.
+
+A current worker cannot be built on this PC: worker/Cargo.lock has sysinfo 0.40.4, which needs rustc 1.95, and the
+PC has 1.93.1 (`cargo build --release --manifest-path worker/Cargo.toml`: "sysinfo@0.40.4 requires rustc 1.95").
+native-v2/package/check.sh builds it in Docker with the PC's own toolchain, so it fails the same way. worker/ is
+unchanged in this run (git diff fa9dc7dd..HEAD -- worker: nothing).
+
+For a card: the PC's Rust toolchain to 1.95 (the owner's), or sysinfo pinned below the version that needs 1.95 in
+worker/Cargo.lock; then package/check.sh, and the local part with that worker (WORKER_BIN).
+
+## Round 5: passes with the released worker
+
+With WORKER_BIN set to the released `crundi-worker-1.21.12-dev.3-linux-x64` (GitHub release v1.21.12-dev.3,
+downloaded into the run's scratch folder and deleted after): the local part passed alone (`ONLY=local`, 45 s),
+and the whole electron suite on the final client passed, 224 of 224 (14:42, 197 s). So the round 4 failure was
+only the old worker binary on this PC. The toolchain fault (rustc 1.93.1 here, the worker crate wants 1.95) is
+Backlog card 3bb5b003f629ff04 (F65).

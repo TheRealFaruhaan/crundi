@@ -153,6 +153,8 @@ pub fn init(cx: &mut App) {
     kidlock::restore_left_over();
     // The kid screen and the PC lock: nobody is there (the shell's presence report).
     crundi_shell::presence::register_away(cx, |_| cru_kid::on() || pclock::on());
+    // Under the kid screen nobody can press the start-up screen's Try again: the saved login is asked again by itself.
+    crundi_shell::session::retry_while(|_| cru_kid::on());
     // The server is told this is the PC app, at this build's version (D11).
     crundi_core::api::set_version(&crundi_shell::lifecycle::version());
     // Electron's settings taken over (once) before anything reads its own;
@@ -274,6 +276,8 @@ pub fn init(cx: &mut App) {
                 Event::Server(t, v) if t == "voice-step" => cru::step_event(v),
                 Event::Server(t, v) if t == "voice-unread" => cru::set_unread(v.get("count").and_then(|n| n.as_i64()).unwrap_or(0)),
                 Event::Server(t, v) | Event::Ws(t, v) if t == "voice-kid" => cru_kid::state(v),
+                // The desktop socket's { kid } (the server's kidBroadcast), as the event stream's.
+                Event::Ws(t, v) if t == "kid-mode" && v.get("kid").is_some_and(|k| k.is_object()) => cru_kid::state(&v["kid"]),
                 // The PC lock: the event stream's state, the desktop socket's { lock }.
                 Event::Server(t, v) if t == "pc-lock" => pclock::apply(v),
                 Event::Ws(t, v) if t == "pc-lock" => pclock::apply(&v["lock"]),
@@ -341,6 +345,13 @@ pub fn init_window(shell: &Entity<crundi_shell::Shell>, window: &mut Window, cx:
     // The GPU this window draws with: the browser host's frames come
     // straight to it when the GPU path is on (webview page.rs, 3.5).
     web::page::set_gpu_window(window);
+    // The kid screen was up when this client last stopped (killed, crashed, the PC restarted): up again at
+    // once, locked, before anything can be used (F16); the server's state, once it answers, goes on from there.
+    cru_kid::resume();
+    // A server that answers and takes no login: the kid screen steps aside for the sign-in page (F36).
+    let session = crundi_shell::stores(cx).session;
+    if session.read(cx).needs_sign_in { cru_kid::sign_in_first(); }
+    if !ONCE.with(|o| o.get()) { cx.observe(&session, |s, cx| if s.read(cx).needs_sign_in { cru_kid::sign_in_first(); }).detach(); }
     // Opened again (Wayland's hide closed it): the same entities, the same pump.
     if ONCE.with(|o| o.replace(true)) { web::wake(); return; }
     // The drawer's width is the person's and is kept across relaunches
@@ -574,6 +585,8 @@ fn signed_in(s: &Stores, cx: &mut App) {
     web::frames::set_origin(&s.session.read(cx).api.as_ref().map(|a| a.base().to_string()).unwrap_or(base.clone()));
     drawer::with(|d| { d.mode = if local { "local".into() } else { "remote".into() }; d.status = if local { "direct".into() } else { "offline".into() }; });
     drawer::render();
+    // The kid screen, aside for the sign-in, up again before the app is drawn (F36).
+    cru_kid::signed_in();
     cru_kid::load();
     pclock::load();
 }
@@ -773,6 +786,8 @@ fn test_ui(name: &str, args: &[String]) -> Option<Value> {
         "cru-reset" => { cru::test_reset(); ok() }
         // The header's Dock or Float, as a press on it (cru_dock::toggle); "hover" rests on the mark (docked never opens so).
         // Cru's screen takes the keys (as a press on it).
+        // Words in Cru's typing box, not sent, the caret after them (next-2.md F's pictures).
+        "cru-input" => { let t = a(0); ctx::on_app(move |window, cx| if let Some(v) = views(cx) && let Some(i) = v.cru.read(cx).input.clone() { i.update(cx, |s, cx| { s.set_value(t.clone(), window, cx); let n = s.value().len(); s.set_selected_range(n..n, cx); }); }); ok() }
         "cru-focus" => { ctx::on_app(|window, cx| if let Some(v) = views(cx) { v.cru.update(cx, |s, cx| window.focus(&s.focus, cx)); }); ok() }
         "cru-dock" => { ctx::on_app(|window, cx| cru_dock::toggle(window, cx)); ok() }
         "cru-hover" => { ctx::on_app(|window, cx| { cru::load_dock_prefs(); if cru_dock::form_now(window, cx).form != crundi_core::cru_forms::Form::Dock { cru::hover(cru_mic::elsewhere()) } }); ok() }

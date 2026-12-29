@@ -114,7 +114,8 @@ impl Cards {
 impl Card {
     fn new(r: Req, cards: WeakEntity<Cards>, cx: &mut Context<Self>) -> Self {
         let text = r.command.clone();
-        let command = r.run.then(|| cx.new(|cx| { let mut l = w::LogView::output("The command", cx).with(&text); l.set_wrap(true, cx); l }));
+        // Read from its first line, as the web's (a log follows its end; a command to allow is read from its top).
+        let command = r.run.then(|| cx.new(|cx| { let mut l = w::LogView::output("The command", cx).with(&text); l.set_wrap(true, cx); l.set_follow(false, cx); l }));
         Card { r, cards, who: String::new(), can: false, field: None, command, allow: (false, 1), err: "".into(), busy: false }
     }
     fn lock(&self) -> Lock { Lock::of(&self.r.lock) }
@@ -205,12 +206,46 @@ impl Render for Card {
                     .child(StyledText::new(format!("{does}{name}")).with_highlights([(does.len()..does.len() + name.len(), HighlightStyle::default())]).with_font_family_overrides([(does.len()..does.len() + name.len(), SharedString::from(T::MONO_DS))]))))
             .when(!self.who.is_empty(), |d| d.child(note(self.who.clone(), T::t2())))
             .when(!r.reason.is_empty(), |d| d.child(div().min_w_0().child(r.reason.clone())))
-            .children(self.command.as_ref().map(|c| div().flex().flex_col().min_w_0().max_h(sizes::COMMAND_MAX_H).child(w::output_box(c).no_copy())))
+            .children(self.command.as_ref().map(|c| w::output_box(c).no_copy().max_h(sizes::COMMAND_MAX_H)))
             .child(if r.run { note(format!("It has the value as ${}. Claude does not see it.", if r.env.is_empty() { "SECRET" } else { &r.env }), T::t2()) } else { note("Claude will be able to read this value.", T::warn()) })
             .when(self.can && self.field.is_some(), |d| d.child(self.allow_row(cx)))
             .child(div().flex().flex_wrap().items_center().justify_end().gap(T::S_2).children(field)
                 .child(w::disabled(w::button("no", "Reject"), busy).on_click(cx.listener(|c, _, _, cx| c.no(cx)))).child(yes))
             .when(!self.err.is_empty(), |d| d.child(div().id("why").role(Role::Alert).aria_label(self.err.clone()).text_size(T::TX_META).text_color(T::bad()).child(self.err.clone())))
+    }
+}
+
+#[cfg(test)]
+mod overlap_tests {
+    use super::{sizes, Card, Req};
+    use crundi_testkit::overlap::{crossing, find, texts};
+    use crundi_widgets as w;
+    use gpui::{div, prelude::*, px, size, Context, Entity, IntoElement, Render, TestAppContext, WeakEntity, Window};
+
+    struct Holder(Entity<Card>);
+    impl Render for Holder {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().size_full().flex().flex_col().p(px(16.)).child(self.0.clone()).child(div().child("Under the card")) }
+    }
+
+    /// A command of 20 lines in the prompt (next-2.md, E): its box wraps,
+    /// scrolls within its own height and pushes the rest down; nothing is
+    /// drawn over it, narrow (the dock's 380) and wide.
+    #[gpui::test]
+    fn a_long_command_pushes_what_is_under_it_down(cx: &mut TestAppContext) {
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); });
+        let cmd = (1..=20).map(|i| format!("echo \"step {i} of the deploy, with words enough to wrap where the box is narrow\"")).collect::<Vec<_>>().join("\n");
+        for wide in [380., 1100.] {
+            let r = Req { id: "r1".into(), name: "DEPLOY_KEY".into(), run: true, command: cmd.clone(), env: "KEY".into(), reason: "To deploy the site".into(), ..Default::default() };
+            let (holder, vcx) = cx.add_window_view(|_, cx| Holder(cx.new(|cx| Card::new(r, WeakEntity::new_invalid(), cx))));
+            vcx.simulate_resize(size(px(wide), px(900.)));
+            let all = texts(vcx);
+            let log = vcx.update(|_, cx| holder.read(cx).0.read(cx).command.clone().unwrap().read(cx).drawn_at());
+            let (note, reject, under) = (find(&all, "It has the value as"), find(&all, "Reject"), find(&all, "Under the card"));
+            assert!(log.size.height > px(0.) && log.size.height <= sizes::COMMAND_MAX_H, "{wide}: the command's box is at most its 140 ({:?})", log);
+            assert!(log.bottom() <= note.at.top(), "{wide}: the command ({:?}) ends above the line under it ({:?})", log, note.at);
+            assert!(log.bottom() <= reject.at.top() && log.bottom() <= under.at.top(), "{wide}: and above the buttons and what is under the card");
+            assert_eq!(crossing(&all), vec![], "{wide}: no text over another");
+        }
     }
 }
 

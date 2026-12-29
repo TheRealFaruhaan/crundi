@@ -489,6 +489,28 @@ pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut
     true
 }
 
+/// For the driver: words typed into the open dialog's first box (a form's
+/// first field, or the question's own), not sent (Ask on the side's
+/// question, as it is being written). False: no dialog, or no box in it.
+pub fn ask_type(text: &str, window: &mut Window, cx: &mut App) -> bool {
+    let l = layer_w(window, cx);
+    let (input, area) = match l.read(cx).pending.as_ref() {
+        Some(p) => match p.x.fields.iter().find(|f| f.0.typed() || f.4.is_some()) {
+            Some(f) => (Some(f.1.clone()), f.4.clone()),
+            None => (p.input.clone(), None),
+        },
+        None => return false,
+    };
+    let t = text.to_string();
+    match (area, input) {
+        (Some(a), _) => a.update(cx, |s, cx| s.set_value(t, window, cx)),
+        (None, Some(i)) => i.update(cx, |s, cx| s.set_value(t, window, cx)),
+        _ => return false,
+    }
+    l.update(cx, |_, cx| cx.notify());
+    true
+}
+
 /// For the driver: the open dialog (the Slint client's names), or Null.
 pub fn ask_props(cx: &App) -> Value {
     let Some(h) = here(cx) else { return Value::Null };

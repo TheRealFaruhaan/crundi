@@ -130,8 +130,16 @@ fun CrundiApp(
     val widgetLists = remember(services.api) { mv.obitech.crundi.ui.panels.WidgetListStore(services.api, scope) }
     val wb = rememberWorkbench(services.api, data.currentProject, LocalWorkbenchStore.current, host, widgetLists)
     LaunchedEffect(openRoute) {
-        if (openRoute != null) { navigator.to(openRoute); onOpened() }
+        // A notification's link: a tab change where it is a tab's, the Inbox's own way, else over what is shown (F26).
+        if (openRoute != null) { navigator.open(openRoute); onOpened() }
     }
+    // Another project: the project tabs drop what they kept of the old one (its open file, F34).
+    var shownProject by remember { mutableStateOf(data.currentProject) }
+    LaunchedEffect(data.currentProject) {
+        if (data.currentProject != shownProject) { val from = shownProject; shownProject = data.currentProject; navigator.projectChanged(from) }
+    }
+    // A page a link opened is kept from the project change that comes with it only while it is on top (F46).
+    LaunchedEffect(entry?.id) { navigator.stackChanged() }
     // A file asked for in the Git tab, from a chat of another project: that project is gone to first (the tab takes only its own).
     val gitAsk by mv.obitech.crundi.ui.workspace.git.GitOpen.wanted.collectAsStateWithLifecycle()
     // Only once: a request left untaken, its project shown and then left, is dropped (F207).
@@ -163,7 +171,8 @@ fun CrundiApp(
     var lastBack by remember { mutableLongStateOf(0L) }
     // Back with the keyboard up closes the keyboard (KeyboardBackCloses).
     KeyboardBackCloses()
-    BackHandler(enabled = atRoot && !approvalsOpen && wb.full == null) {
+    // The Inbox is not a tab's front page: back from it goes to the tab it was opened over (the NavHost's own back).
+    BackHandler(enabled = atRoot && route != Routes.INBOX && !approvalsOpen && wb.full == null) {
         val now = System.currentTimeMillis()
         if (now - lastBack < 2000) host.close()
         else { lastBack = now; Toast.makeText(ctx.applicationContext, "Press back again to exit", Toast.LENGTH_SHORT).show() }
@@ -181,7 +190,8 @@ fun CrundiApp(
         tour.autoShow()
     }
 
-    val openTab: (ShellTab) -> Unit = { t -> if (t.area != null) navigator.area(t.area) else navigator.to(t.target) }
+    // A tab that is a page (Homepool, Workers) is a tab like the others: one entry, its state its own (Navigator.tab).
+    val openTab: (ShellTab) -> Unit = { t -> if (t.area != null) navigator.area(t.area) else navigator.tab(t.target) }
 
     Box(
         // Ctrl K on a hardware keyboard opens the jump list from anywhere (3.9).
@@ -200,7 +210,8 @@ fun CrundiApp(
             startSheet = sheetAtStart,
             callbacks = ShellCallbacks(
                 onArea = navigator::area,
-                onRoute = navigator::to,
+                // The bar's and the rail's tabs that are pages (Homepool, Workers): tabs, not routes over the one in sight.
+                onRoute = navigator::tab,
                 onProject = { services.shell.selectProject(it); navigator.area(Area.Workbench) },
                 onApprovals = { approvalsOpen = !approvalsOpen },
                 onUsage = { usageOpen = true },
@@ -212,7 +223,7 @@ fun CrundiApp(
                 onChip = { chipOpen = it; panelsOpen = true },
                 onAddProject = { addingProject = true },
                 onAppSettings = { navigator.to(SettingsPage.Device.route) },
-                onInbox = { navigator.to(Routes.inbox()) },
+                onInbox = { navigator.inbox() },
                 onPairAnother = host::pairAnother,
                 onJump = { jumpOpen = true },
                 onWhatsNew = { scope.launch { tour.showAgain() } },

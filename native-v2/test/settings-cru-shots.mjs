@@ -29,7 +29,8 @@ mkdirSync(DIR, { recursive: true });
 const configDir = mkdtempSync(join(tmpdir(), 'crundi-v2-config-crushots-'));
 process.on('exit', () => { try { rmSync(configDir, { recursive: true, force: true }); } catch { /* gone */ } });
 const log = createWriteStream(join(tmpdir(), 'crundi-v2-settings-cru-shots.log'), { flags: 'a' });
-const env = { ...process.env, CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt') };
+// CRUNDI_TEST_PAGE_ID: this client's page id, fixed so a scene's kid `screen` can name it (phase 2, D).
+const env = { ...process.env, CRUNDI_TEST_PAGE_ID: 'shots-pc-page', CRUNDI_TEST_PORT: String(PORT), CRUNDI_CONFIG_DIR: configDir, CRUNDI_OPEN_URL_FILE: join(configDir, 'open-url.txt') };
 delete env.WAYLAND_DISPLAY;
 let exited = false;
 const app = spawn(BIN, [], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -88,6 +89,13 @@ const STATES = [
   ['settings-kid-remembers', '4b-plain', 'kid', to('What kid Cru remembers')],
   ['settings-kid-running', '4b-kid-on', 'kid'],
   ['settings-kid-no-pin', '4b-no-pin', 'kid'],
+  // Phase 2, D (row 7): kid mode on, with where its screen is (`screen` in the state): this PC (the page id is
+  // CRUNDI_TEST_PAGE_ID=shots-pc-page, which the client must take as its own), another PC, a browser, none known.
+  // (This PC last: its kid screen, once up, stays up whatever the server says next, by design.)
+  ['settings-kid-other-pc', '4b-kid-other-pc', 'kid'],
+  ['settings-kid-browser', '4b-kid-browser', 'kid'],
+  ['settings-kid-unknown', '4b-kid-unknown', 'kid'],
+  ['settings-kid-this-pc', '4b-kid-this-pc', 'kid'],
   ['settings-pin-none', '4b-no-pin', 'pin'],
   ['settings-pin-set', '4b-plain', 'pin'],
   ['settings-pin-change', '4b-plain', 'pin', chain(() => set('pin'), wait(400))],

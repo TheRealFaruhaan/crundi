@@ -406,3 +406,24 @@ fn downloads_are_made_from_the_widgets_own_data(cx: &mut TestAppContext) {
     let said: Vec<String> = native.update(cx, |n, _| n.acts.borrow().failed.values().map(|w| w.to_string()).collect());
     assert_eq!(said, ["Could not download c: a download names a file of the widget or its project, not a web address"]);
 }
+
+/// A text kept to one line (`lines: 1`) draws its line breaks as spaces on
+/// that line, never as lines over what is under it (vendor/gpui PATCH.md (m), F58).
+#[gpui::test]
+fn a_text_kept_to_one_line_lays_its_breaks_out_on_that_line(cx: &mut TestAppContext) {
+    let _g = alone();
+    init(cx);
+    let view = json!({ "type": "stack", "children": [
+        { "type": "text", "text": "one\ntwo\r\nthree", "lines": 1 },
+        { "type": "text", "text": "four\nfive", "lines": 2 },
+    ] });
+    let host = widget(view, json!({}), json!({}));
+    // (Recorded from its first frame: the widget's views are cached after it.)
+    gpui::crundi_texts::start();
+    let _ = mount(&host, 560., cx);
+    let seen = gpui::crundi_texts::take();
+    let one = seen.iter().find(|t| t.0.starts_with("one")).expect("the one-line text laid out");
+    assert_eq!((one.1.as_str(), one.3), ("one two\u{a0}three", 1), "one line, a space for each break");
+    let two = seen.iter().find(|t| t.0.starts_with("four")).expect("the two-line text laid out");
+    assert_eq!(two.3, 2, "two lines kept as lines");
+}

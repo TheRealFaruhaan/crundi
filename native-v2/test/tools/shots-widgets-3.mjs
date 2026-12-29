@@ -31,6 +31,13 @@ export const WIDGETS = [
   // Its file is not there: its own error, in the list and where it would have drawn.
   { id: 'fuel', slot: 'tab', fault: 'The fuel log could not be read: line 41 is cut short', data: {}, manifest: { title: 'Fuel log', sources: { fuel: { kind: 'file', path: './fuel.json' } }, view: { type: 'stack', children: [{ type: 'heading', text: 'Fuel aboard' }, { type: 'chart', kind: 'line', items: 'fuel.days', x: 'day', series: [{ name: 'Litres', y: 'litres' }] }] } } },
   { id: 'winter-plan', slot: 'tab', closed: true, data: { plan: { rows: [] } }, manifest: { title: 'Winter timetable', sources: push('plan'), view: { type: 'text', text: 'Three boats, seven crossings.' } } },
+  // A text kept to one line whose words have line breaks (F58, vendor/gpui PATCH.md (m)): spaces on that one line,
+  // cut with "…"; beside it the same text kept to two lines, and once in full.
+  { id: 'gate-notice', slot: 'tab', data: {}, manifest: { title: 'Gate notice', sources: push('gate'), view: { type: 'stack', gap: 12, children: [
+    { type: 'text', text: 'Leaves 16:05 for Long Reef\nBoat Sandpiper, 22 seats free\r\nGate 3, bring your ticket on your phone or on paper, and a coat: it is windy on the pier', lines: 1 },
+    { type: 'text', text: 'Leaves 16:05 for Long Reef\nBoat Sandpiper, 22 seats free\r\nGate 3, bring your ticket on your phone or on paper, and a coat: it is windy on the pier', lines: 2 },
+    { type: 'text', text: 'Leaves 16:05 for Long Reef\nBoat Sandpiper, 22 seats free\r\nGate 3, bring your ticket on your phone or on paper, and a coat: it is windy on the pier', tone: 'meta' },
+  ] } } },
   { id: 'pier-camera', slot: 'tab', html: '<!doctype html><title>Pier camera</title><p>The pier, as the camera last saw it.</p>\n', manifest: { title: 'Pier camera', sources: push('still') } },
 ];
 export const ALL = WIDGETS.map((w) => w.id);

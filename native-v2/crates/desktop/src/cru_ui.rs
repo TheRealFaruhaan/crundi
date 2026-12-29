@@ -874,22 +874,9 @@ impl CruScreen {
                 }));
             let voice = w::icon_button("cru-voice", IconName::Mic, "Back to voice")
                 .on_click(cx.listener(|this, _, window, cx| { cru::set_keyboard(false); window.focus(&this.focus, cx); }));
-            // (As the chat's composer: the box below is the field's frame and ring; the text area has neither, and
-            // its own padding is taken back so the words stand where the box's padding puts them.)
-            let focused = self.input.as_ref().is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
-            let boxed = self.input.as_ref().map(|i| {
-                let fh = i.read(cx).focus_handle(cx);
-                let mbox = w::message_box(i, 1.).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0().on_paste(paste_files);
-                let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
-                // (At the right also the 10 the kit's text keeps clear of its edge, so it wraps where the web's does.)
-                div().flex_1().min_w_0().ml(-fx).mr(-fx - T::TEXTAREA_WRAP_ROOM).my(-fy).child(w::text_box(&fh, mbox, window, cx))
-            });
             div().id("cru-bar").flex().flex_none().w_full().items_center().gap(T::S_2).pt(T::S_2).px(T::S_3).pb(T::S_4)
                 .child(w::layer(div().flex().flex_none().items_center().gap(T::S_1).child(voice).children(att_btn)))
-                .child(div().id("cru-typebox").relative().flex().flex_1().min_w_0().items_end().gap(T::S_1).min_h(T::H_FIELD).py(px(5.)).pl(T::S_3).pr(px(6.))
-                    .rounded(T::R_CTL).bg(T::bg2()).border_1().border_color(T::line_2())
-                    .child(div().flex().flex_1().min_w_0().children(boxed)).child(w::layer(send))
-                    .when(focused, |d| d.child(w::looks::ring_box(T::R_CTL))))
+                .children(self.input.as_ref().map(|i| type_box(i, send.into_any_element(), window, cx)))
                 .into_any_element()
         } else {
             let kb_btn = w::icon_button("cru-kb", IconName::Keyboard, "Type to Cru")
@@ -1022,6 +1009,23 @@ pub fn test_paste(paths: Vec<std::path::PathBuf>) -> bool {
 
 /// The typing box's paste: copied files and pictures attach (a picture as image.png); anything else is the ordinary
 /// paste.
+/// Cru's typing box (`.crv-typebox`): the text area and Send in one box,
+/// the box's frame and ring; the text area has neither, and its own padding
+/// is taken back so the words stand where the box's padding puts them.
+pub(crate) fn type_box(i: &Entity<w::TextareaState>, send: AnyElement, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let fh = i.read(cx).focus_handle(cx);
+    let focused = fh.is_focused(window);
+    // (`.crv-type`: 28 high with one line, 4 over and under its words; 1.5 at 13.)
+    let (mbox, wrap) = w::framed_message_box(i, 1., T::H_SM - T::S_1 * 2., T::S_1);
+    let fx = gpui_component::Size::Medium.input_px();
+    // (At the right also the 10 the kit's text keeps clear of its edge, so it wraps where the web's does.)
+    let boxed = wrap.mr(-fx - T::TEXTAREA_WRAP_ROOM).child(w::text_box(&fh, mbox.on_paste(paste_files), window, cx));
+    div().id("cru-typebox").relative().flex().flex_1().min_w_0().items_end().gap(T::S_1).min_h(T::H_FIELD).py(px(5.)).pl(T::S_3).pr(px(6.))
+        .rounded(T::R_CTL).bg(T::bg2()).border_1().border_color(T::line_2())
+        .child(div().flex().flex_1().min_w_0().child(boxed)).child(w::layer(send))
+        .when(focused, |d| d.child(w::looks::ring_box(T::R_CTL)))
+}
+
 pub(crate) fn paste_files(item: &ClipboardItem, _: &mut Window, _: &mut App) -> bool { paste_item(item) }
 
 fn paste_item(item: &ClipboardItem) -> bool {
@@ -1073,6 +1077,41 @@ fn reply_media(n: usize, media: &[Value], time: Option<String>, host: EntityId, 
 mod tests {
     use super::{detail_count, head_word, hold_words, menu_rows};
     use crundi_widgets as w;
+
+    /// Cru's typing box (next-2.md, F): with one line its words stand in its
+    /// middle, as the mic, the paperclip and Send do; grown to four, as much
+    /// room over them as under them.
+    #[gpui::test]
+    fn the_typing_box_holds_its_words_in_its_middle(cx: &mut gpui::TestAppContext) {
+        use gpui::{div, prelude::*, px, size, AnyElement, Bounds, Context, Entity, IntoElement, Pixels, Render, Window};
+        use std::{cell::RefCell, rc::Rc};
+        struct Bar { i: Entity<w::TextareaState>, at: Rc<RefCell<Vec<Bounds<Pixels>>>> }
+        impl Render for Bar {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let at = self.at.clone();
+                let send: AnyElement = w::icon_button("cru-send", crundi_theme::IconName::Send, "Send").into_any_element();
+                div().size_full().p(px(20.)).child(div().w(px(420.)).flex().items_center().on_children_prepainted(move |b, _, _| *at.borrow_mut() = b)
+                    .child(super::type_box(&self.i, send, window, cx)))
+            }
+        }
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); });
+        let at = Rc::new(RefCell::new(vec![]));
+        let a2 = at.clone();
+        let (bar, cx) = cx.add_window_view(move |window, cx| Bar { i: cx.new(|cx| w::TextareaState::new(window, cx).auto_grow(1, 4).placeholder("Type to Cru")), at: a2 });
+        cx.simulate_resize(size(px(600.), px(400.)));
+        for (text, last) in [("Hello Cru", 0), ("one\ntwo\nthree\nfour", 14)] {
+            // (The caret at the end, as after typing.)
+            cx.update(|window, cx| bar.read(cx).i.clone().update(cx, |s, cx| { s.set_value(text, window, cx); let n = s.value().len(); s.set_selected_range(n..n, cx); }));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let b = at.borrow()[0];
+            let (first, end) = cx.update(|_, cx| { let s = bar.read(cx).i.read(cx); (s.range_to_bounds(&(0..1)).unwrap(), s.range_to_bounds(&(last..last + 1)).unwrap()) });
+            let (over, under) = (first.top() - b.top(), b.bottom() - end.bottom());
+            assert!((over - under).abs() <= px(1.), "{text:?}: {over:?} over the words and {under:?} under them, in a box {b:?} (first line {first:?}, last {end:?})");
+            // Four lines fit: all of them shown, the first as the last (none scrolled away).
+            assert!(over >= px(0.) && under >= px(0.), "{text:?}: whole in its box {b:?} (first line {first:?}, last {end:?})");
+        }
+    }
 
     #[test]
     fn a_detail_counts_its_items_or_its_lines_as_the_web() {

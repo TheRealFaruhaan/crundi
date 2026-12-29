@@ -3,7 +3,7 @@
  * 2.4): the parent's kid mode card, the same as a note in Cru's own screen on a phone, and the PC lock's screen.
  * window.CrundiKid. Its styles are the kid- rules of src/design-system/kid.css.
  *
- *   CrundiKid.line(st, now) -> "12 min, +15 added · Letters · paused" (Android's kidLine, KidCard.kt)
+ *   CrundiKid.line(st, now) -> "On the PC, farhan-pc · 12 min, +15 added · Letters · paused" (Android's kidLine, KidCard.kt)
  *   CrundiKid.frames({ post(path, body), openAsk(), host }) -> { put(st), note(host) -> undo }
  *     host: where the card stands (the page's .shl-notices). put(null) or put({ on: false }): the card goes. note(host): the same
  *     frame in Cru's screen or in Settings, while it is there.
@@ -33,8 +33,13 @@
   }
 
   function minutes(st, now) { return st && st.on && st.since > 0 ? Math.max(0, Math.floor(((now || Date.now()) - st.since) / 60000)) : 0; }
+  // Where the kid screen runs (st.screen, capability 'voice-kid-screen'): the same words as src/voice/kid-screen.js screenWhere.
+  function where(st) {
+    var sc = (st && st.screen) || {}, dev = String(sc.device || '').trim();
+    return sc.kind === 'pc' ? (dev ? 'On the PC, ' + dev : 'On the PC') : sc.kind === 'web' ? 'In a browser' : '';
+  }
   function line(st, now) {
-    return [minutes(st, now) + ' min' + (st.extraMinutes > 0 ? ', +' + st.extraMinutes + ' added' : ''), st.playing || '', st.paused ? 'paused' : ''].filter(Boolean).join(' · ');
+    return [where(st), minutes(st, now) + ' min' + (st.extraMinutes > 0 ? ', +' + st.extraMinutes + ' added' : ''), st.playing || '', st.paused ? 'paused' : ''].filter(Boolean).join(' · ');
   }
 
   // ─── The card, and Cru's note ───

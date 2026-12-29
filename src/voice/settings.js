@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { config } from '../config.js';
 import { writePrivateFile } from '../private-fs.js';
 import { cleanAway, AWAY_CLASSES, AWAY_CLASS_IDS } from './autonomy.js';
+import { screenOf, NONE as NO_SCREEN } from './kid-screen.js';
 
 /**
  * Models offered in Voice assistant settings (D8). Prices: US$ per million
@@ -99,7 +100,8 @@ const DEFAULTS = {
   // After this many minutes without a turn the Claude Code brain's process stops.
   cliIdleMinutes: 30,
   // Kid mode (voice/kid.js): on, since when, and the PIN's salted hash (never the PIN).
-  kidMode: { on: false, pinHash: '', since: 0, by: '' },
+  // screen: which device shows the kid screen (voice/kid-screen.js), kept so a restart keeps it.
+  kidMode: { on: false, pinHash: '', since: 0, by: '', screen: null },
   // Kid mode's own voice and pace: a Deepgram Flux voice (expressive, tts.js speakKidStream), an Aura one, or '' for the owner's.
   kidVoice: 'flux-gemma-en',
   kidSpeechRate: 1.05,
@@ -244,7 +246,7 @@ export function publicSettings(now = new Date()) {
 /** Kid mode as anyone may see it. */
 export function kidState(s = load()) {
   const k = s.kidMode || {};
-  return { on: k.on === true, since: k.on ? k.since || 0 : 0, pinSet: !!k.pinHash, by: k.on ? k.by || '' : '' };
+  return { on: k.on === true, since: k.on ? k.since || 0 : 0, pinSet: !!k.pinHash, by: k.on ? k.by || '' : '', screen: k.on ? screenOf(k.screen) : { ...NO_SCREEN } };
 }
 export function kidOn() { return load().kidMode.on === true; }
 export function kidPinHash() { return load().kidMode.pinHash || ''; }
@@ -256,11 +258,11 @@ export function setKidPinHash(hash) {
   save();
   return { ok: true };
 }
-/** Kid mode on (needs a PIN) or off (the caller checked the PIN). */
-export function setKidOn(on, by = '') {
+/** Kid mode on (needs a PIN) or off (the caller checked the PIN). [screen]: where the kid screen shows (kid-screen.js). */
+export function setKidOn(on, by = '', screen = null) {
   const s = load();
   if (on && !s.kidMode.pinHash) return { ok: false, error: 'Set your PIN first (Settings, PIN and PC lock)' };
-  s.kidMode = { ...s.kidMode, on: !!on, since: on ? (s.kidMode.on ? s.kidMode.since : Date.now()) : 0, by: on ? String(by || '') : '' };
+  s.kidMode = { ...s.kidMode, on: !!on, since: on ? (s.kidMode.on ? s.kidMode.since : Date.now()) : 0, by: on ? String(by || '') : '', screen: on ? (s.kidMode.on ? s.kidMode.screen : screenOf(screen)) : null };
   save();
   return { ok: true };
 }

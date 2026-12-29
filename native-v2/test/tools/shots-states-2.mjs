@@ -83,8 +83,83 @@ const REC = [{ type: 'interim', text: 'put the lane map beside the list and ligh
 const only = (...show) => scene({ show });
 const HEAD = { icon: { name: 'lightbulb', color: 'violet' }, titleBy: 'person' };
 
+// ─── Phase 2 (docs/build/next-2.md C, E, F): long messages fold, text over text, inputs that grow ───
+// C: a message sent to Claude over 10 drawn lines shows 6 and "Show more"; 10 or fewer are whole. The 10, 11 and 40
+// are short lines, one drawn line each at any width the rows use; the paragraph is one line that wraps (more lines
+// the narrower the panel). One is a collaborator's, one the owner's in a shared chat ("Owner"), one Crundi's ("Crundi").
+const lines = (head, n, f) => [head, ...Array.from({ length: n - 1 }, (_, i) => f(i + 1))].join('\n');
+const LANES = ['Grilled corn', 'Tea and dates', 'Late noodles', 'Shell lamps', 'Paper boats', 'Rice cakes', 'Kites', 'Hot chestnuts', 'Lantern masks', 'Ginger beer', 'Fish on sticks', 'Woven baskets', 'Sugar cane'];
+export const FOLD = {
+  ten: lines('Before the market opens tonight:', 10, (i) => ['- light the lanes in order, food first', '- the noodle stall closes at two', '- put the tea stall back in lane 3', '- the crafts lanes open at eight', '- the music square has no lanes', '- keep the map beside the list', '- below the list on a phone', '- grey out the stalls that are shut', 'and tell me what you changed.'][i - 1]),
+  eleven: lines('The lanes, in the order they light:', 11, (i) => `${i}. ${LANES[i - 1]}`),
+  forty: lines('The council\'s whole stall list, one stall a line:', 40, (i) => `Lane ${1 + ((i - 1) % 7)}, stall ${i}: ${LANES[(i - 1) % LANES.length]}, ${18 + (i % 3)}:00 to ${i % 4 ? '23' : '02'}:00`),
+  wrap: 'The night market page should read like the market itself: you come in at the harbour end, the food lanes are first and they are the busiest, then the crafts, then the music square at the far end where there are no lanes at all, only the stage and the benches. On a phone the map goes below the list, never beside it, because the list is the thing people read on the quay while they wait for the boat. A stall that closes after midnight, like the noodles, has a closing hour smaller than its opening hour, so every comparison has to count past midnight. Grey out what is shut, but never hide it: people plan for tomorrow too, and they want to see that the tea stall exists even when it is closed. And keep the names exactly as the council writes them, with their capitals.',
+  owner: lines('From the owner, for both of us:', 12, (i) => `- ${['the map is the priority tonight', 'do not touch the payment page', 'the council wants their names exact', 'test it on a phone before you push', 'keep the old list for one week', 'lanes 5 to 7 open late on Fridays', 'the stage has no stalls, only times', 'no new colours, use the ones there', 'ask before you add a dependency', 'write down what you could not do', 'and then stop for the night'][i - 1]}`),
+  collaborator: lines('Aisha here. What I found on the quay this evening:', 14, (i) => `- ${LANES[(i - 1) % LANES.length]} ${i % 2 ? 'opens late, about half past six' : 'was not where the map says'}`),
+  crundi: lines('The command you ran printed:', 20, (i) => (i < 19 ? `lane ${1 + ((i - 1) % 7)}   ${8 + (i % 9)} stalls   ${i % 5 ? 'ok' : 'one stall has no hours'}` : 'built in 2.4 s')),
+};
+const fold = (now) => C.more(now, C.short(now),
+  C.me(FOLD.ten, { id: 'shot-f10', ago: 6 * MIN }), C.says('All ten are done: the lanes light in order and the shut stalls are grey.'),
+  C.me(FOLD.eleven, { id: 'shot-f11', ago: 5.5 * MIN }), C.says('They light in that order now.'),
+  C.me(FOLD.wrap, { id: 'shot-fwrap', ago: 5 * MIN }), C.says('Understood: the list first on a phone, and every hour counted past midnight.'),
+  C.me(FOLD.owner, { id: 'shot-fown', by: 'owner', ago: 4.5 * MIN }),
+  C.me(FOLD.collaborator, { id: 'shot-fcol', by: 'collaborator', ago: 4 * MIN }), C.says('I moved the two stalls Aisha found and noted the late openings.'),
+  C.me(FOLD.crundi, { id: 'shot-fsys', by: 'system', ago: 3.5 * MIN }),
+  C.me(FOLD.forty, { id: 'shot-f40', ago: 2 * MIN }), C.says('All 39 stalls are in the list, in the council\'s words.'), C.ended(48.2, 0.0911));
+// E: a folded Bash row whose command has line breaks is one line (breaks as spaces, cut with "…"), with and without
+// its description; and a notice of several lines.
+const BASH = 'cd site &&\nnpm ci --no-audit &&\nnpm run build -- --lanes all &&\nnpm test -- --reporter dot\n# and the map:\nnode scripts/print-map.mjs > dist/map.svg';
+const CMD20 = ['set -e', ...Array.from({ length: 18 }, (_, i) => `scp dist/lane-${i + 1}.json deploy@tides.example.com:/srv/market/lanes/lane-${i + 1}.json`), 'ssh deploy@tides.example.com ./publish.sh --all'].join('\n');
+const bashLines = (now) => C.more(now, C.short(now), C.me('Build it all and draw the map.', { ago: 3 * MIN }),
+  C.step('Bash', { command: BASH }, 'lane 1   14 stalls\nbuilt in 2.4 s', { id: 'shot-bash1', ago: 2.5 * MIN }),
+  C.step('Bash', { command: BASH, description: 'Build the site and draw the map' }, 'built in 2.4 s', { id: 'shot-bash2', ago: 2 * MIN }),
+  { kind: 'notice', text: 'Auto-compact window: 400,000 tokens\nfrom the end of this turn\n(set in the model menu)', ago: 1.5 * MIN },
+  C.step('Bash', { command: CMD20 }, null, { id: 'shot-bash3', ago: 1 * MIN }));
+// The cards with a long text of several lines (next-2.md E: approvals, questions, homepool and PC job cards).
+const LONG_REASON = 'The tide table answers only to addresses on the island.\nThe council page shows its hours only to a browser there.\nBoth are needed before the map can show tonight\'s boats,\nand the last boat changes with the tide every day.';
+const LONG_Q = { header: 'Map', question: 'Where should the lane map go?\nThe list is 360 wide on a phone, and the map needs at least 320.\nOn a desktop there is room for both side by side.', multiSelect: false, options: [{ label: 'Beside the list', description: 'Both in sight; the list gets narrower, and on a phone the map goes below it because there is no room beside it' }, { label: 'Above the list', description: 'The map first, full width' }, { label: 'On its own page', description: 'A link from the list\nand one from the map' }] };
+
+// Reviewer's fold probe (test/fold-probe-shots.mjs): 500 entries, every third user message long; one long message with
+// a link in its hidden part; the fold log while Claude writes; and one more message arriving under an open one.
+const LONGS = [FOLD.eleven, FOLD.forty, FOLD.wrap, FOLD.owner, FOLD.collaborator, FOLD.crundi];
+const p500 = (now) => C.more(now, [], ...Array.from({ length: 250 }, (_, i) => [
+  C.me(i % 3 ? `Short ask ${i}: light lane ${1 + (i % 7)}.` : LONGS[(i / 3) % LONGS.length], { id: `p5-${i}`, ago: (250 - i) * MIN }),
+  C.says(`Done ${i}: lane ${1 + (i % 7)} is lit, and the list says so.`)]).flat());
+const LINKED = lines('Notes for the map, from the council:', 14, (i) => (i === 9 ? 'the full list is at https://example.com/hidden-link and it is current' : `- note ${i}: ${LANES[(i - 1) % LANES.length]} stays where it is`));
+const foldLinked = (now) => C.more(now, fold(now), C.me(LINKED, { id: 'shot-flink', ago: 60 * SEC }), C.says('Noted.'));
+// Reviewer's round-4 probes (docs/build/next-2-review/web-round4.md): paragraphs of every length (a late web font),
+// an empty message first (F25), an agent with a long and a short prompt (F24), pictures, and 500 entries whose ids
+// are fixed so one can be put in the middle (a resync that rebuilds) or more at the end.
+const RVW = 'fold a measure width sample line of test the bubble word is long enough to wrap'.split(' ');
+const rvText = (k) => { let x = 12345; return Array.from({ length: k }, () => { x = (x * 48271) % 2147483647; return RVW[Math.floor(x / 7919) % RVW.length]; }).join(' '); };
+const rvFont = (now) => C.more(now, [], ...Array.from({ length: 161 }, (_, i) => C.me(rvText(60 + i), { id: `rv-p${60 + i}`, ago: (170 - i) * MIN })));
+const rvEmpty = (now, more) => C.more(now, [], C.me('', { id: 'rv-empty', ago: 9 * MIN }), C.says('An empty message came.', { id: 'rv-a0' }),
+  C.me(FOLD.ten, { id: 'rv-ten', ago: 8 * MIN }), C.says('Ten lines.', { id: 'rv-a1' }), C.me(FOLD.wrap, { id: 'rv-wrap', ago: 7 * MIN }), C.says('A paragraph.', { id: 'rv-a2' }),
+  ...Array.from({ length: 12 }, (_, i) => [C.me(`Short ${i}`, { id: `rv-s${i}`, ago: (6 - i / 3) * MIN }), C.says(`Answer ${i}`, { id: `rv-sa${i}` })]).flat(),
+  ...(more ? [C.me(lines('Fifteen lines, after the empty one:', 15, (i) => `- line ${i + 1}`), { id: 'rv-15', ago: 10 * SEC }), C.says('Noted.', { id: 'rv-a15' })] : []));
+const rvAgent = (n, steps) => scene({ messages: (now) => C.more(now, fold(now), C.me('Look through the lanes with an agent.', { id: 'rv-ask', ago: 60 * SEC }),
+  C.step('Agent', { description: 'Read every lane', subagent_type: 'Explore' }, 'done', { id: 'rv-agrow', toolUseId: 'toolu_rv1', ago: 50 * SEC }), C.says('The agent is done.', { id: 'rv-agdone' })),
+  snap: (now) => ({ agents: [{ toolUseId: 'toolu_rv1', kind: 'agent', description: 'Read every lane', subagentType: 'Explore', status: 'completed', startedAt: now - 50 * SEC, endedAt: now - 20 * SEC,
+    prompt: lines('Read every lane and tell me:', n, (i) => `- lane ${i}: who has the key, and when it opens`), count: steps, usage: { total_tokens: 9000 },
+    messages: Array.from({ length: steps }, (_, i) => ({ id: `rv-agm${i}`, kind: 'assistant-text', text: `Step ${i} of the agent, with a line of words to read.`, at: now - 40 * SEC })) }] }) });
+const rvPic = (i) => C.step('mcp__crundi__show_image', { path: `lane-${i}.png` }, JSON.stringify({ items: [{ kind: 'image', name: (i + 1).toString(16).padStart(16, '0') + '.png', caption: `Lane ${i}` }] }), { id: `rv-pic${i}` });
+const rvPics = (now) => C.more(now, [], ...Array.from({ length: 150 }, (_, i) => [C.me(i % 5 ? `Show lane ${i}.` : FOLD.eleven, { id: `rv-pu${i}`, ago: (160 - i) * MIN }), i % 3 ? C.says(`Lane ${i}.`, { id: `rv-pa${i}` }) : rvPic(i)]).flat());
+const rv500 = (now, o = {}) => { const rows = Array.from({ length: 250 }, (_, i) => [C.me(i % 3 ? `Short ask ${i}: light lane ${1 + (i % 7)}.` : LONGS[(i / 3) % LONGS.length], { id: `rv5-u${i}`, ago: (260 - i) * MIN }), C.says(`Done ${i}: lane ${1 + (i % 7)} is lit.`, { id: `rv5-a${i}` })]).flat();
+  if (o.mid) rows.splice(200, 0, C.says('A row the client never had, in the middle.', { id: 'rv5-mid' }));
+  for (let k = 0; k < (o.end || 0); k++) rows.push(C.me(`Arrived during the resync ${k}.`, { id: `rv5-new${k}`, ago: 0 }), C.says(`Answer to ${k}.`, { id: `rv5-newa${k}` }));
+  return C.more(now, [], ...rows); };
 export const scenes = {
+  'rv4-font': scene({ messages: rvFont }),
+  'rv4-empty': scene({ messages: (now) => rvEmpty(now, false) }), 'rv4-empty-more': scene({ messages: (now) => rvEmpty(now, true) }),
+  'rv4-agent-long': rvAgent(160, 40), 'rv4-agent-short': rvAgent(14, 2),
+  'rv4-pics': scene({ messages: rvPics }),
+  'rv4-500': scene({ messages: (now) => rv500(now) }), 'rv4-500-end': scene({ messages: (now) => rv500(now, { end: 3 }) }), 'rv4-500-mid': scene({ messages: (now) => rv500(now, { mid: true, end: 3 }) }),
   'chat': scene(),
+  'probe-500': scene({ messages: p500 }),
+  'probe-500-short': scene({ messages: (now) => p500(now).map((m) => (m.kind === 'user' ? { ...m, text: m.text.split('\n')[0].slice(0, 60) } : m)) }),
+  'probe-fold-link': scene({ messages: foldLinked }),
+  'probe-fold-stream': scene({ state: 'working', messages: (now) => C.more(now, fold(now), C.me('Now the stage times.', { ago: 30 * SEC }), C.says('The stage has five slots tonight: the drums at seven, the', { id: 'shot-live', streaming: true })) }),
+  'probe-fold-more': scene({ messages: (now) => C.more(now, fold(now), C.me('And one more thing: the kites lane opens at nine.', { id: 'shot-fnew', ago: 5 * SEC }), C.says('Kites at nine, noted.')) }),
   'chat-rows': scene({ messages: C.rows, snap: { context: context(126400) } }),
   'chat-stream': scene({ state: 'working', messages: (now) => C.more(now, C.short(now), C.me('Now put the map beside the list.', { ago: 44 * SEC }), C.thinks('The list is 360 wide on a phone, so beside means below there. On a desktop the map takes the wider half.', { id: 'shot-live', streaming: true, ago: 30 * SEC })) }),
   'chat-writing': scene({ state: 'working', messages: (now) => C.more(now, C.short(now), C.me('Now put the map beside the list.', { ago: 44 * SEC }), C.thinks('', { tokens: 640 }), C.says('The map goes beside the list from 720 up, and below it on a phone. I will start with', { id: 'shot-live', streaming: true })) }),
@@ -135,6 +210,14 @@ export const scenes = {
   'parked-resuming': { ...only('Lantern festival map'), calls: [post(/^\/api\/panes\/\w+\/resume$/, NEVER)] },
   'settings-chats': scene({ other: { '/api/claude-autocompact': () => ({ ok: true, env: null, sizes: [200, 300, 400, 600, 800, 1000].map((n) => n * K), models: MODELS.map((m) => ({ id: m.id, full: m.full, name: m.name, window: m.window, value: m.id === 'opus' ? 400 * K : 'auto', from: m.id === 'opus' ? 'model' : 'default' })) }) } }),
   'old-server': scene({ other: without('chat-effort', 'chat-ultracode', 'chat-autocompact', 'chat-autocompact-live', 'chat-defaults', 'chat-aside', 'chat-icons') }),
+  // Phase 2 (next-2.md C, E).
+  'chat-fold': scene({ messages: fold }),
+  'chat-bash-lines': scene({ state: 'working', messages: bashLines }),
+  'perm-long': card(C.permission({ id: 'shot-perm', input: { command: CMD20, description: 'Publish every lane to the server' }, description: 'Publish every lane to the server' })),
+  'q-long': card({ ...C.question(false, { id: 'shot-q' }), input: { questions: [LONG_Q] } }),
+  'hp-long': card(C.homepool('access', { id: 'shot-hp', req: { kind: 'access', name: '', networks: ['home'], reason: LONG_REASON, project: 'lantern' } }), 'working'),
+  'pc-long': card(C.pcJob({ command: BASH }), 'working'),
+  'factory-long': card(C.factoryResult({ id: 'shot-fr', followUps: [{ id: 'F3', blocking: false, text: 'The map has no name for a screen reader.\nIt needs one per lane as well,\nand the stage needs one of its own.', where: 'src/map.js:41' }, { id: 'F4', blocking: true, text: FOLD.ten, where: 'src/page.js:12' }] }), 'idle'),
 };
 
 // ─── How each is reached ───
@@ -156,6 +239,17 @@ const MIC = `navigator.mediaDevices.getUserMedia = async () => new AudioContext(
 // Pressed by script: on a busy machine a real press can last past 350 ms, which is push to talk.
 const talk = (until) => async (p) => { await p.eval(MIC); await p.eval(`document.querySelector(${JSON.stringify(at('.cc-mic').replace('$pics', p.session.pics))}).click()`); await p.wait(at('.is-rec')); if (until) await p.wait(at(until)); await p.quiet(1500); };
 const put = (name) => (p) => p.file(at('input[type="file"]').replace('$pics', p.session.pics), name, Buffer.from('invented'));
+// Phase 2. A message's top at the log's top; the fold's control of one message (the shared control of next-2.md C:
+// .cc-fold-btn, aria-expanded); the largest chat text; the compact chat page of the one chat.
+const top = (id) => async (p) => { await p.wait(at('.cc-log')); await p.eval(`(() => { const n = document.querySelector('.cc-log [data-id="${id}"]'); if (n) n.scrollIntoView({ block: 'start' }); })()`); await p.quiet(300); };
+const unfold = (id) => async (p) => { await p.click(at(`[data-id="${id}"] .cc-fold-btn`)); await p.quiet(300); };
+const LARGEST = { crundi_font_default: JSON.stringify({ chat: 24 }) };
+const page = () => async (p) => {
+  await p.eval(`setTimeout(() => location.assign('/chat/' + ${JSON.stringify(p.session.pics)}), 0)`);
+  await p.quiet(600);
+  await p.until(`document.readyState === 'complete' && document.querySelector('.cc-log') && document.querySelector('.cc-log').textContent.length > 20`, 15000);
+  await p.quiet(900);
+};
 
 export const states = [
   // 1
@@ -234,4 +328,27 @@ export const states = [
   ['settings-chats', async (p) => { await p.eval(`document.querySelector('.tab-btn[data-tab="settings"]').click()`); await p.quiet(900); await p.click('#settings-panel [data-st-page="chats"]'); await p.quiet(900); await p.eval(`document.querySelectorAll('#settings-panel, #settings-panel *').forEach((e) => { if (e.scrollTop) e.scrollTop = 0; })`); await p.quiet(300); }, S('settings-chats')],
   // 33
   ['old-model-menu', press('.cc-model'), S('old-server')], ['old-mode-menu', press('.cc-mode'), S('old-server')], ['old-chat-more', press(more), S('old-server')],
+  // ─── Phase 2 (docs/build/next-2.md; the rows of docs/build/next-2-review/compare.md section 2) ───
+  // C (rows 1-4): 10 lines whole, 11 folded; one opened; the 40 opened with Show less at its end; the largest text size
+  // (the web's chat text goes up to 24 px: crundi_font_default); a narrow panel, where the paragraph wraps to more lines.
+  ['fold-10-11', top('shot-f10'), S('chat-fold', { small: true })],
+  ['fold-open', chain(top('shot-f10'), unfold('shot-f11'), top('shot-f11')), S('chat-fold')],
+  ['fold-40-open', chain(unfold('shot-f40'), ends()), S('chat-fold')],
+  ['fold-end', ends(), S('chat-fold')],
+  ['fold-shared', top('shot-fown'), S('chat-fold')],
+  ['fold-largest', top('shot-f10'), S('chat-fold', { store: LARGEST, small: true })],
+  ['fold-narrow', top('shot-fwrap'), S('chat-fold', { layout: px(PICS, 360), small: true })],
+  // C (row 7): the compact chat page, /chat/<id>; taken at 1440x900 and, by name, at 390x844 (web only; Android's
+  // twin is its own screen test).
+  ['fold-page', chain(page(), (p) => p.eval(`(() => { const n = document.querySelector('[data-id="shot-f10"]'); n && n.scrollIntoView({ block: 'start' }); })()`)), S('chat-fold', { bare: true })],
+  // E (row 11): a Bash row with line breaks in its command, folded: one line.
+  ['chat-bash-lines', ends(), S('chat-bash-lines', { small: true })],
+  ['chat-bash-lines-narrow', ends(), S('chat-bash-lines', { layout: px(PICS, 360) })],
+  // E (row 12): long texts of several lines in the cards.
+  ['perm-long', null, S('perm-long', { small: true })], ['question-long', null, S('q-long')], ['homepool-long', null, S('hp-long')],
+  ['pc-long', null, S('pc-long')], ['factory-long', chain(async (p) => { await p.wait(at('[data-id="shot-fr"] details')); await p.eval(`document.querySelectorAll('[data-id="shot-fr"] details').forEach((d) => { d.open = true; })`); await p.quiet(400); }, ends()), S('factory-long')],
+  // F (row 14): the composer and the side question at one line and at four.
+  ['composer-one', write('Put the lane map beside the list.'), S('chat')],
+  ['composer-four', write('Put the lane map beside the list,\nand below it on a phone.\nLight the stalls that are open,\nand grey out the rest.'), S('chat')],
+  ['aside-four', chain(press(more, menuRow('chat-aside'), '.shl-ask textarea'), (p) => p.type('Which stalls close after midnight,\nwhich open late on Fridays,\nand which have no hours at all?\nOne line each.')), S('chat')],
 ];

@@ -33,6 +33,19 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-user-by{font-size:12px;line-height:1.5;color:var(--t3);margin:0 var(--s-1) 2px 0}
 .cc-user-body{box-sizing:border-box;max-width:85%;padding:var(--s-2) var(--s-3);border-radius:12px 12px 4px 12px;background:var(--bg3);color:var(--t1);white-space:pre-wrap;overflow-wrap:anywhere}
 .cc-user-body a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+/* ─── A long message folds (claude-chat.js foldBody, card 14802f66d1d1d1d2): over 10 drawn lines shows 6, the sixth fading
+   out, then a quiet "Show more" with a chevron under the text, inside the bubble. --cc-fold-lh is the line's height as drawn. ─── */
+.cc-fold.is-folded>.cc-fold-text{max-height:calc(var(--cc-fold-lh) * 6);overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,black calc(100% - var(--cc-fold-lh)),transparent);mask-image:linear-gradient(to bottom,black calc(100% - var(--cc-fold-lh)),transparent)}
+.cc-fold-btn{display:flex;align-items:center;gap:var(--s-1);min-height:32px;margin:var(--s-1) 0 calc(-1 * var(--s-1));padding:0 var(--s-1);margin-left:calc(-1 * var(--s-1));border:0;border-radius:6px;background:none;color:var(--t2);font:inherit;font-size:calc(12.5px*var(--cc-fs,1));cursor:pointer;-webkit-appearance:none;appearance:none}
+.cc-fold-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media (hover:hover){.cc-fold-btn:hover{color:var(--t1)}}
+@media (pointer:coarse){.cc-fold-btn{min-height:44px}}
+.cc-fold-chev{width:13px;height:13px;flex:none;transition:transform .12s ease}
+/* The words come from the stylesheet: a selection across the message never copies them (F32). */
+.cc-fold-lbl::after{content:attr(data-l)}
+.cc-fold-btn[aria-expanded="true"] .cc-fold-chev{transform:rotate(180deg)}
+.cc-fold-probe{position:absolute;left:0;top:0;width:1px;height:var(--cc-t);visibility:hidden;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.cc-fold-chev{transition:none}}
 
 /* ─── Claude's: plain --t1, Markdown, code in a sentence on --bg3, a block of it on --cc-code ─── */
 .cc-assistant{color:var(--t1);overflow-wrap:anywhere}
@@ -201,7 +214,8 @@ html.cc-selecting *:not(.cc-sel-path):not(.cc-sel-host):not(.cc-sel-host *){-web
 .cc-fr__list{display:flex;flex-direction:column;gap:var(--s-1);margin:var(--s-1) 0 0 20px}
 .cc-fr__file{display:flex;justify-content:space-between;gap:var(--s-3);font-size:12px}
 .cc-fr__file>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cc-fr__fu{line-height:1.5}
+/* A follow-up keeps the line breaks it was written with, as on the PC client (F60). */
+.cc-fr__fu{line-height:1.5;white-space:pre-line}
 .cc-fr__fu b{font-weight:500;color:var(--t1)}
 .cc-fr__diff{margin-top:var(--s-2)}
 .cc-fr__diff:empty{display:none}

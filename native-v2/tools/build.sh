@@ -76,8 +76,9 @@ if [ "$CMD" = build ] && [ "$WHOLE" = 1 ]; then cargo build -j"$JOBS" -p crundi-
 echo "$HERE" > "$LAST"
 # (Only a build of the client: not one crate's, whose client would be stale,
 # nor an example's, test's or bench's: cargo did not make the client then, and
-# the shared folder's may be another worktree's (round 9, 25 Dec).)
-APP=1; PREV=""; for a in "$@"; do case "$PREV" in -p|--package) [ "$a" = crundi-app ] || APP=0;; esac; case "$a" in --example*|--examples|--test*|--tests|--bench*|--benches) APP=0;; esac; PREV="$a"; done
+# the shared folder's may be another worktree's (round 9, 25 Dec); nor one
+# for another system (--target: tools/build-windows.sh puts its own).)
+APP=1; PREV=""; for a in "$@"; do case "$PREV" in -p|--package) [ "$a" = crundi-app ] || APP=0;; esac; case "$a" in --example*|--examples|--test*|--tests|--bench*|--benches|--target*) APP=0;; esac; PREV="$a"; done
 if [ "$CMD" = build ] && [ "$APP" = 1 ]; then
   PROFILE=debug; for a in "$@"; do [ "$a" = --release ] && PROFILE=release; done
   mkdir -p ".bin/$PROFILE"

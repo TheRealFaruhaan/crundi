@@ -1,0 +1,9 @@
+F41: crates/widgets/src/chat_rows.rs a_cut_texts_line_breaks_draw_as_one_space_each
+
+== red, with round 2's crundi_one_line (each CR and LF a space, so CRLF two) ==
+thread 'chat_rows::tests::a_cut_texts_line_breaks_draw_as_one_space_each' (1873758) panicked at crates/widgets/src/chat_rows.rs:318:9:
+  left: "one  two three four"
+ right: "one\u{a0}two three four"
+
+== green, this round ==
+test chat_rows::tests::a_cut_texts_line_breaks_draw_as_one_space_each ... ok

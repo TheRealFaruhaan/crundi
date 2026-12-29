@@ -149,8 +149,11 @@ export async function run(T, t) {
   await T.act('lock-idle', '');
 
   // ─── While kid mode runs the PIN stays as it is ───
-  await T.api.http('POST', '/api/voice/kid/start', { minutes: 5 });
-  const on = await T.until('pin: kid mode runs: the page says so', (p) => P(p).kid === true, 8000);
+  // (From a browser's own Settings: its kid screen is that browser's. A start that says nothing of where it comes
+  // from goes to the PC client used last, this one, since next-2.md D.)
+  await fetch(T.SERVER + '/api/voice/kid/start', { method: 'POST', body: JSON.stringify({ minutes: 5 }),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + T.session.token, 'x-crundi-client': 'web/1.21.11' } });
+  const on = await T.until('pin: kid mode runs: the page says so', (p) => P(p).kid === true && !D(p).kid.on, 8000);
   if (on) {
     await set('pin');
     await t.sleep(300);

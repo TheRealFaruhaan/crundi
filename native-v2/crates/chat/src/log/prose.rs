@@ -21,14 +21,20 @@ pub fn error_box(fs: f32) -> Div {
 }
 
 /// The user's bubble; its links keep its colour (the web's `.cc-user-body a`).
-pub fn bubble(v: &LogView, ix: usize, r: &Row, fs: f32) -> AnyElement {
+/// A long one is folded to its first lines (long.rs).
+pub fn bubble(v: &LogView, ix: usize, r: &Row, fs: f32, cx: &mut Context<LogView>) -> AnyElement {
     let inl = r.plain.clone().unwrap_or_default();
     let by = match r.shown.title.as_str() { "owner" => Some("Owner"), "system" => Some("Crundi"), _ => None };
+    let look = Look { color: T::t1(), mono: false, bold: false, head: false, link: None };
+    let text = r.parts.first().cloned().unwrap_or_default();
+    // Measured with the runs' faces only (a selection or a hover changes no line).
+    let runs = super::text::runs_hot(&inl, look, None, None);
+    let words = super::long::fold(v, &r.id, Some(ix), text, Some(runs), v.text_make(ix, 0, r, &inl, look), fs, true, cx);
     let body = div().max_w(relative(0.85)).px(T::S_3).py(T::S_2)
         .rounded_tl(T::R_CARD).rounded_tr(T::R_CARD).rounded_bl(T::R_CARD).rounded_br(T::S_1)
         .bg(T::bg3())
-        .text_size(T::TX * fs).line_height(relative(T::LH))
-        .child(v.text(ix, 0, r, &inl, Look { color: T::t1(), mono: false, bold: false, head: false, link: None }));
+        .text_size(T::TX * fs).line_height(relative(T::LH)).text_color(T::t1())
+        .child(words);
     match by {
         Some(b) => div().flex().flex_col().items_end()
             .child(div().mr(T::S_1).mb(T::S_05).text_size(T::TX_META * fs).line_height(relative(T::LH)).text_color(T::t3()).child(b))

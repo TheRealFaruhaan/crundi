@@ -1,0 +1,43 @@
+# Red before the fixes (Apps builder, 29 Dec, on 2d5f33f4 + the tests; tools/pc-build.sh test ... --lib)
+test cru_ui::tests::the_typing_box_holds_its_words_in_its_middle ... FAILED
+
+thread 'cru_ui::tests::the_typing_box_holds_its_words_in_its_middle' (1276996) panicked at crates/desktop/src/cru_ui.rs:1108:13:
+"Hello Cru": 14px over the words and 6px under them, in a box Bounds { origin: Point { x: 20px, y: 20px }, size: Size { 420px × 40px } } (first line Bounds { origin: Point { x: 33px, y: 34px }, size: Size { 7.799999px × 20px } }, last Bounds { origin: Point { x: 33px, y: 34px }, size: Size { 7.799999px × 20px } })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 130 filtered out; finished in 0.03s
+
+test secrets::request::overlap_tests::a_long_command_pushes_what_is_under_it_down ... FAILED
+
+thread 'secrets::request::overlap_tests::a_long_command_pushes_what_is_under_it_down' (1277003) panicked at crates/operations/src/secrets/request.rs:243:13:
+380: the command's box is at most its 140 (Bounds { origin: Point { x: 29px, y: 84px }, size: Size { 322px × 320px } })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 262 filtered out; finished in 0.04s
+
+test chat_rows::tests::a_folded_rows_command_is_one_line_however_many_it_has ... FAILED
+
+thread 'chat_rows::tests::a_folded_rows_command_is_one_line_however_many_it_has' (1277015) panicked at crates/widgets/src/chat_rows.rs:256:17:
+assertion `left == right` failed: 360 wide at 1: the command in one line, not 22
+  left: 22
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 115 filtered out; finished in 0.03s
+
+
+== E (Director's later finding): the approval's wait line, cut with no ellipsis ==
+Same class as the folded Bash row: its command has line breaks. Red with patch (m) switched off for one run (CRUNDI_RED, removed after), green with it:
+CRUNDI_RED=1 tools/pc-build.sh test -p crundi-widgets --lib -- a_wait_line
+test chat_rows::tests::a_wait_line_too_long_for_its_width_ends_with_an_ellipsis ... FAILED
+
+failures:
+--
+---- chat_rows::tests::a_wait_line_too_long_for_its_width_ends_with_an_ellipsis stdout ----
+
+thread 'chat_rows::tests::a_wait_line_too_long_for_its_width_ends_with_an_ellipsis' (1413360) panicked at crates/widgets/src/chat_rows.rs:288:13:
+836 wide: the line is cut with an ellipsis, it draws "Waiting for you: allow set -e\nscp dist/lane-1.json deploy@tides.example.com:/srv/market/lanes/lane-1.json\nscp dist/lane-2.json deploy@tides.example.com:/srv/market/lanes/lane-2.json"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+--
+    chat_rows::tests::a_wait_line_too_long_for_its_width_ends_with_an_ellipsis
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 116 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p crundi-widgets --lib`
+2026-12-29T06:42:20+05:00	2d5f33f4	-j4	44s	peak 1260 MB	least free 8248 MB	exit 101	test -p crundi-widgets --lib -- a_wait_line

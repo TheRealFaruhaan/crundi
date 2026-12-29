@@ -102,6 +102,8 @@ const wide = (w) => async () => {
   if (hw && Math.abs(hw - w) >= 1) { s += (100 * (w - hw)) / (gw - 7); await lay(s); }
 };
 
+const chain = (...f) => async () => { for (const g of f) await g(); };
+const reread = async () => { await ui('kanban-reload'); await sleep(1500); };
 // [name, how, { small, scene, tab, undo, size }]: as shots-states-4a.mjs's rows.
 const STATES = [
   ['kanban-board', null, { small: true }],
@@ -117,6 +119,10 @@ const STATES = [
   ['kanban-panel-700', wide(700), { tab: 'workbench' }],
   ['kanban-panel-470', wide(470), { tab: 'workbench' }],
   ['kanban-panel-350', wide(350), { tab: 'workbench' }],
+  // Phase 2, E (row 12): a factory run's line on its card three lines long (the card's line folds, not the board).
+  // (The board read again in this scene: the client keeps the one it has.)
+  ['kanban-run-long', reread, { scene: '4a-run-long' }],
+  ['kanban-run-long-470', chain(reread, wide(470)), { tab: 'workbench', scene: '4a-run-long' }],
   // (Read first on a project not seen yet: a board on screen stays.)
   ['kanban-could-not-load', null, { scene: '4a-no-board', fresh: true }],
 ];

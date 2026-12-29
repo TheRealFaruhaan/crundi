@@ -43,7 +43,8 @@ impl Text {
         let size = if self.tone == Tone::Meta { T::TX_META } else { size };
         aligned(words(self.text.clone(), size, lh, look::tone_text(self.tone)), self.align).min_w_0().w_full()
             .when(self.mono, |d| d.font_family(T::MONO_DS))
-            .when_some(self.lines, |d, l| d.line_clamp(l).text_ellipsis())
+            // One line: no wrap as well, so its line breaks draw as spaces on that line (vendor/gpui PATCH.md (m)).
+            .when_some(self.lines, |d, l| d.line_clamp(l).text_ellipsis().when(l == 1, |d| d.whitespace_nowrap()))
     }
     /// In the chip's face: 11.5, one line.
     pub fn chip(&self) -> Div {

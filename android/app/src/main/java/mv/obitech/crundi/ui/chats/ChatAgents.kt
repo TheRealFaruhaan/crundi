@@ -215,7 +215,8 @@ internal fun AgentListRow(a: ChatAgent, onOpen: () -> Unit, onDismiss: () -> Uni
  */
 @Composable
 internal fun ChatAgentView(a: ChatAgent?, chatId: String, open: Set<String>, actions: EntryActions, onBack: () -> Unit, onClose: () -> Unit) {
-    DsBottomSheet(onDismiss = onClose, title = a?.let(ChatAgentsList::label) ?: "Agent") {
+    // Its transcript, with no Cancel or Close of its own: an x in its head (F27), as the list's popover has.
+    DsBottomSheet(onDismiss = onClose, title = a?.let(ChatAgentsList::label) ?: "Agent", closeButton = true) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
             DsButton(if (a?.kind == ChatAgentsList.TASK) "Commands" else "Agents", onBack, icon = "chevron-left", variant = DsButtonVariant.Ghost, small = true)
         }
@@ -231,7 +232,7 @@ internal fun ChatAgentView(a: ChatAgent?, chatId: String, open: Set<String>, act
         ).joinToString(" · ")
         Text(line, style = DsType.Meta.copy(color = DsColors.T2), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = DsDimens.SheetRowPadH, vertical = DsDimens.S1))
         LazyColumn(Modifier.heightIn(max = DsDimens.ChatSheetListMaxH).padding(horizontal = DsDimens.SheetRowPadH, vertical = DsDimens.S2), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
-            if (a.prompt.isNotEmpty()) item(key = "prompt") { ChatEntryView(ChatEntry("prompt", "user", text = truncate(a.prompt, 1200)), chatId, open, actions) }
+            if (a.prompt.isNotEmpty()) item(key = "prompt") { ChatEntryView(ChatEntry("prompt-" + a.toolUseId, "user", text = a.prompt), chatId, open, actions) }
             items(a.messages, key = { "ag-" + it.id }) { e -> ChatEntryView(e, chatId, open, actions) }
             if (a.summary.isNotEmpty()) item(key = "summary") { ChatEntryView(ChatEntry("summary", "assistant-text", text = a.summary), chatId, open, actions) }
         }

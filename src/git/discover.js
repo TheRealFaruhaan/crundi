@@ -11,10 +11,16 @@
  * 'submodule' (a `.git` file pointing into a superproject's modules/).
  *
  * A linked worktree (a `.git` file pointing into another repository's
- * worktrees/) is listed under its main repository's `worktrees`, never as a
- * repository of its own. When the main repository is outside root and the
- * worktree is root itself (or a sub-folder of it), it is listed with
- * `linkedTo`, the main working copy.
+ * worktrees/) whose main repository is in root is listed under that
+ * repository's `worktrees` only, never as a repository of its own. One whose
+ * main repository is outside root is a repository of the project, with
+ * `linkedTo` the main working copy (null for a bare one): root itself
+ * ('root'), or any sub-folder of it ('nested'), whether root is a plain folder
+ * or a repository (owner, 29 Dec: a folder of worktrees of repositories kept
+ * elsewhere, card 479bbbd8bfca876e; it replaces F16's rule). Two worktrees of
+ * the same outside repository are both listed, neither under the other. When
+ * root is itself a worktree, the other worktrees of its repository inside it
+ * stay under it, as do those of a repository root is a sub-folder of.
  *
  * When root is a sub-folder of a larger repository (no .git of its own), that
  * repository is listed first with `above: true`, `path: ''` and `dir` its real
@@ -104,11 +110,12 @@ export async function findRepos(root, { depth = 4, limit = 50, skip = [], signal
   let truncated = false;
 
   // root may be a sub-folder of a larger repository.
-  let above = null;
+  let above = null, aboveCommon = null;
   if (!dotGit(top)) {
     try {
       const p = await repoPaths(top);
       if (p.top && p.top !== top && within(p.top, top)) {
+        aboveCommon = p.commonDir;
         above = { path: '', dir: p.top, name: basename(p.top), kind: 'root', above: true, linkedTo: p.gitDir !== p.commonDir ? mainOf(p.commonDir) : null, worktrees: [] };
       }
     } catch {}
@@ -161,16 +168,18 @@ export async function findRepos(root, { depth = 4, limit = 50, skip = [], signal
     const common = info.type === 'dir' ? real(info.gitDir) : info.gitDir;
     byCommon.set(common, entry);
   }
+  if (aboveCommon) byCommon.set(aboveCommon, above);
   for (const { dir, info } of pendingWorktrees) {
-    if (byCommon.has(info.commonDir)) continue; // listed under its main repository by git below
-    // A linked worktree in a sub-folder whose main repository is outside the project is not
-    // one of the project's repositories (spec 2.3, F16); the project's own folder still is.
-    if (dir !== top) continue;
-    const main = mainOf(info.commonDir);
-    const kind = dir === top ? 'root' : 'nested';
-    const entry = { path: rel(top, dir), dir, name: basename(dir), kind, above: false, linkedTo: main, worktrees: [] };
+    // Its main repository is the project's (or the project's folder is a worktree of it, or a
+    // sub-folder of it): listed under that repository by git below, not on its own.
+    if (byCommon.has(info.commonDir)) continue;
+    // Its main repository is outside the project: one of the project's repositories, wherever it
+    // is in the folder (owner, 29 Dec; spec 2.3), with the main working copy it belongs to.
+    const entry = { path: rel(top, dir), dir, name: basename(dir), kind: dir === top ? 'root' : 'nested', above: false, linkedTo: mainOf(info.commonDir), worktrees: [] };
     repos.push(entry);
-    byCommon.set(info.commonDir, entry);
+    // The project's own folder is a worktree: the others of its repository inside it stay under it.
+    // Two in sub-folders are both listed: neither is under the other.
+    if (dir === top) byCommon.set(info.commonDir, entry);
   }
   await Promise.all(repos.map(async (r) => {
     try { r.worktrees = (await listWorktrees(r.dir, { signal })).map(({ dir, branch, head, detached, locked, prunable, current, main, bare }) => ({ dir, branch, head, detached, locked, prunable, current, main, bare })); }

@@ -1,0 +1,45 @@
+# Red before the fixes, round 4 (F56, F57, F58)
+
+## F56: test/kid-signin-probe.mjs (the Reviewer's, unchanged) on the client of 7ade4b7f (.bin/debug, before F56), servers A 4770 and B 4772
+
+ok   a project to work in
+ok   the login step
+ok   signed in, the project open, online
+ok   a PIN set
+ok   kid mode from the tray
+ok   the saved login refused: the sign-in page, the kid screen aside
+ok   Ctrl K there: no jump list
+ok   the tray's "lock-full" there: held (still running, not locked by the PC lock, kid aside, sign-in page)
+ok   the tray's "lock-visible" there: held (still running, not locked by the PC lock, kid aside, sign-in page)
+ok   the tray's "kid" there: held (still running, not locked by the PC lock, kid aside, sign-in page)
+ok   the tray's "stop" there: held (still running, not locked by the PC lock, kid aside, sign-in page)
+ok   the tray's "quit" there: held (still running, not locked by the PC lock, kid aside, sign-in page)
+ok   a panel window (the browser) there: none
+ok   Cru there: closed
+ok   …kid mode still on for all else, the file kept
+   signed in on B: [{"at":0,"signedIn":false,"online":false,"kid":true,"signin":true,"locked":false,"file":true},{"at":454,"signedIn":true,"online":true,"kid":true,"signin":false,"locked":true,"file":false},{"at":605,"signedIn":true,"online":true,"kid":false,"signin":false,"locked":false,"file":false}]
+   on B: kid false, locked false, kid-device file false; server A says on=true
+ok   …back on A, signed in
+   back on A: kid false, locked false, file false; server A says on=true, screen {"page":"pgmy8drhju31av5f","device":"farhan-RP-15","kind":"pc"}
+FAIL …back on A where kid mode is still on: the kid screen up and locked again  {"kid":{"on":false,"signin":false,"paused":false,"muted":false,"pin":false,"pinLen":0,"pinError":"","pinDead":false},"locked":false,"file":false,"a":{"ok":true,"on":true,"since":1798529058835,"pinSet":true,"by":"tray","screen":{"page":"pgmy8drhju31av5f","device":"farhan-RP-15","kind":"pc"},"paused":false,"extraMinutes"
+ok   refused again: the sign-in page
+FAIL signed in: every one of 173 states sampled at 20 ms has the kid screen up and locked  [{"signedIn":true,"kid":false,"signin":false,"locked":false,"cru":false},{"signedIn":true,"kid":false,"signin":false,"locked":false,"cru":false},{"signedIn":true,"kid":false,"signin":false,"locked":false,"cru":false}]
+17 passed, 2 failed
+
+## F57, F58: unit tests with only the fixes taken out (the tests kept), tools/pc-build.sh test -p crundi-widgets -p crundi-native-widgets -p crundi-operations --lib --no-fail-fast
+
+test tests::a_text_kept_to_one_line_lays_its_breaks_out_on_that_line ... FAILED
+assertion `left == right` failed: one line, a space for each break
+  left: ("one\ntwo\r\nthree", 3)
+ right: ("one two\u{a0}three", 1)
+test result: FAILED. 116 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.00s
+test settings::kid::note::tests::the_line_as_the_web ... FAILED
+assertion `left == right` failed
+  left: "18 min · Count the boats"
+ right: "On the PC, Studio PC · 18 min · Count the boats"
+test result: FAILED. 262 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.63s
+test chat_rows::tests::runs_ending_inside_two_line_break_pairs_end_after_them ... FAILED
+assertion `left == right` failed
+  left: [3, 2, 2]
+ right: [3, 3, 1]
+test result: FAILED. 119 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s

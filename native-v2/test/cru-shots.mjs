@@ -118,6 +118,13 @@ const STATES = [
     await key('Put this on the board for the morning crew,'); await key('Return', ['shift']); await key('and add the new times.');
     await freeze('quiet');
   }],
+  // Phase 2, F (row 14): the typing field empty, at one line and at four (shift-Return between them), no files.
+  ...[['cru-input-empty', []], ['cru-input-one', ['When does the last boat leave for Pearl?']], ['cru-input-four', ['Put this on the board for the morning crew,', 'and add the new times,', 'and the two boats that do not sail on Sundays,', 'and tell the café.']]].map(([name, lines]) => [name, async () => {
+    await open('cru', { ...VOICE, keyboard: true });
+    await word('Ready');
+    for (const [i, l] of lines.entries()) { if (i) await key('Return', ['shift']); await key(l); }
+    await freeze('quiet');
+  }]),
   ['cru-menu', async () => { await open('cru'); await act('cru-state', 'listen'); await word('Listening'); await freeze('quiet'); await act('cru-menu-open', 'true'); await until('the menu', (s) => (U(s).menuItems || []).length === 3, 4000); }],
   ['cru-held', async () => { await open('cru-heard'); await act('cru-state', 'listen'); await act('cru-hear', 'when does the last boat leave for Pearl'); const s = await until('the mic', (s) => U(s).micAt, 4000); const { x, y } = U(s).micAt; await mouse('move', x, y); await mouse('down', x, y); await until('held', (s) => U(s).hold === 'held', 3000); await freeze('voice'); }, false, async () => { const { x, y } = U(await state()).micAt || {}; await key('Escape'); await mouse('up', x, y); }],
   ['cru-slid-away', async () => { await open('cru-heard'); await act('cru-state', 'listen'); await act('cru-hear', 'when does the last boat leave for Pearl'); const s = await until('the mic', (s) => U(s).micAt, 4000); const { x, y } = U(s).micAt; await mouse('move', x, y); await mouse('down', x, y); await until('held', (s) => U(s).hold === 'held', 3000); await mouse('move', x + 140, y); await until('slid away', (s) => U(s).hold === 'cancel', 3000); await freeze('voice'); }, false, async () => { const { x, y } = U(await state()).micAt || {}; await key('Escape'); await mouse('up', x + 140, y); }],

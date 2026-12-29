@@ -4,8 +4,10 @@
 //!
 //! - `wait_line` (DS › What it waits on, `.ds-wait`): a button the
 //!   composer's width, 28 high, no fill: the `warn` dot (6) in a 16 ring of
-//!   `warn` at 40%, the words 14/500 `warn` on one line with an ellipsis, a
-//!   command or a time in them mono 13. Hover and press underline the words.
+//!   `warn` at 40%, the words 14/500 `warn` on one line, a command or a time
+//!   in them mono 13 (`code`: the chat's 12, `.cc-wait`), the line cut with
+//!   an ellipsis in its last piece that has room to give (a long command's).
+//!   Hover and press underline the words.
 //! - `alert` (DS › Alert line, `.ds-alert`): alert-triangle 14 `bad`, the words
 //!   12.5/1.45 `t1` (two lines at most), an optional small button (Retry, its
 //!   spinner while it runs), Dismiss (a 24 row icon button); `bad_dim`,
@@ -33,30 +35,51 @@ use gpui::{prelude::FluentBuilder as _, *};
 // ─── What it waits on ───
 
 pub fn wait_line(id: impl Into<ElementId>, words: impl Into<Words>) -> WaitLine {
-    WaitLine { id: id.into(), words: words.into(), show: Show::Live, on: None }
+    WaitLine { id: id.into(), words: words.into(), show: Show::Live, on: None, code: T::TX, inset: T::S_1 }
 }
 
 #[derive(IntoElement)]
-pub struct WaitLine { id: ElementId, words: Words, show: Show, on: Option<Act> }
+pub struct WaitLine { id: ElementId, words: Words, show: Show, on: Option<Act>, code: Pixels, inset: Pixels }
 
 impl WaitLine {
     /// Goes to the thing itself (the card, the plan, the PC, the usage).
     pub fn on(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self { self.on = Some(act(f)); self }
     pub fn show(mut self, s: Show) -> Self { self.show = s; self }
+    /// The size of its mono pieces (13, the DS's; the chat's 12).
+    pub fn code(mut self, size: Pixels) -> Self { self.code = size; self }
+    /// Its room each side of the ring and the words (4, the DS's `.ds-wait`;
+    /// the chat's 8, `.cc-wait`).
+    pub fn inset(mut self, x: Pixels) -> Self { self.inset = x; self }
 }
 
 impl RenderOnce for WaitLine {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let WaitLine { id, words, show, on } = self;
+        let WaitLine { id, words, show, on, code, inset } = self;
         let name = words.plain();
         let lit = matches!(show, Show::Hover | Show::Press);
-        let line = div().id("words").flex_shrink_1().min_w_0().truncate().text_size(T::TX_TITLE).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::warn())
-            .when(lit, |d| d.underline());
-        let d = div().id(id).flex().items_center().gap(T::S_2).w_full().min_w_0().h(T::H_SM).px(T::S_1).rounded(T::R_CTL)
+        // A line of one size draws as one text; mono at its own size, the
+        // pieces side by side (a text's runs take no size of their own): the
+        // words keep their room and a command gives its own, cut with "…".
+        let pieces = words.pieces();
+        let line = if pieces.iter().any(|(_, m)| *m) && code != T::TX_TITLE {
+            let last_mono = pieces.iter().rposition(|(_, m)| *m);
+            div().id("words").flex().items_center().flex_shrink_1().min_w_0().overflow_hidden().whitespace_nowrap()
+                .text_size(T::TX_TITLE).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::warn())
+                .when(lit, |d| d.underline())
+                .children(pieces.into_iter().enumerate().map(move |(i, (t, m))| {
+                    let p = div().min_w_0().truncate();
+                    let p = if m { p.font_family(T::MONO_DS).text_size(code) } else { p };
+                    if Some(i) == last_mono { p.flex_shrink_1() } else { p.flex_none() }.child(t)
+                }))
+        } else {
+            words_in(div().id("words").flex_shrink_1().min_w_0().truncate().text_size(T::TX_TITLE).line_height(relative(T::LH)).font_weight(T::W_500).text_color(T::warn())
+                .when(lit, |d| d.underline()), &words)
+        };
+        let d = div().id(id).flex().items_center().gap(T::S_2).w_full().min_w_0().h(T::H_SM).px(inset).rounded(T::R_CTL)
             .aria_label(name.clone()).child(crate::find::mark(name))
             .child(div().flex().flex_none().items_center().justify_center().size(T::WAIT_RING).rounded_full().border(T::WAIT_RING_W).border_color(T::warn_40())
                 .child(crate::status_dot("warn", false)))
-            .child(words_in(line, &words));
+            .child(line);
         // No fill of its own: the ring is the focus's; hover underlines.
         let d = pressed(d, Feel { hover: gpui::transparent_black(), press: gpui::transparent_black(), show, lit: None }, on);
         d.when(show == Show::Focus, |d| d.relative().child(crate::looks::ring_box(T::R_CTL)))

@@ -61,7 +61,9 @@ impl Render for WaitLine {
         let store = self.store.clone();
         div().id("wait").w_full().max_w(T::FULL_CHAT_W + T::S_2 * 2.).mx_auto().flex_none().px(T::S_2)
             .tooltip(w::tooltip(tip_of(&wt)))
-            .child(w::wait_line("wait-line", words_of(&wt)).on(move |window, cx| go(&store, window, cx)))
+            // (The chat's code in it is 12, `.cc-wait .ds-wait__words code`;
+            // its room 8 each side, `.cc-wait`'s, over the DS's 4: F37.)
+            .child(w::wait_line("wait-line", words_of(&wt)).code(T::TX_META).inset(T::S_2).on(move |window, cx| go(&store, window, cx)))
             .into_any_element()
     }
 }
@@ -116,6 +118,8 @@ fn show_tab(cx: &mut App, tab: &'static str) {
 /// has no row in this log (hidden, or not here).
 pub fn reveal(v: &mut LogView, entry: &str, cx: &mut Context<LogView>) -> bool {
     let Some(ix) = v.store.read(cx).rows.iter().position(|r| r.id == entry) else { return false };
+    // A folded message opens: what is looked for may be past its fold.
+    super::long::open(v, entry, Some(ix), cx);
     v.list.set_follow_mode(FollowMode::Normal);
     v.list.scroll_to_reveal_item(ix);
     v.ui.flash = Some(entry.to_string());
@@ -151,5 +155,50 @@ mod tests {
         let w = wo("Waiting on a PC", "pc-1", 0);
         assert_eq!(words_of(&w), w::Words::default().text("Waiting on a PC"));
         assert_eq!(tip_of(&w), "Waiting on a PC");
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::LogView;
+    use crate::store::ChatStore;
+    use crundi_core::chat::WaitingOn;
+    use crundi_theme::T;
+    use crundi_widgets as w;
+    use serde_json::json;
+
+    fn wo(words: &str, code: &str, more: u64) -> WaitingOn { WaitingOn { kind: "permission".into(), words: words.into(), code: code.into(), target: json!({}), more } }
+
+    /// F37: the approval's wait line as the log draws it (the log's own
+    /// `WaitLine`, under the log, at the log's width in a 1440 and a 1024
+    /// window: the chat panel's 1384 and 968, the rail's 56 off): the command,
+    /// lines and all, cut with "…" inside the column; the code at 12; the
+    /// ring 8 into the column, as `.cc-wait` (the composer's box edge + 8).
+    #[gpui::test]
+    fn the_logs_wait_line_ends_in_an_ellipsis_its_code_at_12_and_8_in(cx: &mut gpui::TestAppContext) {
+        use super::super::long::overlap::{find, texts};
+        use gpui::{px, size, AppContext as _};
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
+        let cmd = "set -e\nscp dist/lane-1.json deploy@tides.example.com:/srv/market/lanes/lane-1.json\nscp dist/lane-2.json deploy@tides.example.com:/srv/market/lanes/lane-2.json\nscp dist/lane-3.json deploy@tides.example.com:/srv/market/lanes/lane-3.json";
+        for width in [1384., 968.] {
+            let store = cx.new(|cx| ChatStore::new("c1", cx));
+            let history = json!({ "type": "ui-history", "id": "c1", "session": { "id": "c1", "state": "waiting", "messages": [ { "id": "u1", "kind": "user", "text": "Deploy the lanes" } ] } });
+            store.update(cx, |s, cx| s.apply_batch(&[history], cx));
+            let head = store.read_with(cx, |s, _| s.head.clone());
+            head.update(cx, |h, cx| { h.0.waiting_on = Some(wo(&format!("Waiting for you: allow {cmd}"), cmd, 0)); cx.notify(); });
+            let (_, vcx) = cx.add_window_view(|_, cx| LogView::new(store.clone(), cx));
+            vcx.simulate_resize(size(px(width), px(700.)));
+            let all = texts(vcx);
+            let (line, code) = (find(&all, "Waiting for you"), find(&all, "set -e"));
+            // The column the wait line and the composer share: 820 and 8 each side, centred.
+            let col = (px(width) - (T::FULL_CHAT_W + T::S_2 * 2.)) / 2. + T::S_2;
+            let ring = col + T::S_2;
+            assert!((line.at.left() - (ring + T::WAIT_RING + T::S_2)).abs() <= px(0.5), "{width}: the ring 8 into the column (at {ring:?}), the words after it and 8: the words at {:?}", line.at);
+            assert!(code.drawn.ends_with('\u{2026}'), "{width}: the command is cut with an ellipsis, it draws {:?}", code.drawn);
+            assert!(code.at.right() <= col + T::FULL_CHAT_W - T::S_2 + px(0.5), "{width}: the command ends inside the column ({:?}, column {col:?} + 820)", code.at);
+            assert_eq!(code.at.size.height, (T::TX_META * T::LH).round(), "{width}: the command at 12 ({:?})", code.at);
+            assert_eq!(line.at.size.height, (T::TX_TITLE * T::LH).round(), "{width}: the words at 14 ({:?})", line.at);
+            assert!(code.at.left() >= line.at.right() - px(0.5), "{width}: the command after the words ({:?}, {:?})", line.at, code.at);
+        }
     }
 }

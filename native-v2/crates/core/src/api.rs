@@ -45,6 +45,43 @@ fn tag_for(v: &str) -> Option<String> {
 /// The tag for a socket's address: "&client=desktop/1.21.10", or nothing.
 pub fn client_param() -> String { client_tag().map(|t| format!("&client={t}")).unwrap_or_default() }
 
+/// This window's own id ("pg…", made once a run), as the web's
+/// crundiPageId: sent with each of Cru's turns (she moves only the page the
+/// owner talked from) and on /ws (`&page=`), so the server knows which PC
+/// client is which (the kid screen goes to one: capability
+/// `voice-kid-screen`). A test may name it: CRUNDI_TEST_PAGE_ID (with the
+/// test driver on), else it is made once per run.
+pub fn page_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        if std::env::var_os("CRUNDI_TEST_PORT").is_some() && let Ok(id) = std::env::var("CRUNDI_TEST_PAGE_ID") && !id.trim().is_empty() { return id.trim().to_string(); }
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let r = std::collections::hash_map::RandomState::new();
+        let n = { use std::hash::{BuildHasher, Hasher}; let mut h = r.build_hasher(); h.write_u128(t); h.finish() };
+        let tail = radix36(n);
+        format!("pg{}{}", radix36(t as u64), &tail[..6.min(tail.len())])
+    })
+}
+
+/// The /ws query after the token: the client's tag, this window's page,
+/// and the PC's name, which the parent's kid card shows ("On the PC,
+/// farhan-RP-15"; capability `voice-kid-screen`, F20).
+fn ws_query(page: &str, device: &str) -> String { format!("{}&page={}&device={}", client_param(), query_escape(page), query_escape(device.trim())) }
+
+/// A value for a URL's query: what is not a letter, a figure or `-._~`, as %XX.
+fn query_escape(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn radix36(mut n: u64) -> String {
+    const D: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if n == 0 { return "0".into(); }
+    let mut v = vec![];
+    while n > 0 { v.push(D[(n % 36) as usize]); n /= 36; }
+    v.reverse();
+    String::from_utf8(v).unwrap_or_default()
+}
+
 /// Every request says it is the PC app (`client_tag`).
 fn tagged(mut req: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
     if let Some(v) = client_tag().and_then(|t| ureq::http::HeaderValue::from_str(&t).ok()) { req.headers_mut().insert("X-Crundi-Client", v); }
@@ -550,7 +587,7 @@ impl Api {
     pub fn ws_url(&self) -> ApiResult<String> {
         let token = self.fresh_access()?;
         let ws_base = self.0.base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
-        Ok(format!("{ws_base}/ws?token={token}{}", client_param()))
+        Ok(format!("{ws_base}/ws?token={token}{}", ws_query(page_id(), &gethostname::gethostname().to_string_lossy())))
     }
 
     /// The server's event stream (/api/events): calls [on_event](name, data)
@@ -593,6 +630,15 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_socket_says_its_page_and_the_pcs_name() {
+        // F20: the parent's card can name the PC ("On the PC, Farhan's PC"); a name of any letters goes whole.
+        let q = super::ws_query("pgabc123", " Farhan's PC/den ");
+        assert!(q.ends_with("&page=pgabc123&device=Farhan%27s%20PC%2Fden"), "{q}");
+        assert!(super::ws_query("pg1", "").ends_with("&page=pg1&device="));
+        assert_eq!(super::query_escape("ü&="), "%C3%BC%26%3D");
+    }
+
     #[test]
     fn a_token_is_refreshed_ahead_and_a_short_one_never_in_a_loop() {
         use super::refresh_ahead;

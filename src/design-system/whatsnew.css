@@ -63,7 +63,7 @@
   .wn-root { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 43%) minmax(0, 1fr); }
   .wn-top { padding-left: var(--s-4); padding-right: var(--s-4); }
   .wn-art { order: 1; padding: calc(max(16px, env(safe-area-inset-top)) + 40px) var(--s-4) var(--s-1); }
-  .wn-frame { width: auto; max-width: 100%; height: 100%; aspect-ratio: 640 / 440; }
+  .wn-frame { width: 100%; height: auto; max-height: 100%; aspect-ratio: auto; }
   .wn-copy { order: 2; justify-content: flex-start; padding: var(--s-4) var(--s-5) 120px; overflow-y: auto; }
   .wn-title { margin-bottom: var(--s-2); font-size: 22px; }
   .wn-body { margin-bottom: var(--s-4); }
@@ -75,6 +75,8 @@
   .wn-foot > .wn-hint + .ds-btn { margin-right: 0; }
   .wn-foot > .ds-btn--primary { flex: 1; }
   .wn-foot > .wn-count, .wn-foot > .wn-hint, .wn-foot > .wn-sp { display: none; }
+  .wn-foot.wn-many > .wn-dots { display: none; }
+  .wn-foot.wn-many > .wn-count { display: block; order: -1; flex-basis: 100%; text-align: center; font-size: 13px; color: var(--t2); }
 }
 /* A phone held sideways: side by side again, but tight. */
 @media (max-height: 520px) and (min-width: 600px) {
@@ -90,5 +92,7 @@
   .wn-foot > .ds-btn { height: 36px; font-size: 13px; }
   .wn-foot > .ds-btn--primary { flex: none; }
   .wn-foot > .wn-sp { display: block; }
+  .wn-foot.wn-many > .wn-dots { display: none; }
+  .wn-foot.wn-many > .wn-count { display: block; order: 0; flex-basis: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .wn-root { transition: none; } }

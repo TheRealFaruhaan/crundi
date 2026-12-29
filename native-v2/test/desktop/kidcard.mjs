@@ -116,21 +116,26 @@ export async function run(T, t) {
 
   // ─── The child is on another device ───
   await http_('/api/voice/kid/pin', { pin: '2468' });
-  const began = await http_('/api/voice/kid/start', { by: 'settings' });
-  check('kid mode started elsewhere', began.ok, began);
-  s = await T.until('its card is there', (p) => shown(p).join() === 'kid' && /^0 min$/.test(C(p)?.line), 10000);
+  // From a browser's own Settings ("Start kid mode here"): the kid screen is that browser's. (A start that says
+  // nothing of where it comes from goes to the PC client used last, this one, since next-2.md D.)
+  const began = await (await fetch(T.SERVER + '/api/voice/kid/start', { method: 'POST', body: JSON.stringify({ by: 'settings' }),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + T.session.token, 'x-crundi-client': 'web/1.21.11' } })).json();
+  check('kid mode started elsewhere: in a browser', began.ok && began.screen?.kind === 'web', began);
+  // Where first, as the web's and Android's card (F19).
+  const W = 'In a browser \u00b7 ';
+  s = await T.until('its card is there', (p) => shown(p).join() === 'kid' && C(p)?.line === W + '0 min', 10000);
   check('…not folded, the whole client still in use', C(s) && !C(s).folded && !T.D(s).kid.on, C(s));
   check('…and the page moved down for it, nothing is covered', top === undefined || (await row()) > top + 40, { top, now: await row() });
   d = await still();
   check('with the card in it the window is still for 3 s', d.frames === 0 && !Object.keys(d.views).length, d);
   await click('Pause');
-  await T.until('Pause pauses it', (p) => C(p)?.paused && C(p).line === '0 min \u00b7 paused' && !C(p).going, 8000);
+  await T.until('Pause pauses it', (p) => C(p)?.paused && C(p).line === W + '0 min \u00b7 paused' && !C(p).going, 8000);
   check('…on the server', (await http_('/api/voice/kid')).paused === true);
   await click('Resume');
   await T.until('Resume goes on', (p) => C(p) && !C(p).paused && !C(p).going, 8000);
   // Pressed twice at once: once.
   await Promise.all([press('time'), press('time')]);
-  await T.until('Add 15 min adds them, once', (p) => C(p)?.line === '0 min, +15 added' && !C(p).going, 8000);
+  await T.until('Add 15 min adds them, once', (p) => C(p)?.line === W + '0 min, +15 added' && !C(p).going, 8000);
   check('…on the server', (await http_('/api/voice/kid')).extraMinutes === 15, await http_('/api/voice/kid'));
 
   // ─── Folded, by the keys ───

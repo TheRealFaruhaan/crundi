@@ -2596,6 +2596,8 @@ ${TABS_CSS}
       try { d = await (await apiFetch('/api/whatsnew' + (all ? '?all=1' : ''))).json(); } catch { return; }
       if (!d || !d.ok || !d.steps || !d.steps.length) { if (all) toast('Nothing new to show for this version.'); return; }
       window.CrundiWhatsNew.open(d, {
+        // Its row, for the last page's words: on a phone Settings is in More (F54).
+        where: isPhone() ? 'More, then Settings' : 'Settings',
         onClose: () => { if (!all) apiFetch('/api/whatsnew/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {}); },
       });
     }
@@ -8445,6 +8447,9 @@ ${TABS_CSS}
         } catch (err) { /* a malformed frame must not stop the stream */ }
       });
       chatSecretsInit();
+      // What Claude asked for before the page opened (or while it was cut off) floats over the page now, as the PC
+      // client's does (F50), and the Secrets badge is right: the list and its requests, once per stream.
+      if (secretsTab()) secretsTab().load();
       es.addEventListener('chat-secrets', (e) => {
         try { if (window.CrundiChatSecrets) window.CrundiChatSecrets.handleEvent(JSON.parse(e.data)); } catch (err) { /* a malformed frame must not stop the stream */ }
       });

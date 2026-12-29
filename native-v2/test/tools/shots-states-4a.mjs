@@ -46,7 +46,15 @@ export const scenes = {
   '4a-collaborator': { answers: { '/api/state': (d) => ({ ...d, role: 'collaborator' }) } },
   // A server from before what the spec's 3.1 names.
   '4a-old': { answers: { '/api/handshake': (d) => ({ ...d, server: { ...d.server, capabilities: d.server.capabilities.filter((c) => !/^(kanban-card-run|factory-|git-|files-)/.test(c)) } }) } },
+  // Phase 2 (next-2.md E): a card's run line with a long text of several lines, on every card that has a run.
+  '4a-run-long': { answers: { '/api/kanban': (d) => runLong(d) } },
 };
+const RUN_LONG = 'Waiting for you: Shop dev wants to run a command\nnpm run deploy -- --crates all --prices this-week\nand then the photos of the pears';
+/** Every task's run (where it has one) given RUN_LONG as its line, wherever the board keeps its tasks. */
+function runLong(d) {
+  const walk = (v) => (Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'run' && x && typeof x === 'object' && x.id ? { ...x, line: RUN_LONG, tone: 'warn' } : walk(x)])) : v);
+  return walk(d);
+}
 
 // ─── Factories ───
 const FAC = '.fac-tab', DLG = '.fac-dlg:not([hidden])';
@@ -137,6 +145,11 @@ export const states = [
   ...[700, 470, 350].map((w) => [`kanban-panel-${w}`, wait('.kan-root .kan-card'), { ...ORCHARD, layout: wide('kanban', w, 'live:$director') }]),
   // 7
   ['kanban-could-not-load', ...kan(null, { scene: '4a-no-board' })],
+  // Phase 2 (docs/build/next-2-review/compare.md rows 5 and 12): the Director's chat, whose first message is the
+  // factory's long prompt (sent by Crundi), folded; a card's run line with a long text of several lines.
+  ['fold-director', chain(wait('.cc-log .cc-user'), js(`document.querySelector('.cc-log .cc-user').scrollIntoView({ block: 'start' })`), quiet(400)), { ...ORCHARD, layout: 'live:$director' }],
+  ['kanban-run-long', ...kan(null, { scene: '4a-run-long' })],
+  ...[470].map((w) => [`kanban-run-long-${w}`, wait('.kan-root .kan-card'), { ...ORCHARD, scene: '4a-run-long', layout: wide('kanban', w, 'live:$director') }]),
 
   // ─── Factories ───
   // 8, 9

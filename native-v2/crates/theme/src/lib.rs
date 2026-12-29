@@ -511,6 +511,13 @@ impl T {
     pub const CHIP_FACE_H: Pixels = px(24.);
     pub const CHIP_FACE_MAX: Pixels = px(238.);
     pub const MARK_UNREAD_IN: Pixels = px(4.);
+    /// A long message in the log (next-2.md C, the web's `.cc-user` fold):
+    /// past `LONG_OVER` drawn lines it shows its first `LONG_TO`, with its
+    /// Show more / Show less control under them, `LONG_BTN_H` high (a
+    /// finger's), inside the bubble.
+    pub const LONG_OVER: usize = 10;
+    pub const LONG_TO: usize = 6;
+    pub const LONG_BTN_H: Pixels = px(44.);
 
     // ═══ Named values beyond the scales: the kid screen's palette, the
     // layers' scrims, the window's and the shell's structural sizes. ═══

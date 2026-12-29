@@ -1,0 +1,106 @@
+F36: test/kid-restart.mjs (cases F36a refused + on, F36b refused + ended, F36c no saved login) on the round 2 build (HEAD 2997e69b, .bin/round2/crundi-v2), a bare test server on 4780, driver 4781:
+
+client: /home/farhan/crundi-work/crundi@9ab3b24fa95bf5ef/native-v2/.bin/round2/crundi-v2 (round 2 build (991701a1 + round 2 changes, built 29 Dec 08:24) — for F36/F37 red runs)
+ok   a project to work in
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.0' (uid=1000 pid=1785794 comm="/home/farhan/crundi-work/crundi@9ab3b24fa95bf5ef/n" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.1' (uid=1000 pid=1785823 comm="/usr/libexec/xdg-desktop-portal" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.1' (uid=1000 pid=1785823 comm="/usr/libexec/xdg-desktop-portal" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gnome' requested by ':1.1' (uid=1000 pid=1785823 comm="/usr/libexec/xdg-desktop-portal" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.freedesktop.secrets' requested by ':1.2' (uid=1000 pid=1785794 comm="/home/farhan/crundi-work/crundi@9ab3b24fa95bf5ef/n" label="unconfined")
+discover_other_daemon: 1GNOME_KEYRING_CONTROL=/run/user/1000/keyring
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.gtk.vfs.Daemon' requested by ':1.7' (uid=1000 pid=1785853 comm="/usr/libexec/xdg-desktop-portal-gnome" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Successfully activated service 'org.gtk.vfs.Daemon'
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.gnome.Settings.GlobalShortcutsProvider' requested by ':1.7' (uid=1000 pid=1785853 comm="/usr/libexec/xdg-desktop-portal-gnome" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Successfully activated service 'org.gnome.Settings.GlobalShortcutsProvider'
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gnome'
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=1000 pid=1785823 comm="/usr/libexec/xdg-desktop-portal" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.11' (uid=1000 pid=1785987 comm="/usr/libexec/xdg-desktop-portal-gtk" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[1786006]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=1785794 comm="/home/farhan/crundi-work/crundi@9ab3b24fa95bf5ef/n" label="unconfined")
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+dbus-daemon[1786006]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+dbus-daemon[1785754]: [session uid=1000 pid=1785754 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
+ok   the login step
+ok   signed in, the project open, online
+ok   a PIN set
+ok   kid mode from the tray: the kid screen up, the window locked
+ok   …the server names this run's page
+ok   …and this PC by its name (&device= on /ws, F20)
+   from the driver's first answer: [{"at":0,"signedIn":true,"online":true,"kid":true,"locked":true,"page":"pg-run-two"}]
+ok   killed and started again: the kid screen up and the window locked before anything can be used
+ok   …signed in, it stays up and locked (the server still names the old page)
+   from the driver's first answer: [{"at":0,"signedIn":true,"online":true,"kid":true,"locked":true,"page":"pg-run-three"}]
+ok   the server restarted in between: up and locked before anything can be used
+ok   …signed in again, it stays up and locked
+ok   started with the server down: the kid screen up and locked
+ok   …the server back, signed in: still up and locked
+ok   the PIN: out, the window let go
+ok   …kid mode off on the server
+ok   F36a: kid mode from the tray
+(/usr/libexec/xdg-desktop-portal:1785823): xdg-desktop-portal-WARNING **: 08:41:27.259: Failed to create secret proxy: Error calling StartServiceByName for org.freedesktop.secrets: Timeout was reached
+FAIL F36a: the saved login refused: the kid screen steps aside for the sign-in page  {"signedIn":false,"online":false,"signinStep":"Login","kid":{"on":true,"paused":false,"muted":false,"pin":false,"pinLen":0,"pinError":"","pinDead":false},"locked":true}
+   from the sign-in: [{"at":0,"signedIn":false,"online":false,"kid":true,"signin":false,"cru":true,"locked":true},{"at":370,"signedIn":true,"online":true,"kid":true,"signin":false,"cru":true,"locked":true}]
+ok   F36a: …signed in, kid mode still on: up and locked before anything else
+ok   F36a: …the PIN lets it out
+ok   F36b: kid mode from the tray
+FAIL F36b: the saved login refused: the sign-in page  {"signedIn":false,"online":false,"signinStep":"Login","kid":{"on":true,"paused":false,"muted":false,"pin":false,"pinLen":0,"pinError":"","pinDead":false},"locked":true}
+ok   F36b: …the parent ends kid mode meanwhile
+ok   F36b: …signed in: the workbench, no kid screen, the window free
+ok   F36b: …and the kid-device file gone
+ok   F36c: kid mode from the tray
+FAIL F36c: no saved login: the kid screen steps aside for the sign-in page  {"signedIn":false,"online":false,"signinStep":"Login","kid":{"on":true,"paused":false,"muted":false,"pin":false,"pinLen":0,"pinError":"","pinDead":false},"locked":true}
+   from the sign-in: [{"at":0,"signedIn":false,"online":false,"kid":true,"signin":false,"cru":true,"locked":true},{"at":297,"signedIn":true,"online":true,"kid":true,"signin":false,"cru":true,"locked":true}]
+ok   F36c: …signed in, kid mode still on: up and locked before anything else
+ok   F36c: …the PIN lets it out
+ok   kid mode again from the tray
+ok   the PC gone, the parent ends kid mode from another device ("End kid mode")
+ok   …the PC back: no kid screen, the window free
+ok   …and it is no longer the kid device
+29 passed, 3 failed
+A connection to the bus can't be made
+
+== green, this round's build (round 3) ==
+ok   a project to work in
+fusermount3: failed to access mountpoint /run/user/1000/gvfs: Permission denied
+ok   the login step
+ok   signed in, the project open, online
+ok   a PIN set
+ok   kid mode from the tray: the kid screen up, the window locked
+ok   …the server names this run's page
+ok   …and this PC by its name (&device= on /ws, F20)
+   from the driver's first answer: [{"at":0,"signedIn":true,"online":true,"kid":true,"locked":true,"page":"pg-run-two"}]
+ok   killed and started again: the kid screen up and the window locked before anything can be used
+ok   …signed in, it stays up and locked (the server still names the old page)
+   from the driver's first answer: [{"at":0,"signedIn":true,"online":true,"kid":true,"locked":true,"page":"pg-run-three"}]
+ok   the server restarted in between: up and locked before anything can be used
+ok   …signed in again, it stays up and locked
+ok   started with the server down: the kid screen up and locked
+ok   …the server back, signed in: still up and locked
+ok   the PIN: out, the window let go
+ok   …kid mode off on the server
+ok   F36a: kid mode from the tray
+ok   F36a: the saved login refused: the kid screen steps aside for the sign-in page
+ok   …nothing else there: Cru stays closed, no panel window, kid mode still on for the rest, the file kept
+   from the sign-in: [{"at":0,"signedIn":false,"online":false,"kid":true,"signin":true,"cru":false,"locked":false},{"at":243,"signedIn":true,"online":true,"kid":true,"signin":false,"cru":true,"locked":true}]
+ok   F36a: …signed in, kid mode still on: up and locked before anything else
+ok   F36a: …the PIN lets it out
+ok   F36b: kid mode from the tray
+ok   F36b: the saved login refused: the sign-in page
+ok   …nothing else there: Cru stays closed, no panel window, kid mode still on for the rest, the file kept
+ok   F36b: …the parent ends kid mode meanwhile
+ok   F36b: …signed in: the workbench, no kid screen, the window free
+ok   F36b: …and the kid-device file gone
+ok   F36c: kid mode from the tray
+ok   F36c: no saved login: the kid screen steps aside for the sign-in page
+ok   …nothing else there: Cru stays closed, no panel window, kid mode still on for the rest, the file kept
+   from the sign-in: [{"at":0,"signedIn":false,"online":false,"kid":true,"signin":true,"cru":false,"locked":false},{"at":494,"signedIn":true,"online":true,"kid":true,"signin":false,"cru":true,"locked":true}]
+ok   F36c: …signed in, kid mode still on: up and locked before anything else
+ok   F36c: …the PIN lets it out
+ok   kid mode again from the tray
+ok   the PC gone, the parent ends kid mode from another device ("End kid mode")
+ok   …the PC back: no kid screen, the window free
+ok   …and it is no longer the kid device
+35 passed, 0 failed

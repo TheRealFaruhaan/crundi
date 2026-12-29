@@ -272,7 +272,21 @@ internal fun ColumnScope.ChatLog(
         val now = remember(rows) { System.currentTimeMillis() }
         val days = remember(rows, now) { chatDayMarks(rows, now) }
         val latestTodo = remember(entries) { entries.lastOrNull { it.kind == "tool" && it.name == "TodoWrite" }?.id }
-        CompositionLocalProvider(LocalChatFlash provides flash, LocalLatestTodo provides latestTodo) {
+        // A long message folded again from its end (ChatFold.kt): its bubble stays in view, its top at the log's top
+        // when it was above it, never somewhere else in the log.
+        val foldKeep = remember(list) {
+            { id: String ->
+                jumpScope.launch {
+                    androidx.compose.runtime.withFrameNanos { }
+                    val i = chatRowIndex(rowsNow.value, id)
+                    if (i < 0) return@launch
+                    val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }
+                    if (i < list.firstVisibleItemIndex || (info != null && info.offset < list.layoutInfo.viewportStartOffset)) list.scrollToItem(i)
+                }
+                Unit
+            }
+        }
+        CompositionLocalProvider(LocalChatFlash provides flash, LocalLatestTodo provides latestTodo, LocalChatFoldKeep provides foldKeep) {
         LazyColumn(
             Modifier.fillMaxSize().then(listModifier), state = list,
             // [bottomRoom]: what lies over the log's bottom (the suggestion's band, issue 11), so the last message scrolls clear of it.

@@ -566,8 +566,15 @@ impl ChatStore {
     /// A- / A+ (d = -1 / 1) or reset (0), kept for this chat and as the size
     /// new chats start at (the web's applyCellFont: 9 to 24 px).
     pub fn zoom(&mut self, d: i32, cx: &mut Context<Self>) {
+        let now = FONT_BASE + self.meta(cx).zoom;
+        self.text_size(if d == 0 { FONT_BASE } else { now + d }, cx);
+    }
+
+    /// The chat's text size set to `px` (9 to 24), as A- / A+ set it (the
+    /// test driver's `log-text-size`).
+    pub fn text_size(&mut self, px: i32, cx: &mut Context<Self>) {
         let mut m = self.meta(cx);
-        m.zoom = if d == 0 { 0 } else { (m.zoom + d).clamp(FONT_LO - FONT_BASE, FONT_HI - FONT_BASE) };
+        m.zoom = px.clamp(FONT_LO, FONT_HI) - FONT_BASE;
         let (id, px) = (self.id.clone(), FONT_BASE + m.zoom);
         crundi_shell::run(cx, move || fonts::keep(&id, px), |_, _| {});
         self.set_meta(m, cx);

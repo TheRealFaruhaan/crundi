@@ -397,7 +397,7 @@ export function createVoiceAgent({ tools, client = (apiKey) => new Anthropic({ a
    * One spoken (or typed) request.
    * @returns {Promise<{ok:boolean, speak?:string, show?:string, tools?:string[], costUsd?:number, error?:string, limitReached?:boolean}>}
    */
-  async function turn(text, { where = '', device = '', locked = false, unrecognised = false, voice = null, confirmOk = false, speaker = '', now = new Date(), report = false, requestId = '', sayNow = false } = {}) {
+  async function turn(text, { where = '', device = '', from = null, locked = false, unrecognised = false, voice = null, confirmOk = false, speaker = '', now = new Date(), report = false, requestId = '', sayNow = false } = {}) {
     const said = String(text || '').trim();
     if (!said) return { ok: false, error: 'Nothing was said' };
     const s = settings.getSettings();
@@ -421,7 +421,7 @@ export function createVoiceAgent({ tools, client = (apiKey) => new Anthropic({ a
     try {
       // A new turn: the owner has spoken, so actions proposed before may now be
       // confirmed. Not for a report: the owner said nothing, so nothing is agreed.
-      if (!report) beforeTurn({ locked, unrecognised, voice, confirmOk }); else beforeReport();
+      if (!report) beforeTurn({ locked, unrecognised, voice, confirmOk, from }); else beforeReport();
       // Too long for one conversation: compact it now rather than lose it.
       if (history.length > MAX_HISTORY_MESSAGES) {
         if (noCompact) { history = []; lastReq = null; }

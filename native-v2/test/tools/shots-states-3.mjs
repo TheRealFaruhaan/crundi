@@ -28,6 +28,7 @@ const cru = ({ other, history = C.NONE, screen = null, unread = 0, voice = [], .
 });
 const said = (...texts) => texts.map((text) => ({ type: 'utterance', text }));
 const words = [{ type: 'interim', text: 'when does the last boat leave for Pearl' }];
+export const KID_PAGE = 'shots-pc-page';
 const kid = (state, o) => cru({ other: { '/api/voice/kid': C.kid(state) }, screen: C.GAME, turn: { ok: true, speak: '', show: '' }, ...o });
 const LATE = { status: 429, body: { ok: false, locked: true, retryInMs: 28000, error: 'Too many tries. Try again in 28 seconds.' } };
 const locked = (mode, o) => cru({ other: { '/api/lock': C.lock(mode) }, ...o });
@@ -65,10 +66,14 @@ export const scenes = {
   // 17 to 20
   'kid-listen': kid(), 'kid-think': kid({}, { turn: NEVER }), 'kid-speak': kid({}, { turn: { ok: true, speak: 'Yes! You found the star. Shall we look for the circle now?', show: '', expressivity: 1 } }),
   'kid-break': kid({ paused: true }), 'kid-ask': kid({ asks: [{ id: 'k1', kind: 'game', title: 'A new game about boats', choices: [], createdAt: 0 }] }), 'kid-no-game': kid({ playing: '' }, { screen: null }),
+  // Phase 2 (next-2.md D; compare.md row 8): kid mode with where its screen runs. The PC client of the pictures is
+  // given the page id KID_PAGE (CRUNDI_TEST_PAGE_ID, test/kid-shots.mjs): this-pc is its own, other-pc is not.
+  'kid-screen-this-pc': kid({ screen: { page: KID_PAGE, device: 'harbour-desk', kind: 'pc' } }), 'kid-screen-other-pc': kid({ screen: { page: 'shots-other-page', device: 'Studio PC', kind: 'pc' } }),
   // 21, 22
   'lock-full': locked('full'), 'lock-tries': locked('full', { unlock: LATE }), 'lock-seen': locked('visible'),
   // 23 to 33
   'w-tab': widgets(TAB), 'w-tab-cru': { ...widgets(TAB, { other: cru().answers, calls: cru().calls }), voice: [] }, 'w-none': widgets([]), 'w-list-failed': widgets([], { calls: [{ method: 'GET', path: /^\/api\/widgets$/, answer: () => ({ status: 500, body: { ok: false, error: 'the widgets’ folder cannot be read' } }) }] }),
+  'w-line': widgets(['gate-notice']),
   'w-cell': widgets(['passengers']), 'w-dock': widgets(['loading', 'crew']), 'w-dock-folded': widgets([['loading', { collapsed: true }], 'crew']),
   'w-inline': widgets(['fares'], { tools: [['mcp__crundi__widget_open', { id: 'fares', slot: 'inline' }]] }), 'w-inline-pane': widgets([['fares', { slot: 'cell' }]], { tools: [['mcp__crundi__widget_open', { id: 'fares', slot: 'inline' }]] }),
   'w-render': widgets(['sailings'], { tools: [['mcp__crundi__widget_render', { id: 'sailings' }]] }),
@@ -215,6 +220,9 @@ export const states = [
   // 3, 4, 5
   ['cru-typing', at('Ready', 'quiet', type), { scene: 'cru', store: { ...VOICE, crundi_cru_keyboard: '1', crundi_cru_draft: JSON.stringify({ v: 'Put this on the board for the morning crew,\nand add the new times.', t: Date.now() }) } }],
   ['cru-menu', at('Listening', 'quiet', press('.crv-menub')), cv('cru')],
+  // Phase 2 (next-2.md F; compare.md row 13): Cru's field empty, at one line and at four (the placeholder and the
+  // text centred against the box and its buttons; four lines with the same room above and below).
+  ...[['cru-input-empty', ''], ['cru-input-one', 'When does the last boat leave for Pearl?'], ['cru-input-four', 'Put this on the board for the morning crew,\nand add the new times,\nand the two boats that do not sail on Sundays,\nand tell the café.']].map(([name, v]) => [name, at('Ready', 'quiet'), { scene: 'cru', store: { ...VOICE, crundi_cru_keyboard: '1', ...(v ? { crundi_cru_draft: JSON.stringify({ v, t: Date.now() }) } : {}) } }]),
   ['cru-held', at('Listening', 'voice', hold(0)), cv('cru-heard')], ['cru-slid-away', at('Listening', 'voice', hold(140)), cv('cru-heard')],
   // 6
   ['cru-running', at('Thinking', 'think', see('.crv-typing'), steps, see('.crv-wk__now')), cc('cru-think')],
@@ -249,6 +257,7 @@ export const states = [
   ['lock-visible', lockUp(), K('lock-seen')],
 
   // 23
+  ['widget-text-one-line', inTab('gate-notice'), F('w-line')],
   ['widgets-tab', inTab('sailings'), F('w-tab', { small: true })], ['widgets-tab-none', inTab(''), F('w-none', { small: true })], ['widgets-tab-failed', inTab(''), F('w-list-failed', { small: true })], ['widgets-tab-closed', inTab('winter-plan'), F('w-tab')], ['widgets-tab-history', inTab('sailings', press(bar('Earlier'))), F('w-tab')],
   // 24: Cru docked at her widest takes the room. Move to is the last to go into "…", which no width with both does; it opens from the bar
   ...[['more', press('.wf-tab__more')], ['move', press('.wf-tab__acts [aria-haspopup="menu"]')]].map(([n, how]) => [`widgets-tab-${n}`, chain(open, says('Listening'), inTab('sailings'), how, frozen('quiet')), F('w-tab-cru', { store: { ...DOCKED, crundi_cru_w: '560' } })]),

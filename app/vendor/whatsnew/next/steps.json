@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "id": "chat-long-messages-fold",
+      "tag": "Chats",
+      "title": "Long messages fold",
+      "body": "A long message sent to Claude, yours or a factory's prompt, shows its first lines with Show more under them, so the answers are easy to reach. Open it to read it all; Show less folds it again. On the web, the phone and the PC app.",
+      "art": "chat-fold.html",
+      "artTitle": "Chat"
+    }
+  ]
+}

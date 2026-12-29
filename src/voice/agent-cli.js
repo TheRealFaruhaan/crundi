@@ -252,7 +252,7 @@ export function createCliVoiceAgent({
     });
   }
 
-  async function turn(text, { where = '', device = '', locked = false, unrecognised = false, voice = null, confirmOk = false, speaker = '', now = new Date(), report = false, requestId = '', sayNow = false } = {}) {
+  async function turn(text, { where = '', device = '', from = null, locked = false, unrecognised = false, voice = null, confirmOk = false, speaker = '', now = new Date(), report = false, requestId = '', sayNow = false } = {}) {
     const said = String(text || '').trim();
     if (!said) return { ok: false, error: 'Nothing was said' };
     if (busy) return { ok: false, error: 'Still answering the last request' };
@@ -268,7 +268,7 @@ export function createCliVoiceAgent({
     for (let i = 0; i < 50 && draining; i++) await new Promise(ok => setTimeout(ok, 100));
     if (draining) { draining = false; clearTimeout(drainTimer); stop(); }
     try {
-      if (!report) beforeTurn({ locked, unrecognised, voice, confirmOk }); else beforeReport();
+      if (!report) beforeTurn({ locked, unrecognised, voice, confirmOk, from }); else beforeReport();
       const first = !state.sessionId;
       const lead = first ? `${personaNote()}${state.summary ? `[What we have been doing, summarised. Earlier detail is in memory_search.]\n${state.summary}\n` : ''}` : '';
       settings.countTurn(now);

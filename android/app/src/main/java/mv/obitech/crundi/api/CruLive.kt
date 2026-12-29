@@ -213,6 +213,8 @@ data class KidStatus(
     val instructions: String = "",
     /** What the child calls the parent; only while kid mode is off. */
     val parentName: String = "",
+    /** Which device shows the kid screen (capability "voice-kid-screen"); an older server sends none. */
+    val screen: KidScreen = KidScreen(),
 ) {
     /** Minutes since it was switched on, at [now]. */
     fun minutes(now: Long): Long = if (on && since > 0) ((now - since) / 60_000L).coerceAtLeast(0) else 0
@@ -224,6 +226,17 @@ data class KidStatus(
             if (o["on"] == null) return null
             return runCatching { CrundiJson.decodeFromJsonElement(serializer(), o) }.getOrNull()
         }
+    }
+}
+
+/** Where the kid screen runs: [kind] "pc" (a PC client), "web" (a browser), "" (not known); [device] the PC's name when known. */
+@Serializable
+data class KidScreen(val page: String = "", val device: String = "", val kind: String = "") {
+    /** The parent's card's words, the same as the server's screenWhere (src/voice/kid-screen.js). */
+    fun where(): String = when (kind) {
+        "pc" -> if (device.isNotBlank()) "On the PC, ${device.trim()}" else "On the PC"
+        "web" -> "In a browser"
+        else -> ""
     }
 }
 

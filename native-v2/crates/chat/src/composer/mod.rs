@@ -571,11 +571,10 @@ impl Render for Composer {
             // The text box pads itself (gpui-component's medium size): taken back,
             // so the text stands where the card's padding puts it, as on the web
             // (its most height is the text's, the padding added).
-            let (fx, fy) = (gpui_component::Size::Medium.input_px(), gpui_component::Size::Medium.input_py());
-            let mbox = w::message_box(&self.input, fs).appearance(false).bg(gpui::transparent_black()).border_0().rounded_none().p_0()
-                .line_height(relative(T::LH)).min_h(px(0.)).max_h(self.field_max() + fy * 2.).on_paste(attach::paste_handler(cx));
-            // (The least height on the wrapper: the text box centres a short text in a taller box.)
-            div().flex_1().min_w_0().min_h(T::COMPOSER_TEXT_MIN + fy * 2.).mx(-fx).my(-fy)
+            let fy = gpui_component::Size::Medium.input_py();
+            let (mbox, wrap) = w::framed_message_box(&self.input, fs, T::COMPOSER_TEXT_MIN, px(0.));
+            let mbox = mbox.max_h(self.field_max() + fy * 2.).on_paste(attach::paste_handler(cx));
+            wrap
                 .capture_action(cx.listener(|this, a: &Enter, window, cx| {
                     if slash::enter(this, window, cx) { cx.stop_propagation(); return; }
                     // The Enter that would send, in a blank field: nothing (no send, no newline).

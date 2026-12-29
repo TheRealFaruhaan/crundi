@@ -80,9 +80,15 @@ const STATES = [
     await ui('tab', 'kanban');
     const s = await until('the board', (s) => cards(s).some((c) => c.title === 'Double the winter lines'));
     const c = cards(s).find((c) => c.title === 'Double the winter lines');
-    await ui('planning:kanban-clip', c.id); await sleep(400);
-    const pop = (await state()).planningArea.kanban.clip.pop;
-    await click(pop.x + pop.w - 25, pop.y + pop.h / 2);
+    // A real click on the card's clip (its place from the board's boxes), not the driver's kanban-clip, which opens
+    // the popover at a stand-in place (F55): the popover where a person would see it, then its + as a person presses it.
+    const clipAt = (s) => (s.planningArea.kanban.boxes?.controls || []).find((x) => x.id === c.id && x.control === 'clip');
+    const cb = clipAt(await until('the card\'s clip', (s) => clipAt(s)));
+    await click(cb.x + cb.w / 2, cb.y + cb.h / 2); await sleep(400);
+    const clip = (await until('the popover', (s) => s.planningArea.kanban.clip?.pop)).planningArea.kanban.clip, pop = clip.pop;
+    // Its "+" is the square after the attachments (kanban/over.rs pop_rect: 15 in from the edge, 56 squares 8 apart; one row here).
+    const n = (clip.items || []).length;
+    await click(pop.x + 15 + n * 64 + 28, pop.y + pop.h - 15 - 28);
     await until('its media', (s) => s.planningArea.mediaModal?.cards?.every((c) => c.kind !== 'image' || c.thumb) && s.planningArea.mediaModal.loaded);
   }],
   ['media-viewer', 'quay', view('north-pier.png')],

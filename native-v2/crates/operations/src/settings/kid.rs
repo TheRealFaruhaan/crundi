@@ -122,7 +122,7 @@ impl Held for Kid {
         match name_ {
             "start" => {
                 if running || me.read(cx).hold.busy("start") || frame::know(cx, |k| k.kid["pinSet"] != true) { return true; }
-                kit::save(me, "start", Value::Null, |api| api.post("/api/voice/kid/start", &json!({ "by": "settings" })), |_, v, cx| cx.defer(move |cx| {
+                kit::save(me, "start", Value::Null, |api| api.post("/api/voice/kid/start", &json!({ "by": "settings", "page": crundi_core::api::page_id() })), |_, v, cx| cx.defer(move |cx| {
                     frame::learn(cx, |k| if let (Some(k), Some(v)) = (k.kid.as_object_mut(), v.as_object()) { k.extend(v.clone()); });
                     // The kid screen opens on the PC it was started on: Desktop's.
                     let Some(stores) = crundi_shell::try_stores(cx) else { return };

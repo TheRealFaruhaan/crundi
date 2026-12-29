@@ -1,0 +1,37 @@
+<div class="wna a-cfo">
+  <div class="bg"></div>
+  <div class="lg">
+    <div class="me">
+      <div class="tx"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="bt"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg><span class="lb"><span class="s1">Show more</span><span class="s2">Show less</span></span></div>
+    </div>
+    <div class="cl"><i></i><i></i><i class="h"></i></div>
+  </div>
+  <div class="pt"></div>
+  <style>
+    .a-cfo{position:absolute;inset:0;font-family:system-ui,sans-serif;color:var(--text-primary);font-size:22px;line-height:1.3}
+    .a-cfo .bg{position:absolute;inset:0;background:var(--bg-primary)}
+    .a-cfo .lg{position:absolute;left:70px;right:70px;top:4px;display:flex;flex-direction:column;gap:18px}
+    .a-cfo .me{align-self:flex-end;width:440px;padding:16px 18px 8px;border-radius:16px 16px 6px 16px;background:var(--bg-card)}
+    .a-cfo .tx{display:flex;flex-direction:column;gap:10px;max-height:232px;overflow:hidden;animation:cfH 9s both}
+    .a-cfo .tx i{flex:none;display:block;height:12px;border-radius:4px;background:var(--text-muted);opacity:.55}
+    .a-cfo .tx i:nth-child(3n){width:82%}.a-cfo .tx i:nth-child(4n){width:64%}.a-cfo .tx i:nth-child(11){width:40%}
+    .a-cfo .bt{display:flex;align-items:center;gap:8px;height:0;overflow:hidden;color:var(--text-secondary);font-weight:500;animation:cfB 9s both}
+    .a-cfo .bt svg{flex:none;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;animation:cfC 9s both}
+    .a-cfo .bt span{white-space:nowrap}
+    .a-cfo .lb{display:grid}.a-cfo .lb span{grid-area:1/1}
+    .a-cfo .s1{animation:cfS1 9s both}.a-cfo .s2{opacity:0;animation:cfS2 9s both}
+    .a-cfo .cl{display:flex;flex-direction:column;gap:10px;padding:2px 4px}
+    .a-cfo .cl i{display:block;height:12px;border-radius:4px;background:var(--text-secondary);opacity:.7}
+    .a-cfo .cl .h{width:55%}
+    .a-cfo .pt{position:absolute;left:190px;top:150px;width:22px;height:22px;border-radius:50%;background:var(--accent);opacity:0;box-shadow:0 0 0 6px var(--accent-dim);animation:cfP 9s both}
+    @keyframes cfH{0%,14%{max-height:232px}26%,46%{max-height:122px;-webkit-mask-image:linear-gradient(to bottom,black 75%,transparent);mask-image:linear-gradient(to bottom,black 75%,transparent)}56%,78%{max-height:232px;-webkit-mask-image:none;mask-image:none}88%,100%{max-height:122px;-webkit-mask-image:linear-gradient(to bottom,black 75%,transparent);mask-image:linear-gradient(to bottom,black 75%,transparent)}}
+    @keyframes cfB{0%,18%{height:0;margin-top:0}26%,100%{height:44px;margin-top:6px}}
+    @keyframes cfC{0%,50%{transform:none}56%,80%{transform:rotate(180deg)}86%,100%{transform:none}}
+    @keyframes cfS1{0%,50%{opacity:1}51%,83%{opacity:0}84%,100%{opacity:1}}
+    @keyframes cfS2{0%,50%{opacity:0}51%,83%{opacity:1}84%,100%{opacity:0}}
+    @keyframes cfP{0%,34%{opacity:0;transform:translate(40px,30px)}42%{opacity:1;transform:none}46%{opacity:1;transform:scale(.8)}50%{opacity:1;transform:none}60%{opacity:0}66%{opacity:0;transform:translate(0,110px)}72%{opacity:1;transform:translate(0,110px)}76%{opacity:1;transform:translate(0,110px) scale(.8)}80%{opacity:1;transform:translate(0,110px)}90%,100%{opacity:0;transform:translate(0,110px)}}
+    /* Plays once and stays on its last frame (folded, Show more); with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-cfo *{animation:none !important}.a-cfo .tx{max-height:122px;-webkit-mask-image:linear-gradient(to bottom,black 75%,transparent);mask-image:linear-gradient(to bottom,black 75%,transparent)}.a-cfo .bt{height:44px;margin-top:6px}.a-cfo .s2{opacity:0}}
+  </style>
+</div>

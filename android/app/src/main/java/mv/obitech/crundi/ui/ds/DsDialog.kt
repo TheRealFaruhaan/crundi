@@ -106,7 +106,7 @@ fun DsDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (phone) {
-        DsBottomSheet(onDismiss = onDismiss, modifier = modifier, title = title, description = description, form = true, dialog = true, headAction = headAction, leave = leave, content = content)
+        DsBottomSheet(onDismiss = onDismiss, modifier = modifier, title = title, description = description, form = true, dialog = true, headAction = headAction, leave = leave, closeButton = closeButton, content = content)
         return
     }
     val guard = rememberDsLeaveGuard(leave, onDismiss)

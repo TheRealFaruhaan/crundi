@@ -8,6 +8,11 @@
 //                                         (a bus of its own: test/lib.mjs refuses the desktop's)
 //   WIN_LOCAL=.bin/debug/crundi-v2 tools/pc-run.sh xvfb-run -a node tools/win-check.mjs - <out>
 //                                         (the same steps here, with a Linux build: tries the script)
+//   WIN_G_ONLY=1 ... node tools/win-check.mjs .bin/windows-before <out>
+//                                         (G's step alone, on the build before G: it must fail there,
+//                                         and work on .bin/windows; next-2-review/vm.md)
+//   WIN_STEPS='<regex>' ...                (only the steps whose names match, with the start, the sign-in and the quit)
+//   WIN_EYE=console ...                    (the eye started the old way, its console in front: round 8 shows why not)
 //
 // Everything in the VM is in one folder, %USERPROFILE%\crundi-wincheck, gone
 // at the end, with the two scheduled tasks that start things in the desktop
@@ -56,6 +61,30 @@ const scp = (args) => execFileSync('scp', ['-P', '2222', ...SSHO, '-q', ...args]
 let master = null, HOME = '', DIR = '';
 const win = (p) => `${DIR}\\${p}`;
 
+// ─── A debug build (tools/build-windows.sh) compiles its shaders when it starts, from
+// env!("CARGO_MANIFEST_DIR")/src/shaders.hlsl: a path of the build machine, read in the VM on the app's
+// drive (a rooted "/home/..." is C:\home\...). Without it the renderer stops: "Creating DirectX render
+// pipelines ... os error 3". So the two shader sources go there, from this tree (the same files), and the
+// folder goes again in cleanUp. A release build has none of this. ───
+let shaderTop = '';
+function shadersForDebug() {
+  const m = readFileSync(join(BUILD, 'crundi-v2.exe')).toString('latin1').match(/(\/[\x21-\x7e]*?\/vendor\/gpui-windows)src\/shaders\.hlsl/);
+  if (!m) return;
+  const dir = `C:${m[1].replace(/\//g, '\\')}\\src`, top = `C:\\${m[1].split('/')[1]}`;
+  if (ps(`Test-Path '${top}'`).trim() !== 'False') { report.push({ name: 'the debug build\'s shader sources', ok: false, seen: `${top} is there already: not touched` }); return; }
+  shaderTop = top;
+  ps(`New-Item -ItemType Directory -Force '${dir}' | Out-Null`);
+  const src = join(ROOT, 'native-v2', 'vendor', 'gpui-windows', 'src');
+  scp([join(src, 'shaders.hlsl'), join(src, 'alpha_correction.hlsl'), `${VM}:${dir.replace(/\\/g, '/')}/`]);
+  report.push({ name: 'the debug build\'s shader sources', ok: true, seen: `put at ${dir} (gone again at the end)` });
+  // And its main thread: 1 MB of stack on Windows (the linker's default), which a debug build's first frame
+  // overflows ("thread 'main' has overflowed its stack"); on Linux the same build has 8 MB. So the copy in the
+  // VM gets 8 MB in its PE header (SizeOfStackReserve, optional header + 72), the build's own file not.
+  const exe = win('app\\crundi-v2.exe');
+  const seen = ps(`$f=[IO.File]::Open('${exe}','Open','ReadWrite'); $r=New-Object IO.BinaryReader($f); $f.Position=0x3c; $o=$r.ReadInt32()+24; $f.Position=$o; if ($r.ReadUInt16() -ne 0x20b) { 'not PE32+'; $f.Close(); exit 0 }; $f.Position=$o+72; $old=$r.ReadUInt64(); $f.Position=$o+72; $w=New-Object IO.BinaryWriter($f); $w.Write([UInt64]8388608); $w.Flush(); $f.Position=$o+72; $new=$r.ReadUInt64(); $f.Close(); "$old -> $new"`).trim();
+  report.push({ name: 'the debug build\'s main-thread stack in the VM copy', ok: /-> 8388608$/.test(seen), seen: `SizeOfStackReserve ${seen}` });
+}
+
 // ─── The app: started in the VM's desktop session, or here (WIN_LOCAL) ───
 let localApp = null, localExited = false;
 const TASK = 'crundi-wincheck', EYE = 'crundi-wincheck-eye';
@@ -91,6 +120,37 @@ function writeVmFiles() {
     '  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);',
     '  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }',
     '  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);',
+    // (Round 8: which window is in front, in full; a window brought to the front by its handle; keys.)
+    '  [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);',
+    '  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);',
+    '  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);',
+    '  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);',
+    '  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();',
+    '  [DllImport("user32.dll")] static extern void keybd_event(byte v, byte s, uint f, UIntPtr e);',
+    '  [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }',
+    '  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref PT p);',
+    '  public static string Fg() {',
+    '    IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return "none";',
+    '    uint p; GetWindowThreadProcessId(h, out p); var c = new StringBuilder(128); GetClassName(h, c, 128); var s = new StringBuilder(256); GetWindowText(h, s, 256);',
+    '    string n = "?"; try { n = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch { }',
+    '    return h.ToInt64().ToString("x") + " pid " + p + " " + n + " class " + c + (IsWindowVisible(h) ? " visible" : " hidden") + " [" + s + "]";',
+    '  }',
+    '  public static bool Front(long hv) {',
+    '    IntPtr h = new IntPtr(hv); IntPtr fg = GetForegroundWindow(); uint pp; uint me = GetCurrentThreadId();',
+    '    uint ft = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out pp), tt = GetWindowThreadProcessId(h, out pp);',
+    '    bool a1 = ft != 0 && ft != me && AttachThreadInput(me, ft, true), a2 = tt != me && tt != ft && AttachThreadInput(me, tt, true);',
+    '    BringWindowToTop(h); SetForegroundWindow(h);',
+    '    if (a1) AttachThreadInput(me, ft, false); if (a2) AttachThreadInput(me, tt, false);',
+    '    Thread.Sleep(400); return GetForegroundWindow() == h;',
+    '  }',
+    '  public static long Biggest(uint pid) {',
+    '    long best = 0; long area = -1;',
+    '    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); R w; if (p == pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero && GetWindowRect(h, out w)) { long a = (long)(w.Rt - w.L) * (w.B - w.T); if (a > area) { area = a; best = h.ToInt64(); } } return true; }, IntPtr.Zero);',
+    '    return best;',
+    '  }',
+    '  public static string Client(long hv) { PT p = new PT(); ClientToScreen(new IntPtr(hv), ref p); return p.X + "," + p.Y; }',
+    '  public static void Key(byte vk, bool up) { keybd_event(vk, 0, up ? 2u : 0u, UIntPtr.Zero); }',
+    '  public static void Press(byte vk) { Key(vk, false); Thread.Sleep(60); Key(vk, true); }',
     '  public static List<string> All() {',
     '    var r = new List<string>(); IntPtr fg = GetForegroundWindow(); string q = ((char)34).ToString();',
     '    EnumWindows((h, l) => {',
@@ -128,34 +188,65 @@ function writeVmFiles() {
     '}',
     '',
   ].join('\r\n'));
+  // Round 8: the eye started hidden from the start (wscript runs PowerShell with window style 0), so it never
+  // takes the front itself. Started as "powershell -WindowStyle Hidden" by the task, its console window came to
+  // the front and then hid: the front window was the eye's own hidden console ("in front: none"), and keys sent
+  // after a press (SendKeys) went to it. WIN_EYE=console starts it the old way (to show that).
+  writeFileSync(join(NOTES, 'eye.vbs'), [
+    'Set a = WScript.Arguments',
+    's = ""',
+    'For i = 0 To a.Count - 1',
+    '  s = s & " " & a(i)',
+    'Next',
+    `CreateObject("WScript.Shell").Run "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ${DIR}\\eye.ps1" & s, 0, True`,
+    '',
+  ].join('\r\n'));
   writeFileSync(join(NOTES, 'eye.ps1'), [
     'param($what, $arg, $arg2, $arg3, $arg4)',
     'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
     `$d = '${DIR}'`,
+    '$note = @()',
     'try {',
+    '  Add-Type -Path "$d\\wins.cs" -ReferencedAssemblies System.Drawing, System.Windows.Forms',
+    // Ctrl and Shift: their virtual key and scan code (keybd_event).
+    '  $keys = @{ ctrl = @(0x11, 0x1d); shift = @(0x10, 0x2a) }',
+    // Our own client by its path, never another Crundi there: its biggest window (the main one).
+    '  function Ours { $p = Get-Process crundi-v2 -ErrorAction Stop | Where-Object { $_.Path -like "$d\\app\\*" } | Select-Object -First 1; [Wins]::Biggest([uint32]$p.Id) }',
+    '  function ToOurs { $h = Ours; $ok = [Wins]::Front($h); if (-not $ok) { $p = Get-Process crundi-v2 | Where-Object { $_.Path -like "$d\\app\\*" } | Select-Object -First 1; $ok = (New-Object -ComObject WScript.Shell).AppActivate($p.Id); Start-Sleep -Milliseconds 400 }; $ok }',
     '  if ($what -eq "screen") {',
     '    $b = [System.Windows.Forms.SystemInformation]::VirtualScreen',
     '    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
     '    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)',
     '    $bmp.Save("$d\\out\\$arg", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()',
-    '  } elseif ($what -in "windows","shot","click","drag") {',
-    '    Add-Type -Path "$d\\wins.cs" -ReferencedAssemblies System.Drawing',
-    '    if ($what -eq "windows") {',
-    '      $info = @{}; Get-Process | ForEach-Object { $info[[uint32]$_.Id] = "$($_.ProcessName)|$($_.Path)" }',
-    '      [Wins]::All() | ForEach-Object { $id = [uint32]($_.Split(" ")[0]); "$_ <$($info[$id])>" } | Out-File -Encoding utf8 "$d\\out\\$arg"',
-    '    } elseif ($what -eq "shot") { [Wins]::Shot([Convert]::ToInt64($arg2, 16), "$d\\out\\$arg") | Out-File -Encoding ascii "$d\\eye-note.txt"',
-    '    } elseif ($what -eq "click") { [Wins]::Click([int]$arg, [int]$arg2)',
-    '    } else { [Wins]::Drag([int]$arg, [int]$arg2, [int]$arg3, [int]$arg4) }',
+    '  } elseif ($what -eq "windows") {',
+    '    $info = @{}; Get-Process | ForEach-Object { $info[[uint32]$_.Id] = "$($_.ProcessName)|$($_.Path)" }',
+    '    [Wins]::All() | ForEach-Object { $id = [uint32]($_.Split(" ")[0]); "$_ <$($info[$id])>" } | Out-File -Encoding utf8 "$d\\out\\$arg"',
+    '  } elseif ($what -eq "shot") { $note += [Wins]::Shot([Convert]::ToInt64($arg2, 16), "$d\\out\\$arg")',
+    '  } elseif ($what -eq "click") { [Wins]::Click([int]$arg, [int]$arg2); Start-Sleep -Milliseconds 300',
+    '  } elseif ($what -eq "drag") { [Wins]::Drag([int]$arg, [int]$arg2, [int]$arg3, [int]$arg4)',
+    // A window to the front by its handle, as a switch to it does (round 8).
+    '  } elseif ($what -eq "front") { $note += "front=$([Wins]::Front([Convert]::ToInt64($arg, 16)))"',
+    '  } elseif ($what -eq "client") { $note += "client=$([Wins]::Client([Convert]::ToInt64($arg, 16)))"',
+    '  } elseif ($what -eq "fg") {',
+    // Ctrl or Shift ($arg: ctrl, shift) pressed and held by Windows' own input; "hold" with our client
+    // brought to the front first, "down" wherever the front is; "up"/"letgo" let go ("all": both, F45).
+    '  } elseif ($what -in "hold","down") {',
+    '    $k = $keys[$arg]; if (-not $k) { throw "hold what? $arg" }',
+    '    if ($what -eq "hold") { $note += "front=$(ToOurs)" }',
+    '    [Wins]::Key([byte]$k[0], $false)',
+    '  } elseif ($what -in "letgo","up") {',
+    '    foreach ($n in $(if ($arg -eq "all") { "ctrl","shift" } else { ,$arg })) { $k = $keys[$n]; if ($k) { [Wins]::Key([byte]$k[0], $true) } }',
+    // One key pressed and let go, by its virtual key (hex: 41 is A).
+    '  } elseif ($what -eq "press") { [Wins]::Press([Convert]::ToByte($arg, 16)); Start-Sleep -Milliseconds 200',
     '  } elseif ($what -eq "type") {',
     '    [System.Windows.Forms.SendKeys]::SendWait([IO.File]::ReadAllText("$d\\$arg"))',
     '  } elseif ($what -eq "keys") {',
-    // (Our own client by its path, never another Crundi there.)
-    '    $p = Get-Process crundi-v2 -ErrorAction Stop | Where-Object { $_.Path -like "$d\\app\\*" } | Select-Object -First 1',
-    '    $sh = New-Object -ComObject WScript.Shell; $front = $sh.AppActivate($p.Id); Start-Sleep -Milliseconds 400',
-    '    $text = [IO.File]::ReadAllText("$d\\$arg")',
-    '    [System.Windows.Forms.SendKeys]::SendWait($text)',
-    '    "front=$front" | Out-File -Encoding ascii "$d\\eye-note.txt"',
+    '    $note += "front=$(ToOurs)"',
+    '    [System.Windows.Forms.SendKeys]::SendWait([IO.File]::ReadAllText("$d\\$arg"))',
     '  }',
+    // Whatever the action: which window is in front after it (round 8: the keys go there).
+    '  $note += "fg $([Wins]::Fg())"',
+    '  ($note -join "; ") | Out-File -Encoding utf8 "$d\\eye-note.txt"',
     '  "done" | Out-File -Encoding ascii "$d\\eye-done.txt"',
     '} catch { "error: $_" | Out-File -Encoding ascii "$d\\eye-done.txt" }',
     '',
@@ -176,11 +267,17 @@ async function startApp() {
   ps(`schtasks /create /tn ${TASK} /tr '${win('run.cmd')}' /sc once /st 23:59 /it /f`);
   ps(`schtasks /run /tn ${TASK}`);
 }
+/** A key held by `eye('hold')` and not let go of all since: `cleanup` lets go (F59). */
+let keysDown = false;
 /** The eye in the desktop session (a task of its own, run and waited for). */
-async function eye(what, arg) {
+const EYE_MODE = process.env.WIN_EYE || 'hidden';
+async function eye(what, arg = '', { mode = EYE_MODE } = {}) {
   if (LOCAL) return what === 'keys' ? 'local: no real keys here' : 'local: no screen';
+  if (what === 'hold' || what === 'down') keysDown = true;
+  if ((what === 'letgo' || what === 'up') && arg === 'all') keysDown = false;
   ps(`Remove-Item -ErrorAction SilentlyContinue '${win('eye-done.txt')}','${win('eye-note.txt')}'; exit 0`);
-  ps(`schtasks /create /tn ${EYE} /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ${win('eye.ps1')} ${what} ${arg}' /sc once /st 23:59 /it /f`);
+  const run = mode === 'console' ? `powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ${win('eye.ps1')}` : `wscript.exe ${win('eye.vbs')}`;
+  ps(`schtasks /create /tn ${EYE} /tr '${run} ${what} ${arg}' /sc once /st 23:59 /it /f`);
   ps(`schtasks /run /tn ${EYE}`);
   for (let i = 0; i < 40; i++) {
     await sleep(500);
@@ -324,6 +421,10 @@ async function picture(name) {
 const px = (v) => Math.max(0, Math.round(v));
 const click = (x, y) => eye('click', `${px(x)} ${px(y)}`);
 const drag = (x1, y1, x2, y2) => eye('drag', `${px(x1)} ${px(y1)} ${px(x2)} ${px(y2)}`);
+/** The window in front after an eye's act, from its note ("fg <hwnd> pid <pid> <name> class <class> visible [<title>]"). */
+const fgOf = (e) => (String(e).match(/fg (.*)$/) || [])[1] || String(e);
+const fgClient = (e) => { const m = String(e).match(/client=(-?\d+),(-?\d+)/); return m ? [Number(m[1]), Number(m[2])] : null; };
+const isFg = (e, w) => !!w && new RegExp(`fg 0*${w.hwnd} `).test(String(e));
 /** The desktop session's windows and the Crundi-like processes of any session (ssh). */
 async function screenWindows(file) {
   if (LOCAL) return 'local';
@@ -331,7 +432,15 @@ async function screenWindows(file) {
   const procs = ps('(Get-Process | Where-Object { $_.ProcessName -match \'crundi\' -or ($_.Path -and $_.Path -match \'crundi\') } | ForEach-Object { $_.ProcessName + \':\' + $_.Id + \':session \' + $_.SessionId + \':\' + $_.Path }) -join \' | \'; exit 0', { ok: true }).trim();
   return `windows: ${windowsWords(ws)}; processes ${procs || 'none'}`;
 }
+// WIN_G_ONLY=1: only what G's step needs (start, sign in, a chat pane, G itself, quit), as for the
+// build before G (.bin/windows-before): the other steps are reported as skipped.
+const G_ONLY = !!process.env.WIN_G_ONLY;
+const G_STEPS = /^(the app starts|it signs in|a chat with text|Ctrl held as a panel window|quitting ends)/;
+// WIN_STEPS=<regex>: only the steps whose names match (and the start and sign-in), to look again at one.
+const ONLY = process.env.WIN_STEPS ? new RegExp(`^(the app starts|it signs in|quitting ends)|${process.env.WIN_STEPS}`) : null;
 async function step(name, f) {
+  if (ONLY && !ONLY.test(name)) { report.push({ name, ok: true, seen: 'skipped (WIN_STEPS)' }); say('skip', name); return true; }
+  if (G_ONLY && !G_STEPS.test(name)) { report.push({ name, ok: true, seen: 'skipped (WIN_G_ONLY)' }); say('skip', name); return true; }
   say('…', name);
   let ok = false, seen = '';
   try { [ok, seen] = await f(); } catch (e) { seen = `threw: ${e.stack || e}`; }
@@ -356,10 +465,11 @@ async function main() {
     writeVmFiles();
     say('copying the build');
     execFileSync('tar', ['-cf', join(NOTES, 'build.tar'), '-C', BUILD, '.']);
-    scp([join(NOTES, 'build.tar'), join(NOTES, 'run.cmd'), join(NOTES, 'eye.ps1'), join(NOTES, 'wins.cs'), `${VM}:crundi-wincheck/`]);
+    scp([join(NOTES, 'build.tar'), join(NOTES, 'run.cmd'), join(NOTES, 'eye.ps1'), join(NOTES, 'eye.vbs'), join(NOTES, 'wins.cs'), `${VM}:crundi-wincheck/`]);
     rmSync(join(NOTES, 'build.tar'), { force: true });
     ps(`tar -xf '${win('build.tar')}' -C '${win('app')}'; Remove-Item '${win('build.tar')}'`);
     say('copied:', ps(`(Get-ChildItem -Recurse '${win('app')}' | Measure-Object -Sum Length).Sum`).trim(), 'bytes');
+    shadersForDebug();
   }
   await startApp();
   try { d = await driver(DRV, () => !localExited); } catch (e) { report.push({ name: 'the app starts with its driver', ok: false, seen: String(e) }); return; }
@@ -378,6 +488,21 @@ async function main() {
     const s = await until((s) => s.signedIn && s.project === 'demo' && s.online, 40000);
     await ui('usage-clock', 'off');
     return [!!s, `${s ? 'signed in, the project open, online' : 'not signed in'}; ${await picture('3-signed-in')}`];
+  });
+  // Round 8: why the front window read "none" (F69). Our main window brought to the front by its handle, then
+  // which window is in front as seen by an eye started hidden (wscript), then by one started the old way
+  // (powershell -WindowStyle Hidden: its console comes to the front, then hides), then hidden again.
+  await step('the eye: which window is in front, the eye started hidden or the old way (F69)', async () => {
+    if (LOCAL) return [true, 'local: no screen'];
+    const main = ourWindow((await vmWindows('windows-eye.txt')).list);
+    if (!main) return [false, 'no window of ours'];
+    const e1 = await eye('front', main.hwnd);
+    const e2 = await eye('fg');
+    const e3 = await eye('fg', '', { mode: 'console' });
+    const e4 = await eye('fg');
+    const e5 = await eye('front', main.hwnd);
+    const hiddenOk = isFg(e2, main);
+    return [hiddenOk, `our main window ${main.hwnd}; brought to the front by its handle: ${fgOf(e1)}; seen by a hidden eye: ${fgOf(e2)}${hiddenOk ? ' (ours)' : ''}; seen by an eye started the old way: ${fgOf(e3)}; then by a hidden eye: ${fgOf(e4)}; ours again: ${fgOf(e5)}`];
   });
   await step('the top bar: its window buttons and the tabs', async () => {
     const f = {};
@@ -516,22 +641,45 @@ async function main() {
     if (w) {
       // (On its text line, "Message Claude", left of centre: round 15's press at the bottom's
       // centre fell on the model picker below it.)
-      await click(w.l + 90, w.b - 82);
-      await sleep(400);
+      // Round 8: first as a person does it, a real press only (does the press bring it to the front?), the
+      // window in front said after each act; then, if the words did not come, brought to the front by its
+      // handle and again.
+      const textNow = async () => (((await inWin({ cmd: 'state' }).catch(() => ({}))).state || {}).composer?.text || '');
+      const typed = async (words) => { for (let i = 0; i < 24; i++) { if ((await textNow()).includes(words)) return true; await sleep(250); } return false; };
+      const e0 = await eye('fg');
+      seen.push(`in front before: ${fgOf(e0)}`);
+      const e1 = await click(w.l + 90, w.b - 82);
+      seen.push(`after a real press in its box: ${fgOf(e1)}${isFg(e1, w) ? ' (the panel window)' : ''}`);
       keysFile('panel-keys.txt', 'typed in its own window');
-      await eye('type', 'panel-keys.txt');
-      let t = false;
-      for (let i = 0; i < 24 && !t; i++) { t = /typed in its own window/.test(((await inWin({ cmd: 'state' }).catch(() => ({}))).state || {}).composer?.text || ''); if (!t) await sleep(250); }
+      const e2 = await eye('type', 'panel-keys.txt');
+      seen.push(`after the keys: ${fgOf(e2)}`);
+      let t = await typed('typed in its own window');
       seen.push(t ? 'a real press in its box and real keys: the words are there' : 'the real press and keys did not reach its box');
-      if (!t) no('typing in the panel window');
+      if (!t) {
+        const e3 = await eye('front', w.hwnd);
+        seen.push(`brought to the front by its handle: ${fgOf(e3)}`);
+        const e4 = await click(w.l + 90, w.b - 82);
+        seen.push(`a real press again: ${fgOf(e4)}`);
+        keysFile('panel-keys-2.txt', ' and again');
+        const e5 = await eye('type', 'panel-keys-2.txt');
+        seen.push(`the keys again: ${fgOf(e5)}`);
+        const t2 = await typed('and again');
+        seen.push(t2 ? 'then the words are there' : 'still not there');
+        no('typing in the panel window after a real press alone');
+        const main = (await state()).composer?.text || '';
+        seen.push(`the main window's composer: ${JSON.stringify(main.slice(0, 80))}; the panel window's: ${JSON.stringify((await textNow()).slice(0, 80))}`);
+      }
     }
     // Moved by its header (real drag on the empty part).
     if (w) {
       const a = await drv();
-      await drag(w.l + (w.r - w.l) * 0.55, w.t + 18, w.l + (w.r - w.l) * 0.55 + 160, w.t + 18 + 90);
+      // (Left when 160 to the right would take its × off the VM's 1280-wide screen: round 8, a 619-wide window
+      // moved to 826..1445, and the real press on × then fell outside the screen.)
+      const dx = w.r + 160 > 1280 ? -160 : 160;
+      await drag(w.l + (w.r - w.l) * 0.55, w.t + 18, w.l + (w.r - w.l) * 0.55 + dx, w.t + 18 + 90);
       await sleep(600);
       const b = await drv();
-      const moved = a && b && Math.abs(b.bounds.x - a.bounds.x - 160) <= 24 && Math.abs(b.bounds.y - a.bounds.y - 90) <= 24;
+      const moved = a && b && Math.abs(b.bounds.x - a.bounds.x - dx) <= 24 && Math.abs(b.bounds.y - a.bounds.y - 90) <= 24;
       seen.push(`moved by its header: ${moved ? 'yes' : 'no'} (${a && JSON.stringify(a.bounds)} -> ${b && JSON.stringify(b.bounds)})`);
       if (!moved) no('moving it by its header');
       w = (await ourPanel('windows-panel-moved.txt')) || w;
@@ -622,6 +770,214 @@ async function main() {
     }
     return [ok, seen.join('; ')];
   });
+  // Round 8, card 1d1c2d01c0435cac's open item (c56be91ff29b6d95): with Ctrl or Shift held as a window comes
+  // to the front, the key still applies, with real input, the result read from the composer's text (the
+  // driver has no selection: what replaces it shows it). A panel window brought to the front by its handle
+  // (a switch to it), then the main window coming to the front as a panel window closes. Ctrl: hold, the
+  // window to the front, A (all selected), let go, x: the text is "x". Shift: a caret at the start (a real
+  // press), the other window to the front, hold, this one to the front, a real press after the end (the
+  // selection extends to it), let go, z: the text is "z"; a real press at the start (a caret only), a: "az"
+  // (lowercase: Shift is not stuck).
+  await step('Ctrl+A and Shift with a press as a window comes to the front, real keys and mouse (c56be91ff29b6d95)', async () => {
+    await ui('tab', 'workbench');
+    let s = await state();
+    const panes = s.panes || [];
+    const PWo = (x) => (x.panelWindows || { open: [] }).open || [];
+    const openKeys = PWo(s).map((w) => w.key);
+    const chat = [...panes, ...openKeys].find((k) => k.startsWith('live:'));
+    const other = [...panes, ...openKeys].find((k) => k !== chat && !k.startsWith('live:'));
+    if (!chat) return [false, `no chat pane (panes ${JSON.stringify(panes)})`];
+    const seen = [];
+    let ok = true;
+    const isOut = (x, k) => PWo(x).some((w) => w.key === k);
+    const inW = (k, cmd) => d.send({ ...cmd, window: `demo/${k}` });
+    const uiIn = (k, n, ...a) => (k ? inW(k, { cmd: 'ui', name: n, args: a.map(String) }) : ui(n, ...a));
+    // (The main window's: the chat pane given the bench's focus first; a pane that came back from its own
+    // window has it, and the driver reads the focused chat's composer. GPUI's own focus, where keys go, is not moved.)
+    const mainText = async () => { await ui('pane-focus', chat).catch(() => {}); await sleep(200); return textOf(null); };
+    const textOf = async (k) => ((k ? ((await inW(k, { cmd: 'state' }).catch(() => ({}))).state) : await state().catch(() => ({}))) || {}).composer?.text;
+    const out = async (k) => { if (isOut(await state(), k)) return true; await ui('pane-menu', k); await sleep(400); await ui('menu-pick', 'own-window'); return !!(await until((x) => isOut(x, k), 10000)); };
+    const back = async (k) => { if (!isOut(await state(), k)) return true; await inW(k, { cmd: 'ui', name: 'pane-close', args: [k] }); return !!(await until((x) => !isOut(x, k), 8000)); };
+    const WORDS = 'one two three four';
+    // Our windows: the main one (the biggest) and the other (a panel window), by handle.
+    const wins = async (f) => { const l = (await vmWindows(f)).list.filter((w) => w.ours); const main = ourWindow(l); return { main, panel: l.find((w) => w !== main) }; };
+    // A screen point on the composer's text line of window k (null: the main one): its start (before the
+    // first letter) or past its end, from the "Ask" chip under it (find: window pixels) and the client's origin.
+    const textPoint = async (k, w, where) => {
+      // (The paperclip, "Attach a file": the permission chip's words change, Ask or Manual.)
+      const f = await uiIn(k, 'find', 'Attach a file');
+      if (!f?.ok) return null;
+      const c = (fgClient(await eye('client', w.hwnd)) || [w.l, w.t]);
+      const y = c[1] + f.y + f.h / 2 - 43;
+      return [c[0] + f.x + (where === 'start' ? -6 : 250), y];
+    };
+    const press = (vk) => eye('press', vk);
+    const result = (name, got, want) => { const good = got === want; ok = ok && good; seen.push(`${name}: the text ${JSON.stringify(got)}${good ? '' : ` (wanted ${JSON.stringify(want)}: FAILS)`}`); return good; };
+    if (LOCAL) {
+      // Here: the driver's part only (out, the words in, back), no real keys.
+      const o = await out(chat);
+      await uiIn(chat, 'composer-text', WORDS);
+      const t = await textOf(chat);
+      const b = await back(chat);
+      return [o && t === WORDS && b, `local: out ${o}, the words in its composer ${JSON.stringify(t)}, back ${b}; no real keys here`];
+    }
+    try {
+      // ── A panel window coming to the front (by its handle) ──
+      if (!(await out(chat))) return [false, 'the chat did not open in its own window'];
+      await sleep(800);
+      let W = await wins('windows-item-out.txt');
+      if (!W.main || !W.panel) return [false, `our windows: main ${W.main?.hwnd}, panel ${W.panel?.hwnd}`];
+      seen.push(`main ${W.main.hwnd}, the panel window ${W.panel.hwnd} "${W.panel.title}"`);
+      // Ctrl.
+      await uiIn(chat, 'composer-text', WORDS);
+      await uiIn(chat, 'composer-focus');
+      seen.push(`ctrl: main to the front: ${fgOf(await eye('front', W.main.hwnd))}`);
+      await eye('down', 'ctrl');
+      const ef = await eye('front', W.panel.hwnd);
+      seen.push(`ctrl held, the panel window to the front: ${fgOf(ef)}${isFg(ef, W.panel) ? '' : ' (NOT in front)'}`);
+      await press('41');
+      await sleep(300);
+      seen.push(`after A: ${JSON.stringify(await textOf(chat))}`);
+      await eye('up', 'ctrl');
+      await press('58');
+      await sleep(400);
+      result('ctrl, the panel window: let go, x', await textOf(chat), 'x');
+      // Shift.
+      await uiIn(chat, 'composer-text', WORDS);
+      const a0 = await textPoint(chat, W.panel, 'start'), a1 = await textPoint(chat, W.panel, 'end');
+      if (!a0 || !a1) { ok = false; seen.push('shift: the composer\'s place not found (no "Attach a file")'); } else {
+        await eye('front', W.panel.hwnd);
+        seen.push(`shift: a real press at the start (${a0.map(px)}): ${fgOf(await click(...a0))}`);
+        seen.push(`main to the front: ${fgOf(await eye('front', W.main.hwnd))}`);
+        await eye('down', 'shift');
+        const es = await eye('front', W.panel.hwnd);
+        seen.push(`shift held, the panel window to the front: ${fgOf(es)}${isFg(es, W.panel) ? '' : ' (NOT in front)'}`);
+        await click(...a1);
+        await eye('up', 'shift');
+        await press('5A');
+        await sleep(400);
+        result('shift, the panel window: a press past the end, let go, z', await textOf(chat), 'z');
+        await click(...a0);
+        await press('41');
+        await sleep(400);
+        result('then a press at the start (a caret only), a', await textOf(chat), 'az');
+      }
+      await eye('up', 'all');
+      // ── The main window coming to the front as a panel window closes ──
+      if (!(await back(chat))) { ok = false; seen.push('the chat did not come back'); return [ok, seen.join('; ')]; }
+      if (!other) { seen.push('the main window: no second pane to take out (not run)'); return [ok, seen.join('; ')]; }
+      await sleep(600);
+      W = await wins('windows-item-back.txt');
+      await eye('front', W.main.hwnd);
+      await ui('composer-text', WORDS);
+      await ui('composer-focus');
+      const m0 = await textOf(null);
+      if (m0 !== WORDS) { ok = false; seen.push(`the main window's composer is not the chat's (${JSON.stringify(m0)}): not run`); return [ok, seen.join('; ')]; }
+      // Ctrl.
+      if (!(await out(other))) return [false, `${seen.join('; ')}; ${other} did not open in its own window`];
+      await sleep(800);
+      let P = (await wins('windows-item-other.txt')).panel;
+      if (P) seen.push(`ctrl: ${other} in its own window, to the front: ${fgOf(await eye('front', P.hwnd))}`);
+      await eye('down', 'ctrl');
+      await back(other);
+      await sleep(500);
+      const em = await eye('fg');
+      seen.push(`ctrl held, the panel window closed: ${fgOf(em)}${isFg(em, W.main) ? ' (the main window)' : ' (NOT the main window)'}`);
+      await press('41');
+      await sleep(300);
+      await eye('up', 'ctrl');
+      await press('58');
+      await sleep(400);
+      result('ctrl, the main window: A, let go, x', await mainText(), 'x');
+      // Shift.
+      await ui('composer-text', WORDS);
+      const b0 = await textPoint(null, W.main, 'start'), b1 = await textPoint(null, W.main, 'end');
+      if (!b0 || !b1) { ok = false; seen.push('shift: the main composer\'s place not found'); } else {
+        await eye('front', W.main.hwnd);
+        seen.push(`shift: a real press at the start (${b0.map(px)}): ${fgOf(await click(...b0))}`);
+        if (!(await out(other))) return [false, `${seen.join('; ')}; ${other} did not open again`];
+        await sleep(800);
+        P = (await wins('windows-item-other-2.txt')).panel;
+        if (P) await eye('front', P.hwnd);
+        await eye('down', 'shift');
+        await back(other);
+        await sleep(500);
+        const es2 = await eye('fg');
+        seen.push(`shift held, the panel window closed: ${fgOf(es2)}${isFg(es2, W.main) ? ' (the main window)' : ' (NOT the main window)'}`);
+        await click(...b1);
+        await eye('up', 'shift');
+        await press('5A');
+        await sleep(400);
+        result('shift, the main window: a press past the end, let go, z', await mainText(), 'z');
+        await click(...b0);
+        await press('41');
+        await sleep(400);
+        result('then a press at the start, a', await mainText(), 'az');
+      }
+    } finally {
+      await eye('up', 'all');
+      await ui('composer-text', '').catch(() => {});
+    }
+    return [ok, `${seen.join('; ')}; ${await picture('16-item-after')}`];
+  });
+  await step('Ctrl held as a panel window comes and goes is let go after (next-2.md G)', async () => {
+    // next-2.md G (F38): read by each window's modifiers-changed listener (the driver's `heard`:
+    // how many reports it heard and the last), not by `held` (window.modifiers(), which GPUI sets
+    // from the system on every activation, patched or not). For Ctrl, then for Shift: held in the
+    // main window; a panel window comes to the front (activated with the app borrowed: the driver's
+    // "Open in its own window"); its listener must hear the key held (unpatched, the report sent
+    // inside WM_ACTIVATE is lost: it hears nothing); let go there; the panel window closed (the
+    // main window activated, the app borrowed): the main window's listener must hear it let go
+    // (unpatched, it keeps the key held). Run on the build before G (.bin/windows-before) it
+    // fails; on the final build (.bin/windows) it works.
+    if (LOCAL) return [true, 'local: no real keys here'];
+    await ui('tab', 'workbench');
+    let s = await state();
+    const key = (s.panes || []).find((k) => k.startsWith('live:'));
+    if (!key) return [false, `no chat pane (panes ${JSON.stringify(s.panes)})`];
+    const wname = `demo/${key}`;
+    const isOut = (x) => ((x.panelWindows || {}).open || []).some((w) => w.key === key);
+    const heardIn = (x, id) => ((x.windows || []).find((w) => id ? w.id === id : w.main) || {}).heard || { count: 0, last: {} };
+    const prop = { ctrl: 'control', shift: 'shift' };
+    const seen = [];
+    let ok = true;
+    try {
+      for (const k of ['ctrl', 'shift']) {
+        const p = prop[k];
+        const e1 = await eye('hold', k);
+        const held = await until((x) => heardIn(x).last[p], 6000);
+        if (!held) { ok = false; seen.push(`${k}: held by Windows' input, not heard in the main window (eye: ${e1}; heard ${JSON.stringify(heardIn(await state()))})`); break; }
+        await ui('pane-menu', key);
+        await sleep(400);
+        await ui('menu-pick', 'own-window');
+        s = await until(isOut, 10000);
+        if (!s) { ok = false; seen.push(`${k}: the panel window did not open`); break; }
+        // Its listener, after it came to the front with the key held (the report goes after WM_ACTIVATE).
+        s = await until((x) => heardIn(x, wname).last[p], 4000) || await state();
+        const front = heardIn(s, wname);
+        const frontOk = !!front.last[p];
+        seen.push(`${k}: the panel window in front with ${k} held: its listener heard ${front.count} report(s), the last ${frontOk ? `${k} held` : `${k} NOT held (the bug: the report was lost)`}`);
+        const e2 = await eye('letgo', k);
+        await sleep(600);
+        const after = heardIn(await state(), wname);
+        seen.push(`${k} let go there (eye: ${e2}): it heard ${after.count}, ${after.last[p] ? `${k} still held` : 'let go'}`);
+        const before = heardIn(await state()).count;
+        await d.send({ cmd: 'ui', name: 'pane-close', args: [key], window: wname });
+        s = await until((x) => !isOut(x), 8000);
+        // The main window's listener, after it came back to the front.
+        s = await until((x) => !heardIn(x).last[p] && heardIn(x).count > before, 4000) || await state();
+        const main = heardIn(s);
+        const mainOk = !main.last[p];
+        seen.push(`the panel window ${s && !isOut(s) ? 'closed' : 'still open'}: the main window (active ${(s.window || {}).active}) heard ${main.count - before} more, the last ${mainOk ? `${k} let go` : `${k} STILL HELD (the bug)`}`);
+        ok = ok && frontOk && mainOk && !isOut(s);
+        await sleep(800);
+      }
+    } finally {
+      // (Whatever happened above: neither key left down in the VM's desktop, F45.)
+      await eye('letgo', 'all');
+    }
+    return [ok, `${seen.join('; ')}; ${await picture('13-ctrl-after')}`];
+  });
   await step('the PIN lock on and off', async () => {
     await act('tray-pick', 'lock-full');
     const a = await until((s) => D(s).lock?.on && D(s).lock?.mode === 'full', 15000);
@@ -648,10 +1004,16 @@ async function main() {
   });
 }
 
-async function cleanup() {
+// Once, whoever asks first (the end, the time limit, a signal).
+let cleaning = null;
+const cleanup = () => (cleaning ||= cleanUp());
+async function cleanUp() {
   try { d?.close(); } catch { /* gone */ }
   if (LOCAL) { try { localApp?.kill(); } catch { /* gone */ } }
   else if (DIR) {
+    // Stopped in the middle of the held keys (the time limit, a signal, a throw): neither Ctrl nor Shift
+    // left down in the VM's desktop, where the owner's Crundi runs (F45, F59). Before the eye's task goes.
+    if (keysDown) { try { say('Ctrl and Shift let go:', await eye('letgo', 'all')); } catch (e) { say('Ctrl and Shift NOT let go:', String(e.message).slice(0, 200)); } }
     try {
       // What was left running (a failed quit) is stopped by its id, then the log and the pictures come back.
       ps('Get-Process crundi-v2,crundi-browser-host -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }', { ok: true });
@@ -661,7 +1023,8 @@ async function cleanup() {
     try { scp([`${VM}:crundi-wincheck/app.log`, join(OUT, 'app.log')]); } catch { /* none */ }
     for (const t of [TASK, EYE]) ps(`schtasks /delete /tn ${t} /f`, { ok: true });
     ps(`Remove-Item -Recurse -Force '${DIR}'`, { ok: true });
-    report.push({ name: 'the VM left as it was', ok: true, seen: `folder gone: ${ps(`Test-Path '${DIR}'`, { ok: true }).trim() === 'False'}; tasks: ${Number(ps(`@(Get-ScheduledTask -TaskName ${TASK},${EYE} -ErrorAction SilentlyContinue).Count`, { ok: true }).trim()) ? 'still there' : 'gone'}` });
+    if (shaderTop) ps(`Remove-Item -Recurse -Force '${shaderTop}'`, { ok: true });
+    report.push({ name: 'the VM left as it was', ok: true, seen: `folder gone: ${ps(`Test-Path '${DIR}'`, { ok: true }).trim() === 'False'}${shaderTop ? `; ${shaderTop} gone: ${ps(`Test-Path '${shaderTop}'`, { ok: true }).trim() === 'False'}` : ''}; tasks: ${Number(ps(`@(Get-ScheduledTask -TaskName ${TASK},${EYE} -ErrorAction SilentlyContinue).Count`, { ok: true }).trim()) ? 'still there' : 'gone'}` });
   }
   if (master) { try { execFileSync('ssh', ['-p', '2222', ...SSHO, '-O', 'exit', VM], { stdio: 'ignore' }); } catch { /* gone */ } try { master.kill(); } catch { /* gone */ } }
   if (serverPid) { try { process.kill(serverPid); } catch { /* gone */ } }
@@ -669,7 +1032,9 @@ async function cleanup() {
   await sleep(1000);
   for (const f of [`/tmp/crundi-devtest-${SRV}`, `/tmp/crundi-devtest-${SRV}-home`]) rmSync(f, { recursive: true, force: true });
   rmSync(NOTES, { recursive: true, force: true });
-  const md = ['# The Windows check', '', `Build: ${LOCAL || BUILD}`, '', ...report.map((r) => `- **${r.ok ? 'works' : 'FAILS'}**: ${r.name}. ${r.seen}`), ''].join('\n');
+  // (Which build: its FROM, "before G" for .bin/windows-before.)
+  const from = !LOCAL && existsSync(join(BUILD, 'FROM')) ? readFileSync(join(BUILD, 'FROM'), 'utf8').trim().replace(/\n/g, '; ') : '';
+  const md = ['# The Windows check', '', `Build: ${LOCAL || BUILD}${from ? ` (FROM: ${from})` : ''}${G_ONLY ? ' (WIN_G_ONLY)' : ''}`, '', ...report.map((r) => `- **${r.ok ? 'works' : 'FAILS'}**: ${r.name}. ${r.seen}`), ''].join('\n');
   writeFileSync(join(OUT, 'report.md'), md);
   writeFileSync(join(OUT, 'report.json'), JSON.stringify(report, null, 2));
   console.log('\n' + md);

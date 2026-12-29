@@ -41,6 +41,27 @@ fn act(name: &str, args: &[String], window: &mut Window, cx: &mut App) -> Option
             "tool-toggle" => { v.toggle(&a(0), cx); return ok; }
             "think-toggle" => { super::shared::think_toggle(&v.store.clone(), &a(0), cx); return ok; }
             "log-jump" => { super::prose::go_newest(v, cx); return ok; }
+            // next-2.md C: a long message's Show more / Show less, by its
+            // entry id (its control is `long-<id>`; an agent's transcript's
+            // is `agp-<id>`), as a click on it.
+            "log-fold" | "fold-toggle" => {
+                let ix = v.store.read(cx).rows.iter().position(|r| r.id == a(0));
+                super::long::toggle(v, &a(0), ix, cx);
+                return ok;
+            }
+            // The chat's text size, as A- / A+ set it: px (9 to 24), "max" (24) or "reset" (13).
+            "log-text-size" | "chat-font" => {
+                let n: i32 = match a(0).as_str() { "max" => crate::store::FONT_HI, "reset" => crate::store::FONT_BASE, x => x.parse().ok()? };
+                v.store.clone().update(cx, |s, cx| s.text_size(n, cx));
+                return ok;
+            }
+            // That entry's first row's top at the top of the log (the log stops following).
+            "log-show" => {
+                let Some(ix) = v.store.read(cx).span_of(&a(0)).map(|s| s.0) else { return Some(json!({ "ok": false, "error": "no such entry in this log" })) };
+                v.list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
+                cx.notify();
+                return ok;
+            }
             "copy-press" => return Some(json!({ "ok": super::copy::press_now(v, window, cx) })),
             "log-context" => {
                 let p = point(px(a(0).parse().unwrap_or(0.)), px(a(1).parse().unwrap_or(0.)));
@@ -90,6 +111,7 @@ fn state(cx: &mut App) -> Value {
             if !m.is_null() { j["media"] = m; }
         }
         if e.kind == "thinking" { j["open"] = json!(st.log.think.open(&e.id)); }
+        if e.kind == "user" && let Some(f) = super::long::state(v, &e.id, cx) { j["fold"] = f; }
         if let Some(d) = v.ui.days.at.get(&e.id) { j["day"] = json!(d.to_string()); }
         if let Some(h) = v.list.bounds_for_item(i) { j["h"] = json!(f32::from(h.size.height)); j["y"] = json!(f32::from(h.origin.y)); }
         j
@@ -98,6 +120,7 @@ fn state(cx: &mut App) -> Value {
     let vh = f32::from(v.list.viewport_bounds().size.height);
     json!({
         "chat": chat, "rows": rows, "following": v.list.is_following_tail(),
+        "textSize": crate::store::FONT_BASE + v.zoom.unwrap_or(0),
         "jump": { "shown": super::prose::shown(d, vh), "new": v.ui.jump.new, "dist": d },
         "copy": v.ui.copy.on.as_ref().map(|t| json!({ "what": t.what, "text": t.text, "x": f32::from(t.at.x), "y": f32::from(t.at.y), "done": v.ui.copy.done })),
         "hot": v.hot.as_ref().map(|h| json!([h.0, h.1, h.2.start, h.2.end])),

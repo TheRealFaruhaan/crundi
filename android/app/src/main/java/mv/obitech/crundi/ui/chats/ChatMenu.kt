@@ -10,18 +10,11 @@ import mv.obitech.crundi.ui.theme.DsType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
 import android.content.Context
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
+import androidx.activity.compose.BackHandler
+import mv.obitech.crundi.ui.ds.DsIconButton
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -33,12 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import mv.obitech.crundi.api.model.Pane
@@ -48,7 +37,7 @@ import mv.obitech.crundi.ui.ds.DsStatusDot
 import mv.obitech.crundi.ui.ds.DsSheetInfo
 import mv.obitech.crundi.ui.ds.DsSheetRow
 import mv.obitech.crundi.ui.ds.DsSheetSurface
-import mv.obitech.crundi.ui.theme.DsColors
+import mv.obitech.crundi.ui.ds.DsBottomSheet
 import mv.obitech.crundi.ui.theme.DsTheme
 
 /** The models a chat can switch to, as the desktop's picker. */
@@ -283,77 +272,91 @@ fun chatMenu(
  * so a screenshot sees it), at the bottom over the scrim; a tap on the scrim
  * closes it.
  */
+/** What a chat's "…" sheet is showing: the menu, or a row's own page in its place (Text size), and the row waiting for its second tap. */
+private class ChatMenuState(private val rows: List<ChatMenuRow>) {
+    var armed by mutableStateOf<String?>(null)
+    var subOf by mutableStateOf<String?>(null)
+    val sub: Pair<String, List<ChatMenuRow>>? get() = subOf?.let { l -> rows.firstOrNull { it.label == l }?.sub?.invoke() }
+}
+
 @Composable
-fun ChatMenuSheet(title: String, rows: List<ChatMenuRow>, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    var armed by remember { mutableStateOf<String?>(null) }
-    // A row's own sheet in this one's place (Text size), by the row's label.
-    var subOf by remember { mutableStateOf<String?>(null) }
+private fun rememberChatMenu(rows: List<ChatMenuRow>): ChatMenuState {
+    val st = remember(rows) { ChatMenuState(rows) }
     // Only while a row is armed: nothing waits once it is not.
-    LaunchedEffect(armed) { if (armed != null) { delay(ARM_MS); armed = null } }
-    val sub = subOf?.let { l -> rows.firstOrNull { it.label == l }?.sub?.invoke() }
-    val shownTitle = sub?.first ?: title
-    val shownRows = sub?.second ?: rows
-    DsTheme {
-        // Touches anywhere on it (its edge under the phone's buttons too) stay with it, never the scrim behind.
-        Column(modifier.widthIn(max = SheetMaxW).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }) {
-            DsSheetSurface(title = shownTitle) {
-                for ((i, r) in shownRows.withIndex()) {
-                    if (r.info) {
-                        // Lines of information, then one line parting them from the rows (the web's infos and sep).
-                        DsSheetInfo(r.label, onClick = if (r.press) ({ r.onClick(); onDismiss() }) else null)
-                        if (i < shownRows.lastIndex && !shownRows[i + 1].info) DsMenuSeparator()
-                        continue
-                    }
-                    if (r.meter != null) {
-                        // Context (O4): a row of information with its icon and figure; a tap opens nothing and the sheet stays.
-                        DsSheetRow(r.icon, r.label, {}, trailing = { DsContextMeter(r.meter.tokens, r.meter.window, r.meter.compactAt, long = true, raisedFrom = r.meter.raisedFrom) })
-                        continue
-                    }
-                    val on = r.armed != null && armed == r.label
-                    DsSheetRow(
-                        r.icon,
-                        if (on) r.armed!! else r.label,
-                        onClick = {
-                            when {
-                                r.sub != null -> subOf = r.label
-                                r.switch != null -> r.onClick()
-                                r.stay -> r.onClick()
-                                r.armed != null && !on -> armed = r.label
-                                else -> { armed = null; onDismiss(); r.onClick() }
-                            }
-                        },
-                        value = r.value,
-                        mono = r.value != null,
-                        description = r.line2,
-                        descriptionFigures = r.line2Figures,
-                        danger = r.danger,
-                        checked = r.switch,
-                        trailing = r.dot?.let { k -> @Composable { DsStatusDot(k, live = r.dotLive) } },
-                        // Waiting for its second tap: the shared armed look (--bad on --bad-dim).
-                        armed = on,
-                    )
-                }
-            }
-            // The sheet's colour carries on under the phone's own buttons.
-            Box(Modifier.fillMaxWidth().background(DsColors.Bg2).windowInsetsBottomHeight(WindowInsets.navigationBars))
+    LaunchedEffect(st.armed) { if (st.armed != null) { delay(ARM_MS); st.armed = null } }
+    return st
+}
+
+/** In its head, its close; on a row's own page, the way back to the menu. */
+@Composable
+private fun ChatMenuHead(st: ChatMenuState, onDismiss: () -> Unit) {
+    if (st.sub != null) DsIconButton("arrow-left", "Back to the menu", { st.subOf = null }, row = true)
+    else DsIconButton("x", "Close the menu", onDismiss, row = true)
+}
+
+@Composable
+private fun ChatMenuRows(st: ChatMenuState, rows: List<ChatMenuRow>, onDismiss: () -> Unit) {
+    val shownRows = st.sub?.second ?: rows
+    for ((i, r) in shownRows.withIndex()) {
+        if (r.info) {
+            // Lines of information, then one line parting them from the rows (the web's infos and sep).
+            DsSheetInfo(r.label, onClick = if (r.press) ({ r.onClick(); onDismiss() }) else null)
+            if (i < shownRows.lastIndex && !shownRows[i + 1].info) DsMenuSeparator()
+            continue
         }
+        if (r.meter != null) {
+            // Context (O4): a row of information with its icon and figure; a tap opens nothing and the sheet stays.
+            DsSheetRow(r.icon, r.label, {}, trailing = { DsContextMeter(r.meter.tokens, r.meter.window, r.meter.compactAt, long = true, raisedFrom = r.meter.raisedFrom) })
+            continue
+        }
+        val on = r.armed != null && st.armed == r.label
+        DsSheetRow(
+            r.icon,
+            if (on) r.armed!! else r.label,
+            onClick = {
+                when {
+                    r.sub != null -> st.subOf = r.label
+                    r.switch != null -> r.onClick()
+                    r.stay -> r.onClick()
+                    r.armed != null && !on -> st.armed = r.label
+                    else -> { st.armed = null; onDismiss(); r.onClick() }
+                }
+            },
+            value = r.value,
+            mono = r.value != null,
+            description = r.line2,
+            descriptionFigures = r.line2Figures,
+            danger = r.danger,
+            checked = r.switch,
+            trailing = r.dot?.let { k -> @Composable { DsStatusDot(k, live = r.dotLive) } },
+            // Waiting for its second tap: the shared armed look (--bad on --bad-dim).
+            armed = on,
+        )
     }
 }
 
-/** [ChatMenuSheet] over the chat: the scrim, and the sheet standing on the bottom edge. */
+/**
+ * The chat's "…" sheet over the chat: the design system's sheet (DsBottomSheet), drawn in place over the chat (a
+ * bubble's window too), with its scrim, its drag and its rise. Every way out works however small the window (card
+ * bc0daefd4fe05691): a strip of scrim ([dsSheetScrimTop]: 56, 24 in a short window) is always left above it (its rows scroll), a drag
+ * down closes it (the shared sheet's drag, F29), as do system back and its x.
+ */
 @Composable
 fun ChatMenuOverlay(title: String, rows: List<ChatMenuRow>, onDismiss: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        // The scrim beside the sheet, not round it: a screen reader gets it as one thing that closes the sheet.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(DsColors.Scrim)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
-                .semantics { contentDescription = "Close"; role = Role.Button; onClick { onDismiss(); true } },
-        )
-        // Above the scrim; the sheet's surface keeps its touches.
-        ChatMenuSheet(title, rows, onDismiss)
+    val st = rememberChatMenu(rows)
+    DsTheme {
+        DsBottomSheet(
+            onDismiss = onDismiss,
+            modifier = Modifier.widthIn(max = SheetMaxW),
+            title = st.sub?.first ?: title,
+            headAction = { ChatMenuHead(st, onDismiss) },
+            inPlace = true,
+        ) {
+            // System back on a row's own page (Text size): back to the menu first. Composed inside the sheet, after
+            // the sheet's own back (which closes it), so it is asked first; never the bubble or the chat under it.
+            BackHandler(enabled = st.subOf != null) { st.subOf = null }
+            ChatMenuRows(st, rows, onDismiss)
+        }
     }
 }
 

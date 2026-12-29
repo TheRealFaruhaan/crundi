@@ -874,6 +874,8 @@ pub fn mark() -> (bool, i64) { with(|c| (c.open && c.phase != "ended", c.unread)
 /// Open the screen: warm the brain, its settings, the history, the mic
 /// (the web's open and start).
 pub fn open(report_only: bool) {
+    // Kid mode waits for the sign-in (F36): nothing over the sign-in page.
+    if crate::cru_kid::waiting_sign_in() { return; }
     load_dock_prefs();
     let p = prefs();
     with(|c| {
@@ -984,6 +986,13 @@ pub fn stop() {
 pub fn close() {
     // The kid screen is left only with the PIN (cru_kid::exit).
     if crate::cru_kid::on() { return; }
+    shut();
+}
+
+/// Cru closed, kid mode or not: only for the kid screen stepping aside for
+/// the sign-in page (cru_kid::sign_in_first, F36; held closed meanwhile by
+/// `open`), and by `close`.
+pub(crate) fn shut() {
     crate::cru_screen::closed();
     link_clear();
     with(|c| c.link = Link::default());
@@ -1718,24 +1727,7 @@ pub fn props() -> Value {
 
 /// This window's own id, sent with each turn: Cru moves only the page the
 /// owner talked from (crundiPageId).
-pub fn page_id() -> &'static str {
-    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    ID.get_or_init(|| {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-        let r = std::collections::hash_map::RandomState::new();
-        let n = { use std::hash::{BuildHasher, Hasher}; let mut h = r.build_hasher(); h.write_u128(t); h.finish() };
-        format!("pg{}{}", radix36(t as u64), &radix36(n)[..6.min(radix36(n).len())])
-    })
-}
-
-fn radix36(mut n: u64) -> String {
-    const D: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    if n == 0 { return "0".into(); }
-    let mut v = vec![];
-    while n > 0 { v.push(D[(n % 36) as usize]); n /= 36; }
-    v.reverse();
-    String::from_utf8(v).unwrap_or_default()
-}
+pub fn page_id() -> &'static str { crundi_core::api::page_id() }
 
 /// A tab as the server names it (the web's ids), as the shell names it.
 /// The door between the server's tab names (the web's, `UI_TABS` in

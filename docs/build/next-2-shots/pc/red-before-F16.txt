@@ -1,0 +1,64 @@
+# F16: kid mode survives the PC client being killed and started again (Apps builder, phase 2 round 2)
+
+Test: native-v2/test/kid-restart.mjs against a dev server of this tree (native-v2/tools/test-server.sh 4434 --bare).
+Red: the client of HEAD 991701a1 (built before the fix, .bin/debug at 06:58), with the test's first version (its restart waited for the
+sign-in before it looked: the same checks fail, the kid screen never came back). Green: the fix, the test as committed.
+
+## Red (before)
+
+```
+ok   a project to work in
+ok   the login step
+ok   signed in, the project open, online
+ok   a PIN set
+ok   kid mode from the tray: the kid screen up, the window locked
+ok   …the server names this run's page
+ok   signed in again from the saved login
+ok   the project is open again
+FAIL killed and started again: the kid screen up and the window locked before anything can be used  [{"at":0,"signedIn":true,"online":true,"kid":false,"locked":false,"page":"pg-run-two"}]
+FAIL …signed in, it stays up and locked (the server still names the old page)  {"last":{"at":1798511208882,"signedIn":true,"online":true,"kid":false,"locked":false,"page":"pg-run-two"},"screen":{"page":"pgmy834su92agkod","device":"","kind":"pc"}}
+ok   signed in again from the saved login
+ok   the project is open again
+FAIL the server restarted in between: up and locked before anything can be used  [{"at":0,"signedIn":true,"online":true,"kid":false,"locked":false,"page":"pg-run-three"}]
+FAIL …signed in again, it stays up and locked  {"at":1798511214708,"signedIn":true,"online":true,"kid":false,"locked":false,"page":"pg-run-three"}
+FAIL signed in again from the saved login  {"signedIn":false,"page":"pg-run-four","online":false,"signinError":"","signinStep":"Login","live":null,"projects":[],"project":"","tab":"workbench","dialog":null,"notices":{"outdated":null,"update":null,"shown":[],"w
+FAIL the project is open again  {"signedIn":false,"page":"pg-run-four","online":false,"signinError":"","signinStep":"Login","live":null,"projects":[],"project":"demo","tab":"workbench","dialog":null,"notices":{"outdated":null,"update":null,"shown":[],"wide":tr
+FAIL started with the server down: the kid screen up and locked  {"signedIn":false,"page":"pg-run-four","online":false,"signinError":"","signinStep":"Login","live":null,"projects":[],"project":"demo","tab":"workbench","dialog":null,"notices":{"outdated":null,"
+FAIL …the server back, signed in: still up and locked  {"signedIn":false,"page":"pg-run-four","online":false,"signinError":"","signinStep":"Login","live":null,"projects":[],"project":"demo","tab":"workbench","dialog":null,"notices":{"outdated":null,"update":nu
+ok   the PIN: out, the window let go
+FAIL …kid mode off on the server  ""
+FAIL kid mode again from the tray  {"signedIn":false,"page":"pg-run-four","online":false,"signinError":"","signinStep":"Login","live":null,"projects":[],"project":"demo","tab":"workbench","dialog":null,"notices":{"outdated":null,"update":null,"shown":[],"wide"
+FAIL the PC gone, the parent ends kid mode from another device ("End kid mode")  {"error":"Unauthorized"}
+ok   signed in again from the saved login
+ok   the project is open again
+ok   …the PC back: no kid screen, the window free
+ok   …and it is no longer the kid device
+15 passed, 11 failed
+```
+
+## Green (after)
+
+```
+ok   a project to work in
+ok   the login step
+ok   signed in, the project open, online
+ok   a PIN set
+ok   kid mode from the tray: the kid screen up, the window locked
+ok   …the server names this run's page
+ok   …and this PC by its name (&device= on /ws, F20)
+   from the driver's first answer: [{"at":0,"signedIn":true,"online":false,"kid":true,"locked":true,"page":"pg-run-two"},{"at":612,"signedIn":true,"online":true,"kid":true,"locked":true,"page":"pg-run-two"}]
+ok   killed and started again: the kid screen up and the window locked before anything can be used
+ok   …signed in, it stays up and locked (the server still names the old page)
+   from the driver's first answer: [{"at":0,"signedIn":true,"online":true,"kid":true,"locked":true,"page":"pg-run-three"}]
+ok   the server restarted in between: up and locked before anything can be used
+ok   …signed in again, it stays up and locked
+ok   started with the server down: the kid screen up and locked
+ok   …the server back, signed in: still up and locked
+ok   the PIN: out, the window let go
+ok   …kid mode off on the server
+ok   kid mode again from the tray
+ok   the PC gone, the parent ends kid mode from another device ("End kid mode")
+ok   …the PC back: no kid screen, the window free
+ok   …and it is no longer the kid device
+19 passed, 0 failed
+```

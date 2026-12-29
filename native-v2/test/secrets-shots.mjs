@@ -94,6 +94,8 @@ const secrets = [
   ['secrets-request', () => until('the cards', (s) => vault(s).asks?.length), { scene: '4b-secret-asked' }],
   ['secrets-request-elsewhere', chain(() => ui('tab', 'kanban'), () => until('the dock', (s) => vault(s).dock), () => sleep(900)), { scene: '4b-secret-asked' }],
   ['secrets-empty', null, { scene: '4b-no-secrets' }],
+  // Phase 2, E (row 10): a request with a 20-line reason (the card folds it, as a chat message folds).
+  ['secrets-request-long', () => until('the cards', (s) => vault(s).asks?.length), { scene: '4b-secret-long', small: true }],
 ];
 /** The tab opened anew, at its size. */
 async function openSecrets() {

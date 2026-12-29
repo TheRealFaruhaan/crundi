@@ -17,7 +17,7 @@
 .cc-agpanel-sub{font-size:12px;line-height:1.5;color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cc-agpanel-x{flex:none}
 .cc-agpanel-body{flex:1;min-height:0;overflow-y:auto;padding:var(--s-3) var(--s-4);font-size:calc(13px*var(--cc-fs,1))}
-.cc-agpanel-prompt{margin-bottom:var(--s-3);padding:var(--s-2) var(--s-3);border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--bg2);color:var(--t2);font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}
+.cc-agpanel-prompt{margin-bottom:var(--s-3);padding:var(--s-2) var(--s-3);border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--bg2);color:var(--t2);font-size:calc(12.5px*var(--cc-fs,1));line-height:1.5;white-space:pre-wrap;word-break:break-word}
 .cc-agpanel-empty{color:var(--t3);font-size:calc(12.5px*var(--cc-fs,1))}
 /* On the phone: a full sheet over the screen, as the shared sheet rises. */
 @media (max-width:640px){

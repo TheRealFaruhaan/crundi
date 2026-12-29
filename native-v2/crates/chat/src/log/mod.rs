@@ -40,6 +40,7 @@
 //! | parked | 2.23 | parked panes |
 //! | days | 8.2 | the day markers |
 //! | band | 8.2 | the recap, goal and suggestion over the log's foot |
+//! | long | next-2 C | a long message folded to its first lines, Show more / Show less |
 //! | wait | 8.2 | the wait line under the log, and where it goes |
 //! | driver | — | the log's test-driver actions and state |
 
@@ -71,6 +72,8 @@ pub mod kit;
 pub mod wait;
 pub mod days;
 pub mod band;
+// A long message folded (next-2.md C).
+pub mod long;
 
 pub use shared::{follow, Shared};
 pub use goal::{open_plan, plan_status};
@@ -171,6 +174,8 @@ pub(crate) struct Ui {
     pub ended: Option<i64>,
     /// The calls whose question has its own card in the log (tools::asked).
     pub asked: HashSet<String>,
+    /// Each long message's shaping, by its key (long.rs).
+    pub long: RefCell<std::collections::HashMap<String, long::Memo>>,
 }
 
 impl LogView {
@@ -292,21 +297,26 @@ impl LogView {
 
     /// The texts on screen and where they are (the driver's, to aim a drag).
     pub fn text_rects(&self) -> Vec<(usize, usize, Bounds<Pixels>, String)> {
-        self.hits.borrow().iter().map(|h| (h.row, h.part, h.layout.bounds(), h.layout.text())).collect()
+        self.hits.borrow().iter().map(|h| (h.row, h.part, h.seen(), h.layout.text())).collect()
     }
 
     /// The text under or nearest to a point of the window.
     fn hit(&self, p: Point<Pixels>, strict: bool) -> Option<At> {
         let hits = self.hits.borrow();
-        let ix = |l: &HitLayout| match l.index_for_position(p) { Ok(i) | Err(i) => i.min(l.len()) };
-        if let Some(h) = hits.iter().find(|h| h.layout.bounds().contains(&p)) { return Some((h.row, h.part, ix(&h.layout))); }
+        // (A folded message's hidden lines are not under the pointer: a
+        // point under its last shown line is on that line.)
+        let ix = |h: &Hit| {
+            let q = match h.clip { Some(c) => point(p.x, p.y.min(c.bottom() - px(1.))), None => p };
+            match h.layout.index_for_position(q) { Ok(i) | Err(i) => i.min(h.layout.len()) }
+        };
+        if let Some(h) = hits.iter().find(|h| h.seen().contains(&p)) { return Some((h.row, h.part, ix(h))); }
         if strict { return None; }
-        let band = hits.iter().filter(|h| { let b = h.layout.bounds(); p.y >= b.top() && p.y <= b.bottom() })
+        let band = hits.iter().filter(|h| { let b = h.seen(); p.y >= b.top() && p.y <= b.bottom() })
             .min_by(|a, b| xdist(a, p).partial_cmp(&xdist(b, p)).unwrap_or(std::cmp::Ordering::Equal));
-        if let Some(h) = band { return Some((h.row, h.part, ix(&h.layout))); }
+        if let Some(h) = band { return Some((h.row, h.part, ix(h))); }
         let mut v: Vec<&Hit> = hits.iter().collect();
         v.sort_by_key(|h| (h.row, h.part));
-        if let Some(h) = v.iter().find(|h| h.layout.bounds().top() > p.y) { return Some((h.row, h.part, 0)); }
+        if let Some(h) = v.iter().find(|h| h.seen().top() > p.y) { return Some((h.row, h.part, 0)); }
         v.last().map(|h| (h.row, h.part, h.layout.len()))
     }
 
@@ -433,6 +443,13 @@ impl LogView {
     /// background), one element that reports its layout as it is laid out
     /// (HitText: no wrapper, no canvas; a row's tree stays small, F31).
     pub(crate) fn text(&self, row: usize, part: usize, r: &Row, inl: &Inline, look: Look) -> AnyElement {
+        let (text, runs, dots) = self.text_parts(row, part, r, inl, look);
+        HitText { st: StyledText::new(text).with_runs(runs), row, part, hits: self.hits.clone(), dots }.into_any_element()
+    }
+
+    /// A text's words, its runs (its selection and the path under the
+    /// pointer in them) and its paths' dotted underlines.
+    fn text_parts(&self, row: usize, part: usize, r: &Row, inl: &Inline, look: Look) -> (SharedString, Vec<TextRun>, Vec<(usize, usize, Hsla)>) {
         let text = r.parts.get(part).cloned().unwrap_or_default();
         let sel = self.range.and_then(|(s, e)| {
             let k = (row, part);
@@ -444,7 +461,21 @@ impl LogView {
         let hot = self.hot.as_ref().filter(|h| h.0 == row && h.1 == part).map(|h| h.2.clone());
         let runs = runs_hot(inl, look, sel, hot);
         let dots = path_spans(inl, &runs);
-        HitText { st: StyledText::new(text).with_runs(runs), row, part, hits: self.hits.clone(), dots }.into_any_element()
+        (text, runs, dots)
+    }
+
+    /// The same, made for a text cut at a byte (a folded message's shown
+    /// lines, long.rs): its runs and path underlines cut there too.
+    pub(crate) fn text_make(&self, row: usize, part: usize, r: &Row, inl: &Inline, look: Look) -> long::Make {
+        let (text, runs, dots) = self.text_parts(row, part, r, inl, look);
+        let hits = self.hits.clone();
+        std::rc::Rc::new(move |cut: usize| {
+            if cut >= text.len() { return HitText { st: StyledText::new(text.clone()).with_runs(runs.clone()), row, part, hits: hits.clone(), dots: dots.clone() }.into_any_element(); }
+            let mut left = cut;
+            let rs: Vec<TextRun> = runs.iter().filter_map(|r| { let n = r.len.min(left); left -= n; (n > 0).then(|| TextRun { len: n, ..r.clone() }) }).collect();
+            let ds = dots.iter().filter(|d| d.0 < cut).map(|&(a, b, c)| (a, b.min(cut), c)).collect();
+            HitText { st: StyledText::new(SharedString::from(text[..cut].to_string())).with_runs(rs), row, part, hits: hits.clone(), dots: ds }.into_any_element()
+        })
     }
 
     /// A block of Claude's text: one div (its text style, and the row's
@@ -542,7 +573,7 @@ impl LogView {
         }
         if r.shown.kind == "tool" { return tools::row(self, ix, r, fs, (above, below), window, cx); }
         let el = match r.shown.kind {
-            "user" => prose::bubble(self, ix, r, fs),
+            "user" => prose::bubble(self, ix, r, fs, cx),
             "error" | "notice" => prose::plain(self, ix, r, fs),
             "result" => prose::result(r, fs),
             "thinking" => thinking::row(self, r, fs, cx),
@@ -635,7 +666,7 @@ impl LogView {
 
 
 fn xdist(h: &Hit, p: Point<Pixels>) -> f32 {
-    let b = h.layout.bounds();
+    let b = h.seen();
     f32::from(if p.x < b.left() { b.left() - p.x } else if p.x > b.right() { p.x - b.right() } else { px(0.) })
 }
 

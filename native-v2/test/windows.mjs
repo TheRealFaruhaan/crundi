@@ -291,6 +291,39 @@ s = await T.until('show_in_crundi with the chat: its window raised, flashed ther
   else console.log('note: the raise was declined by openbox (no user\'s time), so "in its own window" is not checked here');
 }
 
+// Files back first: its window would lie over the chat's in the pictures.
+await uiIn('panel:files', 'pane-close', 'panel:files');
+await T.until('Files back', (s) => !win(s, 'panel:files'), 8000);
+
+// ─── A long message in a panel window, at 900 × 700 (next-2.md C) ───
+// (The Reviewer's pair: windows/chat-window-folded and -open, beside the web's.)
+{
+  const long = Array.from({ length: 24 }, (_, i) => `Line ${i + 1} of a long prompt, as a factory's Director is sent one.`).join('\n');
+  await uiIn(chat, 'composer-text', long);
+  await uiIn(chat, 'composer-send');
+  await inWin(chat, { cmd: 'resize', w: 900, h: 700 });
+  const rowOf = (st) => (st.log?.rows || []).find((r) => r.kind === 'user' && r.fold?.long);
+  let row = null;
+  for (let i = 0; i < 50 && !(row = rowOf(await stateIn(chat))); i++) await t.sleep(200);
+  t.check('a long message in a panel window: its first 6 lines and Show more', row?.fold?.folded && row.fold.shown === 6 && row.fold.lines > 10 && row.fold.control === `long-${row.id}`, row?.fold);
+  if (row) {
+    await uiIn(chat, 'log-show', row.id);
+    // Its place once shown (h and y come with a row that is laid out).
+    let shown = null;
+    for (let i = 0; i < 25 && (shown = rowOf(await stateIn(chat)))?.y == null; i++) await t.sleep(120);
+    await snapIn(chat, 'chat-window-folded');
+    await uiIn(chat, 'fold-toggle', row.id);
+    let open = null;
+    for (let i = 0; i < 25 && !((open = rowOf(await stateIn(chat)))?.fold?.open && open.y != null); i++) await t.sleep(120);
+    t.check('…Show more: all of it, the row taller, its top where it was', open?.fold?.open && open.fold.shown === open.fold.lines && open.h > shown?.h && Math.abs(open.y - shown?.y) <= 1 || false, { before: shown, after: open });
+    await snapIn(chat, 'chat-window-open');
+    await uiIn(chat, 'fold-toggle', row.id);
+    let shut = null;
+    for (let i = 0; i < 25 && !(shut = rowOf(await stateIn(chat)))?.fold?.folded; i++) await t.sleep(120);
+    t.check('…Show less: folded again', shut?.fold?.folded, shut?.fold);
+  }
+}
+
 // ─── Close panel from its window: "Sure?" in the row, then gone ───
 await uiIn(chat, 'pane-menu', chat);
 await t.sleep(300);
@@ -299,8 +332,6 @@ s = await T.until('Close panel asks "Sure?" in its row, the menu open', (s) => s
 await snapIn(chat, 'close-panel-sure');
 await uiIn(chat, 'menu-pick', 'close-panel');
 s = await T.until('…pressed again: the chat closes, its window and its leaf go', (s) => !win(s, chat) && !s.panes.includes(chat) && !(s.out || []).includes(chat), 10000);
-await uiIn('panel:files', 'pane-close', 'panel:files');
-await T.until('Files back', (s) => !win(s, 'panel:files'), 8000);
 void notes;
 
 // ─── Restart (3.5): the windows open again, their size kept, not in front ───

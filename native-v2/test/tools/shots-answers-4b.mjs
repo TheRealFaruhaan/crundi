@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { picture } from './shots-kit.mjs';
+import { toSvg as qrSvg } from '../../../src/qr.js';
 
 // ─── Said by an answer ───
 export const NEVER = Symbol('never');
@@ -93,6 +94,18 @@ const progress = (now) => ({ ok: true, range: 'week', notes: ['Knows ten letters
   playTime: [12, 0, 18, 25, 9, 14, 21].map((minutes, i) => ({ date: iso(now - (6 - i) * DAY).slice(0, 10), minutes })) });
 const FRIEND = { ok: true, text: 'Her name is Sara. She likes boats, and a cat called Miso.\nLast time we counted the stairs.' };
 
+// Phase 2: kid mode on, with where its screen runs (said on the event stream too, as the server does when it starts).
+export const KID_PAGE = 'shots-pc-page';
+const KID_SCREENS = {
+  'this-pc': { page: KID_PAGE, device: 'harbour-desk', kind: 'pc' },
+  'other-pc': { page: 'shots-other-page', device: 'Studio PC', kind: 'pc' },
+  'browser': { page: 'shots-web-page', device: 'Chrome on Linux', kind: 'web' },
+  'unknown': { page: '', device: '', kind: '' },
+};
+const kidOn = (screen) => {
+  const st = (now) => kid(now, { on: true, since: now - 18 * MIN, by: 'cru', playing: 'Count the boats', screen });
+  return { calls: { '/api/voice/kid': of(st) }, events: [['voice-kid', st(Date.now())]] };
+};
 const lock = (now, more = {}) => ({ ok: true, on: false, mode: 'full', since: 0, by: '', pinSet: true, auto: { on: false, minutes: 10, mode: 'full' }, autoMinutes: [1, 2, 5, 10, 15, 30, 60], ...more });
 
 const UPDATING = 'Downloading Crundi 1.23.1\nChecking its signature: good\nUnpacking to /srv/crundi/next\nStopping the service\n';
@@ -231,10 +244,12 @@ const homepool = (now, more = {}) => ({ ok: true, ports: { socks: 4380, http: 43
   log: [{ at: now - 10 * MIN, what: 'node-up', node: 'n-phone' }, { at: now - 60 * MIN, what: 'node-moved', node: 'n-ines', from: 'home', to: 'ines' }, { at: now - 120 * MIN, what: 'refused-login', user: 'k-old', from: '192.0.2.44' }, { at: now - 190 * MIN, what: 'request-approved', key: 'k-chat' }, { at: now - 191 * MIN, what: 'key-added', key: 'k-chat', networks: ['ines'] }, { at: now - 200 * MIN, what: 'request', project: 'atlas', kind: 'chat' }, { at: at(now, 1, 19), what: 'node-key-reissued', node: 'n-spare' }, { at: at(now, 1, 18.5), what: 'key-changed', key: 'k-old' }, { at: at(now, 3, 9), what: 'network-added', network: 'ines' }], ...more });
 const asking = (now) => { const d = homepool(now); return { ...d, requests: [{ id: 'r-new', status: 'pending', kind: 'chat', name: 'chandler-prices', chatId: 'abcd1234ef', chatTitle: 'Compare the chandlers', project: 'harbour', networks: ['home'], reason: 'The shop refuses addresses of a data centre; its prices have to be read from a home line.', createdAt: now - 5 * MIN }, ...d.requests], log: [{ at: now - 5 * MIN, what: 'request', project: 'harbour', kind: 'chat' }, ...d.log] }; };
 /** A square of dots that looks like a code and says nothing: no reader opens it. */
-const DOTS = (() => { let s = '', n = 7; const eye = (x, y) => `M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}v5h5v-5zM${x + 2} ${y + 2}h3v3h-3z`; for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) { n = (n * 1103515245 + 12345) % 2147483648; if (!((x < 8 && y < 8) || (x > 16 && y < 8) || (x < 8 && y > 16)) && n % 5 < 2) s += `M${x + 4} ${y + 4}h1v1h-1z`; } return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33"><rect width="33" height="33" fill="#fff"/><path fill-rule="evenodd" d="${eye(4, 4)}${eye(22, 4)}${eye(4, 22)}${s}" fill="#000"/></svg>`; })();
+// The QR as the real server makes it (src/qr.js): the PC client reads its runs (homepool/rules.rs qr_runs), so a
+// hand-made path with other commands would show no QR there and a false difference in the pair.
+const NODE_QR = qrSvg('crundi-homepool://harbour.example.com/hpn_an-invented-node-key');
 const NODE_CODE = 'crundi-homepool://harbour.example.com/hpn_an-invented-node-key';
 const hpAct = (sent, { now }) => {
-  const { ok, ...overview } = homepool(now), node = { id: 'n-new', key: 'hpn_an-invented-node-key', code: NODE_CODE, server: 'https://harbour.example.com', qr: DOTS, docker: `docker run -d --name crundi-homepool-node --restart unless-stopped -e HOMEPOOL_CODE='${NODE_CODE}' node:22-alpine` };
+  const { ok, ...overview } = homepool(now), node = { id: 'n-new', key: 'hpn_an-invented-node-key', code: NODE_CODE, server: 'https://harbour.example.com', qr: NODE_QR, docker: `docker run -d --name crundi-homepool-node --restart unless-stopped -e HOMEPOOL_CODE='${NODE_CODE}' node:22-alpine` };
   return { ok: true, overview, ...(/^node-(add|reissue)$/.test(sent.action) ? { node } : {}), ...(/^key-(add|reissue)$/.test(sent.action) ? { key: { id: sent.id || 'k-new', name: sent.key?.name || 'buoy-watch' }, secret: 'hps_an-invented-secret', use: hpUse(sent.id || 'k-new', true) } : {}) };
 };
 const HP_BROWSER = { ok: true, key: { id: 'k-browser', enabled: true, networks: ['home', 'ines'], fallbackToServer: false }, refusal: '', networks: [{ id: 'home', name: 'Home', exit: { name: 'Desk PC', publicIp: '203.0.113.7' } }, { id: 'ines', name: 'Ines’s place', exit: null, refusal: 'no node is up' }],
@@ -303,6 +318,10 @@ const wanted = (id) => [
   { id: 'rq1', secretId: id('DEPLOY_SSH_KEY'), secretName: 'DEPLOY_SSH_KEY', project: 'harbour', reason: 'To publish the tides page', kind: 'run', command: 'ssh -i "$KEY_FILE" deploy@tides.example.com ./publish.sh', envName: 'KEY_FILE', lock: 'passphrase', needsUpgrade: false, sessionId: '' },
   { id: 'rq2', secretId: id('GRAFANA_WEBHOOK_SECRET'), secretName: 'GRAFANA_WEBHOOK_SECRET', project: 'harbour', reason: 'To check that an alert is really theirs', kind: 'get', command: '', envName: '', lock: 'pin', needsUpgrade: true, sessionId: '' }];
 const asked = over((d) => ({ ...d, requests: wanted((n) => (d.secrets.find((s) => s.name === n) || {}).id) }));
+// Phase 2 (next-2.md E): a request whose command is 20 lines long, the first of the two.
+const CMD20 = ['set -e', ...Array.from({ length: 18 }, (_, i) => `scp -i "$KEY_FILE" dist/tide-${i + 1}.json deploy@tides.example.com:/srv/tides/day-${i + 1}.json`), 'ssh -i "$KEY_FILE" deploy@tides.example.com ./publish.sh --all'].join('\n');
+const wantedLong = (id) => wanted(id).map((r, i) => (i === 0 ? { ...r, command: CMD20 } : r));
+const askedLong = over((d) => ({ ...d, requests: wantedLong((n) => (d.secrets.find((s) => s.name === n) || {}).id) }));
 
 // ═══ In every scene of this delivery ═══
 // What is typed in a picture stays in it: the next one, and the PC client's, find the page as it was.
@@ -341,6 +360,9 @@ export const scenes = {
   '4b-backup-new': { calls: { '/api/backup': of((now) => backup(now, { storage: { ...STORAGE, endpoint: '', bucket: '', accessKeyId: '', hasSecret: false }, hasPassphrase: false, configured: false, last: null, nextAt: null, schedule: { enabled: false, frequency: 'daily', time: '03:00', weekday: 0, everyHours: 12 } })) } },
   '4b-no-wakeups': { calls: { '/api/voice/wakeups': of((now) => wakeups(now, false)) } },
   '4b-kid-on': { calls: { '/api/voice/kid': of((now) => kid(now, { on: true, since: now - 18 * MIN, by: 'settings', playing: 'Count the boats' })) } },
+  // Phase 2 (next-2.md D, capability 'voice-kid-screen'): where the kid screen runs. KID_PAGE is the page id the
+  // PC client of the pictures is given (CRUNDI_TEST_PAGE_ID, test/kid-shots.mjs): there it is this client's own.
+  ...Object.fromEntries(Object.entries(KID_SCREENS).map(([n, screen]) => [`4b-kid-${n}`, kidOn(screen)])),
   '4b-no-pin': { calls: { '/api/voice/kid': of((now) => kid(now, { pinSet: false })), '/api/lock': of((now) => lock(now, { pinSet: false })) } },
   '4b-pin-refused': { calls: { 'POST /api/voice/kid/pin': refused('Too many wrong tries. Wait 58 seconds, then try again.', 423) } },
   '4b-locked': { calls: { '/api/lock': of((now) => lock(now, { on: true, mode: 'visible', since: at(now, 0, 8.5), by: 'settings', auto: { on: true, minutes: 10, mode: 'visible' } })) } },
@@ -361,6 +383,7 @@ export const scenes = {
   '4b-no-messages': { calls: { '/api/inbox/threads': { ok: true, unread: 0, threads: [] }, '/api/inbox': { ok: true, items: [], unread: 0 } } },
   '4b-inbox-gone': { calls: { '/api/inbox/threads': say(500, { ok: false, error: 'The inbox’s file cannot be read' }) } },
   '4b-secret-asked': { calls: { '/api/secrets': asked }, stream: { 'secret-requests': () => ({ requests: wanted((n) => n) }) } },
+  '4b-secret-long': { calls: { '/api/secrets': askedLong }, stream: { 'secret-requests': () => ({ requests: wantedLong((n) => n) }) } },
   '4b-no-secrets': { calls: { '/api/secrets': over((d) => ({ ...d, secrets: [], requests: [] })) } },
   // ─── Services, Docker ───
   '4b-collaborator': { behind: '4b-collaborator', calls: { '/api/services': HERS } },

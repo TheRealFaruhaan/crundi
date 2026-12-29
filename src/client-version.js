@@ -332,6 +332,16 @@ export const CAPABILITIES = Object.freeze([
   // kidPauseMs, kidGames; SSE 'voice-kid', socket { type: 'kid' },
   // { type: 'game-command' }, desktop { type: 'kid-mode' }.
   'voice-kid',
+  // Which device shows the kid screen (voice/kid-screen.js): kid mode's state
+  // (GET /api/voice/kid, /kid/start's answer, SSE 'voice-kid', socket
+  // { type: 'kid' }, desktop { type: 'kid-mode' }) has screen { page, device,
+  // kind: 'pc'|'web'|'' }. A PC client says its window on /ws ?page=<id>
+  // (&device=<the PC's name>); POST /kid/start { by, page? }. Started away
+  // from a PC client, the PC client used last shows it; none connected:
+  // 409 { ok: false, error } (kid-screen.js NO_PC), not started. Only an
+  // older PC client (no page) to show it: /kid/start's answer has note
+  // (kid-screen.js OLD_PC, "If it does not appear, update the PC client.").
+  'voice-kid-screen',
   // Cru on its own (voice/autonomy.js, jobs.js): settings away { on, allow }
   // and awayClasses [{ id, label }]; /api/approvals items with source 'cru'
   // (choices yes/no) answered by POST /api/voice/ask { id, choice };

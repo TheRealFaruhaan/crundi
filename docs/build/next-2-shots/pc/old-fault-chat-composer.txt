@@ -1,0 +1,24 @@
+# test/chat-composer.mjs, "picked: a row, the field empty": an old fault (round 4, Apps builder)
+
+The one check that fails in the PC client's full suites. 189 passed, 1 failed, every time:
+- the client of 7ade4b7f (this run's head): 4 runs (12:00, 12:11, 12:14, 12:15), the same check each time;
+- the client of fa9dc7dd (the run's start, built from `git archive fa9dc7dd` in /tmp): the same check, 12:43.
+
+What happens: with the "Send later" picker open, the test presses "Schedule" by its words
+(`press('Schedule')`: the driver's `find`, then a click on its middle). The top bar's Schedule tab
+has the same words, and `find` takes it (`crates/widgets/src/find.rs` `best`: an exact match wins,
+a tie goes to the first mark made, the tab's from the start; the dialog over it is not weighed).
+The click lands on the tab, outside the dialog, which closes it: nothing is scheduled, the text stays.
+A probe on 7ade4b7f's client, picker open: find('Schedule') = {x 895, y 49, w 99, h 28} (the tab),
+find('Cancel') = {x 735, y 472} (the dialog's). Nothing in find.rs, shell/src/top.rs (the tab's mark,
+line 499), the picker (chat/src/composer/later.rs) or the test changed in this run.
+
+Right (for a card): `find` prefers what is in the top dialog while one is up, as `controls()` in the
+same file already does (COVERS); the same holds for Cru's highlight, which uses `find`.
+
+## Round 5: fixed (F64)
+
+The driver's `find()` (crates/widgets/src/find.rs) now looks first among the marks inside the top cover (the open
+dialog), and only when none there matches, among all of them. Unit test `dialog_tests::
+with_a_dialog_up_its_own_control_is_found_first`: red before (it found the top bar's tab, origin 0,0), green after.
+chat-composer on the final client (438a30a5 with round 5): 190 passed, 0 failed (14:32, 86 s).

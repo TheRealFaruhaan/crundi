@@ -42,6 +42,18 @@ impl Words {
     fn all_mono(&self) -> bool { !self.text.is_empty() && self.mono.iter().map(|r| r.len()).sum::<usize>() == self.text.len() }
     /// The words alone (a tip, an accessible name).
     pub fn plain(&self) -> SharedString { self.text.clone().into() }
+    /// In pieces, each the text's own face or mono (`true`), in order; none empty.
+    pub fn pieces(&self) -> Vec<(SharedString, bool)> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for r in &self.mono {
+            if r.start > at { out.push((SharedString::from(self.text[at..r.start].to_string()), false)); }
+            out.push((SharedString::from(self.text[r.clone()].to_string()), true));
+            at = r.end;
+        }
+        if at < self.text.len() { out.push((SharedString::from(self.text[at..].to_string()), false)); }
+        out
+    }
     /// The element: its figures in `mono` (none: the text's own colour).
     pub fn el(&self, mono: Option<Hsla>) -> StyledText {
         // GPUI gives a run the family only when the run lies wholly in the
@@ -122,5 +134,8 @@ mod tests {
         assert!(words("").mono("").is_empty());
         assert!(!w.all_mono() && mono("npm").mono(" run").all_mono() && !words("").all_mono());
         assert_eq!(Words::from("é").mono("12").mono, vec![2..4]);
+        let p = |w: &Words| w.pieces().into_iter().map(|(t, m)| (t.to_string(), m)).collect::<Vec<_>>();
+        assert_eq!(p(&w), [("412 events, ".into(), false), ("3".into(), true), (" left".into(), false)]);
+        assert_eq!(p(&mono("npm").mono(" run")), [("npm".into(), true), (" run".into(), true)]);
     }
 }

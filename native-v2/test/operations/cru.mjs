@@ -211,8 +211,12 @@ async function kid(T, t, still) {
   await T.snap('settings-kid');
 
   // ─── On, on another screen: the note, and the rest off ───
-  await api('POST', '/api/voice/kid/start', { by: 'screen' });
-  p = await T.until('kid: started elsewhere, its note is here', (p) => K(p).on === true && /^0 min/.test(K(p).note?.line || ''));
+  // (From a browser's own kid screen: that browser shows it. A start that says nothing of where it comes from goes
+  // to the PC client used last, this one, since next-2.md D.)
+  await fetch(T.SERVER + '/api/voice/kid/start', { method: 'POST', body: JSON.stringify({ by: 'screen' }),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + T.session.token, 'x-crundi-client': 'web/1.21.11' } });
+  // Where first, in the web's words (F57).
+  p = await T.until('kid: started elsewhere, its note is here', (p) => K(p).on === true && /^In a browser \u00b7 0 min/.test(K(p).note?.line || ''));
   t.check('kid: this window is not the kid screen', p && p.areas.desktop.kid.on === false, p && p.areas.desktop.kid);
   await set('kidVoice', '');
   await set('game', game?.id, 'false');

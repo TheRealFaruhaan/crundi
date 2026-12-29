@@ -559,6 +559,27 @@ TABS.push({
   },
 });
 
+// F50: a secret Claude asked for before the page opened floats over the page at once, as the PC client does (the
+// sec-dock), not only after the next request or a visit to the Secrets tab.
+TABS.push({
+  name: 'Secrets waiting at start', page: true, offline: true,
+  api: (m, p) => {
+    if (p === '/api/status') return { ok: true, role: 'owner' };
+    if (p === '/api/projects' && m === 'GET') return { ok: true, projects: [{ alias: 'harbour', name: 'Harbour', path: '/home/me/harbour' }] };
+    if (p === '/api/projects/config') return { ok: true, projectsDir: '/home/me/projects', mode: 'multi' };
+    if (p === '/api/state') return { ok: true, terminals: [] };
+    if (p === '/api/secrets') return { ok: true, secrets: [{ id: 's1', name: 'STRIPE_KEY', description: '', createdAt: new Date().toISOString(), lock: 'passphrase' }], requests: [{ id: 'r1', secretId: 's1', secretName: 'STRIPE_KEY', kind: 'get', lock: 'passphrase', project: 'harbour' }] };
+    if (/^\/api\/(usage|voice|telegram|widgets|inbox|factory|kanban)/.test(p)) return { ok: true };
+    return m === 'POST' ? { ok: true } : undefined;
+  },
+  mount: ``,
+  ready: `$('#app') && $('.sec-dock')`,
+  more: async ({ run, ok, at }) => {
+    const r = await run(`const d = $('.sec-dock'); return { up: !!d, cards: d ? d.querySelectorAll('.cc-req').length : 0, name: d ? d.textContent.includes('STRIPE_KEY') : false };`);
+    ok(r.up && r.cards === 1 && r.name, at + 'a secret asked for before the page opened floats over it at once', r);
+  },
+});
+
 // Over the app: adding a project, an app signing in, an older bot's data, a newer page, a client that is too old, the
 // download tray, What's new and Connect a phone.
 const AR = {};

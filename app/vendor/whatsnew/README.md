@@ -85,8 +85,16 @@ pixels**; the tour scales it to fit a desktop window or a phone.
   short prefix of its own, so two animations never collide.
 - **Markup and styles only. No `<script>`, no event attributes.** The tests
   refuse them.
-- It must loop (`animation: ... infinite`), with every part on the same
-  duration so it stays in step. Eight to eleven seconds reads well.
+- It plays once and stops on its last frame: never `infinite`, so nothing
+  is drawn while the person reads (an animation may repeat a fixed number of
+  times). Give every part the same duration, with `forwards` (or `both`) so
+  it holds its end, and the end a picture worth stopping on. Five to nine
+  seconds reads well.
+- It has a reduced-motion form that does not move at all:
+  `@media (prefers-reduced-motion: reduce) { ... { animation: none; } }`
+  over every animated part, each left where its last frame shows it.
+- On a phone the stage is shown at about half its size: big shapes and few
+  words, labels no smaller than 13 px on the stage.
 - Use the app's colours, never fixed ones for surfaces and text:
   `--bg-primary`, `--bg-secondary`, `--bg-card`, `--border`, `--text-primary`,
   `--text-secondary`, `--text-muted`, `--accent`, `--accent-hover`,
@@ -110,6 +118,8 @@ pixels**; the tour scales it to fit a desktop window or a phone.
 
 `node scripts/test-whatsnew.mjs` (part of `npm run check`) checks that every
 step has an animation, a tag and text, that no id is repeated, that no
-animation file is left without a step, and that no animation carries a script.
+animation file is left without a step, that no animation carries a script,
+and, for the steps waiting in `next/`, that each plays once and has its
+reduced-motion form.
 Then look at it: run the dev instance on a fresh data folder and step through
 at a desktop size and a phone size.

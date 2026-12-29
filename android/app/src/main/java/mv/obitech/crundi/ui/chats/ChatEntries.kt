@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -451,7 +452,7 @@ fun ChatEntryView(
     factoryDiffs: Map<String, String> = emptyMap(),
 ) {
     when (e.kind) {
-        "user" -> UserBubble(e)
+        "user" -> UserBubble(e, open, actions)
         "assistant-text" -> Assistant(e)
         "thinking" -> Thinking(e, open, actions)
         "tool" -> {
@@ -479,24 +480,46 @@ fun ChatEntryView(
     }
 }
 
-/** Yours: right, --bg3 with a --line edge, radius 12 12 4 12, at most 85% wide; who wrote it above when it was not you. */
+/**
+ * Yours: right, --bg3 with a --line edge, radius 12 12 4 12, at most 85% wide; who wrote it above when it was not you.
+ * Over [ChatFold.OVER] drawn lines it folds to [ChatFold.SHOW] with "Show more" (ChatFold.kt); [open] is the chat's open set.
+ */
 @Composable
-private fun UserBubble(e: ChatEntry) {
+private fun UserBubble(e: ChatEntry, open: Set<String> = emptySet(), actions: EntryActions? = null) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         val by = when (e.by) { "owner" -> "Owner"; "system" -> "Crundi"; else -> e.by.takeIf { it.isNotEmpty() && it != "self" } }
         if (by != null) Text(by, style = DsType.Meta, modifier = Modifier.padding(end = DsDimens.S1, bottom = DsDimens.S05))
-        Box(Modifier.fillMaxWidth(DsChatLog.MineMaxShare), contentAlignment = Alignment.CenterEnd) {
-            SelectionContainer {
-                // Its links and paths are tappable too (open or copy), as on the web.
-                val onPath = mv.obitech.crundi.ui.components.LocalPathTap.current
-                val onLink = mv.obitech.crundi.ui.components.LocalLinkTap.current
-                val text = remember(e.text, onPath != null, onLink != null) { mv.obitech.crundi.ui.components.linkifyPlain(e.text, onPath, onLink) }
-                Text(
-                    text, style = chatBody(),
-                    modifier = Modifier.clip(DsChatLog.Mine).background(DsColors.Bg3)
-                        .border(DsDimens.Hairline, DsColors.Line, DsChatLog.Mine)
-                        .padding(horizontal = DsChatLog.MinePadH, vertical = DsChatLog.MinePadV),
-                )
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(DsChatLog.MineMaxShare), contentAlignment = Alignment.CenterEnd) {
+            // Its links and paths are tappable too (open or copy), as on the web.
+            val onPath = mv.obitech.crundi.ui.components.LocalPathTap.current
+            val onLink = mv.obitech.crundi.ui.components.LocalLinkTap.current
+            val text = remember(e.text, onPath != null, onLink != null) { mv.obitech.crundi.ui.components.linkifyPlain(e.text, onPath, onLink) }
+            val style = chatBody()
+            val density = LocalDensity.current
+            // The width the text is drawn at: the bubble less its padding, each side rounded as Modifier.padding does. The
+            // border takes no room (Modifier.border draws over the edge), so it is not taken off (F28).
+            val pad = with(density) { DsChatLog.MinePadH.roundToPx() * 2 }
+            val fold = rememberFoldMeasure(text, style, constraints.maxWidth - pad)
+            val long = actions != null && fold != null && ChatFold.long(fold.lines)
+            val key = ChatFold.key(e.id)
+            val shut = long && key !in open
+            val keep = LocalChatFoldKeep.current
+            Column(
+                Modifier.clip(DsChatLog.Mine).background(DsColors.Bg3)
+                    .border(DsDimens.Hairline, DsColors.Line, DsChatLog.Mine)
+                    .padding(start = DsChatLog.MinePadH, end = DsChatLog.MinePadH, top = DsChatLog.MinePadV, bottom = if (long) 0.dp else DsChatLog.MinePadV),
+            ) {
+                SelectionContainer {
+                    Text(
+                        text, style = style,
+                        modifier = if (shut && fold != null) Modifier.foldedTo(with(density) { fold.showPx.toDp() }, fold.lastPx) else Modifier,
+                    )
+                }
+                if (long) ChatFoldButton(!shut, {
+                    actions?.toggle(key)
+                    // Folded from its end: the bubble stays in view, never somewhere else in the log.
+                    if (!shut) keep(e.id)
+                })
             }
         }
     }

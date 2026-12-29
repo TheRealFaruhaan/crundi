@@ -33,6 +33,26 @@ const find = async (name) => { for (let i = 0; i < 30; i++) { const f = await T.
 const click = (f) => T.mouse('click', f.x + f.w / 2, f.y + f.h / 2);
 const refuse = (needs) => P.answer('GET /api/', 426, { ok: false, error: 'client_too_old', client: { kind: 'desktop', flavor: '', version: '1.0.0' }, minimum: needs, server: needs });
 
+// Phase 2, D (row 13): kid mode from an older server (before `screen` and 'voice-kid-screen'): its state names no
+// screen, and the client does as it did before: the kid screen opens on the device that started it (kid-device),
+// stays shut on any other, closes anywhere when it is off. (The proxy answers GET /api/voice/kid as such a server.)
+const OLD_KID = { ok: true, on: true, since: Date.now() - 60_000, pinSet: true, by: 'settings', paused: false, extraMinutes: 0, playing: '', asks: [] };
+const K = (s) => s.areas?.desktop?.kid || {}, CRU = (s) => s.areas?.desktop?.cru || {};
+P.answer('GET /api/voice/kid', 200, OLD_KID);
+await T.ui('desktop:kid-device', 'false');
+await T.ui('desktop:kid-state', JSON.stringify(OLD_KID));
+await t.sleep(1500);
+let k = await T.state();
+t.check('older server, kid mode on, no screen named, not the device that started it: no kid screen here', !K(k).on && !CRU(k).open, K(k));
+await T.ui('desktop:kid-device', 'true');
+await T.ui('desktop:kid-state', JSON.stringify(OLD_KID));
+k = await T.until('…on the device that started it: the kid screen, as before', (s) => K(s).on && CRU(s).open, 8000);
+if (k) await T.snap('around', 'kid-old-server-native');
+await T.ui('desktop:kid-state', JSON.stringify({ ...OLD_KID, on: false }));
+await T.until('…off: closed, and the device let go', (s) => !K(s).on, 8000);
+await T.ui('desktop:cru-reset');
+P.answer();
+
 // A server that needs a dev build: Switch to dev builds.
 refuse('99.0.0-dev.1');
 await T.ui('tab', 'settings');

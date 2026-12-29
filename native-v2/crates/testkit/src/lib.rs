@@ -14,6 +14,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// No text over text, measured (next-2.md, E).
+pub mod overlap;
+
 pub struct Fake { pub base: String, posts: Arc<Mutex<Vec<(String, Value)>>> }
 
 impl Fake {

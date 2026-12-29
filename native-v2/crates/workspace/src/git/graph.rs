@@ -431,7 +431,8 @@ impl GraphView {
     fn end(&self, g: &Graph, cx: &mut Context<Self>) -> AnyElement {
         let d = div().w_full().h(self.row_h()).flex().items_center().gap(T::S_2).pl(T::S_3).text_size(T::TX_META).text_color(T::t3());
         match &g.error {
-            Some(f) => d.child(div().flex().items_center().gap(T::S_1).min_w_0().text_color(T::bad()).child(w::icon(IconName::CircleAlert, T::IC_ROW)).child(div().truncate().child(f.error.clone())))
+            // (Its words cut to one line; in full in its tooltip: a git error can run long.)
+            Some(f) => d.child(div().flex().items_center().gap(T::S_1).min_w_0().text_color(T::bad()).child(w::icon(IconName::CircleAlert, T::IC_ROW)).child(div().id("git-graph-error").min_w_0().truncate().tooltip(w::tooltip(f.error.clone())).child(f.error.clone())))
                 .child(w::small_button("git-graph-again", "Try again", Some(IconName::RefreshCw), w::Kind::Ghost).on_click(cx.listener(|v, _, _, cx| { let (s, r) = (v.store.clone(), v.repo.clone()); cx.defer(move |cx| GitStore::run(&s, cx, |s| s.retry_graph(&r))); }))).into_any_element(),
             None => d.child(w::spinner(T::SPIN)).child(if self.shown.len() > 0 { "Older commits" } else { "Reading the history" }).into_any_element(),
         }

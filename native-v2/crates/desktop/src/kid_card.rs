@@ -54,6 +54,7 @@ pub fn register(cx: &mut App) {
         .on_batch(|_, batch, cx| for ev in batch { match ev {
             Event::Connected(true) => load(cx),
             Event::Server(t, v) | Event::Ws(t, v) if t == "voice-kid" => put(v, cx),
+            Event::Ws(t, v) if t == "kid-mode" && v["kid"].is_object() => put(&v["kid"], cx),
             _ => {}
         } })
         .on_signed_out(|_, cx| put(&Value::Null, cx))
@@ -100,11 +101,25 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str { v[k].as_str().unwrap_or("") }
 
 fn minutes(k: &Value, now: i64) -> i64 { let since = n(k, "since") as i64; if since > 0 { ((now - since) / 60_000).max(0) } else { 0 } }
 
-/// "12 min, +15 added · Letters · paused".
+/// Where the kid screen is (next-2.md D, `screen.kind`): "On the PC" (with
+/// its name when the server knows it), "In a browser", or nothing (not
+/// known: an older server, or one started by an older client).
+fn where_(k: &Value) -> String {
+    let sc = &k["screen"];
+    match s(sc, "kind") {
+        "pc" if !s(sc, "device").is_empty() => format!("On the PC, {}", s(sc, "device")),
+        "pc" => "On the PC".into(),
+        "web" => "In a browser".into(),
+        _ => String::new(),
+    }
+}
+
+/// "On the PC, Den · 12 min, +15 added · Letters · paused": where first, as the web's and Android's (F19).
 fn line(k: &Value, now: i64) -> String {
     let more = n(k, "extraMinutes");
     let time = format!("{} min{}", minutes(k, now), if more > 0. { format!(", +{more} added") } else { String::new() });
-    [time.as_str(), s(k, "playing"), if k["paused"] == true { "paused" } else { "" }].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+    let at = where_(k);
+    [at.as_str(), time.as_str(), s(k, "playing"), if k["paused"] == true { "paused" } else { "" }].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// How long until "12 min" is "13 min" (a moment past it).
@@ -257,6 +272,11 @@ mod tests {
         assert_eq!(line(&k(json!({})), 60_000 * 13 + 59_000), "12 min");
         assert_eq!(line(&k(json!({ "extraMinutes": 15, "playing": "Letters", "paused": true })), 60_000 * 13), "12 min, +15 added \u{b7} Letters \u{b7} paused");
         assert_eq!(line(&json!({ "on": true, "since": 90_000 }), 60_000), "0 min", "a clock that is behind");
+        // Where it is (next-2.md D), when the server says.
+        assert_eq!(line(&k(json!({ "screen": { "page": "pg1", "device": "Den", "kind": "pc" }, "playing": "Letters" })), 60_000 * 13), "On the PC, Den \u{b7} 12 min \u{b7} Letters");
+        assert_eq!(line(&k(json!({ "screen": { "page": "pg1", "device": "", "kind": "pc" } })), 60_000 * 13), "On the PC \u{b7} 12 min");
+        assert_eq!(line(&k(json!({ "screen": { "page": "", "device": "", "kind": "web" } })), 60_000 * 13), "In a browser \u{b7} 12 min");
+        assert_eq!(line(&k(json!({ "screen": { "page": "", "device": "", "kind": "" } })), 60_000 * 13), "12 min");
         assert_eq!(pill_words(&k(json!({})), 60_000 * 2), "Kid mode \u{b7} 1 min");
         assert_eq!(ask(&k(json!({ "asks": [{ "title": "More time?" }, { "title": "Another" }] }))).as_deref(), Some("Asking you: More time?"));
         assert_eq!((ask(&k(json!({ "asks": [] }))), ask(&k(json!({})))), (None, None));

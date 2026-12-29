@@ -651,6 +651,14 @@ impl TextLayout {
         } else {
             vec![text_style.to_run(text.len())]
         };
+        // crundi patch (m): a text kept to one line and cut at its end
+        // (`truncate()`: no wrap, an ellipsis) draws its line breaks as
+        // spaces, as CSS's `white-space: nowrap` does, never as lines of its
+        // own over what is under it. One byte for one byte, so the runs,
+        // highlights and hit-testing keep their offsets (`\r\n`, two bytes,
+        // as one no-break space, two bytes too).
+        let mut runs = runs;
+        let text = crundi_one_line(text, &text_style, &mut runs);
         window.request_measured_layout(Default::default(), {
             let element_state = self.clone();
 
@@ -794,6 +802,8 @@ impl TextLayout {
             .with_context(|| format!("measurement has not been performed on {text}"))
             .unwrap();
         element_state.bounds = Some(bounds);
+        #[cfg(any(test, feature = "test-support"))]
+        crundi_texts::note(text, &element_state.lines, bounds);
     }
 
     fn paint(&self, text: &str, window: &mut Window, cx: &mut App) {
@@ -1345,5 +1355,90 @@ mod tests {
             make_text_unstable_id(false).id,
             make_text_unstable_id(true).id
         );
+    }
+}
+
+/// crundi patch (m): what a text kept to one line lays out (see
+/// `TextLayout::layout`): each line break one space, as CSS draws one in a
+/// `white-space: nowrap` box; `\r\n` one break, so one space (U+00A0, two
+/// bytes for its two), and a run that ended between its two bytes ends
+/// after them (a run never splits a character).
+#[doc(hidden)]
+pub fn crundi_one_line(text: SharedString, style: &TextStyle, runs: &mut Vec<TextRun>) -> SharedString {
+    if !(style.white_space == WhiteSpace::Nowrap
+        && style.text_overflow.is_some()
+        && text.contains(['\n', '\r']))
+    {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut pairs = Vec::new();
+    let mut rest = text.as_ref();
+    while let Some(i) = rest.find(['\n', '\r']) {
+        out.push_str(&rest[..i]);
+        if rest[i..].starts_with("\r\n") {
+            pairs.push(out.len() + 1);
+            out.push('\u{a0}');
+            rest = &rest[i + 2..];
+        } else {
+            out.push(' ');
+            rest = &rest[i + 1..];
+        }
+    }
+    out.push_str(rest);
+    // A run's end inside a pair (between `\r` and `\n`) moves past it.
+    if !pairs.is_empty() {
+        let mut at = 0;
+        let mut i = 0;
+        while i < runs.len() {
+            at += runs[i].len;
+            if pairs.contains(&at) && i + 1 < runs.len() {
+                runs[i].len += 1;
+                runs[i + 1].len -= 1;
+                at += 1;
+                // (Emptied: gone; the next run is looked at next, `at` already past this one.)
+                if runs[i + 1].len == 0 { runs.remove(i + 1); }
+            }
+            i += 1;
+        }
+    }
+    SharedString::from(out)
+}
+
+/// crundi patch (m), tests only: every text laid out and placed while
+/// recording, with its bounds and how many lines it was shaped into, so a
+/// test can measure that no text is drawn over another (no cost unless a
+/// test starts it, and none outside test builds).
+#[cfg(any(test, feature = "test-support"))]
+pub mod crundi_texts {
+    use crate::{Bounds, Pixels, WrappedLine};
+    use std::cell::{Cell, RefCell};
+
+    /// One text laid out: what it was given, what it draws (its lines as
+    /// shaped: a cut one with its ellipsis), its bounds, its given lines.
+    pub type Seen = (String, String, Bounds<Pixels>, usize);
+
+    thread_local! {
+        static ON: Cell<bool> = const { Cell::new(false) };
+        static SEEN: RefCell<Vec<Seen>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Starts recording (again), from nothing.
+    pub fn start() {
+        ON.set(true);
+        SEEN.with_borrow_mut(|s| s.clear());
+    }
+
+    /// What was recorded since `start`, and stops.
+    pub fn take() -> Vec<Seen> {
+        ON.set(false);
+        SEEN.with_borrow_mut(std::mem::take)
+    }
+
+    pub(crate) fn note(text: &str, lines: &[WrappedLine], bounds: Bounds<Pixels>) {
+        if ON.get() {
+            let drawn = lines.iter().map(|l| l.text.as_ref()).collect::<Vec<_>>().join("\n");
+            SEEN.with_borrow_mut(|s| s.push((text.to_string(), drawn, bounds, lines.len())));
+        }
     }
 }

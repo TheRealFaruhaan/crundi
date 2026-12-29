@@ -71,8 +71,8 @@ await sleep(1500);
 
 const PICS = `live:${seed.pics}`;
 /** The chat alone, or `px` wide with an empty panel beside it (the web's `wide`). */
-async function lay(px) {
-  if (!px) { await ui('wb-layout', JSON.stringify({ root: { t: 'leaf', _id: 1, key: PICS }, next_id: 2 })); await sleep(900); return; }
+async function lay(px, key = PICS) {
+  if (!px) { await ui('wb-layout', JSON.stringify({ root: { t: 'leaf', _id: 1, key }, next_id: 2 })); await sleep(900); return; }
   const gw = (await state()).grid?.w || 1344, a = (100 * px) / (gw - 7);
   await ui('wb-layout', JSON.stringify({ root: { t: 'split', _id: 1, dir: 'row', sizes: [a, 100 - a], kids: [{ t: 'leaf', _id: 2, key: PICS }, { t: 'leaf', _id: 3, key: null }] }, next_id: 4 }));
   await sleep(900);
@@ -90,6 +90,19 @@ const toTop = () => chain(() => ui('log-scroll', '-1000000'), () => sleep(500))(
 const card = (id) => () => ui('tool-toggle', id);
 const head = (a) => async () => { await ui('chat-head', a); await until('its popover', (s) => s.headPop || s.log?.goal?.planOpen, 4000); };
 const panelMenu = async () => { await ui('pane-menu', PICS); await until('the menu', (s) => s.shellMenu || s.log?.menu, 4000); };
+
+// Phase 2 (docs/build/next-2.md C, E, F; compare.md section 2). Driver actions these rows need that the client may
+// not have yet: `log-show <id>` (the message's top at the log's top), `fold-toggle <id>` (its Show more / Show less,
+// as a press) and `chat-font <px|max>` (the chat's text size). A row whose action is missing is said and not taken,
+// so a picture is never of the wrong state.
+let missing = '';
+const need = (name, ...args) => async () => { const r = await ui(name, ...args); if (r && r.ok === false && /unknown ui action/.test(r.error || '')) missing = missing || name; await sleep(400); };
+const showMsg = (id) => need('log-show', id);
+// fold-toggle when the client has it; else the first Show more on screen, pressed (the message is at the top by then).
+const unfold = (id) => async () => { const r = await ui('fold-toggle', id); if (r && r.ok === false && /unknown ui action/.test(r.error || '')) await pressWords('Show more')(); await sleep(400); };
+const largest = need('chat-font', 'max');
+// The first "Show more" on screen, pressed as a person would (the driver's find: a control by its words).
+const pressWords = (words) => async () => { const b = await ui('find', words); if (!b || !b.ok) { missing = missing || `a control "${words}" on screen`; return; } await d.send({ cmd: 'mouse', kind: 'click', x: b.x + b.w / 2, y: b.y + b.h / 2 }); await sleep(400); };
 
 // [name, how, scene, { px, small }]: as shots-states-2.mjs's rows. (The PC's
 // panes stop at 340: the web's 312-wide row is taken at 340.)
@@ -128,6 +141,24 @@ const STATES = [
   ['scheduled-rows', () => ui('later-reload'), 'scheduled'], ['scheduled-list', chain(() => ui('later-reload'), () => sleep(500), () => ui('later-list'), () => sleep(600)), 'scheduled'],
   ['settings-chats', chain(() => ui('tab', 'settings'), () => sleep(900), () => ui('settings-open', 'chats'), () => sleep(1200)), 'settings-chats'],
   ['old-model-menu', menuOf('model'), 'old-server'], ['old-mode-menu', menuOf('mode'), 'old-server'],
+  // Phase 2, C (rows 1-4): 10 lines whole and 11 folded; opened; the 40 opened (Show less at its end); a shared chat's
+  // owner and collaborator; the largest text; a narrow pane (the paragraph wraps to more lines).
+  ['fold-10-11', showMsg('shot-f10'), 'chat-fold', { small: true }],
+  ['fold-open', chain(showMsg('shot-f10'), unfold('shot-f11'), showMsg('shot-f11')), 'chat-fold'],
+  ['fold-40-open', chain(showMsg('shot-f40'), unfold('shot-f40'), toEnd), 'chat-fold'],
+  ['fold-end', toEnd, 'chat-fold'],
+  ['fold-shared', showMsg('shot-fown'), 'chat-fold'],
+  ['fold-largest', chain(largest, showMsg('shot-f10')), 'chat-fold', { small: true }],
+  ['fold-narrow', showMsg('shot-fwrap'), 'chat-fold', { px: 360, small: true }],
+  // E (rows 11, 12): Bash rows with line breaks, folded; the cards with long texts of several lines.
+  ['chat-bash-lines', toEnd, 'chat-bash-lines', { small: true }], ['chat-bash-lines-narrow', toEnd, 'chat-bash-lines', { px: 360 }],
+  ['perm-long', null, 'perm-long', { small: true }], ['question-long', null, 'q-long'], ['homepool-long', null, 'hp-long'],
+  ['pc-long', null, 'pc-long'], ['factory-long', chain(() => ui('fr-toggle', 'shot-fr', 'files'), () => ui('fr-toggle', 'shot-fr', 'fu'), toEnd), 'factory-long'],
+  // F (row 14): the composer at one line and at four.
+  ['composer-one', write('Put the lane map beside the list.'), 'chat'],
+  ['composer-four', write('Put the lane map beside the list,\nand below it on a phone.\nLight the stalls that are open,\nand grey out the rest.'), 'chat'],
+  // C (row 5): the Director's own chat (project Orchard), its first message the factory's long prompt, folded.
+  ['fold-director', toTop, '4a', { director: true }],
   // (Last: a held command and an upload the front never answers stay.)
   ['upload-alert', chain(upload('lanes.pdf'), () => until('the alert line', (s) => s.composer?.alert, 8000)), 'upload-failed'],
   ['uploads', chain(() => ui('alert-dismiss'), upload('lanes of the market, drawn by hand.pdf', 1024), upload('stalls.csv', 4096), () => sleep(1300)), 'upload-going'],
@@ -150,14 +181,19 @@ for (const [name, how, sc, o = {}] of STATES) {
     await ui('voice-recheck');
     await ui('tab', 'workbench');
     await sleep(1200);
-    await lay(o.px);
+    if (o.director) { await ui('select-project', 'orchard'); await until('Orchard open', (s) => s.project === 'orchard'); await ui('tab', 'workbench'); await lay(null, `live:${seed.director}`); await until('the log', (s) => s.log?.rows?.length || s.log, 8000); }
+    else await lay(o.px);
     await until('the composer', (s) => s.composer, 8000);
     await ui('composer-text', '');
     await ui('composer-blur');
     await sleep(300);
+    missing = '';
     if (how) await how();
     await sleep(700);
-    await picture(size[0] === 1440 ? `${name}-native` : `${name}-${size[0]}-native`);
+    if (missing) console.log(`SKIP  ${name}: the driver has no ${missing} yet`);
+    else await picture(size[0] === 1440 ? `${name}-native` : `${name}-${size[0]}-native`);
+    if (name === 'fold-largest') await ui('chat-font', 'reset');
+    if (o.director) { await ui('select-project', 'lantern'); await until('Lantern open', (s) => s.project === 'lantern'); }
     await d.send({ cmd: 'key', text: 'Escape', mods: [] });
     await ui('later-list-close');
     await ui('sec-close');
