@@ -6,7 +6,7 @@ Cru sees the PC's screen, points, clicks and types, answers at once, and speaks 
 
 **Reference:** Freefall (owner confirmed, 18 Dec). We write it into the existing Cru by referring to Freefall's code, not by running Freefall. Windows comes first.
 
-**Where:** the PC client (`native-gpui/`, Windows and Linux) and the PC install, which brings the PC client with it. The web and Android do not act on the PC. From the phone, Cru can still be asked to do something on the PC, which then needs the approvals below.
+**Where:** the PC client (`native-v2/`, Windows and Linux) and the PC install, which brings the PC client with it. The web and Android do not act on the PC. From the phone, Cru can still be asked to do something on the PC, which then needs the approvals below.
 
 ## What exists already
 
@@ -341,7 +341,7 @@ The prototype decides the lookout's model and thresholds, the heartbeat, the dig
 - **Coding work:** Cru hands coding to a Claude chat rather than typing into editors, and with Code mode it points inside the editor.
 
 ### How it is built
-- **The bridge:** a crate of its own in `native-gpui`, written by referring to Freefall's Windows and Linux backends (preview quality, so read and tested rather than trusted). Its MIT licence and NOTICE are kept wherever code is taken.
+- **The bridge:** a crate of its own in `native-v2`, written by referring to Freefall's Windows and Linux backends (preview quality, so read and tested rather than trusted). Its MIT licence and NOTICE are kept wherever code is taken.
 - **No second brain process:**
   - the planner is Cru's existing brain;
   - the gate and command lines (Freefall's Rust `brain/gate` and `brain/lines`) run in the PC client.

@@ -7,6 +7,23 @@ Every card on the crundi board has a place here, and the Backlog is ordered to m
 
 Spec: `docs/design-system.md`. Mockup: `mockups/workbench-alt-controls.html`. The web UI, the compact chat page and the Android app move together in every phase; the PC client (`native-v2/`) follows in phase 8.
 
+## Now: the plan after the redesign (29 Dec)
+
+The redesign shipped in 1.21.11 (25 Dec), so stages A and B below are history. This section is the order of work, and the Backlog follows it top to bottom. Small rounds are done directly; the numbered features are factory runs. Each starts when the owner says so.
+
+| # | What | Cards | Why here |
+| --- | --- | --- | --- |
+| 1 | **Release 1.21.12**: sign in to Claude from the chat, and the file read that can stop the server | `8733d9d070cdd666` | The server's Claude login ends on 18 January. The crash fix is small and touches everyone on the server. Waits on the owner's real `/login` test |
+| 2 | **Fix round: what people see** | Phone: Inbox stuck in Workbench `bb9d07a541a4907e`, bubble menu with no way back `bc0daefd4fe05691`. PC client: overlapping text `81f5ba0665af5828`, no kid screen `a9fd5d4549e205bb`, Cru's input off centre `8722c8db903a4703`, held Ctrl or Shift missed `1d1c2d01c0435cac`. Every client: collapse long messages `14802f66d1d1d1d2` | Daily annoyances on the released redesign. Ends with the full suites and the web comparison on that PC build `60082c5c99fa0954` and the tour walked through `ea0ef800bcaf3413`, so both are done once |
+| 3 | **Fix round: safe to build on** | Factory on a PC starts in a stale folder `fc4ca03df5a1d6ac`, dev Crundi on the live homepool ports `b3e11df796fb634c`, dev Crundi and the live .env `e52e4df68da20de8`, sign-in lost behind a private forward `8e0f68c8a7801ccb`, Chrome left running `5c2faaa78d408f88`, tests that fail by chance `3ce09ff7720bb492`, headless Chrome on Windows `c25e37086107458f` | Every feature below is a factory run with PC steps and dev servers. These faults cost time in earlier runs |
+| 4 | **Worktrees under each project** | `ce59cb997e2aa8bb` | Specified, needs nothing else, and the Coordinator is built on it |
+| 5 | **Project Coordinator**, with emoji reactions | `4e7d1546397ef4f9`, `c51bbc60cc085646` | Its chats work in worktrees. Starts with the three tests in `docs/research/coordinator.md` 5.7 |
+| 6 | **Cru on the PC: the server prototype** | `d76f448fbe910de2` | No PC parts, so it can run beside 4 or 5. Shadow mode needs days of real events before it says anything |
+| 7 | **PC client groundwork** | Sizes into the theme `8417275faebae7c4`, the gpui-fast test build (first step of Code mode) `213459f36bbbe27a`, the GPUI upgrade `f3d131d5b65a17ed` | One decision, not two: Code mode moves the client to gpui-fast, the upgrade card to upstream GPUI, and an app can hold only one. The test build decides which |
+| 8 | **Code mode** | `e4e9085481553e05` | Needs 7 |
+| 9 | **Cru on the PC: the build** | `6d8e4d963982194c` | Needs the prototype's results; pointing inside the editor needs 8 |
+| Any | **Android tablet: Cru over dialogs** | `6d2c3794308da35e` | Reaches every dialog in the app, for tablets only. Fits any Android work after round 2 |
+
 ## Stage A: server and platform
 
 | # | Card | Why here |
