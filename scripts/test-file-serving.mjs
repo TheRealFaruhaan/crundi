@@ -137,6 +137,8 @@ try {
 } catch (e) { ok(false, 'the test ran to the end', e.stack || String(e)); }
 
 try { await app.stop?.(); } catch { /* ending anyway */ }
-rmSync(t, { recursive: true, force: true });
+// Windows keeps the server's open files busy: then the folder stays. (An error here would
+// be swallowed by the listener above, and the test would never end.)
+try { rmSync(t, { recursive: true, force: true, maxRetries: 3 }); } catch { /* left in the temp folder */ }
 console.log(failed ? `\n${failed} failed` : `\nall ${passed} passed`);
 process.exit(failed ? 1 : 0);
