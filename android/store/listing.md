@@ -61,6 +61,17 @@ app has been run on one.
   `docs/privacy.html`; it is live once that file is on `main`).
 - The steps to a public release are in `PLAY_RELEASE.md`, beside this file.
 
+## Release notes, 1.1.6-dev.1 (en-US)
+
+Version code 79. Internal track, since 1.1.5 (code 78). Server 1.21.12-dev.4.
+
+```
+<en-US>
+- Long messages in a chat fold up, with a tap to show the rest.
+- Fixes to the Inbox and to the chat bubble's menu.
+</en-US>
+```
+
 ## Release notes, 1.1.5 (en-US)
 
 Version code 78. Production (first on the Internal track, promoted to

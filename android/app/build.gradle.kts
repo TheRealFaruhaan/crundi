@@ -37,8 +37,8 @@ android {
         applicationId = "mv.obitech.crundi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 78
-        versionName = "1.1.5"
+        versionCode = 79
+        versionName = "1.1.6-dev.1"
 
         // The oldest server this app can work with. The server holds the
         // mirror of this (MIN_CLIENT in src/client-version.js) and each side
