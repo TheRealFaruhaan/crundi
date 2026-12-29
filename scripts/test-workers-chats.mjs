@@ -349,6 +349,44 @@ function answerPull(w, chat, { patchText } = {}) {
   ok(p && p.base === headSha, 'pullChat asks from the base it is given');
   ok(r.ok && r.head === pcHead, 'pullChat: ok with the head', JSON.stringify(r));
   ok(gitIn(runWt, 'rev-parse', 'HEAD') === pcHead && gitIn(runWt, 'rev-parse', '--abbrev-ref', 'HEAD') === 'factory/run-1' && gitIn(runWt, 'status', '--porcelain') === 'M b.txt', 'the PC\'s commits are on the run\'s branch, its uncommitted work applied uncommitted', gitIn(runWt, 'status', '--porcelain'));
+  // ── The same work a second time, into the next step's workspace (A16) ──
+  {
+    const T = r.tree;
+    ok(/^[0-9a-f]{40}$/.test(T || ''), 'pullChat says what the PC\'s folder holds, as a tree', JSON.stringify(r));
+    const as = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
+    const wtNext = join(dir, 'run-next');
+    // What the run does at a handoff: commit it; someone else then changes the same file; a new workspace is cut.
+    gitIn(runWt, 'checkout', '-q', '-b', 'factory/run-next');
+    gitIn(runWt, 'add', '.'); gitIn(runWt, ...as, 'commit', '-qm', 'the step');
+    writeFileSync(join(runWt, 'b.txt'), 'ONE LINE MORE\n' + readFileSync(join(runWt, 'b.txt'), 'utf8'));
+    gitIn(runWt, 'add', '.'); gitIn(runWt, ...as, 'commit', '-qm', 'someone else');
+    const at = gitIn(runWt, 'rev-parse', 'HEAD');
+    gitIn(runWt, 'checkout', '-q', 'factory/run-1');
+    g('worktree', 'add', '-q', '-b', 'factory/run-next-ws', wtNext, at);
+    const again = async (brought) => {
+      const a = answerPull(big, C);
+      const x = await svc.workersApi.pullChat(C, { base: headSha, intoWorktree: wtNext, branch: 'factory/run-next-ws', ...(brought ? { brought } : {}) });
+      await a; return x;
+    };
+    const same = await again(T);
+    ok(same.ok && same.nothing && same.tree === T && gitIn(wtNext, 'status', '--porcelain') === '' && gitIn(wtNext, 'rev-parse', 'HEAD') === at, 'the same uncommitted work again: nothing to bring, nothing changed', JSON.stringify(same) + gitIn(wtNext, 'status', '--porcelain'));
+    // More work on the PC since, on top of what came back: only that comes.
+    writeFileSync(join(pcDir, 'since.txt'), 'new since the handoff\n');
+    execFileSync('git', ['add', '-N', 'since.txt'], { cwd: pcDir });
+    const more = await again(T);
+    ok(more.ok && !more.nothing && more.tree !== T && gitIn(wtNext, 'status', '--porcelain').split('\n').length === 1 && readFileSync(join(wtNext, 'since.txt'), 'utf8') === 'new since the handoff\n', 'work done since: only that is applied', JSON.stringify(more) + gitIn(wtNext, 'status', '--porcelain'));
+    gitIn(wtNext, 'reset', '-q', '--hard'); gitIn(wtNext, 'clean', '-fdq');
+    // A real clash: refused, and the workspace left clean.
+    const b0 = readFileSync(join(pcDir, 'b.txt'), 'utf8');
+    writeFileSync(join(pcDir, 'b.txt'), 'two\nthe PC says this\n');
+    writeFileSync(join(wtNext, 'b.txt'), 'ONE LINE MORE\ntwo\nthe server says that\n');
+    gitIn(wtNext, ...as, 'commit', '-qam', 'clash');
+    const clash = await again(T);
+    ok(!clash.ok && /did not apply/.test(clash.error) && gitIn(wtNext, 'status', '--porcelain') === '', 'a clash is refused, and leaves no half-applied files behind', JSON.stringify(clash) + gitIn(wtNext, 'status', '--porcelain'));
+    writeFileSync(join(pcDir, 'b.txt'), b0);
+    execFileSync('git', ['reset', '-q', '--', 'since.txt'], { cwd: pcDir }); rmSync(join(pcDir, 'since.txt'));
+    g('worktree', 'remove', '--force', wtNext);
+  }
   const bad = await svc.workersApi.chats.pullChat('0000000000000000', {});
   ok(!bad.ok && bad.error, 'pullChat for a chat not on a PC: an error, not a throw');
   ok(svc.workersApi.resolve('big pc')?.id === k1.id && svc.workersApi.resolve(k1.id)?.name === 'Big PC' && svc.workersApi.resolve('nobody') === null && svc.workersApi.isOnline(k1.id) === true, 'workersApi.resolve and isOnline');

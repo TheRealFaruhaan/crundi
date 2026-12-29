@@ -350,6 +350,53 @@ for (const variant of ['in place', 'fails']) {
   await r.stopRun(st.run.id); r.dispose();
 }
 
+// ─── Two steps on one PC employee: the second never starts on the first one's folder ───
+// (The bug, A16: a step's work stays uncommitted on the PC after its handoff.
+// The next step's bring-back sent the same work again, it did not apply a
+// second time, the failure read as "not behind", and the step started on the
+// old folder with nothing said.)
+for (const variant of ['nothing new', 'cannot come back']) {
+  const W = fakeWorkers([{ id: 'w1', name: 'Desk' }], { sync: async () => ({ ok: true, head: 'x', stashed: true }) });
+  const name = 'w10' + variant.replace(/ /g, '');
+  const { team, r } = setup(name, { mgr: 'Desk', workers: W });
+  const TREE = 'a'.repeat(40);
+  const st = await r.startRun({ project: name, factoryId: 'x', task: 'Do it' });
+  await until(() => team.of('fe')[0]?.msgs.length && team.of('be')[0]?.msgs.length);
+  const m1 = team.of('manager')[0];
+  // The Director's first handoff came from the PC with no tree known; from here the PC says what its folder holds.
+  W.onPull(async () => variant === 'nothing new' ? { ok: true, nothing: true, tree: TREE } : { ok: false, error: 'The PC\'s uncommitted work did not apply: a.txt: does not match index' });
+  const before = { pulls: W.pulls.length, syncs: W.syncs.length };
+  { const rn = r.getRun(st.run.id); const tk = rn.tokens.find(t => t.employeeId === 'fe' && t.status === 'work'); const wsDir = readdirSync(dirname(rn.worktree)).find(d => d === tk.ws || d.endsWith('-' + tk.ws)); writeFileSync(join(dirname(rn.worktree), wsDir, 'fe-work.txt'), 'made by the frontend dev'); }
+  await r.handoff(team.of('fe')[0].id, { summary: 'UI done' });
+  await r.handoff(team.of('be')[0].id, { summary: 'API done' });
+  const msg = await until(() => /brought up to the run's head [0-9a-f]{12}/.test(last(m1)) && last(m1));
+  ok(!!msg && W.pulls.length > before.pulls && W.syncs.length > before.syncs, `${variant}: the PC folder is brought up to the run's head before the step`, last(m1).slice(-400));
+  ok(hist(r, st.run.id, 'worker-resync').some(e => e.inPlace === true && /^[0-9a-f]{40}$/.test(e.head)), `${variant}: the run's history says so`);
+  if (variant === 'cannot come back') {
+    ok(/could not be brought back to the server first \(.*does not match index\)/.test(msg || '') && /git stash list/.test(msg || ''), 'cannot come back: the step is told what is missing from its folder, and where it is kept', (msg || '').slice(-500));
+    ok(/Could not bring back/.test(r.getRun(st.run.id).error || ''), 'cannot come back: the run shows the reason', r.getRun(st.run.id).error);
+  } else {
+    ok(!/could not be brought back/.test(msg || ''), 'nothing new: nothing is said to be missing');
+  }
+  await r.stopRun(st.run.id); r.dispose();
+}
+{
+  // What came back with a handoff is given to the next bring-back of that chat, until its folder starts again from the run's head.
+  const W = fakeWorkers([{ id: 'w1', name: 'Desk' }], { sync: async () => ({ ok: true, head: 'x' }) });
+  const TREE = 'b'.repeat(40);
+  W.onPull(async () => ({ ok: true, tree: TREE }));
+  const { team, r } = setup('w11', { fe: 'Desk', workers: W });
+  const st = await r.startRun({ project: 'w11', factoryId: 'x', task: 'Do it' });
+  await until(() => team.of('fe')[0]?.msgs.length);
+  const fe = team.of('fe')[0];
+  const refused = await r.handoff(fe.id, { summary: '' });
+  ok(!refused.ok && W.pulls.length >= 1 && !W.pulls[0].brought, 'the first bring-back of a chat has nothing to compare with', JSON.stringify(W.pulls));
+  const n = W.pulls.length;
+  await r.handoff(fe.id, { summary: 'UI done' });
+  ok(W.pulls.length > n && W.pulls[n].brought === TREE, 'a handoff called again gives what is here already, so it is not applied twice', JSON.stringify(W.pulls.slice(n)));
+  await r.stopRun(st.run.id); r.dispose();
+}
+
 // ─── A chat on a PC ends with a reason: the reason is the escalation ───
 // A PC could not prepare the step's folder (the run's commit was not on
 // GitHub and the bundle did not give it). The Director was told only that the

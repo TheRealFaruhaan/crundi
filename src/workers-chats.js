@@ -206,9 +206,9 @@ export function pullBranch(workerName, chatId) {
   return `pc/${slug(workerName)}/${String(chatId).slice(0, 8)}`;
 }
 
-function run(cmd, args, cwd) {
+function run(cmd, args, cwd, env = null) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, timeout: 300_000, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, timeout: 300_000, windowsHide: true, ...(env ? { env: { ...process.env, ...env } } : {}) }, (err, stdout, stderr) => {
       resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || (err && err.message) || '') });
     });
   });
@@ -1463,6 +1463,43 @@ export function createChats({
     } finally { try { unlinkSync(pf); } catch { /* gone */ } }
   }
 
+  /**
+   * The PC's folder as git sees it (its head plus its uncommitted work), as a
+   * tree in this repository, made with an index of its own so no worktree is
+   * touched. '' when it cannot be made: the caller goes on without it.
+   */
+  async function treeOf(wt, head, patch, chat) {
+    const id = randomBytes(4).toString('hex');
+    const idx = pullTmp(chat, `tree-${id}.index`), pf = pullTmp(chat, `tree-${id}.patch`);
+    const env = { GIT_INDEX_FILE: resolvePath(idx) };
+    try {
+      if (!(await run('git', ['read-tree', head], wt, env)).ok) return '';
+      if (patch && patch.length) {
+        writeFileSync(pf, patch);
+        if (!(await run('git', ['apply', '--cached', '--binary', '--whitespace=nowarn', resolvePath(pf)], wt, env)).ok) return '';
+      }
+      const t = await run('git', ['write-tree'], wt, env);
+      return t.ok ? t.out.trim() : '';
+    } finally { for (const f of [idx, `${idx}.lock`, pf]) { try { unlinkSync(f); } catch { /* none */ } } }
+  }
+
+  /** What changed on the PC between two of its trees, onto `wt`. All of it, or none of it. */
+  async function applySince(wt, from, to, chat) {
+    const pf = pullTmp(chat, `since-${randomBytes(4).toString('hex')}.patch`);
+    const clean = !(await git(['status', '--porcelain'], wt)).out.trim();
+    try {
+      const d = await run('git', ['diff', '--binary', '--full-index', `--output=${resolvePath(pf)}`, from, to], wt);
+      if (!d.ok) return { ok: false, error: `Could not read what changed on the PC: ${d.err.slice(0, 300)}` };
+      let r = await git(['apply', '--binary', '--whitespace=nowarn', pf], wt);
+      if (!r.ok) {
+        r = await git(['apply', '--binary', '--3way', '--whitespace=nowarn', pf], wt);
+        // It stops half way with conflict markers in the files: not work to keep.
+        if (!r.ok && clean) { await git(['reset', '-q', '--hard'], wt); await git(['clean', '-fdq'], wt); }
+      }
+      return r.ok ? { ok: true } : { ok: false, error: `What changed on the PC since its work was last brought back did not apply: ${r.err.slice(0, 300)}` };
+    } finally { try { unlinkSync(pf); } catch { /* gone */ } }
+  }
+
   /** Our own worktree for a chat, on its branch from base (made the first time). */
   async function ensureWorktree(c, wt, branch, base) {
     if (existsSync(join(wt, '.git'))) return { ok: true };
@@ -1477,10 +1514,12 @@ export function createChats({
    * PC's state (branch reset to the PC's head, its uncommitted work applied
    * on top, uncommitted). Into a given worktree (a factory run's): the PC's
    * commits are fetched onto `branch` (fast-forward, else merged) and its
-   * uncommitted work applied, uncommitted.
+   * uncommitted work applied, uncommitted. `brought` (into a given worktree
+   * only): the PC's tree when its work was last put in place here. Then only
+   * what changed on the PC since is applied, never the same work twice. The
+   * answer's `tree` is what to give as `brought` next time.
    */
-
-  async function apply(c, got, { base, intoWorktree = '', branch = '' }) {
+  async function apply(c, got, { base, intoWorktree = '', branch = '', brought = '' }) {
     const own = !intoWorktree;
     const wt = intoWorktree || worktreeOf(c);
     const br = branch || branchOf(c);
@@ -1538,6 +1577,8 @@ export function createChats({
         head = got.head || ref.sha;
       }
       if (!(await git(['cat-file', '-e', `${head}^{commit}`], wt)).ok) return { ok: false, error: `The PC's head ${head.slice(0, 12)} is not here.` };
+      const tree = own ? '' : await treeOf(wt, head, got.patch, c.chat);
+      const since = !own && tree && /^[0-9a-f]{40,64}$/.test(brought) && (await git(['cat-file', '-e', `${brought}^{tree}`], wt)).ok;
       if (own) {
         // Ours alone: exactly the PC's state.
         const cur = (await git(['rev-parse', '--abbrev-ref', 'HEAD'], wt)).out.trim();
@@ -1551,6 +1592,11 @@ export function createChats({
           const co = exists ? await git(['checkout', '-q', br], wt) : await git(['checkout', '-q', '-b', br, b], wt);
           if (!co.ok) return { ok: false, error: `Could not switch to ${br}: ${co.err.slice(0, 300)}` };
         }
+        if (since) {
+          if (tree === brought) return { ok: true, nothing: true, head, tree, worktree: wt, branch: br };
+          const sa = await applySince(wt, brought, tree, c.chat);
+          return sa.ok ? { ok: true, nothing: false, head, tree, worktree: wt, branch: br } : sa;
+        }
         if (head !== b || !(await git(['merge-base', '--is-ancestor', head, 'HEAD'], wt)).ok) {
           let m = await git(['merge', '-q', '--ff-only', head], wt);
           if (!m.ok) {
@@ -1561,7 +1607,7 @@ export function createChats({
       }
       const pa = await applyPatch(wt, got.patch, c.chat);
       if (!pa.ok) return pa;
-      return { ok: true, nothing: !got.bundle && !(got.patch && got.patch.length), head, worktree: wt, branch: br };
+      return { ok: true, nothing: !got.bundle && !(got.patch && got.patch.length), head, ...(tree ? { tree } : {}), worktree: wt, branch: br };
     } finally {
       for (const f of [got.bundle, got.files]) { if (f) { try { unlinkSync(f); } catch { /* gone */ } } }
     }

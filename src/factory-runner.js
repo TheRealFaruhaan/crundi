@@ -812,18 +812,27 @@ export function createFactoryRunner({
   /**
    * Bring a PC chat's work into the server's worktree for a workspace: the
    * PC's branch fetched onto the workspace's branch, its uncommitted work
-   * applied. The caller commits it.
+   * applied. The caller commits it. `emp.pcTree` is what this chat's folder
+   * held when its work was last brought back and committed here: only what
+   * changed there since comes over it (a step's work stays uncommitted on the
+   * PC after its handoff, and must not come back a second time).
    */
-  async function bringBack(entry, chatId, wsId, base) {
+  async function bringBack(entry, chatId, wsId, base, emp = null) {
     const w = rr(entry).ws[wsId] || rr(entry).ws.main || {};
     const intoWorktree = w.path || rr(entry).worktree;
     const branch = w.branch || rr(entry).branch;
     try {
-      const r = await workersApi.pullChat(chatId, { base: base || rr(entry).baseCommit || '', intoWorktree, branch });
+      const brought = emp && emp.pcTree && emp.pcTree.chat === chatId ? emp.pcTree.tree : '';
+      const r = await workersApi.pullChat(chatId, { base: base || rr(entry).baseCommit || '', intoWorktree, branch, ...(brought ? { brought } : {}) });
       return r && r.ok ? r : { ok: false, error: (r && r.error) || 'the PC did not answer' };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
     }
+  }
+
+  /** A PC chat's work is committed here: what its folder holds now need not come again. */
+  function broughtBack(emp, chatId, got) {
+    if (got && got.tree) emp.pcTree = { chat: chatId, tree: got.tree };
   }
 
   /** A step whose PC is offline when it should start: it waits, holding no seat. */
@@ -922,7 +931,7 @@ export function createFactoryRunner({
           unwatch(entry, old); chats.delete(old); emp.chatId = '';
           try { await agents.close(old); } catch { /* the PC is away */ }
         }
-        emp.workerHeld = null; emp.where = ''; emp.pc = null; emp.pcChat = ''; emp.busy = null; emp.nudged = false;
+        emp.workerHeld = null; emp.where = ''; emp.pc = null; emp.pcChat = ''; emp.pcTree = null; emp.busy = null; emp.nudged = false;
         // Their step starts again on this server (here, or on resume when the run was paused for
         // the Director's PC): a failed turn on the PC is behind them. For every moved person, before any early return.
         settleFailedTurn(entry, eid);
@@ -1023,7 +1032,7 @@ export function createFactoryRunner({
           // Its chat ended while away: what it did there comes back first,
           // then a new chat carries on from it (--resume on the PC).
           if (!wh.pending && emp.pcChat) {
-            const got = await bringBack(entry, emp.pcChat, ef.ws, emp.pcBase);
+            const got = await bringBack(entry, emp.pcChat, ef.ws, emp.pcBase, emp);
             if (got.ok) await git.commitAll(wsPath(entry, ef.ws), `factory: work brought back from ${name}`, excl(entry));
             else entry.live.error = `Could not bring back ${nameOf(entry, eid)}'s work from ${name}: ${got.error}`;
           }
@@ -1118,6 +1127,7 @@ export function createFactoryRunner({
       // The PC's branch for this chat starts here; its work comes back from here.
       emp.pcChat = res.id;
       emp.pcBase = await headOf(cwd || rr(entry).worktree);
+      emp.pcTree = null;
       emp.pcStep = step;
     }
     chats.set(res.id, { runId: st(entry).id, employeeId });
@@ -1418,18 +1428,24 @@ export function createFactoryRunner({
     // head in place (build caches kept). An older worker that cannot do that:
     // a fresh chat from the run's head (the conversation carries on with
     // --resume). A chat that is not alive any more: a fresh one on a new step.
-    let relaunch = false, newChat = false, synced = null;
+    let relaunch = false, newChat = false, synced = null, leftOnPc = '';
     const livePc = !!(pc && emp.chatId && emp.where === pc.id && agents.isAlive(emp.chatId));
     if (livePc && agents.state(emp.chatId) === 'idle') {
       const behind = await pcBehind(entry, emp, ef, pc);
       if (behind) {
+        leftOnPc = behind.error || '';
         const sy = typeof workersApi.syncChat === 'function'
           ? await workersApi.syncChat(emp.chatId, { cwd: wsPath(entry, ef.ws) })
           : { ok: false, unsupported: true, error: 'no syncChat' };
         if (sy.ok) {
           emp.pcBase = behind.head;
+          emp.pcTree = null;   // its folder is the run's head now, nothing of its own in it
           synced = { head: behind.head, stashed: !!sy.stashed };
           commit(entry, { type: 'worker-resync', worker: pc.id, name: pc.name, employees: [nameOf(entry, ef.employeeId)], head: behind.head, inPlace: true });
+        } else if (sy.offline && !pcOnline(pc.id)) {
+          // It went away while its folder was being brought up to date: the step waits for it.
+          holdForPc(entry, emp, ef, pc, recovery);
+          return;
         } else {
           if (!sy.unsupported) entry.live.error = `Could not bring ${nameOf(entry, ef.employeeId)}'s folder on ${pc.name} up to date (${sy.error}); starting a fresh chat there from the run's head.`;
           relaunch = true; newChat = true;
@@ -1456,24 +1472,33 @@ export function createFactoryRunner({
       context: await runContextFor(entry, ef),
       cr: crFor(entry, ef, !!recovery),
     });
-    const syncedNote = synced ? ` Your folder there was just brought up to the run's head ${String(synced.head).slice(0, 12)}, so what the others committed since your last step is in it${synced.stashed ? ' (your uncommitted work had already been brought back here first; a backup is in git stash there)' : ''}.` : '';
-    const onPc = pc ? `\n\n[Factory] You run on the PC "${pc.name}", in a copy of the run's branch there: your current folder is your workspace, and paths above under ${wsPath(entry, ef.ws)} mean your current folder. The run's notes and shared folders are on the server and not reachable from this PC. Leave your work in your folder (committed or not); it is brought back to the server when you hand off.${syncedNote}` : '';
+    const syncedNote = synced ? ` Your folder there was just brought up to the run's head ${String(synced.head).slice(0, 12)}, so what the others committed since your last step is in it${synced.stashed && !leftOnPc ? ' (your uncommitted work had already been brought back here first; a backup is in git stash there)' : ''}.` : '';
+    const leftNote = leftOnPc ? ` What you had changed there since your last handoff could not be brought back to the server first (${leftOnPc.slice(0, 300)}), so it is not in your folder now. ${synced ? 'It is kept there: see git stash list and git reflog' : 'It is still in the folder of your earlier chat on that PC'}. Check whether anything in it is still needed, and say so in your handoff.` : '';
+    const onPc = pc ? `\n\n[Factory] You run on the PC "${pc.name}", in a copy of the run's branch there: your current folder is your workspace, and paths above under ${wsPath(entry, ef.ws)} mean your current folder. The run's notes and shared folders are on the server and not reachable from this PC. Leave your work in your folder (committed or not); it is brought back to the server when you hand off.${syncedNote}${leftNote}` : '';
     const sent = sendTo(s.chatId, msg + onPc);
     if (sent && sent.ok === false) entry.live.error = `Could not message ${r?.name || ef.employeeId}: ${sent.error}`;
     else if (notice) commit(entry, { type: 'notice-clear', tokenId: ef.tokenId });
   }
 
   /**
-   * The Director's PC work, brought into the run's worktree and committed.
-   * True when the run's head is no longer what its PC copy is at (someone
-   * handed off meanwhile, or its uncommitted work was committed here).
+   * Someone's PC work, brought into the step's worktree and committed.
+   * { head } when that worktree is no longer at what their PC copy is at
+   * (someone handed off meanwhile, or their uncommitted work was committed
+   * here), else null. Work that cannot be brought back is never "not behind":
+   * { head, error }, so the step does not start in a folder left as it was.
    */
   async function pcBehind(entry, emp, ef, pc) {
     const ws = wsPath(entry, ef.ws);
     const who = nameOf(entry, ef.employeeId);
-    const got = await bringBack(entry, emp.chatId, ef.ws, emp.pcBase);
-    if (!got.ok) { entry.live.error = `Could not bring back ${who}'s work from ${pc.name}: ${got.error}`; return null; }
-    try { await git.commitAll(ws, `factory: ${who}'s work brought back from ${pc.name}`, excl(entry)); } catch { /* nothing to commit */ }
+    const got = await bringBack(entry, emp.chatId, ef.ws, emp.pcBase, emp);
+    if (!got.ok) {
+      entry.live.error = `Could not bring back ${who}'s work from ${pc.name}: ${got.error}`;
+      return { head: await headOf(ws), error: got.error };
+    }
+    try {
+      const c = await git.commitAll(ws, `factory: ${who}'s work brought back from ${pc.name}`, excl(entry));
+      if (c.ok) broughtBack(emp, emp.chatId, got);
+    } catch { /* nothing to commit */ }
     const head = await headOf(ws);
     const pcHead = got.head || emp.pcBase || '';
     if (!head || head === pcHead) return null;
@@ -2951,16 +2976,18 @@ export function createFactoryRunner({
       }
       // On a PC: its work comes into the run's worktree first, so the handoff
       // (and a join after it) never passes part-built work.
+      let pulled = null;
       if (workersApi && emp?.where && emp.chatId === chatId) {
-        const got = await bringBack(entry, chatId, tok?.ws, emp.pcBase);
+        const got = await bringBack(entry, chatId, tok?.ws, emp.pcBase, emp);
         if (!got.ok && !payload?.escalate) {
           return { ok: false, error: `Your work on the PC ${pcName(emp.where)} could not be brought back to the server, so the handoff was not accepted: ${got.error}. Keep your work in your folder and call factory_handoff again; if it keeps failing, escalate with this reason.` };
         }
         if (!got.ok) entry.live.error = `Could not bring back ${nameOf(entry, info.employeeId)}'s work from ${pcName(emp.where)}: ${got.error}`;
-        else if (got.head) emp.pcBase = got.head;
+        else { if (got.head) emp.pcBase = got.head; pulled = got; }
       }
       const subject = shortSubject(payload?.summary || payload?.escalate || '');
       const c = await git.commitAll(wsPath(entry, tok?.ws), `factory: ${node?.label || node?.type || 'step'}${subject ? ' — ' + subject : ''}`, excl(entry));
+      if (pulled && c.ok) broughtBack(emp, chatId, pulled);
       const caps = { maxHandoffs: st(entry).snapshot.settings.caps.maxHandoffs + rr(entry).capExtra };
       const dry = Engine.handoff(st(entry), tokenId, payload, { treeHash: c.ok ? c.tree : '', caps });
       if (!dry.ok) return { ok: false, error: dry.error };
