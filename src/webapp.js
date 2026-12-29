@@ -4495,7 +4495,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (assetMatch && req.method === 'GET') {
       const filename = assetMatch[1];
       const filePath = join(ASSETS_DIR, filename);
-      if (!existsSync(filePath)) { res.writeHead(404); res.end('Not found'); return; }
+      if (!plainFile(filePath)) { res.writeHead(404); res.end('Not found'); return; }
       const ext = filename.substring(filename.lastIndexOf('.')).toLowerCase();
       const mime = ASSET_MIME[ext] || 'application/octet-stream';
       try {
@@ -4505,7 +4505,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           'Content-Length': st.size,
           'Cache-Control': 'public, max-age=86400',
         });
-        createReadStream(filePath).pipe(res);
+        sendFile(filePath, res);
       } catch {
         res.writeHead(500); res.end('Error reading file');
       }
@@ -4522,7 +4522,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         return;
       }
       try {
-        const st = statSync(entry.filePath);
+        const st = plainFile(entry.filePath);
+        if (!st) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found'); return; }
         // ?inline=1 lets the in-app viewer render images/PDFs in place instead of
         // forcing a download.
         const inline = url.searchParams.get('inline') === '1';
@@ -4538,7 +4539,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           'Content-Disposition': contentDisposition(inline ? 'inline' : 'attachment', entry.filename),
           'Access-Control-Allow-Origin': '*',
         });
-        createReadStream(entry.filePath).pipe(res);
+        sendFile(entry.filePath, res);
       } catch {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('File no longer available.');
@@ -6350,8 +6351,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const m = cruFiles.get(id);
       if (!m) return json(res, { ok: false, error: 'Not found' }, 404);
       const f = url.searchParams.get('preview') === '1' && m.previewFile ? m.previewFile : m.file;
+      if (!plainFile(f)) return json(res, { ok: false, error: 'Not found' }, 404);
       res.writeHead(200, { 'Content-Type': url.searchParams.get('preview') === '1' && m.previewFile ? 'image/jpeg' : (m.mime || 'application/octet-stream'), 'Content-Disposition': contentDisposition('inline', m.name), 'Cache-Control': 'private, max-age=86400' });
-      return createReadStream(f).pipe(res);
+      return sendFile(f, res);
     }
     // The owner's voice (capability 'voice-speaker', voice/speaker.js): its
     // status, enrolment one phrase at a time, and forgetting it.
@@ -6464,9 +6466,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const ex = Number.isFinite(Number(body.expressivity)) ? Math.max(-2, Math.min(2, Math.round(Number(body.expressivity)))) : (MOOD_EXPRESSIVITY[body.mood] ?? 2);
         const text = String(body.text || '').trim().slice(0, 2000);
         const f = kidClipFile(text, ex);
-        if (existsSync(f)) {
+        if (plainFile(f)) {
           res.writeHead(200, { 'Content-Type': 'audio/L16; rate=24000; channels=1', 'Cache-Control': 'no-store', 'X-Sample-Rate': '24000', 'X-Clip': 'cached' });
-          return createReadStream(f).pipe(res);
+          return sendFile(f, res);
         }
         const st = await speakKidStream(text, { expressivity: ex, rate: voiceSettings.getSettings().kidSpeechRate || 1 });
         if (!st.ok) return json(res, st, 400);
@@ -7864,7 +7866,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const f = name && inbox.mediaPath(mm[1], name);
         if (!f) { res.writeHead(404); res.end('Not found'); return; }
         try {
-          const st = statSync(f.path);
+          const st = plainFile(f.path);
+          if (!st) { res.writeHead(404); res.end('Not found'); return; }
           const download = url.searchParams.get('download') === '1';
           // Inline only for kinds a browser shows safely; anything else
           // (HTML, SVG, scripts) downloads, so it never runs on this origin.
@@ -7876,7 +7879,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'private, max-age=3600',
           });
-          createReadStream(f.path).pipe(res);
+          sendFile(f.path, res);
         } catch (err) { res.writeHead(500); res.end(err.message); }
         return;
       }
@@ -8850,13 +8853,15 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       try {
         const st = statSync(fullPath);
         if (st.isDirectory()) { res.writeHead(400); res.end('Cannot download directory'); return; }
+        // A pipe or a device would never end, or never start.
+        if (!st.isFile()) { res.writeHead(400); res.end('Not a plain file'); return; }
         const fname = basename(fullPath);
         res.writeHead(200, {
           'Content-Type': 'application/octet-stream',
           'Content-Disposition': contentDisposition('attachment', fname),
           'Content-Length': st.size,
         });
-        createReadStream(fullPath).pipe(res);
+        sendFile(fullPath, res);
       } catch (err) { res.writeHead(500); res.end(err.message); }
       return;
     }
@@ -9061,7 +9066,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (!item || !fp || !existsSync(fp)) { res.writeHead(404); res.end('Not found'); return; }
       if (isConfined(principal) && (!item.project || aliasDenied(item.project))) { res.writeHead(404); res.end('Not found'); return; }
       try {
-        const st = statSync(fp);
+        const st = plainFile(fp);
+        if (!st) { res.writeHead(404); res.end('Not found'); return; }
         const download = url.searchParams.get('download') === '1';
         res.writeHead(200, {
           'Content-Type': download ? 'application/octet-stream' : item.mime,
@@ -9070,7 +9076,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           'Cache-Control': 'private, max-age=3600',
           'Access-Control-Allow-Origin': '*',
         });
-        createReadStream(fp).pipe(res);
+        sendFile(fp, res);
       } catch (err) { res.writeHead(500); res.end(err.message); }
       return;
     }
