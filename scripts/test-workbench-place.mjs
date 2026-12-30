@@ -22,6 +22,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
+import { PAGE_WATCH, SETTLE } from './settle.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'crundi-wb-place-'));
@@ -66,19 +67,24 @@ if (!headless.isSupported()) {
     const log = window.__frames = [], writes = window.__writes = [];
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k, v) { if (/^crundi_(wb_place|chat_at_)/.test(k)) { writes.push(k); if (window.__refuse) throw new Error('refused'); } return set.call(this, k, v); };
-    const t0 = performance.now();
+    // Its own frames are the browser's (not counted by settle()); it samples for 2.5 s from the first frame that draws the
+    // panels, not from the page's start, which a loaded machine can put later than that (9eb48e45726df8d5).
+    const raf = window.requestAnimationFrame.bind(window);
+    let t0 = 0;
     const f = () => {
       const g = document.getElementById('term-grid');
       if (g && g.querySelector('.term-cell') && g.clientWidth) {
         const c = document.querySelector('#shl-strip:not([hidden]) [aria-selected="true"]'), fo = g.querySelector('.term-cell.is-focus');
         const l = JSON.stringify({ chip: c ? c.dataset.key : '', focus: fo ? fo.dataset.cellkey : '', left: Math.round(g.scrollLeft) });
         if (log[log.length - 1] !== l) log.push(l);
+        if (!t0) t0 = performance.now();
       }
-      if (performance.now() - t0 < 2500) requestAnimationFrame(f);
+      if (!t0 || performance.now() - t0 < 2500) raf(f);
     };
-    requestAnimationFrame(f);
+    raf(f);
   })();</script>`;
-  const page = main.replace('<head>', '<head>' + SAMPLER);
+  // After the sampler: settle() (scripts/settle.mjs) waits for what the page has under way, the widget list that comes late too.
+  const page = main.replace('<head>', '<head>' + SAMPLER + PAGE_WATCH);
 
   const project = (a) => ({ alias: a, path: join(tmp, a), name: a, icon: '' });
   const fixture = (...f) => JSON.parse(read('scripts', 'fixtures', ...f));
@@ -133,8 +139,9 @@ if (!headless.isSupported()) {
     try { return JSON.parse(r.result); } catch { return { thrown: 'unreadable: ' + r.result }; }
   };
   const LIB = `
-    const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+    const nap = (ms) => new Promise((r) => (window.__st || setTimeout)(r, ms));
     const wait = async (f, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = f(); if (v) return v; await nap(40); } return null; };
+    ${SETTLE}
     const G = () => document.getElementById('term-grid');
     const cell = (k) => G().querySelector('.term-cell[data-cellkey="' + k + '"]');
     const go = (a) => document.querySelector('.shl-rail__it[data-project="' + a + '"]').click();
@@ -146,13 +153,15 @@ if (!headless.isSupported()) {
         full: full ? full.dataset.cellkey : '', typing: !!(a && /^(TEXTAREA|INPUT)$/.test(a.tagName)), frames: window.__frames, writes: window.__writes.length };
     };
   `;
-  const settle = 'await wait(() => G() && G().querySelectorAll(".term-cell").length > 1); await nap(700); return place();';
+  // A page is read once it has done what it was doing (settle()), not at a fixed 700 or 900 ms: on a busy PC the widget
+  // list, which comes half a second late here, came later still and the place was read without its pane.
+  const landed = 'await wait(() => G() && G().querySelectorAll(".term-cell").length > 1); await nap(700); await settle(); return place();';
   const opened = async (key, w, h, mobile, stack) => {
     const o = await H({ type: 'browserOpen', key, url: base + '/seed' + (stack ? '?stack=1' : ''), width: w, height: h, mobile: !!mobile, dpr: 1 });
     if (!o.ok) return { thrown: o.error };
-    return evalJs(key, LIB + settle);
+    return evalJs(key, LIB + landed);
   };
-  const reload = async (key) => { await H({ type: 'browserNavigate', key, url: base + '/' }); return evalJs(key, LIB + settle); };
+  const reload = async (key) => { await H({ type: 'browserNavigate', key, url: base + '/' }); return evalJs(key, LIB + landed); };
   const same = (a, b, keys) => keys.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
   const J = (...x) => x.map((o) => JSON.stringify(o)).join('\n');
 
@@ -169,38 +178,38 @@ if (!headless.isSupported()) {
       widgetDelay = 500;
       r = await reload(key);
       ok(r.order && r.order[2] === 'widget:w1' && r.sizes[2] === 90 && r.sizes[1] === 140, '1920: a widget\'s pane whose list arrives late keeps its place and the sizes beside it', J(r));
-      const was = await evalJs(key, LIB + `G().scrollLeft = 260; const c = cell('live:c6'); c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await nap(600); return place();`);
+      const was = await evalJs(key, LIB + `G().scrollLeft = 260; const c = cell('live:c6'); c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await nap(600); await settle(); return place();`);
       ok(was.left === 260 && was.focus === 'live:c6', '1920: somewhere', J(was));
       r = await reload(key);
       ok(same(r, was, all) && !r.typing, '1920: a reload comes back to it: focus, sideways scroll, sizes, order; the focus is not taken', J(was, r));
       ok(r.frames && r.frames.length && JSON.parse(r.frames[0]).focus === 'live:c6' && JSON.parse(r.frames[0]).left > 0 && r.frames.every((f) => JSON.parse(f).focus === 'live:c6'), '1920: from the first frame that draws the panels', J(r.frames));
-      r = await evalJs(key, LIB + `go('other'); await nap(900); const o = place(); go('demo'); await nap(1100); return { o, d: place() };`);
+      r = await evalJs(key, LIB + `go('other'); await nap(900); await settle(); const o = place(); go('demo'); await nap(1100); await settle(); return { o, d: place() };`);
       ok(r.o && r.o.focus === 'live:o1' && r.o.left === 0 && same(r.d, was, all), '1920: another project and back', J(was, r));
-      r = await evalJs(key, LIB + `const n = window.__writes.length; await nap(1500); const idle = window.__writes.length - n; for (let i = 0; i < 6; i++) { G().scrollLeft = 100 + i * 10; await nap(30); } await nap(600); return { idle, scroll: window.__writes.length - n };`);
+      r = await evalJs(key, LIB + `const n = window.__writes.length; await nap(1500); await settle(); const idle = window.__writes.length - n; for (let i = 0; i < 6; i++) { G().scrollLeft = 100 + i * 10; await nap(30); } await nap(600); await settle(); return { idle, scroll: window.__writes.length - n };`);
       ok(r.idle === 0 && r.scroll === 1, '1920: nothing written while idle, a scroll once when it stops', J(r));
       // A panel over the whole screen.
-      r = await evalJs(key, LIB + `cell('live:c3').querySelector('.term-full').click(); await nap(500); return place();`);
+      r = await evalJs(key, LIB + `cell('live:c3').querySelector('.term-full').click(); await nap(500); await settle(); return place();`);
       ok(r.full === 'live:c3', '1920: a panel over the whole screen', J(r));
       // (This browser may give the page its own full screen; a reload ends that, never the kept panel.)
       r = await reload(key);
       ok(r.full === 'live:c3', '1920: it is over the screen again after a reload', J(r));
-      r = await evalJs(key, LIB + `const c = cell('live:c3').getBoundingClientRect(); const covers = c.width >= innerWidth - 1 && c.height >= innerHeight - 1; go('other'); await nap(700); const o = place(); const body = document.body.classList.contains('has-pane-full'); go('demo'); await nap(900); const b = place(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await nap(300); return { covers, o: o.full, body, back: b.full, esc: place().full };`);
+      r = await evalJs(key, LIB + `const c = cell('live:c3').getBoundingClientRect(); const covers = c.width >= innerWidth - 1 && c.height >= innerHeight - 1; go('other'); await nap(700); await settle(); const o = place(); const body = document.body.classList.contains('has-pane-full'); go('demo'); await nap(900); await settle(); const b = place(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await nap(300); await settle(); return { covers, o: o.full, body, back: b.full, esc: place().full };`);
       ok(r.covers && r.o === '' && !r.body && r.back === 'live:c3' && r.esc === '', '1920: it covers the app, belongs to its project alone, and Esc leaves it', J(r));
       r = await reload(key);
       ok(r.full === '', '1920: once left it stays left', J(r));
       // The server restarts: the chats come back parked, on the open page and after a reload.
-      await evalJs(key, LIB + `G().scrollLeft = 240; cell('live:c6').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await nap(600); return 1;`);
+      await evalJs(key, LIB + `G().scrollLeft = 240; cell('live:c6').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await nap(600); await settle(); return 1;`);
       park(); push();
-      r = await evalJs(key, LIB + 'await nap(900); return place();');
+      r = await evalJs(key, LIB + 'await nap(900); await settle(); return place();');
       const parked = await reload(key);
       ok(r.focus === 'live:c6' && r.left === 240 && same(parked, r, all) && same(r, was, ['order', 'sizes']), '1920: the chats come back parked in the same place', J(r, parked));
       // Gone, then there again.
       const keep = terminals;
       terminals = keep.filter((t) => t.id !== 'c6'); push();
-      r = await evalJs(key, LIB + 'await nap(700); return place();');
+      r = await evalJs(key, LIB + 'await nap(700); await settle(); return place();');
       const gone = await reload(key);
       terminals = keep; push();
-      const back = await evalJs(key, LIB + 'await nap(700); return place();');
+      const back = await evalJs(key, LIB + 'await nap(700); await settle(); return place();');
       ok(r.focus === 'live:c1' && gone.focus === 'live:c1' && back.focus === 'live:c6', '1920: a panel that is gone falls back to the first; it is taken up again when it comes back', J(r, gone, back));
     }
 
@@ -210,24 +219,24 @@ if (!headless.isSupported()) {
       reset(6);
       let r = await opened(key, w, h, mobile);
       ok(r.chip === 'live:c1' && r.order && r.order.length === 6, `${w}: opens at the first panel when nothing is kept`, J(r));
-      const was = await evalJs(key, LIB + `document.querySelector('#shl-strip [data-key="live:c4"]').click(); await nap(700); return place();`);
+      const was = await evalJs(key, LIB + `document.querySelector('#shl-strip [data-key="live:c4"]').click(); await nap(700); await settle(); return place();`);
       ok(was.chip === 'live:c4' && was.seen.includes('live:c4'), `${w}: the fourth panel shown by its chip`, J(was));
       r = await reload(key);
       ok(same(r, was, ['chip', 'focus', 'seen', 'order', 'sizes']) && !r.typing, `${w}: a reload shows it again, and nothing takes the focus`, J(was, r));
       ok(r.frames && r.frames.length && r.frames.every((f) => JSON.parse(f).chip === 'live:c4'), `${w}: the first panel never flashes`, J(r.frames));
-      r = await evalJs(key, LIB + `go('other'); await nap(900); const o = place(); go('demo'); let moved = 0; for (let i = 0; i < 12; i++) { await new Promise(requestAnimationFrame); moved = Math.max(moved, Math.abs(cell('live:c4').getBoundingClientRect().left - G().getBoundingClientRect().left)); } await nap(800); return { o, d: place(), moved };`);
+      r = await evalJs(key, LIB + `go('other'); await nap(900); await settle(); const o = place(); go('demo'); let moved = 0; for (let i = 0; i < 12; i++) { await new Promise(requestAnimationFrame); moved = Math.max(moved, Math.abs(cell('live:c4').getBoundingClientRect().left - G().getBoundingClientRect().left)); } await nap(800); await settle(); return { o, d: place(), moved };`);
       ok(r.o && r.o.focus === 'live:o1' && same(r.d, was, ['chip', 'focus', 'seen']) && !r.d.typing, `${w}: another project and back`, J(was, r));
       if (mobile) ok(r.moved < 12, `${w}: it does not slide in from the first column`, J(r.moved));
       park(); push();
-      const live = await evalJs(key, LIB + 'await nap(800); return place();');
+      const live = await evalJs(key, LIB + 'await nap(800); await settle(); return place();');
       r = await reload(key);
       ok(same(live, was, ['chip', 'focus', 'seen']) && same(r, was, ['chip', 'focus', 'seen']), `${w}: the server restarted, the chats parked: still the fourth`, J(live, r));
       // A link wins, here and in another project; the place follows it.
-      r = await evalJs(key, LIB + `window.crundiOpenChat('c2'); await nap(600); const a = place(); window.crundiOpenChat('o2'); await nap(1000); const b = place(); go('demo'); await nap(900); return { a, b, c: place() };`);
+      r = await evalJs(key, LIB + `window.crundiOpenChat('c2'); await nap(600); await settle(); const a = place(); window.crundiOpenChat('o2'); await nap(1000); await settle(); const b = place(); go('demo'); await nap(900); await settle(); return { a, b, c: place() };`);
       ok(r.a && r.a.chip === 'live:c2' && r.a.seen.includes('live:c2') && r.b.focus === 'live:o2' && r.b.seen.includes('live:o2') && r.c.focus === 'live:c2', `${w}: a link or a notification wins, and becomes the place`, J(r));
       r = await reload(key);
       ok(r.chip === 'live:c2', `${w}: after a reload too`, J(r));
-      r = await evalJs(key, LIB + `window.__refuse = true; document.querySelector('#shl-strip [data-key="live:c5"]').click(); await nap(500); return place();`);
+      r = await evalJs(key, LIB + `window.__refuse = true; document.querySelector('#shl-strip [data-key="live:c5"]').click(); await nap(500); await settle(); return place();`);
       ok(r.chip === 'live:c5' && r.seen.includes('live:c5'), `${w}: storage that refuses changes nothing else`, J(r));
     }
 
@@ -240,9 +249,9 @@ if (!headless.isSupported()) {
       await opened(key, w, h, mobile);
       const kept = `const kept = () => JSON.parse(localStorage.getItem('crundi_wb_place') || '{}'), chip = (k) => document.querySelector('#shl-strip [data-key="' + k + '"]').click();`;
       const r = await evalJs(key, LIB + kept + `
-        await wait(() => cell('widget:wg')); chip('widget:wg'); await nap(500); const a = place();
-        go('other'); await nap(1100); const b = place(), wrote = kept().other || null;
-        chip('live:o2'); await nap(400); go('demo'); await nap(1100); const c = place(); go('other'); await nap(1100);
+        await wait(() => cell('widget:wg')); chip('widget:wg'); await nap(500); await settle(); const a = place();
+        go('other'); await nap(1100); await settle(); const b = place(), wrote = kept().other || null;
+        chip('live:o2'); await nap(400); await settle(); go('demo'); await nap(1100); await settle(); const c = place(); go('other'); await nap(1100); await settle();
         return { a, b, wrote, c, d: place(), kept: kept() };`);
       ok(r.a && r.a.chip === 'widget:wg' && r.b.order.includes('widget:wg') && r.b.order.includes('widget:wo') && r.b.chip === 'live:o1' && r.wrote === null, `${w}: with a global widget's pane shown, another project opens at its own first panel, and the page writes no place for it (F224)`, J(r));
       ok(r.c && r.c.chip === 'widget:wg' && r.d.chip === 'live:o2' && r.kept.demo.shown === 'widget:wg' && r.kept.other.shown === 'live:o2', `${w}: and each comes back at its own`, J(r));
@@ -250,7 +259,7 @@ if (!headless.isSupported()) {
       for (const v of ['5', '"x"', '[1]', 'null', '{"demo":7}']) {
         await evalJs(key, `for (const k of ['crundi_wb_place', 'crundi_wb_cells', 'crundi_wb_mosaic', 'crundi_term_font', 'crundi_font_default']) localStorage.setItem(k, ${JSON.stringify(v)}.replace('{"demo":7}', k === 'crundi_wb_place' ? '{"demo":7}' : '{}')); localStorage.setItem('crundi_last_project', 'demo'); return 1;`);
         await reload(key);
-        odd.push(await evalJs(key, LIB + kept + `chip('live:c3'); await nap(500); return { v: ${JSON.stringify(v)}, chip: place().chip, kept: (kept().demo || {}).shown };`));
+        odd.push(await evalJs(key, LIB + kept + `chip('live:c3'); await nap(500); await settle(); return { v: ${JSON.stringify(v)}, chip: place().chip, kept: (kept().demo || {}).shown };`));
       }
       ok(odd.every((x) => x.chip === 'live:c3' && x.kept === 'live:c3'), `${w}: stored JSON that is no object is as good as none: a press shows its panel and is kept`, J(...odd));
     }
@@ -263,9 +272,9 @@ if (!headless.isSupported()) {
       await reload(key);
       const r = await evalJs(key, LIB + `
         const kept = () => (JSON.parse(localStorage.getItem('crundi_wb_place') || '{}').demo || {}).focus, tab = (t) => document.querySelector('#tab-bar .tab-btn[data-tab="' + t + '"]').click();
-        tab('kanban'); await nap(400); tab('workbench'); await nap(600);
+        tab('kanban'); await nap(400); await settle(); tab('workbench'); await nap(600); await settle();
         const a = document.activeElement, out = { typing: !!(a && a.closest('.term-cell') && a.closest('.term-cell').dataset.cellkey), byPage: kept() };
-        cell('live:c1').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await nap(200); out.byPress = kept();
+        cell('live:c1').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await nap(200); await settle(); out.byPress = kept();
         return out;`);
       ok(r.typing && r.byPage === 'gone' && r.byPress === 'c1', '1920: a terminal the page gives the keyboard by itself is not kept as the place; a press on it is (F224)', J(r));
     }
@@ -288,7 +297,7 @@ if (!headless.isSupported()) {
       const key = 'wbp-stack';
       reset(5);
       let r = await opened(key, 390, 844, true, true);
-      const was = await evalJs(key, LIB + `const g = G(); g.scrollTop = Math.round((g.scrollHeight - g.clientHeight) * 0.6); await nap(700); return place();`);
+      const was = await evalJs(key, LIB + `const g = G(); g.scrollTop = Math.round((g.scrollHeight - g.clientHeight) * 0.6); await nap(700); await settle(); return place();`);
       r = await reload(key);
       ok(was.top > 100 && Math.abs(r.top - was.top) < 3 && r.chip === was.chip, '390 stacked: the stack comes back as far down as it was', J(was, r));
     }
@@ -301,7 +310,7 @@ if (!headless.isSupported()) {
       await H({ type: 'browserOpen', key, url: base + '/seed?run=run_r7', width: 1920, height: 1000, dpr: 1 });
       const r = await evalJs(key, LIB + `
         const head = await wait(() => document.querySelector('.fac-dchat > .term-head'), 12000), host = head.parentElement, vis = (e) => !!e && e.checkVisibility(), out = {};
-        await nap(1200);
+        await nap(1200); await settle();
         const whole = (e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= head.getBoundingClientRect().right + 0.5;
         for (const w of [420, 320, 380, 520, 640]) { host.style.width = w + 'px'; await nap(60);
           const t = head.querySelector('.ds-ph__title'), k = head.querySelector('.fac-idk'), n = head.querySelector('.fac-idn');
@@ -318,24 +327,24 @@ if (!headless.isSupported()) {
         const msgs = Array.from({ length: 40 }, (_, i) => ({ id: 'e' + i, kind: i % 2 ? 'assistant-text' : 'user', text: 'Line ' + i + ' of the transcript. '.repeat(8) }));
         const open = () => { const v = window.CrundiChat.mount(host, { sessionId: 'rp', project: 'demo', apiFetch: () => Promise.resolve(new Response('{}')), place: window.CrundiChat.place('rp', localStorage) }); v.applyHistory({ status: 'running', state: 'idle', messages: msgs }); return v; };
         const log = () => host.querySelector('.cc-log'), end = () => log().scrollHeight - log().clientHeight;
-        let v = open(); await nap(200);
+        let v = open(); await nap(200); await settle();
         const first = Math.abs(log().scrollTop - end()) < 3, none = localStorage.getItem('crundi_chat_at_rp');
-        log().scrollTop = 900; await nap(500);
-        const at = log().scrollTop; v.destroy(); v = open(); await nap(200);
+        log().scrollTop = 900; await nap(500); await settle();
+        const at = log().scrollTop; v.destroy(); v = open(); await nap(200); await settle();
         const again = log().scrollTop;
-        const steps = []; for (let i = 0; i < 4; i++) { v.destroy(); v = open(); await nap(400); steps.push(log().scrollTop); }
-        v.applyEvent({ type: 'entry', entry: { id: 'new1', kind: 'assistant-text', text: 'A new answer' } }); await nap(200);
+        const steps = []; for (let i = 0; i < 4; i++) { v.destroy(); v = open(); await nap(400); await settle(); steps.push(log().scrollTop); }
+        v.applyEvent({ type: 'entry', entry: { id: 'new1', kind: 'assistant-text', text: 'A new answer' } }); await nap(200); await settle();
         const still = log().scrollTop;
-        log().scrollTop = 1200; await nap(60); v.destroy(); v = open(); await nap(100);   // left before the wait is over
+        log().scrollTop = 1200; await nap(60); v.destroy(); v = open(); await nap(100); await settle();   // left before the wait is over
         const quick = log().scrollTop;
-        log().scrollTop = end(); await nap(500); const cleared = localStorage.getItem('crundi_chat_at_rp'); v.destroy();
-        localStorage.setItem('crundi_chat_at_rp', JSON.stringify({ id: 'nowhere', off: 3, t: Date.now() })); v = open(); await nap(200);
+        log().scrollTop = end(); await nap(500); await settle(); const cleared = localStorage.getItem('crundi_chat_at_rp'); v.destroy();
+        localStorage.setItem('crundi_chat_at_rp', JSON.stringify({ id: 'nowhere', off: 3, t: Date.now() })); v = open(); await nap(200); await settle();
         const lost = Math.abs(log().scrollTop - end()) < 3; v.destroy();
         // Parked: shut it shows its end and keeps nothing; Peek (toPlace) goes to the kept place.
         const keep = window.CrundiChat.place('rp', localStorage); keep.set({ id: 'e9', off: 12 });
         let peek = false;
         v = window.CrundiChat.mount(host, { sessionId: 'rp', project: 'demo', apiFetch: () => Promise.resolve(new Response('{}')), place: { get: () => (peek ? keep.get() : null), set: (at) => { if (peek) keep.set(at); } } });
-        v.applyHistory({ status: 'parked', state: 'idle', messages: msgs }); await nap(500);
+        v.applyHistory({ status: 'parked', state: 'idle', messages: msgs }); await nap(500); await settle();
         const shut = { end: Math.abs(log().scrollTop - end()) < 3, kept: (keep.get() || {}).id };
         peek = true; v.toPlace(); const e9 = log().querySelector('[data-id="e9"]');
         const peeked = Math.round(log().getBoundingClientRect().top - e9.getBoundingClientRect().top); v.destroy(); host.remove();

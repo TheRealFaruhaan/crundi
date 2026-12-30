@@ -79,7 +79,7 @@ if (B) {
   const b = t.client(B);
   const pw = 'probe-b-' + Math.random().toString(36).slice(2, 10);
   const setup = await b.http('POST', '/api/auth/setup', { method: 'password', password: pw });
-  b.setToken(setup.body?.token);
+  b.setToken(setup.body?.token, setup.body?.refreshToken);
   await b.http('POST', '/api/projects', { alias: 'other', name: 'Other', path: `/tmp/crundi-devtest-${new URL(B).port}/proj`, create: true });
   await T.ui('sign-in-password', B, pw, await code(setup.body.totpSecret));
   const samples = [];

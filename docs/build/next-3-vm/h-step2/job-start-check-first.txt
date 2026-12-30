@@ -1,0 +1,8 @@
+Chrome start check: win32 10.0.26100, Node v22.24.0, user agent, integrity High (elevated), session 0 (services, no desktop)
+  temp folder: C:\Users\agent\AppData\Local\Temp
+  Chrome: C:\Users\agent\crundi-w20\chrome\Chrome-bin\chrome.exe (159.0.8154.113)
+  through browser-headless.js: a page opened and ran a script, 0.9 s, sandbox on
+(2.3 s in all)
+exit 0 in 2 s
+
+

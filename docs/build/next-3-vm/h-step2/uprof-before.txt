@@ -1,0 +1,3 @@
+bare 40702 ms {"ok":false,"error":"Chrome did not start: it did not answer within 40 s, and was still running: it was stopped; its last output: DevTools remote debugging requires a non-default data directory. Specify this using --user-data-dir. | [5576:2308:1230/033715.306:ERROR:chrome\\updater\\util\\win_path_util.cc:23] Can't retrieve app data directory. | Created TensorFlow Lite XNNPACK delegate for CPU. | [5576:2504:1230/033734.629:ERROR:chrome\\updater\\util\\win_path_util.cc:23] Can't retrieve app data 
+
+

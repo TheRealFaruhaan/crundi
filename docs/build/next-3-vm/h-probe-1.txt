@@ -1,0 +1,13 @@
+08:10:48 cft: module, HOME and USERPROFILE as the tests set them UP in 30305 ms {"running":true,"sandboxDisabled":true}
+08:10:51 cft: module, the real HOME and USERPROFILE UP in 1783 ms {"running":true,"sandboxDisabled":false}
+08:10:53 cft: pipe, as the module spawns it, 90 s UP in 874 ms  
+08:10:55 cft: pipe, stderr read UP in 702 ms  stderr:  C:\Users\agent\crundi-hprobe\chrome-win64\chrome.exe. Check filesystem permissions are valid. See https://bit.ly/31yqMJR.: Access is denied. (0x5) [4684:4940:1230/001054.314:ERROR:content\browser\network_service_instance_impl.cc:650] Network service crashed or was terminated, restarting service. 
+08:10:59 cft: port, stderr read UP in 1495 ms  stderr: https://bit.ly/31yqMJR.: Access is denied. (0x5) [6140:632:1230/001056.661:ERROR:content\browser\network_service_instance_impl.cc:650] Network service crashed or was terminated, restarting service. DevTools listening on ws://127.0.0.1:65398/devtools/browser/bf0dbedd-b485-483c-9de0-6e3f913cc752 
+08:11:01 cft: pipe, stderr read, HOME and USERPROFILE as the tests set them UP in 609 ms  stderr:  C:\Users\agent\crundi-hprobe\chrome-win64\chrome.exe. Check filesystem permissions are valid. See https://bit.ly/31yqMJR.: Access is denied. (0x5) [3252:6244:1230/001059.543:ERROR:content\browser\network_service_instance_impl.cc:650] Network service crashed or was terminated, restarting service. 
+08:11:33 shell: module, HOME and USERPROFILE as the tests set them UP in 31282 ms {"running":true,"sandboxDisabled":false}
+08:11:35 shell: module, the real HOME and USERPROFILE UP in 392 ms {"running":true,"sandboxDisabled":false}
+08:11:37 shell: pipe, as the module spawns it, 90 s UP in 344 ms  
+08:11:39 shell: pipe, stderr read UP in 184 ms  
+08:11:41 shell: port, stderr read UP in 266 ms  stderr:  DevTools listening on ws://127.0.0.1:59515/devtools/browser/24cb0451-d2b8-4ec1-b314-87898e8f4fc9 
+08:11:43 shell: pipe, stderr read, HOME and USERPROFILE as the tests set them UP in 569 ms  
+08:11:43 done: C:\Users\agent\crundi-hprobe\result.json

@@ -3,6 +3,15 @@ fn main() {
     // Its own folder stays on its library path, for what is staged beside it.
     #[cfg(target_os = "linux")]
     println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN");
+    // A Windows debug build's main thread gets 8 MB of stack, as Linux gives
+    // the same build: the linker's default 1 MB overflows on its first frame
+    // ("thread 'main' has overflowed its stack", the VM, 29 Dec; card
+    // 038561955345065e). (The target's, not this script's host: the PC
+    // cross-builds, tools/build-windows.sh.) Release builds keep the default.
+    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    if var("CARGO_CFG_TARGET_OS") == "windows" && var("CARGO_CFG_TARGET_ENV") == "msvc" && var("PROFILE") == "debug" {
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
     // Crundi's icon on the .exe (the taskbar, Explorer, Alt+Tab).
     #[cfg(windows)]
     {

@@ -69,8 +69,8 @@ export async function run(T_, t) {
   await sleep(300); await T.snap('planning', 'schedule-dialog-agent');
   await T.act('schedule-remove-cond', '1');
   await T.until('× removes a row', (p) => D(p).conds.map((c) => c.title).join() === '5h usage,Card');
-  // Two presses, one after the other: one schedule.
-  await Promise.all([T.act('schedule-save'), T.act('schedule-save')]);
+  // Two presses, in one turn of the UI (T.many): one schedule.
+  await T.many(['schedule-save'], ['schedule-save']);
   await T.until('saved and closed; the row shows it', (p) => !D(p) && item(p, 'Morning review')?.does.endsWith('Review the open pull requests')
     && /at 09:00, if 5h usage above 80% and /.test(item(p, 'Morning review').when));
   await sleep(500);

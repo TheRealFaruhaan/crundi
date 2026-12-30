@@ -207,7 +207,7 @@ await snap('enrol');
 await ui('ar-press', 'setup-saved');
 await ui('finish-enrol');
 await until('Continue: in the app', (s) => s.signedIn, 15000);
-api.setToken((await api.http('POST', '/api/auth/password', { password, code: totpNow(secret) })).body?.token);
+{ const b = (await api.http('POST', '/api/auth/password', { password, code: totpNow(secret) })).body; api.setToken(b?.token, b?.refreshToken); }
 
 // ─── A password and its code ───
 await ui('sign-out');

@@ -4,8 +4,10 @@
  * (docs/build/redesign-3.md, 2.6; capability 'homepool-in-chat'):
  *   - the store tells its listeners when a request is added and decided, and
  *     keeps where it was decided (by);
- *   - a waiting homepool_request / browserAsk returns within 100 ms of the
- *     decision (no 1.5 s poll), approved or refused, wherever decided;
+ *   - a waiting homepool_request / browserAsk returns on the decision itself
+ *     (no 1.5 s poll), approved or refused, wherever decided: it has its
+ *     answer before a 0 ms timer set at the decision fires. (It was "within
+ *     100 ms" on the clock, which a loaded machine moves: 3ce09ff7720bb492.);
  *   - a request from a chat becomes an entry in it, and a decision patches it
  *     (through request-decide with by 'chat', through the store, through
  *     approvals); waitingOn says "Waiting for you: homepool access" meanwhile;
@@ -38,6 +40,9 @@ let failed = 0;
 const ok = (c, l, d) => { console.log((c ? 'PASS  ' : 'FAIL  ') + l + (c || d === undefined ? '' : ' -> ' + d)); if (!c) failed++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(10); } return null; };
+// Settled by the decision, not by a timer: [p] has its answer before a 0 ms timer set now fires.
+// Order, not time, so a loaded machine cannot move it; a poll of any length answers on a timer.
+const byDecision = (p) => new Promise((resolve) => { let done = false; p.then(() => { if (!done) { done = true; resolve(true); } }, () => {}); setTimeout(() => { if (!done) { done = true; resolve(false); } }, 0); });
 const read = (...p) => readFileSync(join(root, ...p), 'utf8').replace(/\r\n/g, '\n');
 
 const { createHomepoolService } = await import('../src/homepool-service.js');
@@ -64,9 +69,10 @@ svc.store.onChange((r, what) => heard.push([what, r.id, r.status, r.decidedBy ||
   ok(heard.some(([w, id]) => w === 'added' && id === r1.id), 'store: an added request is told');
   let t0 = Date.now();
   const d1 = await decide(r1.id, true, { by: 'chat' });
+  let first = await byDecision(p);
   let out = await p;
   let took = Date.now() - t0;
-  ok(out.ok && out.status === 'approved' && took < 100, `wait: the tool call returns within 100 ms of the decision (${took} ms), approved`, JSON.stringify(out));
+  ok(out.ok && out.status === 'approved' && first, `wait: the tool call returns on the decision, before any timer (${took} ms), approved`, JSON.stringify(out));
   ok(d1 && d1.ok !== false && d1.request && d1.request.decidedBy === 'chat', 'request-decide with by: chat is recorded as decided in the chat', JSON.stringify(d1));
   ok(heard.some(([w, id, st, by]) => w === 'decided' && id === r1.id && st === 'approved' && by === 'chat'), 'store: a decision is told, with by');
   ok(svc.store.requests().find((r) => r.id === r1.id).decidedBy === 'chat', 'Settings\' list shows it decided (and where)');
@@ -77,9 +83,10 @@ svc.store.onChange((r, what) => heard.push([what, r.id, r.status, r.decidedBy ||
   const r2 = svc.store.requests().find((r) => r.status === 'pending');
   t0 = Date.now();
   svc.store.decideRequest(r2.id, { approve: false, by: 'approvals' });
+  first = await byDecision(p);
   out = await p;
   took = Date.now() - t0;
-  ok(!out.ok && out.status === 'refused' && took < 100, `wait: refusing returns refused within 100 ms (${took} ms)`, JSON.stringify(out));
+  ok(!out.ok && out.status === 'refused' && first, `wait: refusing returns refused on the decision, before any timer (${took} ms)`, JSON.stringify(out));
   ok(svc.store.requests().find((r) => r.id === r2.id).decidedBy === 'approvals', 'by: approvals');
   // request-decide without by: Settings.
   const me3 = { sessionId: 'chat-z', project: 'insta', chatToken: chatToken('chat-z', 'insta') };

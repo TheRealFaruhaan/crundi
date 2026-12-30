@@ -1,0 +1,10 @@
+task crundi-w20-s4u-limited (WIN-NMKKM42RMFA\agent, S4U, Limited): last result 267011, started: False, done: False
+task crundi-w20-s4u-limited-short (WIN-NMKKM42RMFA\agent, S4U, Limited): last result 267011, started: False, done: False
+task crundi-w20-s4u-highest (WIN-NMKKM42RMFA\agent, S4U, Highest): last result 267011, started: False, done: False
+task crundi-w20-s4u-highest-short (WIN-NMKKM42RMFA\agent, S4U, Highest): last result 267011, started: False, done: False
+task crundi-w20-desk-highest (WIN-NMKKM42RMFA\agent, Interactive, Highest): last result 0, started: True, done: True
+task crundi-w20-desk-highest-short (WIN-NMKKM42RMFA\agent, Interactive, Highest): last result 0, started: True, done: True
+task crundi-w20-desk-limited (WIN-NMKKM42RMFA\agent, Interactive, Limited): last result 0, started: True, done: True
+task crundi-w20-desk-limited-short (WIN-NMKKM42RMFA\agent, Interactive, Limited): last result 0, started: True, done: True
+
+

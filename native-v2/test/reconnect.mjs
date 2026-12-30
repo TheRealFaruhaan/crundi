@@ -76,7 +76,7 @@ t.check('the server is back (started again with its data)', up);
 // The test's own API signs in again (its setup token did not outlive the restart).
 for (let i = 0; i < 2; i++) {
   const r = await T.api.http('POST', '/api/auth/password', { password: T.password, code: totpNow(T.secret) });
-  if (r.body?.token) { T.api.setToken(r.body.token); break; }
+  if (r.body?.token) { T.api.setToken(r.body.token, r.body.refreshToken); break; }
   await t.sleep(31000 - (Date.now() % 30000));
 }
 await T.until('connected again by itself (no user action)', (st) => badge(st) === 'connected', 60000);

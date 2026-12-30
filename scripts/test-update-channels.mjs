@@ -115,6 +115,7 @@ ok(su.getChannel() === 'production', 'switching back to production is stored');
   process.env.CRUNDI_DEV = '1';
   n = su.cleanLeftovers();
   ok(n === 0 && ex(running), 'a dev Crundi sweeps nothing: the folders are the live server\'s');
+  ok(/dev Crundi does not update itself/.test(su.updateBlocker({ version: '99.0.0', asset: {} })), 'a dev Crundi never installs an update: it ends by restarting the live service');
   delete process.env.CRUNDI_DEV;
   n = su.cleanLeftovers();
   ok(n === 1 && !ex(running), 'the live server does remove it once it is old');

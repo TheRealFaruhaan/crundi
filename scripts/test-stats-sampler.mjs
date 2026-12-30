@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   readProcfs, readProcessSnapshot, resetProcessSnapshot,
-  sampleProcessTrees, PROC_READ_BATCH,
+  sampleProcessTrees, PROC_READ_BATCH, READ_GAP_FACTOR,
 } from '../src/stats.js';
 
 let failures = 0;
@@ -46,29 +46,29 @@ try {
   mkdirSync(join(root, 'self'));
   writeFileSync(join(root, 'meminfo'), 'MemTotal: 1 kB\n');
 
-  // How long the event loop is held up while the read runs: the symptom was
-  // requests waiting seconds behind it.
-  let maxLag = 0;
-  let last = performance.now();
-  const probe = setInterval(() => {
-    const now = performance.now();
-    maxLag = Math.max(maxLag, now - last - 5);
-    last = now;
-  }, 5);
+  // Whether the event loop gets its turns while the read runs: the symptom was
+  // requests waiting seconds behind it. Counted in turns of the loop, not in
+  // ms: a wall-clock gap (it was "under 150 ms") is moved by a loaded machine
+  // descheduling the test (3ce09ff7720bb492); a turn count is not. A probe
+  // that runs once per turn sees about one turn per batch; the old
+  // all-at-once read gave it none.
+  let turns = 0, reading = true, maxLag = 0, last = performance.now();
+  const probe = () => { turns++; const now = performance.now(); maxLag = Math.max(maxLag, now - last); last = now; if (reading) setImmediate(probe); };
+  setImmediate(probe);
   const t0 = performance.now();
   const procs = await readProcfs(root);
   const took = performance.now() - t0;
-  clearInterval(probe);
+  reading = false;
 
   check('every pid directory is read, and nothing else', procs.length === COUNT, procs.length);
   const odd = procs.find((p) => p.pid === 500);
   check('a comm with ") " in it still parses', odd && odd.ppid === 1 && odd.ticks === 10, JSON.stringify(odd));
   const live = procs.find((p) => p.pid === 10);
   check('rss is pages times 4096', live && live.rss === 256 * 4096, live && live.rss);
-  check(`the event loop is never held for long (${COUNT} entries in ${took.toFixed(0)} ms)`,
-    // The old all-at-once read held it for 250-380 ms; a batch costs a few
-    // ms. The margin is for a shared, loaded machine descheduling the test.
-    maxLag < 150, `${maxLag.toFixed(1)} ms worst gap`);
+  // The old all-at-once read held it for 250-380 ms; a batch costs a few ms.
+  const batches = Math.ceil(COUNT / PROC_READ_BATCH);
+  check(`the event loop is never held for long: it gets a turn between batches (${COUNT} entries in ${took.toFixed(0)} ms, worst gap ${maxLag.toFixed(1)} ms)`,
+    PROC_READ_BATCH <= 200 && turns >= batches - 1, `${turns} turns for ${batches} batches of ${PROC_READ_BATCH}`);
   check('a missing root is null, not a throw', (await readProcfs(join(root, 'nope'))) === null);
   console.log(`      (${PROC_READ_BATCH} files between yields)`);
 } finally {
@@ -87,10 +87,16 @@ if (process.platform === 'linux') {
   check('the snapshot includes this process', sa.procs.some((p) => p.pid === process.pid));
 
   // Straight after a read, a new one is not started; the last is handed out.
+  // "Straight after" is inside the read's gap (READ_GAP_FACTOR times what it
+  // took). How long the test itself takes to get here is not the point and a
+  // loaded machine moves it, so the gap is measured from now, not from when
+  // the read ended (3ce09ff7720bb492).
+  sa.at = Date.now(); sa.tookMs = Math.max(sa.tookMs, 1000);
   const again = await readProcessSnapshot();
-  const spaced = again.at === sa.at || sa.tookMs * 4 === 0;
-  check('a read straight after another reuses it (or the read was instant)', spaced,
-    `took ${sa.tookMs} ms`);
+  check('a read straight after another reuses it', again === sa, `took ${sa.tookMs} ms`);
+  sa.at = Date.now() - sa.tookMs * READ_GAP_FACTOR - 1;
+  const later = await readProcessSnapshot();
+  check('and once its gap is over, a new read is made', later && later !== sa && later.at > sa.at);
 
   // CPU for a tree: null on the first sample, the same answer for a reused
   // snapshot, a real rate once a new snapshot exists.

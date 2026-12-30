@@ -1,0 +1,221 @@
+# The VM, 30 Dec 11:52-12:33: this run's tree (231a9141 + this step) with the Web builder's Git tab fix (app/vendor/crundi-git.js 7fc1c506, scripts/test-git-ui.mjs 8ed4d9de) in the VM's copy only; Node 22.24.0, Git for Windows 2.56.1.2 (PortableGit, on PATH as on windows-latest), branded Chrome 159.0.8154.113.
+== 06:52:02 unpacking
+== 06:53:42 node v22.24.0, git version 2.56.1.windows.2, bash C:\Users\agent\crundi-w63\PortableGit\bin\bash.exe, chrome 159.0.8154.113
+== 06:53:42 npm ci
+== 06:55:45 run-checks --no-chrome (CRUNDI_NO_CHROME=1)
+== 07:30:34 after run-checks: 0 Chrome processes of the run
+== 07:30:34 test-git-ui with the real Chrome
+== 07:32:28 after test-git-ui: 0 Chrome processes of the run
+== 07:32:28 test-chat-fold with the real Chrome
+== 07:32:37 after test-chat-fold: 0 Chrome processes of the run
+== 07:32:37 leftover node processes of the run: 1
+ok   node_modules\cloudflared\bin\cloudflared.exe
+ok   node_modules\node-pty\prebuilds\win32-x64\winpty-agent.exe
+npm ci exit 0 in 123 s
+
+## run-checks --no-chrome, CRUNDI_NO_CHROME=1
+[run-checks] 1/202 passed in 51s: node scripts/check-syntax.mjs
+[run-checks] 2/202 passed in 0s: node scripts/test-tabs-css.mjs
+[run-checks] 3/202 passed in 5s: node scripts/test-seed-tabs-try.mjs
+[run-checks] 4/202 passed in 1s: node scripts/test-tab-words.mjs
+[run-checks] 5/202 passed in 0s: node scripts/test-browser-touch.mjs
+[run-checks] 6/202 passed in 2s: node scripts/test-browser-pointer.mjs
+[run-checks] 7/202 passed in 0s: node scripts/test-pane-tools.mjs
+[run-checks] 8/202 passed in 0s: node scripts/test-browser-hosts.mjs
+[run-checks] 9/202 passed in 0s: node scripts/test-browser-drawer-idle.mjs
+[run-checks] 10/202 passed in 0s: node scripts/test-drawer-passwords.mjs
+[run-checks] 11/202 passed in 0s: node scripts/test-release-upload.mjs
+[run-checks] 12/202 passed in 5s: node --no-warnings scripts/test-widget-native.mjs
+[run-checks] 13/202 passed in 4s: node --no-warnings scripts/test-widgets-native-off.mjs
+[run-checks] 14/202 passed in 1s: node scripts/test-widget-words.mjs
+[run-checks] 15/202 passed in 0s: node scripts/test-public-url.mjs
+[run-checks] 16/202 passed in 1s: node scripts/test-chat-title.mjs
+[run-checks] 17/202 passed in 32s: node scripts/test-claude-340.mjs
+[run-checks] 18/202 passed in 2s: node scripts/test-chat-summaries.mjs
+[run-checks] 19/202 passed in 0s: node scripts/test-chat-media.mjs
+[run-checks] 20/202 passed in 0s: node scripts/test-local-shell.mjs
+[run-checks] 21/202 passed in 0s: node scripts/test-file-transfer.mjs
+[run-checks] 22/202 passed in 20s: node scripts/test-files-guard.mjs
+[run-checks] 23/202 passed in 3s: node scripts/test-file-serving.mjs
+[run-checks] 24/202 passed in 2s: node scripts/test-git-log.mjs
+[run-checks] 25/202 passed in 0s: node scripts/test-git-lanes.mjs
+[run-checks] 26/202 passed in 128s: node scripts/test-git-read.mjs
+[run-checks] 27/202 passed in 83s: node scripts/test-git-ops.mjs
+[run-checks] 28/202 passed in 31s: node scripts/test-git-remote.mjs
+[run-checks] 29/202 passed in 8s: node scripts/test-git-lines.mjs
+[run-checks] 30/202 passed in 81s: node scripts/test-git-routes.mjs
+[run-checks] 31/202 passed in 68s: node scripts/test-git-fixtures.mjs
+[run-checks] 32/202 passed in 0s: node scripts/test-git-words.mjs
+[run-checks] 33/202 passed in 50s: node scripts/test-git-safety.mjs
+[run-checks] 34/202 passed in 148s: node scripts/test-git-fixes.mjs
+[run-checks] 35/202 passed in 134s: node scripts/test-git-discards.mjs
+[run-checks] 36/202 passed in 2s: node scripts/test-whatsnew.mjs
+[run-checks] 37/202 passed in 0s: node scripts/test-waiting-state.mjs
+[run-checks] 38/202 passed in 0s: node scripts/test-compose-stats.mjs
+[run-checks] 39/202 passed in 22s: node scripts/test-stats-sampler.mjs
+[run-checks] 40/202 passed in 0s: node scripts/test-system-prompt.mjs
+[run-checks] 41/202 passed in 0s: node scripts/test-session-claims.mjs
+[run-checks] 42/202 passed in 0s: node scripts/test-limit-reset.mjs
+[run-checks] 43/202 passed in 0s: node scripts/test-chat-schedule-reset.mjs
+[run-checks] 44/202 passed in 6s: node scripts/test-chat-schedule-chat.mjs
+[run-checks] 45/202 passed in 0s: node scripts/test-schedule-warmer-order.mjs
+[run-checks] 46/202 passed in 0s: node scripts/test-message-recall.mjs
+[run-checks] 47/202 passed in 0s: node scripts/test-routes-reachable.mjs
+[run-checks] 48/202 passed in 0s: node scripts/test-plan-pill.mjs
+[run-checks] 49/202 passed in 0s: node scripts/test-agent-dismiss.mjs
+[run-checks] 50/202 passed in 0s: node scripts/test-chat-selection.mjs
+[run-checks] 51/202 passed in 0s: node scripts/test-collaborator-access.mjs
+[run-checks] 52/202 passed in 3s: node --no-warnings scripts/test-collab-two-accesses.mjs
+[run-checks] 53/202 passed in 14s: node --no-warnings scripts/test-collaborator-server.mjs
+[run-checks] 54/202 passed in 0s: node scripts/test-scheduled-chat-notify.mjs
+[run-checks] 55/202 passed in 0s: node scripts/test-session-chooser.mjs
+[run-checks] 56/202 passed in 1s: node scripts/test-session-titles.mjs
+[run-checks] 57/202 passed in 0s: node scripts/test-resume-replay.mjs
+[run-checks] 58/202 passed in 2s: node scripts/test-collab-sandbox.mjs
+[run-checks] 59/202 passed in 0s: node scripts/test-collab-chat-sandbox.mjs
+[run-checks] 60/202 passed in 0s: node scripts/test-forward-access.mjs
+[run-checks] 61/202 passed in 0s: node scripts/test-forward-upgrade.mjs
+[run-checks] 62/202 passed in 14s: node scripts/test-forward-leak.mjs
+[run-checks] 63/202 passed in 3s: node scripts/test-forward-signin.mjs
+[run-checks] 64/202 passed in 0s: node scripts/test-service-stop.mjs
+[run-checks] 65/202 passed in 0s: node scripts/test-service-sandbox.mjs
+[run-checks] 66/202 passed in 0s: node scripts/test-client-build-files.mjs
+[run-checks] 67/202 passed in 0s: node scripts/test-skills-ship.mjs
+[run-checks] 68/202 passed in 0s: node scripts/test-install-busy.mjs
+[run-checks] 69/202 passed in 0s: node scripts/test-check-glibc.mjs
+[run-checks] 70/202 passed in 1s: node scripts/test-update-native.mjs
+[run-checks] 71/202 passed in 4s: node scripts/test-skills-store.mjs
+[run-checks] 72/202 passed in 1s: node scripts/test-skills-github.mjs
+[run-checks] 73/202 passed in 0s: node scripts/test-panes.mjs
+[run-checks] 74/202 passed in 10s: node scripts/test-update-channels.mjs
+[run-checks] 75/202 passed in 0s: node scripts/test-client-version.mjs
+[run-checks] 76/202 passed in 1s: node scripts/test-qr.mjs
+[run-checks] 77/202 passed in 10s: node scripts/test-crundi-code.mjs
+[run-checks] 78/202 passed in 0s: node scripts/test-pairing.mjs
+[run-checks] 79/202 passed in 0s: node scripts/test-app-login.mjs
+[run-checks] 80/202 passed in 0s: node scripts/test-mobile-push.mjs
+[run-checks] 81/202 passed in 0s: node scripts/test-chat-page.mjs
+[run-checks] 82/202 passed in 0s: node scripts/test-chat-regions.mjs
+[run-checks] 83/202 passed in 0s: node scripts/test-chat-launch.mjs
+[run-checks] 84/202 passed in 0s: node scripts/test-chat-defaults.mjs
+[run-checks] 85/202 passed in 0s: node scripts/test-chat-effort.mjs
+[run-checks] 86/202 passed in 0s: node scripts/test-parked-gauge.mjs
+[run-checks] 87/202 passed in 0s: node scripts/test-claude-settings.mjs
+[run-checks] 88/202 passed in 0s: node scripts/test-chat-autocompact-live.mjs
+[run-checks] 89/202 passed in 3s: node scripts/test-phase4-routes.mjs
+[run-checks] 90/202 passed in 0s: node scripts/test-chat-models.mjs
+[run-checks] 91/202 passed in 0s: node scripts/test-chat-waiting-on.mjs
+[run-checks] 92/202 passed in 0s: node scripts/test-chat-pc-waiting.mjs
+[run-checks] 93/202 passed in 0s: node scripts/test-claude-signin.mjs
+[run-checks] 94/202 passed in 0s: node scripts/test-chat-body.mjs
+[run-checks] 95/202 passed in 0s: node scripts/test-chat-composer-fit.mjs
+[run-checks] 96/202 passed in 0s: node scripts/test-chat-schedule-events.mjs
+[run-checks] 97/202 passed in 0s: node scripts/test-live-card-extras.mjs
+[run-checks] 98/202 passed in 0s: node scripts/test-chat-times.mjs
+[run-checks] 99/202 passed in 0s: node scripts/test-chat-ended-turn.mjs
+[run-checks] 100/202 passed in 0s: node scripts/test-chat-icons.mjs
+[run-checks] 101/202 passed in 0s: node scripts/test-homepool-chat-card.mjs
+[run-checks] 102/202 passed in 0s: node scripts/test-chat-icons-homepool.mjs
+[run-checks] 103/202 passed in 4s: node scripts/test-design-system.mjs
+[run-checks] 104/202 passed in 0s: node scripts/test-parked-shared.mjs
+[run-checks] 105/202 passed in 0s: node scripts/test-webapp-parked.mjs
+[run-checks] 106/202 passed in 0s: node scripts/test-usage-pace.mjs
+[run-checks] 107/202 passed in 1s: node scripts/test-shell.mjs
+[run-checks] 108/202 passed in 2s: node scripts/test-project-icon.mjs
+[run-checks] 109/202 passed in 0s: node relay/test.mjs
+[run-checks] 110/202 passed in 0s: node scripts/test-notes-store.mjs
+[run-checks] 111/202 passed in 10s: node scripts/test-backup.mjs
+[run-checks] 112/202 passed in 0s: node scripts/test-factory-validate.mjs
+[run-checks] 113/202 passed in 0s: node scripts/test-factory-engine.mjs
+[run-checks] 114/202 passed in 0s: node scripts/test-factory-branches.mjs
+[run-checks] 115/202 passed in 35s: node scripts/test-factory-runner.mjs
+[run-checks] 116/202 passed in 6s: node scripts/test-kanban-card-run.mjs
+[run-checks] 117/202 passed in 228s: node scripts/test-factory-branches-run.mjs
+[run-checks] 118/202 passed in 36s: node scripts/test-factory-permissions.mjs
+[run-checks] 119/202 passed in 6s: node scripts/test-factory-autocompact.mjs
+[run-checks] 120/202 passed in 2s: node scripts/test-factory-view.mjs
+[run-checks] 121/202 passed in 31s: node scripts/test-factory-secrets.mjs
+[run-checks] 122/202 passed in 13s: node scripts/test-chat-secrets.mjs
+[run-checks] 123/202 passed in 16s: node scripts/test-secrets-hardening.mjs
+[run-checks] 124/202 passed in 0s: node scripts/test-factory-ledger.mjs
+[run-checks] 125/202 passed in 20s: node scripts/test-factory-team.mjs
+[run-checks] 126/202 passed in 2s: node scripts/test-factory-cr.mjs
+[run-checks] 127/202 passed in 8s: node scripts/test-factory-wait.mjs
+[run-checks] 128/202 passed in 30s: node scripts/test-factory-over.mjs
+[run-checks] 129/202 passed in 2s: node scripts/test-dev-env.mjs
+[run-checks] 130/202 passed in 9s: node scripts/test-dev-ports.mjs
+[run-checks] 131/202 passed in 9s: node scripts/test-dev-data.mjs
+[run-checks] 132/202 passed in 5s: node scripts/test-dev-children.mjs
+[run-checks] 133/202 passed in 4s: node scripts/test-dev-live.mjs
+[run-checks] 134/202 passed in 0s: node scripts/test-factory-triggers.mjs
+[run-checks] 135/202 passed in 0s: node scripts/test-kanban-add-args.mjs
+[run-checks] 136/202 passed in 0s: node scripts/test-factory-webhook.mjs
+[run-checks] 137/202 passed in 1s: node scripts/test-schedule-hooks.mjs
+[run-checks] 138/202 passed in 0s: node scripts/test-factory-build.mjs
+[run-checks] 139/202 passed in 0s: node scripts/test-factory-templates.mjs
+[run-checks] 140/202 passed in 47s: node scripts/test-factory-limits.mjs
+[run-checks] 141/202 passed in 15s: node scripts/test-factory-run-limits.mjs
+[run-checks] 142/202 FAILED in 97s: node scripts/test-factory-workers.mjs
+[run-checks] 143/202 passed in 26s: node scripts/test-factory-recovery.mjs
+[run-checks] 144/202 passed in 6s: node scripts/test-factory-skills.mjs
+[run-checks] 145/202 passed in 19s: node scripts/test-factory-journal.mjs
+[run-checks] 146/202 passed in 33s: node scripts/test-factory-result.mjs
+[run-checks] 147/202 passed in 1s: node scripts/test-factory-flow-build.mjs
+[run-checks] 148/202 passed in 4s: node scripts/test-factory-flow-convert.mjs
+[run-checks] 149/202 passed in 5s: node scripts/test-factory-live.mjs
+[run-checks] 150/202 passed in 5s: node scripts/test-factory-cleanup.mjs
+[run-checks] 151/202 passed in 5s: node scripts/test-android-factory-data.mjs
+[run-checks] 152/202 passed in 0s: node scripts/test-alert-user.mjs
+[run-checks] 153/202 passed in 3s: node scripts/test-voice.mjs
+[run-checks] 154/202 passed in 18s: node scripts/test-voice-barge.mjs
+[run-checks] 155/202 passed in 1s: node scripts/test-voice-prompts.mjs
+[run-checks] 156/202 passed in 0s: node scripts/test-voice-names.mjs
+[run-checks] 157/202 passed in 0s: node scripts/test-voice-self.mjs
+[run-checks] 158/202 passed in 1s: node scripts/test-voice-reflect.mjs
+[run-checks] 159/202 passed in 1s: node scripts/test-voice-wakeups.mjs
+[run-checks] 160/202 passed in 0s: node scripts/test-usage-view.mjs
+[run-checks] 161/202 passed in 3s: node scripts/test-voice-admin.mjs
+[run-checks] 162/202 passed in 1s: node scripts/test-voice-away.mjs
+[run-checks] 163/202 passed in 0s: node scripts/test-voice-attach.mjs
+[run-checks] 164/202 passed in 1s: node scripts/test-voice-speaker.mjs
+[run-checks] 165/202 passed in 1s: node scripts/test-voice-cli.mjs
+[run-checks] 166/202 passed in 0s: node scripts/test-voice-turns.mjs
+[run-checks] 167/202 passed in 4s: node scripts/test-voice-queue.mjs
+[run-checks] 168/202 passed in 0s: node scripts/test-voice-watches.mjs
+[run-checks] 169/202 passed in 1s: node scripts/test-voice-chat-reports.mjs
+[run-checks] 170/202 passed in 11s: node scripts/test-voice-chat-reports-app.mjs
+[run-checks] 171/202 passed in 1s: node --no-warnings scripts/test-voice-say-now.mjs
+[run-checks] 172/202 passed in 1s: node --no-warnings scripts/test-voice-workings.mjs
+[run-checks] 173/202 passed in 0s: node --no-warnings scripts/test-cru-shared.mjs
+[run-checks] 174/202 passed in 1s: node scripts/test-cru-link.mjs
+[run-checks] 175/202 passed in 16s: node --no-warnings scripts/test-cru-idle.mjs
+[run-checks] 176/202 passed in 0s: node --no-warnings scripts/test-cru-draft.mjs
+[run-checks] 177/202 passed in 2s: node --no-warnings scripts/test-cru-turn-end.mjs
+[run-checks] 178/202 passed in 1s: node --no-warnings scripts/test-voice-reply-media.mjs
+[run-checks] 179/202 passed in 0s: node scripts/test-voice-ui-nav.mjs
+[run-checks] 180/202 passed in 3s: node --no-warnings scripts/test-voice-kid.mjs
+[run-checks] 181/202 passed in 3s: node --no-warnings scripts/test-kid-screen.mjs
+[run-checks] 182/202 passed in 0s: node scripts/test-chat-voice.mjs
+[run-checks] 183/202 passed in 1s: node scripts/test-voice-wake-phrase.mjs
+[run-checks] 184/202 passed in 0s: node scripts/test-voice-wake-owner.mjs
+[run-checks] 185/202 passed in 0s: node scripts/test-agent-resume.mjs
+[run-checks] 186/202 passed in 0s: node scripts/test-auth-oauth.mjs
+[run-checks] 187/202 passed in 19s: node scripts/test-auth-telegram.mjs
+[run-checks] 188/202 passed in 0s: node scripts/test-inbox.mjs
+[run-checks] 189/202 passed in 3s: node scripts/test-inbox-plain.mjs
+[run-checks] 190/202 passed in 1s: node scripts/test-net-tunnel.mjs
+[run-checks] 191/202 passed in 8s: node scripts/test-homepool.mjs
+[run-checks] 192/202 passed in 1s: node scripts/test-homepool-service.mjs
+[run-checks] 193/202 passed in 1s: node scripts/test-workers.mjs
+[run-checks] 194/202 passed in 20s: node scripts/test-workers-jobs.mjs
+[run-checks] 195/202 passed in 40s: node scripts/test-workers-chats.mjs
+[run-checks] 196/202 passed in 31s: node scripts/test-workers-pull.mjs
+[run-checks] 197/202 passed in 139s: node scripts/test-workers-storage.mjs
+[run-checks] 198/202 passed in 2s: node scripts/test-pc-pull-dialog.mjs
+[run-checks] 199/202 passed in 24s: node scripts/test-workers-reconnect.mjs
+[run-checks] 200/202 passed in 0s: node scripts/test-workers-real.mjs
+[run-checks] 201/202 passed in 7s: node scripts/test-mini-retired.mjs
+[run-checks] 202/202 passed in 1s: node scripts/test-run-checks.mjs
+[run-checks] 1 of 202 steps failed (2083s):
+  142. node scripts/test-factory-workers.mjs  (exit 1, 97s)
+exit 1 in 2088 s

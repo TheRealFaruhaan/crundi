@@ -7,7 +7,10 @@
  * Replaces the old bot-centric entry point.
  */
 
-// First: a restore staged by Settings or the first-run screen is swapped in
+// First of all: dev or not, decided once (--dev sets CRUNDI_DEV=1), before
+// any module of ours reads it. See dev-mode.js.
+import { isDev } from './dev-mode.js';
+// Then: a restore staged by Settings or the first-run screen is swapped in
 // before config.js reads the .env and the stores read their files.
 import './restore-apply.js';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, unlinkSync } from 'node:fs';
@@ -22,6 +25,14 @@ import { createClaudeTerminals } from './claude-terminals.js';
 import { createClaudeUiSessions } from './claude-ui.js';
 import { killAllServices } from './services.js';
 import { stopForExit as stopHeadlessBrowser } from './browser-headless.js';
+import { takeOwnOut } from './own-env.js';
+
+// Crundi's own secrets, folders and ports are in config now: out of
+// process.env before anything is started, so no chat, terminal, service,
+// command, check, helper or a Crundi started from one of them inherits them
+// (a dev Crundi typed into a chat used to poll the live Telegram bot).
+// own-env.js has the list.
+takeOwnOut();
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -184,6 +195,43 @@ async function otherTool(tool, args) {
   return { ok: false, error: `Unknown tool: ${tool}` };
 }
 
+// ─── Dev mode ───
+// In dev (npm run dev / dev:headless, or CRUNDI_DEV=1) run on a separate port
+// and never start Cloudflare, so a dev instance can't collide with a production
+// instance (default port 8888 + tunnel). Before the web app is built, so
+// nothing in it sees the live ports (dev-mode.js decided dev before any import).
+// Read before the dev block may switch it off, so the log can say what changed.
+const tlsWasEnabled = String(config.tlsMode || 'off').toLowerCase() !== 'off';
+if (isDev) {
+  config.webPort = parseInt(process.env.DEV_WEB_PORT || '8889', 10);
+  process.env.DISABLE_TUNNEL = '1';
+  // Moving the HTTP port is not enough: TLS binds config.tlsPort (443) on its
+  // own listener, and Let's Encrypt's challenge listener binds
+  // config.tlsHttpPort (80), so a dev instance on a machine with a
+  // certificate reached for the production ports and only lost the race
+  // because the real server already held them. With production stopped — a
+  // restart window, say — dev would take them instead. So in dev neither is
+  // ever a default: TLS is off unless TLS_PORT is set, and Let's Encrypt also
+  // needs TLS_HTTP_PORT.
+  let tlsNote = '';
+  if (tlsWasEnabled && !config.tlsPortSet) {
+    config.tlsMode = 'off';
+    tlsNote = ', TLS off (set TLS_PORT to test it on a non-production port)';
+  } else if (tlsWasEnabled && String(config.tlsMode).toLowerCase() === 'letsencrypt' && !config.tlsHttpPortSet) {
+    config.tlsMode = 'off';
+    tlsNote = ', TLS off (Let\'s Encrypt in dev needs TLS_HTTP_PORT too: its challenge listener would take port 80)';
+  } else if (tlsWasEnabled) {
+    tlsNote = `, TLS on ${config.tlsPort}`;
+  }
+  console.log(`[crundi] DEV mode: port ${config.webPort}, Cloudflare disabled${tlsNote}`);
+  if (config.devLeftOut.length) console.log(`[crundi] DEV mode: left out what the environment handed on of ${config.devLeftOut.join(', ')}: a dev instance takes them only from its own .env (${envPath})`);
+  // A .env or data folder in a live place (paths.js livePlaces) is never a dev instance's, however it was named.
+  if (config.envPathLeftOut) console.log(`[crundi] DEV mode: DOTENV_PATH ${config.envPathLeftOut} is in a live Crundi's folder: left out, settings from ${envPath}`);
+  for (const d of config.dataDirLeftOut) console.log(`[crundi] DEV mode: DATA_DIR ${d.dir} (from the ${d.from}) is in a live Crundi's folder: left out`);
+  if (config.homepoolRefused) console.log(`[crundi] DEV mode: HOMEPOOL_PORT ${config.homepoolRefused} reaches the live homepool's ports (7480-7599): refused, homepool on ${config.homepoolPort}`);
+  console.log(`[crundi] DEV mode: data in ${config.dataDir}, settings from ${envPath}, listening on ${config.webHost || '127.0.0.1'}`);
+}
+
 // ─── Web app ───
 const webapp = createWebApp({
   config,
@@ -197,31 +245,53 @@ const webapp = createWebApp({
   setChatId,
 });
 
-// ─── Dev mode ───
-// In dev (npm run dev / dev:headless, or CRUNDI_DEV=1) run on a separate port
-// and never start Cloudflare, so a dev instance can't collide with a production
-// instance (default port 8888 + tunnel).
-const isDev = process.env.CRUNDI_DEV === '1' || process.argv.includes('--dev');
-// Read before the dev block may switch it off, so the log can say what changed.
-const tlsWasEnabled = String(config.tlsMode || 'off').toLowerCase() !== 'off';
-if (isDev) {
-  config.webPort = parseInt(process.env.DEV_WEB_PORT || '8889', 10);
-  process.env.DISABLE_TUNNEL = '1';
-  process.env.CRUNDI_DEV = '1'; // so modules loaded later can see it too
-  // Moving the HTTP port is not enough: TLS binds config.tlsPort (443) on its
-  // own listener, so a dev instance on a machine with a certificate still
-  // reached for the production port and only lost the race because the real
-  // server already held it. With production stopped — a restart window, say —
-  // dev would take 443 instead. Off unless TLS_PORT is set deliberately.
-  let tlsNote = '';
-  if (tlsWasEnabled && !process.env.TLS_PORT) {
-    config.tlsMode = 'off';
-    tlsNote = ', TLS off (set TLS_PORT to test it on a non-production port)';
-  } else if (tlsWasEnabled) {
-    tlsNote = `, TLS on ${config.tlsPort}`;
-  }
-  console.log(`[crundi] DEV mode: port ${config.webPort}, Cloudflare disabled${tlsNote}`);
+// ─── Shutdown ───
+// Set up before anything is started, so a stop during start-up (a SIGTERM in
+// the seconds before "Ready!") also stops what was started by then, instead
+// of Node's default exit leaving it running.
+let shuttingDown = false;
+let webappStarted = false;
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n${signal} — shutting down`);
+
+  // Save state
+  if (getChatId()) saveState({ ...loadState(), chatId: getChatId() });
+  // Every open pane, written down before anything closes it, so it comes back
+  // parked in place after the restart. Not before the web app is up: its panes
+  // are not back yet, and their record would be written over with none.
+  if (webappStarted) { try { webapp.savePanes(); } catch { /* ignore */ } }
+
+  // Stop all running services + their Cloudflare tunnels (await so
+  // `docker compose down` / taskkill actually finish before we exit).
+  try { await killAllServices(); } catch { /* ignore */ }
+
+  // Close Claude terminals (node-pty sessions) and chat sessions
+  claudeTerminals.closeAll();
+  claudeUi.closeAll();
+
+  // The server's own browser, and with it its profile folder in the temp
+  // folder (bounded: a few seconds at most).
+  try { await stopHeadlessBrowser(); } catch { /* ignore */ }
+
+  // Stop webapp
+  webapp.stop();
+
+  // Stop bot
+  try { await bot.stop(); } catch { /* ignore */ }
+
+  process.exit(0);
 }
+
+process.once('SIGINT', () => shutdown('SIGINT'));
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+
+// PM2 graceful shutdown
+process.on('message', (msg) => {
+  if (msg === 'shutdown') shutdown('PM2 shutdown');
+});
 
 // ─── Start everything ───
 console.log('[crundi] Starting...');
@@ -231,9 +301,10 @@ console.log('[crundi] Starting...');
 // chat can exist yet, and moving a folder out from under a running Claude
 // would leave it working in a directory that is no longer there.
 //
-// Skipped in dev. A dev instance shares the live data folder by default, and
-// the live server may have a collaborator chat running in exactly the worktree
-// this would move.
+// Skipped in dev. A dev instance has a data folder of its own now
+// (<app folder>/dev-data), but one can still be pointed at the live one with
+// DATA_DIR, and the live server may have a collaborator chat running in
+// exactly the worktree this would move.
 if (!isDev) {
   try {
     const { migrateLegacyWorktrees } = await import('./collaborators.js');
@@ -263,14 +334,20 @@ if (!isDev) {
   }
 }
 
+// A stop that came during the steps above: nothing more is started (shutdown() ends the process).
+const stopping = () => (shuttingDown ? new Promise(() => {}) : null);
+await stopping();
+
 // Start webapp (HTTP + WebSocket + tunnel)
 let port, tunnelUrl, localPort;
 try {
   ({ port, tunnelUrl, localPort } = await webapp.start(config.webPort));
+  webappStarted = true;
 } catch (err) {
   console.error(`[crundi] Failed to start webapp: ${err.message}`);
   process.exit(1);
 }
+await stopping();
 
 // Update Claude terminals with API info for MCP config.
 //
@@ -459,49 +536,8 @@ console.log(`[crundi] Local:  http://localhost:${port}`);
   }
 })();
 
-// ─── Shutdown ───
-let shuttingDown = false;
-
-async function shutdown(signal) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(`\n${signal} — shutting down`);
-
-  // Save state
-  if (getChatId()) saveState({ ...loadState(), chatId: getChatId() });
-  // Every open pane, written down before anything closes it, so it comes back
-  // parked in place after the restart.
-  try { webapp.savePanes(); } catch { /* ignore */ }
-
-  // Stop all running services + their Cloudflare tunnels (await so
-  // `docker compose down` / taskkill actually finish before we exit).
-  try { await killAllServices(); } catch { /* ignore */ }
-
-  // Close Claude terminals (node-pty sessions) and chat sessions
-  claudeTerminals.closeAll();
-  claudeUi.closeAll();
-
-  // The server's own browser, and with it its profile folder in the temp
-  // folder (bounded: a few seconds at most).
-  try { await stopHeadlessBrowser(); } catch { /* ignore */ }
-
-  // Stop webapp
-  webapp.stop();
-
-  // Stop bot
-  try { await bot.stop(); } catch { /* ignore */ }
-
-  process.exit(0);
-}
-
-process.once('SIGINT', () => shutdown('SIGINT'));
-process.once('SIGTERM', () => shutdown('SIGTERM'));
-
-// PM2 graceful shutdown
-process.on('message', (msg) => {
-  if (msg === 'shutdown') shutdown('PM2 shutdown');
-});
-
+// Set here, after start-up, as it always was: a crash during start-up still exits
+// with an error (for systemd and the PC clients), rather than 0 through shutdown().
 process.once('uncaughtException', (err) => {
   console.error('[crundi] Uncaught exception:', err);
   shutdown('uncaughtException');

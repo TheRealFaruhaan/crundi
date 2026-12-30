@@ -63,6 +63,21 @@ const tmp = mkdtempSync(join(tmpdir(), 'dev-env-'));
   ok(run({ DOTENV_PATH: missing }).token === LIVE, 'and falls back to it when DOTENV_PATH names a missing file, as before');
 }
 
+// ─── Who would bring it back ───
+{
+  // The live server's INVOCATION_ID, handed on by a chat of it, made a dev instance's Restart (webapp.js canRestart,
+  // restartMode) run `systemctl restart crundi`: the live server.
+  const probe = join(tmp, 'probe-restart.mjs');
+  writeFileSync(probe, `await import(${JSON.stringify(pathToFileURL(join(root, 'src', 'restore-apply.js')).href)});\nconsole.log('@@' + ['INVOCATION_ID', 'pm_id'].filter((k) => process.env[k] !== undefined).join(','));\n`);
+  const kept = (args, env = {}) => {
+    const e = { ...process.env, HOME: join(tmp, 'home3'), USERPROFILE: join(tmp, 'home3'), APPDATA: join(tmp, 'home3'), XDG_CONFIG_HOME: join(tmp, 'home3'), DATA_DIR: join(tmp, 'data-r'), CRUNDI_NO_RESTORE_APPLY: '1', INVOCATION_ID: 'live', pm_id: '0' };
+    delete e.CRUNDI_DEV;
+    return execFileSync(process.execPath, [probe, ...args], { env: { ...e, ...env }, encoding: 'utf8' }).split('@@')[1].trim();
+  };
+  ok(kept(['--dev']) === '' && kept([], { CRUNDI_DEV: '1' }) === '', 'a dev instance does not take over the live server\'s service manager: its Restart never restarts the live one', [kept(['--dev']), kept([], { CRUNDI_DEV: '1' })]);
+  ok(kept([]) === 'INVOCATION_ID,pm_id', 'the installed server still knows who brings it back', kept([]));
+}
+
 // ─── A staged restore ───
 {
   const home = join(tmp, 'home2'), data = join(tmp, 'dev2', 'data');

@@ -1,0 +1,82 @@
+# Runs of part I on the PC, 30 Dec (from logs/, removed). Times are the PC's clock.
+
+## npm run check, as it is (a650ab12)
+check-1-noload: 03:12:25 up 19 days,  6:46,  1 user,  load average: 4.77, 5.75, 3.47 -> [run-checks] all 213 steps passed (3024s)
+check-2-load: 04:29:54 up 19 days,  8:03,  1 user,  load average: 23.79, 20.01, 18.24 -> [run-checks] all 213 steps passed (3712s)
+
+## Mended tests, one after the other, with the load (load average at the end of each run)
+06:03:34 voice-queue run 1 exit 0 4s load 11.46 0 FAIL lines
+06:03:39 voice-queue run 2 exit 0 5s load 11.83 0 FAIL lines
+06:03:43 voice-queue run 3 exit 0 4s load 12.16 0 FAIL lines
+06:03:48 voice-queue run 4 exit 0 5s load 12.47 0 FAIL lines
+06:03:52 voice-queue run 5 exit 0 4s load 12.75 0 FAIL lines
+06:03:57 voice-queue run 6 exit 0 5s load 12.75 0 FAIL lines
+06:04:01 voice-queue run 7 exit 0 4s load 13.33 0 FAIL lines
+06:04:06 voice-queue run 8 exit 0 5s load 13.95 0 FAIL lines
+06:04:10 voice-queue run 9 exit 0 4s load 14.19 0 FAIL lines
+06:04:15 voice-queue run 10 exit 0 5s load 14.34 0 FAIL lines
+06:04:16 homepool-chat-card run 1 exit 0 1s load 14.34 0 FAIL lines
+06:04:17 homepool-chat-card run 2 exit 0 1s load 14.34 0 FAIL lines
+06:04:17 homepool-chat-card run 3 exit 0 0s load 14.55 0 FAIL lines
+06:04:18 homepool-chat-card run 4 exit 0 1s load 14.55 0 FAIL lines
+06:04:19 homepool-chat-card run 5 exit 0 1s load 14.55 0 FAIL lines
+06:04:20 homepool-chat-card run 6 exit 0 1s load 14.55 0 FAIL lines
+06:04:21 homepool-chat-card run 7 exit 0 1s load 14.55 0 FAIL lines
+06:04:22 homepool-chat-card run 8 exit 0 1s load 14.55 0 FAIL lines
+06:04:22 homepool-chat-card run 9 exit 0 0s load 14.83 0 FAIL lines
+06:04:23 homepool-chat-card run 10 exit 0 1s load 14.83 0 FAIL lines
+06:04:25 stats-sampler run 1 exit 0 2s load 14.83 0 FAIL lines
+06:04:27 stats-sampler run 2 exit 0 2s load 14.83 0 FAIL lines
+06:04:29 stats-sampler run 3 exit 0 2s load 15.00 0 FAIL lines
+06:04:30 stats-sampler run 4 exit 0 1s load 15.00 0 FAIL lines
+06:04:32 stats-sampler run 5 exit 0 2s load 15.24 0 FAIL lines
+06:04:34 stats-sampler run 6 exit 0 2s load 15.24 0 FAIL lines
+06:04:36 stats-sampler run 7 exit 0 2s load 15.24 0 FAIL lines
+06:04:37 stats-sampler run 8 exit 0 1s load 15.46 0 FAIL lines
+06:04:39 stats-sampler run 9 exit 0 2s load 15.46 0 FAIL lines
+06:04:41 stats-sampler run 10 exit 0 2s load 15.46 0 FAIL lines
+06:04:47 workers-jobs run 1 exit 0 6s load 15.70 0 FAIL lines
+06:04:53 workers-jobs run 2 exit 0 6s load 16.04 0 FAIL lines
+06:04:59 workers-jobs run 3 exit 0 6s load 16.12 0 FAIL lines
+06:05:05 workers-jobs run 4 exit 0 6s load 16.19 0 FAIL lines
+06:05:11 workers-jobs run 5 exit 0 6s load 16.18 0 FAIL lines
+06:05:17 workers-jobs run 6 exit 0 6s load 16.24 0 FAIL lines
+06:05:23 workers-jobs run 7 exit 0 6s load 16.51 0 FAIL lines
+06:05:29 workers-jobs run 8 exit 0 6s load 16.55 0 FAIL lines
+06:05:35 workers-jobs run 9 exit 0 6s load 16.66 0 FAIL lines
+06:05:41 workers-jobs run 10 exit 0 6s load 16.85 0 FAIL lines
+(the 10 workers-storage runs below are of a change to its saved() that was then taken out again: not the file as it is now)
+06:06:11 workers-storage run 1 exit 0 30s load 16.86 0 FAIL lines
+06:06:39 workers-storage run 2 exit 0 28s load 17.01 0 FAIL lines
+06:07:07 workers-storage run 3 exit 0 28s load 17.51 0 FAIL lines
+06:07:35 workers-storage run 4 exit 0 28s load 17.41 0 FAIL lines
+06:08:05 workers-storage run 5 exit 0 30s load 17.38 0 FAIL lines
+06:08:35 workers-storage run 6 exit 0 30s load 17.57 0 FAIL lines
+06:09:05 workers-storage run 7 exit 0 30s load 17.25 0 FAIL lines
+06:09:35 workers-storage run 8 exit 0 30s load 17.35 0 FAIL lines
+06:10:04 workers-storage run 9 exit 0 29s load 17.26 0 FAIL lines
+06:10:33 workers-storage run 10 exit 0 29s load 17.14 0 FAIL lines
+06:12:20 workbench-place run 1 exit 0 107s load 18.00 0 FAIL lines
+06:14:07 workbench-place run 2 exit 0 107s load 17.74 0 FAIL lines
+06:15:55 workbench-place run 3 exit 0 108s load 21.79 0 FAIL lines
+06:17:44 workbench-place run 4 exit 0 109s load 22.72 0 FAIL lines
+06:19:31 workbench-place run 5 exit 0 107s load 18.95 0 FAIL lines
+06:21:18 workbench-place run 6 exit 0 108s load 18.71 0 FAIL lines
+06:23:07 workbench-place run 7 exit 0 108s load 18.91 0 FAIL lines
+06:24:58 workbench-place run 8 exit 0 111s load 21.04 0 FAIL lines
+06:26:46 workbench-place run 9 exit 0 108s load 18.57 0 FAIL lines
+06:28:35 workbench-place run 10 exit 0 109s load 18.35 0 FAIL lines
+06:29:27 tabs-ui-parts run 1 exit 0 52s load 17.96 0 FAIL lines
+06:30:19 tabs-ui-parts run 2 exit 0 52s load 18.86 0 FAIL lines
+06:31:10 tabs-ui-parts run 3 exit 0 51s load 17.54 0 FAIL lines
+06:32:02 tabs-ui-parts run 4 exit 0 52s load 17.60 0 FAIL lines
+06:32:54 tabs-ui-parts run 5 exit 0 52s load 17.40 0 FAIL lines
+06:33:45 tabs-ui-parts run 6 exit 0 51s load 17.03 0 FAIL lines
+06:34:37 tabs-ui-parts run 7 exit 0 52s load 17.00 0 FAIL lines
+06:35:29 tabs-ui-parts run 8 exit 0 52s load 17.32 0 FAIL lines
+06:36:21 tabs-ui-parts run 9 exit 0 52s load 16.96 0 FAIL lines
+06:37:12 tabs-ui-parts run 10 exit 0 51s load 16.79 0 FAIL lines
+06:39:14 tabs-ui-Settings run 1 exit 0 122s load 16.48 0 FAIL lines
+06:41:16 tabs-ui-Settings run 2 exit 0 122s load 16.39 0 FAIL lines
+06:43:18 tabs-ui-Settings run 3 exit 0 122s load 17.37 0 FAIL lines
+(stopped here at the Director's word: tabs-ui Settings run 4, Mindmap and Schedule not run in this series)

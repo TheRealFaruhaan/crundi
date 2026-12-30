@@ -76,13 +76,15 @@ mkdirSync(SHOTS, { recursive: true });
 
 // ─── The web page beside it: a page of its own for each picture, signed in as the client is ───
 const B = WEB ? await browser() : null;
-let ses = AS ? null : { ...T.session };
 async function signedIn() {
   const post = (path, body) => fetch(up.origin + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  // (Her own door each time; the owner's session renewed: the page is given no refresh token, so it never renews ours.)
-  const d = AS ? await post('/api/auth/collab', { name: T.collab.name, passcode: T.collab.passcode }) : await post('/api/auth/refresh', { refreshToken: ses.refreshToken });
+  // (Her own door each time. The owner's: the suite's one session (T.api) renewed by its owner, so every
+  // later renewal uses the refresh token this one handed back, never a spent one (F14: a copy here rotated
+  // it, and the next renewal of T.api's own was taken for a stolen token). The page is given no refresh
+  // token, so it never renews ours.)
+  const d = AS ? await post('/api/auth/collab', { name: T.collab.name, passcode: T.collab.passcode })
+    : (await T.api.renew()) ? { token: T.session.token } : { error: 'the suite\'s session could not be renewed' };
   if (!d.token) throw new Error('the web page could not be signed in: ' + (d.error || 'no token'));
-  if (!AS) ses = { token: d.token, refreshToken: d.refreshToken || ses.refreshToken };
   // The tour of what is new is seen (the client's opens only from Settings): it would cover every page.
   await fetch(up.origin + '/api/whatsnew/seen', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + d.token }, body: '{}' }).catch(() => {});
   return d.token;

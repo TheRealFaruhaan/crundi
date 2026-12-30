@@ -55,7 +55,9 @@ const page = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewp
   + '</head><body class="ds"><div id="host"></div></body></html>';
 // A web font that comes late (F23): /held is the page with its font files held back until /release-fonts.
 let heldFonts = [];
-const heldPage = page.split('/vendor/fonts/').join('/vendor/fonts/held-');
+// Until they come, its text is drawn in a monospace font, not the system's own: the swap then changes the
+// lines on every system (Windows' Segoe UI is close enough to Geist that no message crossed 10 lines, VM 30 Dec).
+const heldPage = page.split('/vendor/fonts/').join('/vendor/fonts/held-').replace('</style>', ':root{--sans:"Geist",monospace}</style>');
 const server = createServer((req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
   const send = (type, body, code = 200) => { res.writeHead(code, { 'Content-Type': type }); res.end(body); };

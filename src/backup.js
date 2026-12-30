@@ -56,7 +56,7 @@ const AWAY_BEFORE_RUN_MS = 2 * 60 * 1000;   // gone this long before a waiting b
 const SKIP_TOP = new Set(['chrome', 'worktrees', 'collab-mcp', 'chat-images', 'chat-media', 'update.log', 'update.sh', 'backup-tmp']);
 const skipName = (n) => n.endsWith('.tmp') || /\.bak(\b|-|$)/.test(n) || n.startsWith('.restore');
 
-const appDirOf = () => restoreHome(config.appDir);
+const appDirOf = () => restoreHome(config.appDir, config.dataDir);
 const cfgFile = () => join(config.dataDir, 'backup.json');
 const tmpDir = () => join(appDirOf(), '.backup-tmp');
 export const stagingDir = () => join(appDirOf(), '.restore-staging');

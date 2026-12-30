@@ -11,6 +11,7 @@
 #   tools/build.sh --release           a release build (the frame budget's numbers)
 #   tools/build.sh test --workspace    cargo test, the same way (the same lock and touch)
 #   tools/build.sh check -p crundi-chat  cargo check: errors only, the cheapest
+#   tools/build.sh worker --release    the worker crate (../worker), into worker/ of the shared folder
 #
 #   CRUNDI_BUILD_JOBS=<n>              more jobs where the machine is yours (default 2)
 #
@@ -26,9 +27,33 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/check.sh
-CMD=build; case "${1:-}" in test|check) CMD=$1; shift;; esac
-export PATH="$HOME/.cargo/bin:$PATH"
+# The worker crate (../worker) the same way, in its own folder inside the
+# shared one (worker/): tools/build.sh worker [test|check] [cargo args].
+WORKER=0; [ "${1:-}" = worker ] && { WORKER=1; shift; }
+CMD=build; case "${1:-}" in build|test|check) CMD=$1; shift;; esac
+# rustup's stable toolchain, named here: never the first cargo in PATH. The
+# PC also has Ubuntu's /usr/bin/cargo (1.93), too old for the worker's
+# sysinfo (1.95) and for what GitHub builds with (card 3bb5b003f629ff04).
+RUSTUP_BIN="$HOME/.cargo/bin"
+[ -x "$RUSTUP_BIN/rustup" ] && [ -x "$RUSTUP_BIN/cargo" ] || { echo "rustup is not in $RUSTUP_BIN: install it (https://rustup.rs), never a distro cargo" >&2; exit 2; }
+export PATH="$RUSTUP_BIN:$PATH"
+export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
 export CARGO_TARGET_DIR="$HOME/.cache/crundi-native-target"
+echo "rust: $(rustc -V), $(rustc --print sysroot)" >&2
+# Keep 20 GB free on / (the machine is shared): the worker's build too.
+FREE=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
+if [ "${FREE:-0}" -lt 20 ]; then echo "only ${FREE} GB free on /: below the 20 GB floor; clean first (old target folders, cargo clean in the shared one)" >&2; exit 1; fi
+if [ "$WORKER" = 1 ]; then
+  export CARGO_TARGET_DIR="$CARGO_TARGET_DIR/worker"
+  export CARGO_BUILD_JOBS="${CRUNDI_BUILD_JOBS:-2}"
+  unset CARGO_INCREMENTAL
+  echo 1000 > /proc/self/oom_score_adj 2>/dev/null || true
+  cd ../worker
+  S=$(date +%s)
+  cargo "$CMD" -j"$CARGO_BUILD_JOBS" "$@"
+  echo "worker $CMD took $(( $(date +%s) - S )) s" >&2
+  exit 0
+fi
 JOBS="${CRUNDI_BUILD_JOBS:-2}"
 export CARGO_BUILD_JOBS="$JOBS"
 unset CARGO_INCREMENTAL
@@ -41,9 +66,6 @@ if [ -z "${CRUNDI_VERSION:-}" ]; then
 fi
 echo 1000 > /proc/self/oom_score_adj 2>/dev/null || true
 mkdir -p "$CARGO_TARGET_DIR"
-# Keep 20 GB free on / (the machine is shared).
-FREE=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-if [ "${FREE:-0}" -lt 20 ]; then echo "only ${FREE} GB free on /: below the 20 GB floor; clean first (old target folders, cargo clean in the shared one)" >&2; exit 1; fi
 exec 9>"$CARGO_TARGET_DIR/.area-build.lock"
 flock 9
 HERE=$(pwd -P)

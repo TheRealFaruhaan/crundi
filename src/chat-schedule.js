@@ -343,10 +343,10 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
   }
 
   /**
-   * Re-read before acting. config.dataDir is shared between a released Crundi
-   * and a --dev run on the same machine (--dev isolates the port, not the data
-   * dir), so two processes tick over ONE file. Without this each holds a stale
-   * copy, both see the same item as pending, and it gets delivered twice.
+   * Re-read before acting. A --dev run keeps its own data folder now, but
+   * DATA_DIR can still point two processes at ONE folder, which then tick over
+   * ONE file. Without this each holds a stale copy, both see the same item as
+   * pending, and it gets delivered twice.
    */
   function refresh() { load(); }
 

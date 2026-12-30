@@ -64,8 +64,24 @@ pub fn user_data_for(bundled: bool) -> PathBuf {
     config_home().join(name)
 }
 pub fn user_data() -> PathBuf { user_data_for(bundled()) }
-pub fn env_path() -> PathBuf { user_data().join(".env") }
-pub fn data_dir() -> PathBuf { user_data().join("data") }
+
+/// The server's .env and data folder, for (bundled, dev). The installed
+/// all-in-one in its dev mode gets the dev Crundi's own folder,
+/// `<config home>/crundi/dev-data` (`Crundi/dev-data` on Windows and macOS),
+/// its .env inside it: a dev server leaves out any .env or data folder in an
+/// installed Crundi's folders (`crundi-desktop` among them), so naming the
+/// live ones would have it ignore them and the setup wizard write a dev
+/// set-up into the live .env. Every other case is Electron's userData.
+pub fn server_files_for(bundled: bool, dev: bool) -> (PathBuf, PathBuf) {
+    if bundled && dev {
+        let d = config_home().join(if cfg!(target_os = "linux") { "crundi" } else { "Crundi" }).join("dev-data");
+        return (d.join(".env"), d);
+    }
+    let u = user_data_for(bundled);
+    (u.join(".env"), u.join("data"))
+}
+pub fn env_path() -> PathBuf { server_files_for(bundled(), dev()).0 }
+pub fn data_dir() -> PathBuf { server_files_for(bundled(), dev()).1 }
 
 /// Dev mode (Electron's `--dev`): port 8889, no Cloudflare.
 fn dev() -> bool { std::env::args().any(|a| a == "--dev") || std::env::var("CRUNDI_DEV").is_ok_and(|v| v == "1") }
@@ -423,6 +439,30 @@ mod tests {
             assert!(user_data_for(true).ends_with("crundi-desktop"));
             assert!(user_data_for(false).ends_with("Crundi Client"));
         }
+    }
+
+    /// The installed all-in-one in dev mode: the dev Crundi's own folder, never
+    /// the live .env or data (a dev server ignores those, and the wizard would
+    /// write into the live .env). Every other case as before.
+    #[test]
+    fn a_bundled_dev_client_names_the_dev_folder() {
+        let dev_dir = config_home().join(if cfg!(target_os = "linux") { "crundi" } else { "Crundi" }).join("dev-data");
+        let (env, data) = server_files_for(true, true);
+        assert_eq!((env.as_path(), data.as_path()), (dev_dir.join(".env").as_path(), dev_dir.as_path()), "bundled, dev");
+        assert!(!env.starts_with(user_data_for(true)) && !data.starts_with(user_data_for(true)), "not under the live userData");
+    }
+
+    #[test]
+    fn a_bundled_client_not_in_dev_keeps_the_live_folder() {
+        let u = user_data_for(true);
+        assert_eq!(server_files_for(true, false), (u.join(".env"), u.join("data")));
+    }
+
+    #[test]
+    fn an_unbundled_client_keeps_its_folder_in_dev_and_not() {
+        let u = user_data_for(false);
+        assert_eq!(server_files_for(false, true), (u.join(".env"), u.join("data")), "dev");
+        assert_eq!(server_files_for(false, false), (u.join(".env"), u.join("data")), "not dev");
     }
 
     #[test]

@@ -32,5 +32,15 @@ ok(pkg.scripts.check === 'node scripts/run-checks.mjs', 'npm run check is the ru
 ok(steps[0] === 'node scripts/check-syntax.mjs' && steps.includes('node scripts/test-run-checks.mjs') && steps.length > 100, 'its steps are check:steps, the syntax check first', steps.length);
 ok(new Set(steps).size === steps.length, 'no step is listed twice', steps.filter((s, i) => steps.indexOf(s) !== i).join(', '));
 
+// The two halves the release's Windows jobs run: together every step, once; the Chrome half read from the tests.
+const half = (flag) => spawnSync(process.execPath, [join(root, 'scripts', 'run-checks.mjs'), flag], { cwd: root, encoding: 'utf8' });
+const chrome = (half('--list-chrome').stdout || '').split(/\r?\n/).filter(Boolean);
+ok(chrome.includes('node --no-warnings scripts/test-tabs-ui.mjs') && chrome.includes('node scripts/test-browser-stop.mjs') && chrome.includes('node scripts/test-kanban-ui.mjs'), 'the steps that drive a real Chrome are found in the tests themselves', chrome.join(' | '));
+ok(!chrome.includes('node scripts/check-syntax.mjs') && !chrome.includes('node scripts/test-browser-pointer.mjs') && !chrome.includes('node scripts/test-dev-ports.mjs'), 'and not those that only import a helper of it, or turn it off for a server they start', chrome.join(' | '));
+ok(chrome.length > 10 && chrome.length < steps.length / 2 && chrome.every((c) => steps.includes(c)), 'they are steps of check:steps, a small part of them', chrome.length);
+const dry = (flag) => spawnSync(process.execPath, [join(root, 'scripts', 'run-checks.mjs'), '--steps', 'node scripts/test-tabs-ui.mjs && node -e "console.log(1)"', flag], { cwd: root, encoding: 'utf8' });
+const rest = dry('--no-chrome');
+ok(rest.status === 0 && /1 of 2 steps \(all but/.test(rest.stdout) && /all 1 steps passed/.test(rest.stdout), '--no-chrome runs the others alone', rest.stdout);
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

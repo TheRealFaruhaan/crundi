@@ -49,17 +49,19 @@ elif ss -ltnH "sport = :$PORT" | grep -q .; then
   echo "port $PORT is taken (by a process this user cannot see); pick another port" >&2; exit 1
 fi
 
+# (Its .env is beside its data, not in config/crundi: that is this HOME's app folder, a live place to a
+# dev Crundi (src/paths.js livePlaces), which would leave it out and use the checkout's own .env.)
 rm -rf "$D"; mkdir -p "$D/data" "$D/config/crundi" "$D/proj"
-printf 'TELEGRAM_BOT_TOKEN=\nALLOWED_USERNAME=\nPROJECTS_DIR=\n' > "$D/config/crundi/.env"
+printf 'TELEGRAM_BOT_TOKEN=\nALLOWED_USERNAME=\nPROJECTS_DIR=\n' > "$D/.env"
 if [ -n "${CRUNDI_TEST_SEED:-}" ]; then
-  env -u TELEGRAM_BOT_TOKEN -u ALLOWED_USERNAME -u PROJECTS_DIR XDG_CONFIG_HOME="$D/config" DATA_DIR="$D/data" DOTENV_PATH="$D/config/crundi/.env" CRUNDI_DEV=1 node "$CRUNDI_TEST_SEED" "$D"
+  env -u TELEGRAM_BOT_TOKEN -u ALLOWED_USERNAME -u PROJECTS_DIR XDG_CONFIG_HOME="$D/config" DATA_DIR="$D/data" DOTENV_PATH="$D/.env" CRUNDI_DEV=1 node "$CRUNDI_TEST_SEED" "$D"
 fi
 # Nothing of the caller's Crundi or Claude Code session reaches the test server
 # or its chats: no live API URL or key, chat or factory-run id, session id or
 # messaging socket.
 LEAK=$(env | sed -n 's/^\(CRUNDI_[A-Z0-9_]*\|CLAUDE_CODE_[A-Z0-9_]*\)=.*/-u \1/p' | tr '\n' ' ')
 env -u TELEGRAM_BOT_TOKEN -u ALLOWED_USERNAME -u PROJECTS_DIR $LEAK \
-  XDG_CONFIG_HOME="$D/config" DATA_DIR="$D/data" DOTENV_PATH="$D/config/crundi/.env" \
+  XDG_CONFIG_HOME="$D/config" DATA_DIR="$D/data" DOTENV_PATH="$D/.env" \
   CRUNDI_DEV=1 DEV_WEB_PORT="$PORT" HOMEPOOL_DISABLE=1 FACTORY_WORKTREES_DIR="$D/worktrees" \
   setsid node src/index.js --dev > "$D/server.log" 2>&1 < /dev/null &
 echo $! > "$D/server.pid"

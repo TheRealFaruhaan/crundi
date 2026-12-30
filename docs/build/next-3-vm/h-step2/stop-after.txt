@@ -1,0 +1,16 @@
+SKIP  the stub Chrome parts: Windows does not start a script as a program (NOT verified here)
+PASS  real Chrome: a profile is made for it
+PASS  real Chrome stopped while starting: the caller is told
+PASS  no process of that Chrome is left
+PASS  its profile folder is gone
+PASS  real Chrome: a later call starts it again
+PASS  its processes are there
+      (14 processes of that Chrome while it ran)
+PASS  after stopForExit() none of them is left
+PASS  and its profile folder is gone
+PASS  nothing of a profile landed in the working folder
+
+ALL PASS
+exit 0
+
+

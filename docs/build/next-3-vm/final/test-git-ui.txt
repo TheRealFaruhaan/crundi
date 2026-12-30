@@ -1,0 +1,538 @@
+git ui: the diff, pure
+  ok   changed words: only the changed token is marked, UTF-16 offsets, end exclusive
+  ok   an insertion marks only what was added
+  ok   equal lines have no marks
+  ok   git's patch: two hunks, +3 −2
+  ok   hunk heads and counts as git wrote them
+  ok   t has no line ending; the raw line keeps its CR
+  ok   mixed line endings are said
+  ok   line numbers on both sides
+  ok   the nth removed line is paired with the nth added one for its words
+  ok   no newline at the end is its own line
+  ok   a rename with no change
+  ok   a binary file
+  ok   a submodule's moved commit
+  ok   CRLF against LF is not a change of every line
+  ok   a new file is one hunk, all added
+  ok   changed parts: three lines of context around each change
+  ok   whole file: one hunk with every line
+  ok   unified: a head per hunk, every line, two changes
+  ok   a change knows its lines and that it is its hunk's only one
+  ok   side by side: the removed lines beside their added ones, then a gap
+  ok   whole file: a change head before each run, no @@ heads
+  ok   no newline: under the side it belongs to (the new side lost it)
+  ok   no newline on both sides: one note under each
+git ui: chosen lines, applied by git
+  ok   LF: one chosen added line is staged alone, line endings kept
+  ok   LF: the rest, as whole hunks, leaves nothing unstaged
+  ok   CRLF: one chosen added line is staged alone, line endings kept
+  ok   CRLF: the rest, as whole hunks, leaves nothing unstaged
+  ok   nothing chosen: no patch
+git ui: the data layer
+  ok   nothing is asked and no timer runs before the tab is shown
+  ok   shown: the list at once
+  ok   several repositories: none is asked for info until one is on view
+  ok   then one timer of 8 s
+  ok   a repository on view is asked for its info, by repo
+  ok   the quiet question carries since=<rev>
+  ok   a same answer: no event at all (nothing to write)
+  ok   only the moved repository that is on view is asked for info (the root moved but is folded)
+  ok   its row changed: the list says so
+  ok   a git event for a rev already known asks nothing
+  ok   a git event of another project asks nothing
+  ok   a git event that moved: the quiet question at once
+  ok   two asks at once make one request and one follow-up at most
+  ok   hidden: no timer left
+  ok   hidden: a git event schedules nothing
+  ok   the page out of sight: the timer goes
+  ok   back in sight: asked at once, and one timer again
+  ok   the commit text is kept per repository
+  ok   folds are kept per project
+  ok   commit sends repo; the kept text goes once committed
+  ok   the act is done after the question
+  ok   do; do again with the preview's token; stale: the new token
+  ok   the question as sent; stale: the same question changed in place, saying so
+  ok   Cancel: nothing sent again
+  ok   a push still running after 2 s is kept as running
+  ok   while it runs, its state is asked now and then
+  ok   the git-op event ends it
+  ok   hidden: no timer for operations either
+  ok   the graph's first page
+  ok   older: today's info, no repo sent
+  ok   older: the root repository, made from info
+  ok   older: drawn once
+  ok   older: info again after 8 s, equal text is the same: nothing written
+  ok   older: an act it lacks says the server does not support it
+  ok   older: /api/git/do is never asked
+  ok   older: the diff from git's own patch, words marked here
+  ok   older: the whole file from the two texts
+  ok   older: a commit's diff by parts is not there
+  ok   older: Push is today's route
+  ok   older: Discard asks, then today's route
+  ok   older: lines staged through today's stageHunk with a patch made here
+  ok   older: history is /api/git/log, a flat list
+  ok   older: its refs as marks, origin/HEAD left out
+  ok   older: the branch list says it needs an update
+  ok   older: a sub-folder repository is never sent to it (it would act on the root)
+  ok   a route that is not there: today's info instead
+  ok   not a repository ({ ok: true, repos: [] }): an empty list, said once, not again on the same answer (F137)
+  ok   after git init: the repository comes by itself, no reload (F137)
+  ok   an operation the server does not know: dropped, the list read again, no more asking (F29)
+  ok   a second push runs
+  ok   the list says op: null: its own answer is asked, and it ends failed with its error, not dropped (F29, F195)
+  ok   an ended operation never goes back to running (F29)
+  ok   a list on show that cannot be asked for again stays, and why is said once (F91)
+  ok   the next answer takes it away (F91)
+  ok   a failed info read: the error is kept and said (F33)
+  ok   an error stops asking: the quiet question does not read it again by itself (F33)
+  ok   Try again reads it once more, and the error goes (F33)
+  ok   info behind the list while it is read, level after (F83)
+  ok   older info held and a read fails: the error is said, the old info stays under it (F187)
+  ok   the same rev: not asked again by itself (F33)
+  ok   its rev moved: read again by itself (F187)
+  ok   Refresh at the same rev: read again (F187)
+  ok   a read that works: the error goes and the view is told, even when the info is the same (F187)
+  ok   a failed next page: kept as an error, never asked again by itself (F30, F136)
+  ok   Try again: asked once, and the error goes (F30)
+  ok   no rows and an error: nothing asked again (F136)
+  ok   a deleted branch's filter: dropped, asked again once (README contract)
+  ok   two pages loaded
+  ok   the repository moved while its graph is not on view: the graph is marked old (F31, F138)
+  ok   read again with as many rows as were loaded; the same rows: nothing written (F32)
+  ok   HEAD moved with no branch moving: the marks are read again, the place kept (F84, F32)
+git ui: the graph's rows
+  ok   the sizes are the one constant, equal to scripts/fixtures/git/geometry.json
+  ok   the lanes column: 12 + lanes, and 4 more on the desktop
+  ok   a row as wide as its lanes, as high as the set's row
+  ok   from the dot: straight down, and a bend as a level run with one rounded corner (no cubic)
+  ok   HEAD: a ring with a dot in it, on a knock-out
+  ok   a lane passing through, and one into the dot
+  ok   a commit's dot, in its lane's colour
+  ok   a merge commit's dot is open
+  ok   a lane coming in from the right: down, one rounded corner, then level into the dot
+  ok   cols: every row on view as wide as the widest, so the text lines up
+  ok   a panel's rows: 44 high, lanes 12 apart, corner 9
+  ok   the phone's rows: 56 high
+  ok   lanes past the most drawn share the last column, at 40%; colours wrap at eight
+  ok   the changes not committed: a dashed dot
+git ui: in a browser
+  ok   1280: the page opens
+  ok   1280: side by side, two panes
+  ok   1280: the Unified | Side by side switch only where it can be used
+  ok   1280: the changed words marked
+  ok   1280: "2 changes" before one is chosen
+  ok   1280: nothing wider than the window; the head wraps rather than cut
+  ok   1280: rows of one height, Geist Mono, added on --ok 8%
+  ok   1280: each change's actions: + Stage, then the discard icon named Discard… (F103, F177)
+  ok   1280: not chosen yet, split (side by side from 900 of its own width); the switch from 641
+  ok   1280: "Change 1 of 2" with previous and next
+  ok   1280: a click on a line number chooses it, the bar says "1 line"
+  ok   1280: Shift-click chooses every changed line between, across hunks
+  ok   1280: Ctrl-click takes one out; the bar's Stage sends the chosen lines
+  ok   1280: the chosen lines are marked
+  ok   1280: a removed line is chosen by its own number
+  ok   1280: Esc clears the choice and the bar goes
+  ok   1280: still: nothing changes and nothing animates
+  ok   700: the page opens
+  ok   700: side by side, two panes
+  ok   700: the Unified | Side by side switch only where it can be used
+  ok   700: the changed words marked
+  ok   700: "2 changes" before one is chosen
+  ok   700: nothing wider than the window; the head wraps rather than cut
+  ok   700: rows of one height, Geist Mono, added on --ok 8%
+  ok   700: each change's actions: + Stage, then the discard icon named Discard… (F103, F177)
+  ok   700: not chosen yet, unified (side by side from 900 of its own width); the switch from 641
+  ok   700: "Change 1 of 2" with previous and next
+  ok   700: a click on a line number chooses it, the bar says "1 line"
+  ok   700: Shift-click chooses every changed line between, across hunks
+  ok   700: Ctrl-click takes one out; the bar's Stage sends the chosen lines
+  ok   700: the chosen lines are marked
+  ok   700: a removed line is chosen by its own number
+  ok   700: Esc clears the choice and the bar goes
+  ok   700: still: nothing changes and nothing animates
+  ok   390: the page opens
+  ok   390: unified only (not wide enough), one pane
+  ok   390: the Unified | Side by side switch only where it can be used
+  ok   390: the changed words marked
+  ok   390: "2 changes" before one is chosen
+  ok   390: nothing wider than the window; the head wraps rather than cut
+  ok   390: rows of one height, Geist Mono, added on --ok 8%
+  ok   390: each change's actions: + Stage, then the discard icon named Discard… (F103, F177)
+  ok   390: not chosen yet, unified (side by side from 900 of its own width); the switch from 641
+  ok   390: "Change 1 of 2" with previous and next
+  ok   390: a tap on a number chooses the line, a second tap lets it go
+  ok   390: hold, then drag, chooses every line passed
+  ok   390: a finger that moves before the hold scrolls and chooses nothing
+  ok   390: still: nothing changes and nothing animates
+  ok   367 panel: the page opens
+  ok   367 panel: unified only (not wide enough), one pane
+  ok   367 panel: the Unified | Side by side switch only where it can be used
+  ok   367 panel: the changed words marked
+  ok   367 panel: "2 changes" before one is chosen
+  ok   367 panel: nothing wider than the window; the head wraps rather than cut
+  ok   367 panel: rows of one height, Geist Mono, added on --ok 8%
+  ok   367 panel: each change's actions: + Stage, then the discard icon named Discard… (F103, F177)
+  ok   367 panel: not chosen yet, unified (side by side from 900 of its own width); the switch from 641
+  ok   367 panel: "Change 1 of 2" with previous and next
+  ok   367 panel: a click on a line number chooses it, the bar says "1 line"
+  ok   367 panel: Shift-click chooses every changed line between, across hunks
+  ok   367 panel: Ctrl-click takes one out; the bar's Stage sends the chosen lines
+  ok   367 panel: the chosen lines are marked
+  ok   367 panel: a removed line is chosen by its own number
+  ok   367 panel: Esc clears the choice and the bar goes
+  ok   367 panel: still: nothing changes and nothing animates
+  ok   20,000 lines: only the rows near the view are in the page (252, then 502)
+  ok   scrolled half way: the rows there are drawn, the first ones are gone
+  ok   side by side: the two panes scroll together
+  ok   the arrows step over 400 changes in the whole file
+  ok   the long diff, still: nothing changes
+  ok   390, 60 lines: no sideways scroll (scrollWidth 390 = clientWidth 390), one number column, the function's name, no scrollbar (F86)
+  ok   390, 60 lines: long lines wrap, each row as tall as its lines, none over another
+  ok   390, 3000 lines: no sideways scroll (scrollWidth 390 = clientWidth 390), one number column, the function's name, no scrollbar (F86)
+  ok   390, 3000 lines: long lines wrap, each row as tall as its lines, none over another (virtual rows take the wrapped heights)
+  ok   binary: said, no lines
+  ok   submodule: "ec23536 to 45b5bdd", no change counter
+  ok   line endings only: the note as sent, alone; the lines are not drawn as changed (3.4)
+  ok   a rename shows its old name
+  ok   no newline at the end, on the side it belongs to (the new one here)
+  ok   too large: says so, with "Show all of it"
+  ok   changed underneath: "The file changed" with Reload
+  ok   Reload, Whole file (remembered on this device), Open the file
+  ok   whole file: a change's own head and actions
+  ok   one small SVG per row, all as wide as the widest
+  ok   lane colours from the chart palette (O5), lines not filled
+  ok   HEAD: a ring in the text colour with a dot in it
+  ok   under each dot a knock-out in the row's colour
+  ok   the mounted tab: two same answers write nothing in the page
+  ok   shown: one timer; hidden: none, not even after an event
+  ok   no animation on the mounted tab
+  ok   the server was asked with since and answered same
+  ok   the tab at 1920: the page opens
+  ok   the tab at 1920: the wide layout
+  ok   the tab at 1920: several repositories, listed
+  ok   the tab at 1920: the head, the changes and the commit box
+  ok   the tab at 1920: Changes and Graph
+  ok   the tab at 1920: nothing wider than the tab
+  ok   the tab at 1920: a diff beside the list
+  ok   the tab at 1920: the diff side by side until chosen
+  ok   the tab at 1920: the diff fits
+  ok   the tab at 1920: the diff's head from 900 to 330 wide: Stage, Discard and the view's tools inside it
+  ok   the tab at 1920: Open in a window: the floating window keeps the diff
+  ok   the tab at 1920: the graph, its four commits and the changes not committed (dashed)
+  ok   the tab at 1920: graph rows 28 high, their lanes too
+  ok   the tab at 1920: search, the branch filter, the ref marks
+  ok   the tab at 1920: the graph fits
+  ok   the tab at 1920: search asks the server with q, after a pause
+  ok   the tab at 1920: the branch filter lists the branches
+  ok   the tab at 1920: a commit's details, its files
+  ok   the tab at 1920: a merge: the changes against either parent
+  ok   the tab at 1920: the details beside the graph
+  ok   the tab at 1920: the details fit
+  ok   the tab at 1920: a merge against its other parent lists that parent's files
+  ok   the tab at 1920: a merge against its other parent lists that parent's files, from an older server too
+  ok   the tab at 1920: the branch list
+  ok   the tab at 1920: a name that is not there offers Create
+  ok   the tab at 1920: the stashes, and Stash with a message
+  ok   the tab at 1920: mid-merge: the band says so
+  ok   the tab at 1920: a conflict: each side, named, and both orders
+  ok   the tab at 1920: the whole file from one side, in the same words
+  ok   the tab at 1920: a choice is kept and shown
+  ok   the tab at 1920: the conflict fits
+  ok   the tab at 1920: a file's menu, from the keyboard
+  ok   the tab at 1920: the menu takes the focus and Esc closes it
+  ok   the tab at 1920: Discard asks first, with what is lost
+  ok   the tab at 1920: still, and two same answers: nothing is written and nothing moves
+  ok   the tab at 1920: a commit's menu has every act of 6.3
+  ok   the tab at 1920: Reset: the three modes over what the chosen one loses, one question; another mode reads it again in place
+  ok   the tab at 1920: Delete a branch: one question, "On origin too" reads it again
+  ok   the tab at 1920: Upstream of a branch the remote has not: it starts on None, never on another branch
+  ok   the tab at 1920: Ctrl chooses two; "Cherry-pick 2 commits" sends them oldest first and says the branch it was asked on, then the choice goes
+  ok   the tab at 1920: what cannot be done keeps its place and says why (4.3)
+  ok   the tab at 1920: a branch's menu
+  ok   the tab at 1920: the merge form: what comes in and what will conflict, in the server's words; a merge commit always; squash
+  ok   the tab at 1920: asked by /api/git/preview, then done by /api/git/do (git's own message, unchanged, left to git)
+  ok   the tab at 1920: Into another branch: asked again for it, then sent with it
+  ok   the tab at 1920: "Rebase it onto dev" sends that branch
+  ok   the tab at 1920: Compare (G12): the two ends with a swap, commits each way with counts, the files
+  ok   the tab at 1920: the compare's merge is on while the other end brings something, else off and says why
+  ok   the tab at 1920: a file's diff beside the compare
+  ok   the tab at 1920: File history (G13) from Files: every commit across the rename, with History and Blame
+  ok   the tab at 1920: Blame (G14): every line, the commit beside each block, "You" for what is not committed
+  ok   the tab at 1920: a block's menu: the commit, and "Before this" (off where the lines began)
+  ok   the tab at 1920: blame, still: nothing changes and nothing animates
+  ok   the tab at 700: the page opens
+  ok   the tab at 700: the panel layout
+  ok   the tab at 700: several repositories, one picker
+  ok   the tab at 700: the head, the changes and the commit box
+  ok   the tab at 700: Changes and Graph
+  ok   the tab at 700: nothing wider than the tab
+  ok   the tab at 700: a diff on its own screen, with Back
+  ok   the tab at 700: the diff unified until chosen
+  ok   the tab at 700: the diff fits
+  ok   the tab at 700: Back (the phone's too) goes back to the list
+  ok   the tab at 700: the graph, its four commits and the changes not committed (dashed)
+  ok   the tab at 700: graph rows 44 high, their lanes too
+  ok   the tab at 700: search, the branch filter, the ref marks
+  ok   the tab at 700: the graph fits
+  ok   the tab at 700: search asks the server with q, after a pause
+  ok   the tab at 700: the branch filter lists the branches
+  ok   the tab at 700: a commit's details, its files
+  ok   the tab at 700: a merge: the changes against either parent
+  ok   the tab at 700: the details on their own screen, with Back
+  ok   the tab at 700: the details fit
+  ok   the tab at 700: a merge against its other parent lists that parent's files
+  ok   the tab at 700: a merge against its other parent lists that parent's files, from an older server too
+  ok   the tab at 700: the branch list
+  ok   the tab at 700: a name that is not there offers Create
+  ok   the tab at 700: the stashes, and Stash with a message
+  ok   the tab at 700: mid-merge: the band says so
+  ok   the tab at 700: a conflict: each side, named, and both orders
+  ok   the tab at 700: the whole file from one side, in the same words
+  ok   the tab at 700: a choice is kept and shown
+  ok   the tab at 700: the conflict fits
+  ok   the tab at 700: a file's menu, from the keyboard
+  ok   the tab at 700: the menu takes the focus and Esc closes it
+  ok   the tab at 700: Discard asks first, with what is lost
+  ok   the tab at 700: still, and two same answers: nothing is written and nothing moves
+  ok   the tab at 700: a commit's menu has every act of 6.3
+  ok   the tab at 700: Reset: the three modes over what the chosen one loses, one question; another mode reads it again in place
+  ok   the tab at 700: Delete a branch: one question, "On origin too" reads it again
+  ok   the tab at 700: Upstream of a branch the remote has not: it starts on None, never on another branch
+  ok   the tab at 700: Ctrl chooses two; "Cherry-pick 2 commits" sends them oldest first and says the branch it was asked on, then the choice goes
+  ok   the tab at 700: what cannot be done keeps its place and says why (4.3)
+  ok   the tab at 700: a branch's menu
+  ok   the tab at 700: the merge form: what comes in and what will conflict, in the server's words; a merge commit always; squash
+  ok   the tab at 700: asked by /api/git/preview, then done by /api/git/do (git's own message, unchanged, left to git)
+  ok   the tab at 700: Into another branch: asked again for it, then sent with it
+  ok   the tab at 700: "Rebase it onto dev" sends that branch
+  ok   the tab at 700: Compare (G12): the two ends with a swap, commits each way with counts, the files
+  ok   the tab at 700: the compare's merge is on while the other end brings something, else off and says why
+  ok   the tab at 700: a file's diff on its own screen; Back returns to the compare
+  ok   the tab at 700: File history (G13) from Files: every commit across the rename, with History and Blame
+  ok   the tab at 700: Blame (G14): every line, the commit beside each block, "You" for what is not committed
+  ok   the tab at 700: a block's menu: the commit, and "Before this" (off where the lines began)
+  ok   the tab at 700: blame, still: nothing changes and nothing animates
+  ok   the tab at 390: the page opens
+  ok   the tab at 390: the phone layout
+  ok   the tab at 390: several repositories, one picker
+  ok   the tab at 390: the head, the changes and the commit box
+  ok   the tab at 390: Changes and Graph
+  ok   the tab at 390: nothing wider than the tab
+  ok   the tab at 390: a diff on its own screen, with Back
+  ok   the tab at 390: the diff unified until chosen
+  ok   the tab at 390: the diff fits
+  ok   the tab at 390: Back (the phone's too) goes back to the list
+  ok   the tab at 390: the graph, its four commits and the changes not committed (dashed)
+  ok   the tab at 390: graph rows 56 high, their lanes too
+  ok   the tab at 390: search, the branch filter, the ref marks
+  ok   the tab at 390: the graph fits
+  ok   the tab at 390: search asks the server with q, after a pause
+  ok   the tab at 390: the branch filter lists the branches
+  ok   the tab at 390: a commit's details, its files
+  ok   the tab at 390: a merge: the changes against either parent
+  ok   the tab at 390: the details on their own screen, with Back
+  ok   the tab at 390: the details fit
+  ok   the tab at 390: a merge against its other parent lists that parent's files
+  ok   the tab at 390: a merge against its other parent lists that parent's files, from an older server too
+  ok   the tab at 390: the branch list
+  ok   the tab at 390: a name that is not there offers Create
+  ok   the tab at 390: the stashes, and Stash with a message
+  ok   the tab at 390: mid-merge: the band says so
+  ok   the tab at 390: a conflict: each side, named, and both orders
+  ok   the tab at 390: the whole file from one side, in the same words
+  ok   the tab at 390: a choice is kept and shown
+  ok   the tab at 390: the conflict fits
+  ok   the tab at 390: a file's menu, from the keyboard
+  ok   the tab at 390: the menu takes the focus and Esc closes it
+  ok   the tab at 390: Discard asks first, with what is lost
+  ok   the tab at 390: still, and two same answers: nothing is written and nothing moves
+  ok   the tab at 390: a commit's menu has every act of 6.3
+  ok   the tab at 390: Reset: the three modes over what the chosen one loses, one question; another mode reads it again in place
+  ok   the tab at 390: Delete a branch: one question, "On origin too" reads it again
+  ok   the tab at 390: Upstream of a branch the remote has not: it starts on None, never on another branch
+  ok   the tab at 390: Ctrl chooses two; "Cherry-pick 2 commits" sends them oldest first and says the branch it was asked on, then the choice goes
+  ok   the tab at 390: what cannot be done keeps its place and says why (4.3)
+  ok   the tab at 390: a branch's menu
+  ok   the tab at 390: the merge form: what comes in and what will conflict, in the server's words; a merge commit always; squash
+  ok   the tab at 390: asked by /api/git/preview, then done by /api/git/do (git's own message, unchanged, left to git)
+  ok   the tab at 390: Into another branch: asked again for it, then sent with it
+  ok   the tab at 390: "Rebase it onto dev" sends that branch
+  ok   the tab at 390: Compare (G12): the two ends with a swap, commits each way with counts, the files
+  ok   the tab at 390: the compare's merge is on while the other end brings something, else off and says why
+  ok   the tab at 390: a file's diff on its own screen; Back returns to the compare
+  ok   the tab at 390: File history (G13) from Files: every commit across the rename, with History and Blame
+  ok   the tab at 390: Blame (G14): every line, the commit beside each block, "You" for what is not committed
+  ok   the tab at 390: a block's menu: the commit, and "Before this" (off where the lines began)
+  ok   the tab at 390: blame, still: nothing changes and nothing animates
+  ok   the tab in a 420 panel: the page opens
+  ok   the tab in a 420 panel: the panel layout
+  ok   the tab in a 420 panel: several repositories, one picker
+  ok   the tab in a 420 panel: the head, the changes and the commit box
+  ok   the tab in a 420 panel: Changes and Graph
+  ok   the tab in a 420 panel: nothing wider than the tab
+  ok   the tab in a 420 panel: a diff on its own screen, with Back
+  ok   the tab in a 420 panel: the diff unified until chosen
+  ok   the tab in a 420 panel: the diff fits
+  ok   the tab in a 420 panel: Back (the phone's too) goes back to the list
+  ok   the tab in a 420 panel: the graph, its four commits and the changes not committed (dashed)
+  ok   the tab in a 420 panel: graph rows 44 high, their lanes too
+  ok   the tab in a 420 panel: search, the branch filter, the ref marks
+  ok   the tab in a 420 panel: the graph fits
+  ok   the tab in a 420 panel: search asks the server with q, after a pause
+  ok   the tab in a 420 panel: the branch filter lists the branches
+  ok   the tab in a 420 panel: a commit's details, its files
+  ok   the tab in a 420 panel: a merge: the changes against either parent
+  ok   the tab in a 420 panel: the details on their own screen, with Back
+  ok   the tab in a 420 panel: the details fit
+  ok   the tab in a 420 panel: a merge against its other parent lists that parent's files
+  ok   the tab in a 420 panel: a merge against its other parent lists that parent's files, from an older server too
+  ok   the tab in a 420 panel: the branch list
+  ok   the tab in a 420 panel: a name that is not there offers Create
+  ok   the tab in a 420 panel: the stashes, and Stash with a message
+  ok   the tab in a 420 panel: mid-merge: the band says so
+  ok   the tab in a 420 panel: a conflict: each side, named, and both orders
+  ok   the tab in a 420 panel: the whole file from one side, in the same words
+  ok   the tab in a 420 panel: a choice is kept and shown
+  ok   the tab in a 420 panel: the conflict fits
+  ok   the tab in a 420 panel: a file's menu, from the keyboard
+  ok   the tab in a 420 panel: the menu takes the focus and Esc closes it
+  ok   the tab in a 420 panel: Discard asks first, with what is lost
+  ok   the tab in a 420 panel: still, and two same answers: nothing is written and nothing moves
+  ok   the tab in a 420 panel: a commit's menu has every act of 6.3
+  ok   the tab in a 420 panel: Reset: the three modes over what the chosen one loses, one question; another mode reads it again in place
+  ok   the tab in a 420 panel: Delete a branch: one question, "On origin too" reads it again
+  ok   the tab in a 420 panel: Upstream of a branch the remote has not: it starts on None, never on another branch
+  ok   the tab in a 420 panel: Ctrl chooses two; "Cherry-pick 2 commits" sends them oldest first and says the branch it was asked on, then the choice goes
+  ok   the tab in a 420 panel: what cannot be done keeps its place and says why (4.3)
+  ok   the tab in a 420 panel: a branch's menu
+  ok   the tab in a 420 panel: the merge form: what comes in and what will conflict, in the server's words; a merge commit always; squash
+  ok   the tab in a 420 panel: asked by /api/git/preview, then done by /api/git/do (git's own message, unchanged, left to git)
+  ok   the tab in a 420 panel: Into another branch: asked again for it, then sent with it
+  ok   the tab in a 420 panel: "Rebase it onto dev" sends that branch
+  ok   the tab in a 420 panel: Compare (G12): the two ends with a swap, commits each way with counts, the files
+  ok   the tab in a 420 panel: the compare's merge is on while the other end brings something, else off and says why
+  ok   the tab in a 420 panel: a file's diff on its own screen; Back returns to the compare
+  ok   the tab in a 420 panel: File history (G13) from Files: every commit across the rename, with History and Blame
+  ok   the tab in a 420 panel: Blame (G14): every line, the commit beside each block, "You" for what is not committed
+  ok   the tab in a 420 panel: a block's menu: the commit, and "Before this" (off where the lines began)
+  ok   the tab in a 420 panel: blame, still: nothing changes and nothing animates
+  ok   wide from 900 of the tab's own width, the panel layout under it
+  ok   wide: the repository in the bar is a picker
+  ok   Push to…: every branch can be chosen (a line under an option does not turn it off)
+  ok   a diff at 390: nothing to scroll to the side, no bar taking room
+  ok   a diff at 390: one number column, the function in the head, long lines wrapped
+  ok   a diff at 390: no row over another and none cut, scrolled anywhere (tabs, wide letters, Dhivehi, emoji)
+  ok   a diff at 390: made narrower, it wraps anew and keeps its place
+  ok   a diff at 367: nothing to scroll to the side, no bar taking room
+  ok   a diff at 367: one number column, the function in the head, long lines wrapped
+  ok   a diff at 367: no row over another and none cut, scrolled anywhere (tabs, wide letters, Dhivehi, emoji)
+  ok   a diff at 367: made narrower, it wraps anew and keeps its place
+  ok   another repository at 1920: the graph is read for the one chosen
+  ok   another repository at 700: its own changes, none of the one before
+  ok   another repository at 700: its own commit box; the words typed for the first wait there
+  ok   another repository at 700: and back again
+  ok   another repository at 700: the graph is read for the one chosen
+  ok   another repository at 390: its own changes, none of the one before
+  ok   another repository at 390: its own commit box; the words typed for the first wait there
+  ok   another repository at 390: and back again
+  ok   another repository at 390: the graph is read for the one chosen
+  ok   a collaborator: their changes and the commit box; no discard, amend, stash or branch list
+  ok   a collaborator: History, not the graph
+  ok   fix round, 1920: not a repository ({ ok: true, repos: [] }): G17, then the repository by itself (F137)
+  ok   fix round, 1920: a failure stands under the under-way bar, which keeps Abort and Continue; Try again on it (F81, F139, F43)
+  ok   fix round, 1920: a conflict's lines with their real numbers (2, then 3 for "}"), no blank line after a part (F82, F143)
+  ok   fix round, 1920: a choice made survives a change of view (kept per file and token) (F36)
+  ok   fix round, 1920: Mark resolved goes on to the next file in conflict (F140)
+  ok   fix round, 1920: a resolved file is listed once, as resolved, never also as in conflict (F83)
+  ok   fix round, 1920: a file in conflict: Choose what to keep, no Stage (F135)
+  ok   fix round, 390: not a repository ({ ok: true, repos: [] }): G17, then the repository by itself (F137)
+  ok   fix round, 390: a failure stands under the under-way bar, which keeps Abort and Continue; Try again on it (F81, F139, F43)
+  ok   fix round, 390: a conflict's lines with their real numbers (2, then 3 for "}"), no blank line after a part (F82, F143)
+  ok   fix round, 390: a choice made survives a change of view (kept per file and token) (F36)
+  ok   fix round, 390: Mark resolved goes on to the next file in conflict (F140)
+  ok   fix round, 390: a resolved file is listed once, as resolved, never also as in conflict (F83)
+  ok   fix round, 390: a file in conflict: Choose what to keep, no Stage (F135)
+  ok   fix round, 390: Edit wraps, with its numbers and tints as tall as each wrapped line, also while typing (F179)
+  ok   fix round, 390: no sideways scroll in the conflict view (long lines wrap), a commit's diff or blame (the owner, F86)
+  ok   fix round, 390: a failure on the diff screen is said there, not only on the list (F57)
+  ok   fix round, 390: the phone's diff: one number column, the function's name as the head, long lines wrapped (F86)
+  ok   fix round 2, 390: each branch row has its …, which opens its menu (F191, F48e)
+  ok   fix round 2, 390: with no pointer the branch rows' … is always in sight (F191)
+  ok   fix round 2, 390: a collaborator's file in conflict asks nothing and says the owner will finish the merge, no Try again (F222, F167)
+  ok   fix round 2, 390: Amend stays on one line and the reason is whole, on its own line above the button (F213)
+  ok   fix round 2, 390: detached, the hash is whole in its button and the band offers "Check out dev" (F93)
+  ok   fix round 2, 1920: each branch row has its …, which opens its menu (F191, F48e)
+  ok   fix round 2, 1920: a collaborator's file in conflict asks nothing and says the owner will finish the merge, no Try again (F222, F167)
+  ok   the tab at 1280: the page opens
+  ok   F85 in a real 1280 window with a commit open: subjects keep 120 px, marks at most 160 with an ellipsis, the author hidden before the time
+    F85 measure at 1280: graph 560 px, smallest subject 238 px, widest mark 160 px, 1 marks cut, author hidden, time hidden
+  ok   F85 in a real 1920 window with a commit open: subjects keep 120 px, marks at most 160 with an ellipsis, the author hidden before the time
+    F85 measure at 1920: graph 1200 px, smallest subject 710 px, widest mark 160 px, 1 marks cut, author shown, time shown
+  ok   fix round 2, 1920: Try again acts on the failure's repository, not the one chosen since (F186)
+  ok   fix round 2, 1920: "Stash them, then try again" stashes and acts again in the failure's repository (F186)
+  ok   fix round 2, 1920: one failed read with older changes held: the error line with Try again above the rows, no spinner (F187)
+  ok   fix round 2, 1920: Try again reads them and the error line goes (F187)
+  ok   fix round 2, 1920: a finished graph read again quietly keeps no spinner row (F188)
+  ok   fix round 2, 1920: after the first click on a commit the graph keeps the focus, and ArrowDown moves on (F216)
+  ok   fix round 2, 1920: a 1280 tab with a commit open: marks never run into the author column and each subject keeps 120 px (F85)
+  ok   fix round 2, 1920: git's merge message leaves the commit box when the merge ends, and comes back for the same merge again (F193)
+  ok   fix round 2, 1920: a merge message the person changed stays when the merge ends (F193)
+  ok   fix round 2, 1920: Fetch is off with no remote, and Refresh turns it on once a remote was added (F194)
+  ok   fix round 2, 1920: the greyed "Force push…" has its icon greyed with its label (F217)
+  ok   fix round 2, 1920: Edit starts from the side chosen since, not the first text with its markers (F196, F115)
+  ok   fix round 2, 1920: text typed in Edit stays over a later choice (F196)
+  ok   fix round 2, 1920: the wide Edit wraps a long line, nothing to scroll sideways, its numbers and tints as tall (F214)
+  ok   fix round 2, 1920: focused, Edit has one ring, the box's own: none at the numbers' edge (F215)
+  ok   fix round 2, 1920: "Staged the N files listed" is said only when the stage worked (F197)
+  ok   fix round 2, 1920: a question's list: the file in conflict has its '!' in --warn, M is --t2, the names in line (F117)
+  ok   fix round 2, 1920: the toast moves off a control that came under it after it was shown, then goes (F212)
+  ok   fix round, 1920: a failure says its repository, and its Force push goes to that repository (F28)
+  ok   fix round, 1920: a failed operation keeps its act's way on: "Stash them, then try again" (F80)
+  ok   fix round, 1920: a commit that fails after it ran on keeps its message (F35)
+  ok   fix round, 1920: a commit goes as an act where the server has it, so a slow hook can be cancelled (F201)
+  ok   fix round, 1920: lines chosen in a diff that changed go with the drawn diff's token, so the server says it changed (F27)
+  ok   fix round, 1920: a diff's window: its own buttons work (F34)
+  ok   fix round, 1920: Full screen takes the whole width with several repositories; Esc leaves it, the focus on its button (F79)
+  ok   fix round, 1920: the graph that did not load is the red line with Retry (ruling 33)
+  ok   fix round, 1920: a graph that fails says so with Try again and is not asked again by itself (F30, F136)
+  ok   fix round, 1920: the graph, not on view while the repository moved, is read once when shown, however often its view is built again meanwhile (F31, F138)
+  ok   fix round, 1920: a move while that read is out, off view, is read when the graph is shown again
+  ok   fix round, 1920: on view, a move while its read is out is read again, and the graph is drawn
+  ok   fix round, 1920: Esc from a commit's menu gives the focus back to the graph and its row (F88, F162)
+  ok   fix round, 1920: ref marks capped at 160 with an ellipsis, the subject keeps 120 (F85, F156)
+  ok   fix round, 1920: a bad name stays in the branch list with the reason (F175)
+  ok   fix round, 1920: an act from a branch row's menu closes the list (F141)
+  ok   fix round, 1920: a form's button is greyed while its required name is empty (F120)
+  ok   fix round, 1920: a tab that does not load: one red line at the top with Retry, which brings it (ruling 33)
+  ok   fix round, 1920: rows that cannot be asked for again stay, why over them, with Retry (F91)
+  ok   fix round, 1920: changes that cannot be read say so with Try again, never a spinner for ever (F33)
+  ok   fix round, 1920: after it all, still: nothing changes and nothing animates
+  ok   gd-1280: no errors from the scripts
+  ok   gd-700: no errors from the scripts
+  ok   gd-390: no errors from the scripts
+  ok   gd-1280-panel: no errors from the scripts
+  ok   gt-1920: no errors from the scripts
+  ok   gt-700: no errors from the scripts
+  ok   gt-390: no errors from the scripts
+  ok   gt-420: no errors from the scripts
+git ui: the page's hooks (src/webapp-html.js)
+  ok   the new tab is on: no crundi_git_next any more
+  ok   today's Git JS is gone, its actions and its 8 s timer too
+  ok   today's Git CSS is gone
+  ok   the tab and the workbench panel show it
+  ok   the phone's Back steps back inside the tab first
+  ok   a collaborator sees the Git tab and panel (O1)
+  ok   Open in a window: the page's floating window, told when it closes
+  ok   leaving it, with no Git panel on screen, stops its quiet question
+  ok   switching project switches it
+  ok   the git and git-op events reach it
+  ok   git.css has no animation or transition of its own
+  ok   every selector of git.css starts .gt-, .gd, .gd- or .ds
+  ok   git.css reads no old alias
+  ok   crundi-diff.js: no interval
+  ok   crundi-diff.js: no debug output
+  ok   crundi-git.js: no interval
+  ok   crundi-git.js: no debug output
+
+git ui: 527 passed, 0 failed
+exit 0 in 114 s

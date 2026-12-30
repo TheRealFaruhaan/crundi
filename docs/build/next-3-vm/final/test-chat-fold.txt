@@ -1,0 +1,40 @@
+PASS  the page opens at 1440
+PASS  10 drawn lines: shown whole, no control
+PASS  11 lines: folded to exactly 6 (never half a line), "Show more", aria-expanded false
+PASS  a factory's prompt (Crundi's, by system) folds too
+PASS  Claude's answers never fold, however long
+PASS  925 characters in one paragraph that fits in 10 drawn lines at this width: whole (drawn lines, not characters)
+PASS  the control: a button with a chevron under the text, inside the bubble, a keyboard stop, aria-controls its text
+PASS  folded, the whole text is still there: selecting it and copying gives every line
+PASS  opening keeps the bubble's top where it was
+PASS  open: every line, "Show less", aria-expanded true
+PASS  it stays open through a new message, a remount and a reconnect's history; the others stay folded
+PASS  "Show less" from the end of a long one whose top was above the view: that bubble whole in view, never somewhere else in the log
+PASS  find in the page (the folded text scrolled inside itself to the match): it opens, at its top
+PASS  a Tab to a link in the hidden part opens it, the link focused
+PASS  F30: the browser's find opens the fold and its match stays where the find showed it, in view
+PASS  a bigger text size: measured again, still exactly 6 lines of the new size
+PASS  resized: the paragraph folds when the log is narrow enough to wrap it past 10 lines, and is whole again when wide; short ones never fold
+PASS  F25: with an empty message in the history, a new 15-line message folds
+PASS  F25: and a bigger text size measures it again: exactly 6 lines of the new size
+PASS  F32: a selection across a folded message holds all its lines and never "Show more"
+PASS  F32: the control says which message it opens
+PASS  F32: two views of one chat on the page: every fold id unique, each control naming its own text
+PASS  F32: opened in one view, it is open in the other at once
+PASS  F47: "Show more" above the place in one view while the other is hidden: shown again, the other is open and the reader is where they were
+PASS  F47: and "Show less" the other way: shown again, folded, and the reader where they were
+PASS  F48: a long message that came while the view was hidden folds when it is shown again, at the same width
+PASS  F60: a factory result's follow-up keeps its line breaks
+PASS  F49: the label is cut at a word, with an ellipsis
+PASS  F24: "Show less" at the end of an agent's long prompt: the prompt comes into view in its panel, the chat behind does not move
+PASS  at rest nothing in the chat changes and nothing animates over 2 s
+PASS  500 messages: every long one folded in the same pass as the history (49 ms), landing on the end with no jump
+PASS  the page opens at 720 with its fonts held back
+PASS  F23 (the test itself): the late font changes some messages from 10 to 11 drawn lines or back (17)
+PASS  F23: once the font has come, every message is folded exactly when it is drawn on more than 10 lines
+PASS  the page opens at 390 (touch)
+PASS  390: folded to 6 lines of the phone's text size; the paragraph that was whole at 1440 wraps past 10 here and folds
+PASS  390 on touch: the control is 44 high to a finger
+
+37 passed, 0 failed
+exit 0 in 9 s

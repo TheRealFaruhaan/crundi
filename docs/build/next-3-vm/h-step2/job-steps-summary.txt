@@ -1,0 +1,26 @@
+[run-checks] 18 of 219 steps (those that drive a real Chrome)
+[run-checks] 1/18 passed in 1002s: node --no-warnings scripts/test-tabs-ui.mjs
+[run-checks] 2/18 passed in 16s: node scripts/test-workers-ui.mjs
+[run-checks] 3/18 passed in 253s: node scripts/test-browser-scroll.mjs
+[run-checks] 4/18 passed in 1s: node scripts/test-browser-profile-sweep.mjs
+[run-checks] 5/18 passed in 8s: node scripts/test-browser-stop.mjs
+[run-checks] 6/18 passed in 8s: node --no-warnings scripts/test-widgets.mjs
+[run-checks] 7/18 passed in 45s: node --no-warnings scripts/test-native-widgets.mjs
+[run-checks] 8/18 passed in 24s: node --no-warnings scripts/test-chat-sound.mjs
+  FAIL fix round, 1920: the graph, not on view while the repository moved, is read once when shown (F31, F138)
+[run-checks] 9/18 FAILED in 104s: node scripts/test-git-ui.mjs
+[run-checks] FAILED (1): node scripts/test-git-ui.mjs
+[run-checks] 10/18 passed in 51s: node scripts/test-files-ui.mjs
+[run-checks] 11/18 passed in 26s: node --no-warnings scripts/test-whatsnew-tour.mjs
+FAIL  F23 (the test itself): the late font changes some messages from 10 to 11 drawn lines or back (0)
+[run-checks] 12/18 FAILED in 8s: node --no-warnings scripts/test-chat-fold.mjs
+[run-checks] FAILED (1): node --no-warnings scripts/test-chat-fold.mjs
+[run-checks] 13/18 passed in 212s: node scripts/test-factory-flow-idle.mjs
+[run-checks] 14/18 passed in 79s: node scripts/test-factory-screens.mjs
+[run-checks] 15/18 passed in 32s: node scripts/test-kanban-ui.mjs
+[run-checks] 16/18 passed in 107s: node scripts/test-workbench-place.mjs
+[run-checks] 17/18 passed in 140s: node scripts/test-factory-bench.mjs
+[run-checks] 18/18 passed in 3s: node scripts/test-chrome-start-check.mjs
+[run-checks] 2 of 18 steps failed (2119s):
+  9. node scripts/test-git-ui.mjs  (exit 1, 104s)
+  12. node --no-warnings scripts/test-chat-fold.mjs  (exit 1, 8s)

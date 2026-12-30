@@ -48,10 +48,10 @@ export function createLimitWarmer({ getUsage, isBusy, onChange, onMessage, onRol
   };
   let timer = null;
   let warming = false;
-  // config.dataDir is shared between a released Crundi and a --dev run on the
-  // same machine (--dev isolates the port, not the data dir), so a dev instance
-  // would load `enabled: true` from the same file, start its own loop, and spend
-  // the user's quota alongside production. Dev never warms.
+  // A dev instance keeps its data in a folder of its own (<app folder>/dev-data),
+  // but DATA_DIR can still point one at the live server's folder: it would then
+  // load `enabled: true` from the same file, start its own loop, and spend the
+  // user's quota alongside production. Dev never warms.
   const isDev = process.env.CRUNDI_DEV === '1';
 
   function load() {

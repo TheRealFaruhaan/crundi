@@ -36,10 +36,12 @@ export async function run(T, t) {
   const field = (name, v = '') => T.act('info-field', name, v);
   const fact = (p, k) => info(p).facts.find((f) => f[0] === k);
   const tile = (p, k) => info(p).sys.tiles.find((x) => x.key === k);
-  /** 3 s in which the tab draws no more than its figures (one poll each 2 s). */
+  /** 3 s in which the tab draws no more than its figures (one poll each 2 s),
+   *  from a moment at rest between two polls (waited for, not a fixed time:
+   *  card 9eb48e45726df8d5). */
   const still = async (name) => {
     await T.ui('toasts-clear');
-    await sleep(1500);
+    await T.settle(1000, 15000);
     const mine = (s) => Object.fromEntries(Object.entries(s.renders || {}).filter(([k]) => /^(info|homepool|ops-row)/.test(k)));
     const a = mine(await T.state());
     await sleep(3000);

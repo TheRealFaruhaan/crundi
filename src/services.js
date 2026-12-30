@@ -62,6 +62,28 @@ function killTree(rootPid) {
   if (t.unref) t.unref();
 }
 
+/**
+ * killTree, waited for: for the server's way out, which exits right after and
+ * would take killTree's own SIGKILL timer with it. SIGTERM to the whole tree,
+ * SIGKILL to what is left after `ms`, and back once all of it is gone (or a
+ * second more has passed).
+ */
+async function killTreeAndWait(rootPid, ms = 5000) {
+  if (!rootPid) return;
+  const pids = processTree(rootPid);
+  for (const pid of pids) { try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ } }
+  const gone = async (wait) => {
+    for (const end = Date.now() + wait; Date.now() < end;) {
+      if (!pids.some(isAlive)) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return !pids.some(isAlive);
+  };
+  if (await gone(ms)) return;
+  for (const pid of pids) { if (isAlive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } }
+  await gone(1000);
+}
+
 /** Is this entry's process still actually running, whatever its status says? */
 function procAlive(entry) {
   const p = entry && entry.proc;
@@ -369,11 +391,16 @@ export async function killAllServices() {
   for (const [, entry] of running) {
     if (entry.status !== 'running') continue;
 
-    const spec = entry.stopCommand
+    // A collaborator's service has no stop command of its own (as in stopService): it would run as the server's user.
+    const spec = entry.stopCommand && !entry.createdBy
       ? { cmd: entry.stopCommand, args: [], cwd: entry.projectPath, timeoutMs: 20000 }
-      : { cmd: 'taskkill', args: ['/F', '/T', '/PID', String(entry.proc.pid)], cwd: undefined, timeoutMs: 5000 };
+      : process.platform === 'win32'
+        ? { cmd: 'taskkill', args: ['/F', '/T', '/PID', String(entry.proc.pid)], cwd: undefined, timeoutMs: 5000 }
+        // taskkill does not exist here: spawning it failed silently, and every
+        // service outlived the server's stop (as stopService once did).
+        : null;
 
-    jobs.push(new Promise((resolve) => {
+    jobs.push((spec ? new Promise((resolve) => {
       let child;
       try {
         child = spawn(spec.cmd, spec.args, {
@@ -390,7 +417,9 @@ export async function killAllServices() {
       }, spec.timeoutMs);
       child.once('exit', () => { clearTimeout(timer); resolve(); });
       child.once('error', () => { clearTimeout(timer); resolve(); });
-    }));
+    }) : Promise.resolve())
+      // Whatever is still running of it then (no stop command, or one that did not stop it) goes with its tree.
+      .then(() => (process.platform !== 'win32' && procAlive(entry) ? killTreeAndWait(entry.proc.pid) : null)));
   }
 
   if (jobs.length) await Promise.all(jobs);

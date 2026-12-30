@@ -58,8 +58,9 @@ jobs:
 
       - run: npm ci
       - name: Check syntax
-        # A real Chrome does not start on the Windows runner yet (kanban card:
-        # headless Chrome on Windows): the UI suites SKIP here, run on Linux.
+        # The steps that drive a real Chrome are release.yml's `chrome` job,
+        # on this same runner image, before the release exists: here they
+        # SKIP, NOT verified (and run on Linux in server-linux below).
         env:
           CRUNDI_NO_CHROME: '1'
         run: npm run check

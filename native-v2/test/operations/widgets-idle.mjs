@@ -24,7 +24,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const base = `/tmp/crundi-devtest-${new URL(process.env.CRUNDI_TEST_SERVER).port}`;
 const data = join(base, 'data');
 {
-  const out = execFileSync(process.execPath, [join(ROOT, 'scripts/seed-widgets.mjs'), data, 'demo', join(base, 'proj')], { env: { ...process.env, DATA_DIR: data, DOTENV_PATH: join(base, 'config/crundi/.env') } }).toString();
+  const out = execFileSync(process.execPath, [join(ROOT, 'scripts/seed-widgets.mjs'), data, 'demo', join(base, 'proj')], { env: { ...process.env, DATA_DIR: data, DOTENV_PATH: join(base, '.env') } }).toString();
   check('the examples are the server\'s', /Seeded \d+ native/.test(out), out.slice(0, 300));
 }
 const T = await t.begin('widgets-idle');

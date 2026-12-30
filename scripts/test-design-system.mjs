@@ -448,7 +448,7 @@ const webappJs = read('src', 'webapp.js');
   ok(routes.length === 2 && routes.some((l) => l.includes("path === '/dev/style' &&")) && routes.some((l) => l.includes("path === '/dev/style/layout' &&")), 'T10 the server has the two routes, /dev/style and /dev/style/layout');
   ok(routes.every((l) => /^\s*if \(stylePageEnabled\(\) && path === /.test(l)), 'T10 each is taken only when stylePageEnabled() says so');
   ok(lines.filter((l) => !routes.includes(l) && !/^\s*\/\//.test(l)).every((l) => /^\s*if \(stylePageEnabled\(\)\) console\.log\(/.test(l)), 'T10 the only other mention is the dev start\'s log line, behind the same check');
-  ok(/isDev\) \{[\s\S]{0,400}process\.env\.CRUNDI_DEV = '1'/.test(read('src', 'index.js')), 'T10 only a dev start sets CRUNDI_DEV');
+  ok(/if \(isDev\) process\.env\.CRUNDI_DEV = '1'/.test(read('src', 'dev-mode.js')), 'T10 only a dev start sets CRUNDI_DEV (dev-mode.js)');
 
   const where = [];
   const walk = (dir) => {

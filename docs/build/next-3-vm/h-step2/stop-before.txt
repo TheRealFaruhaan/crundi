@@ -1,0 +1,14 @@
+SKIP  the stub Chrome parts: Windows does not start a script as a program (NOT verified here)
+PASS  real Chrome: a profile is made for it
+PASS  real Chrome stopped while starting: the caller is told
+PASS  no process of that Chrome is left
+PASS  its profile folder is gone
+FAIL  real Chrome: a later call starts it again
+      {"ok":false,"error":"Chrome would not start: it did not answer within 20 s; its last output: DevTools remote debugging requires a non-default data directory. Specify this using --user-data-dir. | [7836:7292:1230/043450.442:ERROR:chrome\\updater\\util\\win_path_util.cc:23] Can't retrieve app data directory. | Created TensorFlow Lite XNNPACK delegate for CPU. | [7836:1660:1230/043509.747:ERROR:chrome\\updater\\util\\win_path_util.cc:23] Can't retrieve app data directory.. Without the sandbox: it did not answer within 20 s; its last output: DevTools remote debugging requires a non-default data directory. Specify this using --user-data-dir. | [1452:4028:1230/043510.706:ERROR:chrome\\updater\\util\\win_path_util.cc:23] Can't retrieve app data directory. | [1452:6328:1230/043522.530:ERROR:components\\download\\internal\\common\\download_item_impl.cc:2636] Download full path should be empty bef
+FAIL  and its profile folder is gone
+PASS  nothing of a profile landed in the working folder
+
+2 FAILED
+exit 1
+
+

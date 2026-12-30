@@ -61,28 +61,18 @@ const scp = (args) => execFileSync('scp', ['-P', '2222', ...SSHO, '-q', ...args]
 let master = null, HOME = '', DIR = '';
 const win = (p) => `${DIR}\\${p}`;
 
-// ─── A debug build (tools/build-windows.sh) compiles its shaders when it starts, from
-// env!("CARGO_MANIFEST_DIR")/src/shaders.hlsl: a path of the build machine, read in the VM on the app's
-// drive (a rooted "/home/..." is C:\home\...). Without it the renderer stops: "Creating DirectX render
-// pipelines ... os error 3". So the two shader sources go there, from this tree (the same files), and the
-// folder goes again in cleanUp. A release build has none of this. ───
-let shaderTop = '';
-function shadersForDebug() {
-  const m = readFileSync(join(BUILD, 'crundi-v2.exe')).toString('latin1').match(/(\/[\x21-\x7e]*?\/vendor\/gpui-windows)src\/shaders\.hlsl/);
-  if (!m) return;
-  const dir = `C:${m[1].replace(/\//g, '\\')}\\src`, top = `C:\\${m[1].split('/')[1]}`;
-  if (ps(`Test-Path '${top}'`).trim() !== 'False') { report.push({ name: 'the debug build\'s shader sources', ok: false, seen: `${top} is there already: not touched` }); return; }
-  shaderTop = top;
-  ps(`New-Item -ItemType Directory -Force '${dir}' | Out-Null`);
-  const src = join(ROOT, 'native-v2', 'vendor', 'gpui-windows', 'src');
-  scp([join(src, 'shaders.hlsl'), join(src, 'alpha_correction.hlsl'), `${VM}:${dir.replace(/\\/g, '/')}/`]);
-  report.push({ name: 'the debug build\'s shader sources', ok: true, seen: `put at ${dir} (gone again at the end)` });
-  // And its main thread: 1 MB of stack on Windows (the linker's default), which a debug build's first frame
-  // overflows ("thread 'main' has overflowed its stack"); on Linux the same build has 8 MB. So the copy in the
-  // VM gets 8 MB in its PE header (SizeOfStackReserve, optional header + 72), the build's own file not.
-  const exe = win('app\\crundi-v2.exe');
-  const seen = ps(`$f=[IO.File]::Open('${exe}','Open','ReadWrite'); $r=New-Object IO.BinaryReader($f); $f.Position=0x3c; $o=$r.ReadInt32()+24; $f.Position=$o; if ($r.ReadUInt16() -ne 0x20b) { 'not PE32+'; $f.Close(); exit 0 }; $f.Position=$o+72; $old=$r.ReadUInt64(); $f.Position=$o+72; $w=New-Object IO.BinaryWriter($f); $w.Write([UInt64]8388608); $w.Flush(); $f.Position=$o+72; $new=$r.ReadUInt64(); $f.Close(); "$old -> $new"`).trim();
-  report.push({ name: 'the debug build\'s main-thread stack in the VM copy', ok: /-> 8388608$/.test(seen), seen: `SizeOfStackReserve ${seen}` });
+// ─── The build runs as it is (card 038561955345065e): tools/build-windows.sh links 8 MB of main-thread
+// stack (Windows' default is 1 MB, which a debug build's first frame overflows; Linux gives 8 MB), and the
+// exe carries its shaders' source (vendor/gpui-windows, crundi patch (s)) and gpui-kit-assets' icons. So
+// nothing is put in the VM for it, nor is the copy changed: this reads the exe's own PE header and looks
+// for the build machine's shader path in it (upstream's debug build read the shaders from there). ───
+function buildAsIs() {
+  const exe = readFileSync(join(BUILD, 'crundi-v2.exe'));
+  const o = exe.readUInt32LE(0x3c) + 24;
+  const stack = exe.readUInt16LE(o) === 0x20b ? Number(exe.readBigUInt64LE(o + 72)) : 0;
+  report.push({ name: 'the exe\'s own main-thread stack', ok: stack >= 8388608, seen: `SizeOfStackReserve ${stack}${stack ? '' : ' (not PE32+)'}` });
+  const path = exe.toString('latin1').match(/\/[\x21-\x7e]*?\/vendor\/gpui-windows\/?src\/shaders\.hlsl/);
+  report.push({ name: 'its shaders in the exe, not read from the build machine', ok: !path, seen: path ? `reads ${path[0]}` : 'no build-machine path' });
 }
 
 // ─── The app: started in the VM's desktop session, or here (WIN_LOCAL) ───
@@ -314,7 +304,7 @@ async function startServer() {
   await http('POST', '/api/projects', { alias: 'demo', name: 'Demo', path: projDir, create: true }, s.token);
   await http('POST', '/api/voice/kid/pin', { pin: '2468' }, s.token);
   const data = join(dirname(projDir), 'data');
-  const seeded = execFileSync(process.execPath, [join(ROOT, 'scripts/seed-widgets.mjs'), data, 'demo'], { env: { ...process.env, DATA_DIR: data, DOTENV_PATH: join(dirname(projDir), 'config/crundi/.env') }, encoding: 'utf8' }).trim();
+  const seeded = execFileSync(process.execPath, [join(ROOT, 'scripts/seed-widgets.mjs'), data, 'demo'], { env: { ...process.env, DATA_DIR: data, DOTENV_PATH: join(dirname(projDir), '.env') }, encoding: 'utf8' }).trim();
   return { password, secret: s.totpSecret, token: s.token, seeded };
 }
 const page = createServer((req, res) => {
@@ -469,7 +459,7 @@ async function main() {
     rmSync(join(NOTES, 'build.tar'), { force: true });
     ps(`tar -xf '${win('build.tar')}' -C '${win('app')}'; Remove-Item '${win('build.tar')}'`);
     say('copied:', ps(`(Get-ChildItem -Recurse '${win('app')}' | Measure-Object -Sum Length).Sum`).trim(), 'bytes');
-    shadersForDebug();
+    buildAsIs();
   }
   await startApp();
   try { d = await driver(DRV, () => !localExited); } catch (e) { report.push({ name: 'the app starts with its driver', ok: false, seen: String(e) }); return; }
@@ -1021,10 +1011,21 @@ async function cleanUp() {
       scp(['-r', `${VM}:crundi-wincheck/out/.`, OUT]);
     } catch (e) { say('pictures not fetched:', String(e.message).slice(0, 200)); }
     try { scp([`${VM}:crundi-wincheck/app.log`, join(OUT, 'app.log')]); } catch { /* none */ }
+    // What the log says of a closed window and of the icons (card 038561955345065e: the hover callback of a
+    // panel window let go, and gpui-kit-assets' icons read from the build machine in a debug build).
+    if (existsSync(join(OUT, 'app.log'))) {
+      const log = readFileSync(join(OUT, 'app.log'), 'latin1');
+      const gone = log.split('\n').filter((l) => /window not found/i.test(l));
+      const assets = log.split('\n').filter((l) => /could not find asset/.test(l));
+      report.push({ name: 'the log: no report to a window that is gone', ok: gone.length === 0, seen: `${gone.length} "window not found"${gone.length ? `: ${gone[0].trim().slice(0, 200)}` : ''}` });
+      report.push({ name: 'the log: every asset found', ok: assets.length === 0, seen: `${assets.length} "could not find asset"${assets.length ? `: ${assets[0].trim().slice(0, 200)}` : ''}` });
+    }
     for (const t of [TASK, EYE]) ps(`schtasks /delete /tn ${t} /f`, { ok: true });
     ps(`Remove-Item -Recurse -Force '${DIR}'`, { ok: true });
-    if (shaderTop) ps(`Remove-Item -Recurse -Force '${shaderTop}'`, { ok: true });
-    report.push({ name: 'the VM left as it was', ok: true, seen: `folder gone: ${ps(`Test-Path '${DIR}'`, { ok: true }).trim() === 'False'}${shaderTop ? `; ${shaderTop} gone: ${ps(`Test-Path '${shaderTop}'`, { ok: true }).trim() === 'False'}` : ''}; tasks: ${Number(ps(`@(Get-ScheduledTask -TaskName ${TASK},${EYE} -ErrorAction SilentlyContinue).Count`, { ok: true }).trim()) ? 'still there' : 'gone'}` });
+    // (Red when either is still there, or the VM does not say.)
+    const folder = ps(`Test-Path '${DIR}'`, { ok: true }).trim();
+    const tasks = ps(`@(Get-ScheduledTask -TaskName ${TASK},${EYE} -ErrorAction SilentlyContinue).Count`, { ok: true }).trim();
+    report.push({ name: 'the VM left as it was', ok: folder === 'False' && tasks === '0', seen: `folder there: ${folder || 'no answer'}; tasks left: ${tasks || 'no answer'}` });
   }
   if (master) { try { execFileSync('ssh', ['-p', '2222', ...SSHO, '-O', 'exit', VM], { stdio: 'ignore' }); } catch { /* gone */ } try { master.kill(); } catch { /* gone */ } }
   if (serverPid) { try { process.kill(serverPid); } catch { /* gone */ } }

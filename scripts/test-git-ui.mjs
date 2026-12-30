@@ -2024,22 +2024,63 @@ if (!headless.isSupported()) {
       ok(r.line === 'Could not load the graph: Git took too long' && r.btn === 'Retry', label + ': the graph that did not load is the red line with Retry (ruling 33)', J(r));
       await shotOf(key, 'graph-failed');
       ok(r.retry && r.words && r.asks <= 2, label + ': a graph that fails says so with Try again and is not asked again by itself (F30, F136)', J(r));
-      // F31, F138: the graph is read again when shown after the repository moved.
+      // F31, F138: the graph is read again when shown after the repository moved: once, however often the view is built
+      // again while that read is out (the info read re-lays the tab; seen twice on Windows at 1920), and a move during the
+      // read leads to another read after it. The graph's answers are held back in the page, so nothing waits on a time.
       r = await evalJs(key, tabPre + RESET + `
         await mountTab({});
-        host.querySelector('[data-gt="view"][data-v="graph"]').click();
+        const view = (v) => host.querySelector('[data-gt="view"][data-v="' + v + '"]').click();
+        view('graph');
         await wait(() => host.querySelectorAll('.gt-g[data-h]').length >= 4);
-        host.querySelector('[data-gt="view"][data-v="changes"]').click();
+        view('changes');
         await wait(() => host.querySelector('.gt-f'));
-        const a0 = (await (await fetch('/__sv')).json()).graphAsks;
-        ` + setSV({ bump: 2 }) + `
-        await window.M.store.refresh(); await frames();
-        const a1 = (await (await fetch('/__sv')).json()).graphAsks;
-        host.querySelector('[data-gt="view"][data-v="graph"]').click();
-        await new Promise((r) => setTimeout(r, 400));
-        const a2 = (await (await fetch('/__sv')).json()).graphAsks;
-        return { hidden: a1 - a0, shown: a2 - a1 };`);
-      ok(r.hidden === 0 && r.shown === 1, label + ': the graph, not on view while the repository moved, is read once when shown (F31, F138)', J(r));
+        const realFetch = window.fetch, held = [];
+        let asks = 0;
+        window.fetch = (p, i) => {
+          if (!String(p).startsWith('/api/git/graph')) return realFetch(p, i);
+          asks++;
+          return new Promise((res) => held.push(() => res(realFetch(p, i))));
+        };
+        const release = () => held.splice(0).forEach((f) => f());
+        const settled = async () => { await wait(() => !held.length && !window.M.store.graph('').loading, 4000); await frames(); };
+        const out = {};
+        try {
+          ` + setSV({ bump: 2 }) + `
+          await window.M.store.refresh(); await frames();
+          out.hidden = asks;
+          view('graph');
+          await wait(() => asks >= 1, 3000); await frames();
+          // Built again, twice, while its read is out: no second read.
+          view('changes'); await wait(() => host.querySelector('.gt-f')); view('graph'); await frames();
+          view('changes'); await wait(() => host.querySelector('.gt-f')); view('graph'); await frames();
+          await window.M.store.refresh(); await frames();
+          out.rebuilt = asks;
+          // A move while that read is out, the graph not on view: after the answer it is still to be read.
+          view('changes'); await wait(() => host.querySelector('.gt-f'));
+          ` + setSV({ bump: 3 }) + `
+          await window.M.store.refresh(); await frames();
+          out.movedHidden = asks;
+          release(); await settled();
+          out.afterAnswer = asks;
+          view('graph');
+          await wait(() => asks >= 2, 3000); await frames();
+          out.shownAgain = asks;
+          release(); await settled();
+          // On view: a move while its read is out is read again too.
+          ` + setSV({ bump: 4 }) + `
+          await window.M.store.refresh();
+          await wait(() => asks >= 3, 3000);
+          ` + setSV({ bump: 5 }) + `
+          await window.M.store.refresh();
+          await wait(() => asks >= 4, 3000);
+          release(); await settled();
+          out.onView = asks;
+          out.rows = host.querySelectorAll('.gt-g[data-h]').length;
+        } finally { window.fetch = realFetch; release(); }
+        return out;`);
+      ok(r.hidden === 0 && r.rebuilt === 1, label + ': the graph, not on view while the repository moved, is read once when shown, however often its view is built again meanwhile (F31, F138)', J(r));
+      ok(r.movedHidden === 1 && r.afterAnswer === 1 && r.shownAgain === 2, label + ': a move while that read is out, off view, is read when the graph is shown again', J(r));
+      ok(r.onView === 4 && r.rows >= 4, label + ': on view, a move while its read is out is read again, and the graph is drawn', J(r));
       // F88, F162: Esc from a commit's menu gives the focus back to its row; F85: marks capped, the subject kept.
       r = await evalJs(key, tabPre + `
         const row = host.querySelectorAll('.gt-g[data-h]')[1];

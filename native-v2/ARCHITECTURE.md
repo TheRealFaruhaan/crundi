@@ -591,3 +591,12 @@ build lock, `oom_score_adj 1000`, measured into
 `~/.cache/crundi-native-logs/builds.tsv`); `tools/check.sh` (no window
 refresh, no conflict markers, the icons up to date) runs first. CI:
 `.github/workflows/native-v2.yml` on Linux, Windows and macOS.
+
+`tools/build.sh` names rustup's stable toolchain itself (`~/.cargo/bin`,
+`RUSTUP_TOOLCHAIN=stable`) and prints the rustc it uses: the PC also has
+Ubuntu's `/usr/bin/cargo` (1.93), too old for the worker (card
+`3bb5b003f629ff04`). The worker crate (`../worker`) builds the same way,
+`tools/pc-build.sh worker [build|test|check] ...`, into `worker/` of the
+shared folder; on the PC without its tray (`--no-default-features`: no GTK 3
+headers there). Its tray build for the packages is `package/check.sh`'s, in
+Docker (Ubuntu 24.04), into `worker/pack/` of the shared folder.

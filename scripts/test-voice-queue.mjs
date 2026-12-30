@@ -28,21 +28,33 @@ const { createVoiceBrain } = await import('../src/voice/brain.js');
 let failed = 0;
 const ok = (c, m) => { if (c) console.log('PASS  ' + m); else { failed++; console.log('FAIL  ' + m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A turn the queue never asks for would wait for ever: that is a failure, said, not a hang.
+setTimeout(() => { console.log('FAIL  a turn was never asked for (the test waited 60 s)'); process.exit(1); }, 60000).unref();
 
 /**
  * A pretend brain as agent.js / agent-cli.js are: one turn at a time
  * ("Still answering" when busy), and report() waits only so long for a busy
  * turn (30 s there, [reportWait] ms here) before it gives up as 'busy'.
+ *
+ * A turn ends when the test ends it (end(text)), never after a fixed time:
+ * under load a timer of 120 ms and a wait of 30 ms can come out either way
+ * round (3ce09ff7720bb492). started(text) resolves once that turn has begun;
+ * end(text) before it begins lets it end as soon as it is asked.
  */
-function fakeBrain({ turnMs = 80, reportWait = 30 } = {}) {
+function fakeBrain({ reportWait = 30 } = {}) {
   let busy = false; const ran = []; let cancelled = 0;
-  const turn = async (text, { report = false } = {}) => {
+  const ends = new Map(), starts = new Map();
+  const slot = (m, text) => { if (!m.has(text)) { let r; const p = new Promise((ok) => { r = ok; }); m.set(text, { p, r }); } return m.get(text); };
+  const turn = async (text) => {
     if (busy) return { ok: false, error: BUSY_ERROR };
     busy = true; ran.push(text);
-    try { await sleep(report ? 20 : turnMs); return { ok: true, speak: `done: ${text}`, show: '' }; } finally { busy = false; }
+    slot(starts, text).r();
+    try { await slot(ends, text).p; return { ok: true, speak: `done: ${text}`, show: '' }; } finally { busy = false; }
   };
   return {
-    ran, get cancelled() { return cancelled; },
+    ran, get cancelled() { return cancelled; }, get busy() { return busy; },
+    started: (text) => slot(starts, text).p,
+    end: (text) => slot(ends, text).r(),
     turn,
     async report(note) {
       for (let i = 0; i < reportWait / 5 && busy; i++) await sleep(5);
@@ -55,59 +67,70 @@ function fakeBrain({ turnMs = 80, reportWait = 30 } = {}) {
   };
 }
 const settings = { getSettings: () => ({ brain: 'api', model: 'test' }) };
+const OWNER = 'what is the weather', REPORT = '[Report] the API chat has finished its turn';
 
 {
-  // The bug: the owner's turn outlasts the report's wait.
-  const b = fakeBrain({ turnMs: 120, reportWait: 30 });
-  const old = b.turn('what is the weather');
-  await sleep(10);
-  const r = await b.report('[Report] the API chat has finished its turn');
-  await old;
+  // The bug: the owner's turn outlasts the report's wait (it is held until the report has given up).
+  const b = fakeBrain({ reportWait: 30 });
+  const old = b.turn(OWNER);
+  await b.started(OWNER);
+  const r = await b.report(REPORT);
+  b.end(OWNER); await old;
   ok(!r.ok && r.error === 'busy', 'reproduced: straight to the brain, a report behind a long owner turn is dropped as busy');
 }
 {
-  const b = fakeBrain({ turnMs: 120, reportWait: 30 });
+  const b = fakeBrain({ reportWait: 30 });
   const cru = createVoiceBrain({ api: b, settings });
-  const owner = cru.turn('what is the weather');
-  await sleep(10);
-  const report = cru.report('[Report] the API chat has finished its turn');
+  const owner = cru.turn(OWNER);
+  await b.started(OWNER);
+  const report = cru.report(REPORT);
+  // Held past the report's own wait: a sleep here can only make it longer, never shorter.
+  await sleep(60);
+  const early = b.ran.length;
+  b.end(REPORT);   // ends as soon as it is asked: whether and when it is asked is the queue's
+  b.end(OWNER);
   const [o, r] = await Promise.all([owner, report]);
-  ok(o.ok && o.speak === 'done: what is the weather', 'through the queue, the owner\'s answer arrives');
-  ok(r.ok && r.speak.startsWith('done: [Report]'), 'and the report is told after his turn, not dropped');
-  ok(b.ran.join('|') === 'what is the weather|[Report] the API chat has finished its turn', 'in that order, one at a time');
+  ok(o.ok && o.speak === 'done: ' + OWNER, 'through the queue, the owner\'s answer arrives');
+  ok(early === 1 && r.ok && r.speak.startsWith('done: [Report]'), 'and the report is told after his turn, not dropped');
+  ok(b.ran.join('|') === OWNER + '|' + REPORT, 'in that order, one at a time');
 }
 {
   // He speaks again while a report waits: his turn goes first.
-  const b = fakeBrain({ turnMs: 60 });
+  const b = fakeBrain();
   const cru = createVoiceBrain({ api: b, settings });
   const first = cru.turn('first');
-  await sleep(5);
+  await b.started('first');
   const report = cru.report('[Report] chat done');
-  await sleep(5);
   const second = cru.turn('show me some factory settings');
+  b.end('show me some factory settings'); b.end('[Report] chat done');
+  b.end('first');
   const [, s, r] = await Promise.all([first, second, report]);
   ok(s.ok && r.ok, 'his next request and the waiting report are both answered');
   ok(b.ran.join('|') === 'first|show me some factory settings|[Report] chat done', 'and his request goes ahead of the report still waiting');
 }
 {
   // He speaks while a report is being answered: it waits for that one, never "busy", never lost.
-  const b = fakeBrain({ turnMs: 30 });
+  const b = fakeBrain();
   const cru = createVoiceBrain({ api: b, settings });
   const report = cru.report('[Report] chat done');
-  await sleep(5);
-  const s = await cru.turn('show me some factory settings');
+  await b.started('[Report] chat done');
+  const said = cru.turn('show me some factory settings');
+  b.end('show me some factory settings');
+  b.end('[Report] chat done');
+  const s = await said;
   await report;
   ok(s.ok && s.speak === 'done: show me some factory settings', 'said during a report, his request is answered right after it');
   ok(b.cancelled === 0, 'and the report is not cut off for it');
 }
 {
   // Cancel: his waiting request goes; a report being said is left alone.
-  const b = fakeBrain({ turnMs: 30 });
+  const b = fakeBrain();
   const cru = createVoiceBrain({ api: b, settings });
   const report = cru.report('[Report] chat done');
-  await sleep(5);
+  await b.started('[Report] chat done');
   const mine = cru.turn('never mind this');
   const c = cru.cancel();
+  b.end('[Report] chat done');
   const [m, r] = await Promise.all([mine, report]);
   ok(c.cancelled && m.cancelled && !b.ran.includes('never mind this'), 'cancel takes back his waiting request, never asked');
   ok(r.ok && b.cancelled === 0, 'and leaves the report running');
@@ -125,10 +148,12 @@ const settings = { getSettings: () => ({ brain: 'api', model: 'test' }) };
 }
 {
   const q = createTurnQueue(); const order = [];
-  const a = q.run(async () => { await sleep(10); order.push('turn'); });
+  let go; const held = new Promise((r) => { go = r; });
+  const a = q.run(async () => { await held; order.push('turn'); });
   const b = q.run(async () => { order.push('report'); });
   const c = q.run(async () => { order.push('compact'); }, { front: true });
   const d = q.run(async () => { order.push('owner'); }, { owner: true });
+  go();
   await Promise.all([a, b, c, d]);
   ok(order.join() === 'turn,compact,owner,report', 'a compaction Cru asked for goes next, then the owner, then news');
 }

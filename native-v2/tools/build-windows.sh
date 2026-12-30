@@ -26,6 +26,8 @@ T="$HOME/.cache/crundi-native-tools"
 LLVM="$T/llvm21/root/usr/lib/llvm-21/bin"
 [ -x "$LLVM/clang-cl" ] && [ -x "$T/bin/cargo-xwin" ] || { echo "the cross tools are missing in $T (see this file's head)" >&2; exit 2; }
 export PATH="$T/bin:$LLVM:$HOME/.cargo/bin:$PATH"
+# (Before cargo-xwin env: it asks cargo and rustc, which are rustup's stable then, never a distro's.)
+export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
 export XWIN_CACHE_DIR="$T/xwin"
 eval "$(cargo-xwin env --target x86_64-pc-windows-msvc 2>/dev/null)"
 if [ $# -eq 0 ]; then

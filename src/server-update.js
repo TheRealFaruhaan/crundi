@@ -127,6 +127,8 @@ function assetFor(assets) {
  * machine nobody is sitting at.
  */
 export function updateBlocker(latest) {
+  // It would write over the checkout it runs from, and end by restarting the service: the live server.
+  if (process.env.CRUNDI_DEV === '1') return 'A dev Crundi does not update itself. Update its checkout.';
   if (process.versions.electron) return 'The desktop app updates itself — this is only for servers.';
   if (process.platform !== 'linux') {
     return 'Self-update is only wired up for the Linux tarball. Re-run the installer to upgrade.';

@@ -27,6 +27,17 @@ pub fn handle(r: Request, stores: &Stores, window: &mut Window, cx: &mut App) {
         "mouse" => { mouse(&r, window, cx); json!({ "ok": true }) }
         "key" => { key(&r, window, cx); json!({ "ok": true }) }
         "ui" => ui(&r, stores, window, cx),
+        // Several commands in one turn of the UI, answered together: a double press. (A connection's
+        // commands are answered one after another, so two sent apart can straddle the first's request.)
+        "many" => {
+            let cmds = r.cmd.get("cmds").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            let answers: Vec<Value> = cmds.into_iter().map(|cmd| {
+                let (reply, got) = std::sync::mpsc::channel();
+                handle(Request { cmd, reply }, stores, window, cx);
+                got.try_recv().unwrap_or_else(|_| json!({ "ok": false, "error": "no answer" }))
+            }).collect();
+            json!({ "ok": answers.iter().all(|a| a["ok"] == true), "answers": answers })
+        }
         other => json!({ "ok": false, "error": format!("unknown cmd {other}") }),
     };
     r.answer(answer);

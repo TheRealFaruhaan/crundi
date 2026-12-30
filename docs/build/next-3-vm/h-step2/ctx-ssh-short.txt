@@ -1,0 +1,12 @@
+Chrome start check: win32 10.0.26100, Node v22.24.0, user agent, integrity High (elevated), session 0 (services, no desktop)
+  temp folder: C:\Users\agent\CRUNDI~1\TEMPOR~1 (long name: C:\Users\agent\crundi-w20\TemporaryFolderWithALongName)
+  Chrome: C:\Users\agent\crundi-w20\chrome\Chrome-bin\chrome.exe (159.0.8154.113)
+  through browser-headless.js: a page opened and ran a script, 0.9 s, sandbox on
+  its pipe, as the server starts it: answered after 0.4 s (Chrome/159.0.8154.113); spawn() took 0.0 s; 11 of its processes at the end, 0 left after the stop
+  a port instead of the pipe: answered after 0.8 s (Chrome/159.0.8154.113); spawn() took 0.0 s; 11 of its processes at the end, 0 left after the stop
+  with --do-not-de-elevate: answered after 0.5 s (Chrome/159.0.8154.113); spawn() took 0.0 s; 11 of its processes at the end, 0 left after the stop
+  the profile under the temp folder's long name (C:\Users\agent\crundi-w20\TemporaryFolderWithALongName): answered after 0.5 s (Chrome/159.0.8154.113); spawn() took 0.0 s; 11 of its processes at the end, 0 left after the stop
+  without the sandbox: answered after 0.5 s (Chrome/159.0.8154.113); spawn() took 0.0 s; 11 of its processes at the end, 0 left after the stop
+(21.1 s in all)
+
+

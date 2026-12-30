@@ -1700,10 +1700,10 @@ pub(crate) mod shader_resources {
     #[cfg(debug_assertions)]
     use windows::{
         Win32::Graphics::Direct3D::{
-            Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompileFromFile},
+            Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompile},
             ID3DBlob,
         },
-        core::{HSTRING, PCSTR},
+        core::PCSTR,
     };
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1795,11 +1795,14 @@ pub(crate) mod shader_resources {
     }
 
     #[cfg(debug_assertions)]
+    const SHADERS_HLSL: &str = include_str!("shaders.hlsl");
+    #[cfg(debug_assertions)]
+    const ALPHA_CORRECTION_HLSL: &str = include_str!("alpha_correction.hlsl");
+
+    #[cfg(debug_assertions)]
     pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
         unsafe {
-            use windows::Win32::Graphics::{
-                Direct3D::ID3DInclude, Hlsl::D3D_COMPILE_STANDARD_FILE_INCLUDE,
-            };
+            use windows::Win32::Graphics::Direct3D::ID3DInclude;
 
             let entry = format!(
                 "{}_{}\0",
@@ -1816,22 +1819,21 @@ pub(crate) mod shader_resources {
 
             let mut compile_blob = None;
             let mut error_blob = None;
-            let shader_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("src/shaders.hlsl")
-                .canonicalize()?;
+            // crundi patch (s): the source is in the exe, its one include put
+            // in place, so a debug build compiles its shaders on any machine
+            // (upstream read `CARGO_MANIFEST_DIR/src/shaders.hlsl`: the build
+            // machine's path, which the Windows VM has not; card 038561955345065e).
+            let source = SHADERS_HLSL.replacen("#include \"alpha_correction.hlsl\"", ALPHA_CORRECTION_HLSL, 1);
 
             let entry_point = PCSTR::from_raw(entry.as_ptr());
             let target_cstr = PCSTR::from_raw(target.as_ptr());
 
-            // really dirty trick because winapi bindings are unhappy otherwise
-            let include_handler = &std::mem::transmute::<usize, ID3DInclude>(
-                D3D_COMPILE_STANDARD_FILE_INCLUDE as usize,
-            );
-
-            let ret = D3DCompileFromFile(
-                &HSTRING::from(shader_path.to_str().unwrap()),
+            let ret = D3DCompile(
+                source.as_ptr() as *const core::ffi::c_void,
+                source.len(),
+                PCSTR::from_raw(c"shaders.hlsl".as_ptr() as *const u8),
                 None,
-                include_handler,
+                None::<&ID3DInclude>,
                 entry_point,
                 target_cstr,
                 D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION,
@@ -1856,6 +1858,26 @@ pub(crate) mod shader_resources {
 
     #[cfg(not(debug_assertions))]
     include!(concat!(env!("OUT_DIR"), "/shaders_bytes.rs"));
+
+    /// crundi patch (s), card 038561955345065e: a debug exe compiles every
+    /// shader from the source it carries, on a machine without this tree
+    /// (the Windows VM: upstream's path was the build machine's).
+    #[cfg(all(test, debug_assertions))]
+    mod crundi_shader_tests {
+        use super::*;
+
+        #[::core::prelude::v1::test]
+        fn every_shader_compiles_from_the_source_in_the_exe() {
+            assert!(!SHADERS_HLSL.replacen("#include \"alpha_correction.hlsl\"", ALPHA_CORRECTION_HLSL, 1).contains("#include"));
+            use ShaderModule::*;
+            for m in [Quad, Shadow, Underline, PathRasterization, PathSprite, MonochromeSprite, SubpixelSprite, PolychromeSprite] {
+                for t in [ShaderTarget::Vertex, ShaderTarget::Fragment] {
+                    let b = build_shader_blob(m, t).unwrap_or_else(|e| panic!("{m:?} {t:?}: {e}"));
+                    assert!(unsafe { b.GetBufferSize() } > 0, "{m:?} {t:?}: empty");
+                }
+            }
+        }
+    }
 
     #[cfg(debug_assertions)]
     impl ShaderModule {

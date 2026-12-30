@@ -83,10 +83,15 @@ export function check(name, ok, extra = '') {
   return ok;
 }
 
-/** The server's HTTP API (setting up data, checking what the app did). */
+/** The server's HTTP API (setting up data, checking what the app did).
+ * An access token lives 15 minutes (src/webapp.js ACCESS_TTL_MS): a suite that runs longer (the
+ * operations suite on a busy machine) had every call after that refused, "Unauthorized" in every
+ * section from then on. Its own calls (no token given) are renewed once on a 401, as the client
+ * renews its own, from the session's refresh token; `session` is the one object, so T.session
+ * (what a page beside the client signs in with) is the renewed one too. */
 export function client(server) {
-  let token = '';
-  const http = async (method, path, body, tok = token) => {
+  const session = { token: '', refreshToken: '' };
+  const send = async (method, path, body, tok) => {
     const res = await fetch(server + path, {
       method,
       headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) },
@@ -97,7 +102,23 @@ export function client(server) {
     try { json = JSON.parse(text); } catch { /* not JSON */ }
     return { status: res.status, body: json, text };
   };
-  return { http, setToken: (t) => { token = t; } };
+  /** A new access token from the refresh token. true when one came. */
+  const renew = async () => {
+    if (!session.refreshToken) return false;
+    const r = await send('POST', '/api/auth/refresh', { refreshToken: session.refreshToken }, '');
+    if (!r.body?.token) return false;
+    session.token = r.body.token;
+    session.refreshToken = r.body.refreshToken || session.refreshToken;
+    return true;
+  };
+  const http = async (method, path, body, tok) => {
+    const own = tok === undefined;
+    const r = await send(method, path, body, own ? session.token : tok);
+    if (!own || r.status !== 401 || !session.token || path.startsWith('/api/auth/')) return r;
+    return (await renew()) ? send(method, path, body, session.token) : r;
+  };
+  // (A new access token without a refresh token of its own: no older refresh token is kept beside it, F14.)
+  return { http, renew, session, setToken: (t, refreshToken = '') => { session.token = t || ''; session.refreshToken = refreshToken || ''; } };
 }
 
 /** The app's test driver (crundi_core::driver: one JSON line each way). */
@@ -206,7 +227,7 @@ export async function begin(name, { proxy: withProxy = false, via: front = '', a
   const password = `native-v2-${name}-` + Math.random().toString(36).slice(2, 10);
   const setup = await api.http('POST', '/api/auth/setup', { method: 'password', password });
   if (!setup.body?.token) { console.error('setup failed', setup); process.exit(2); }
-  api.setToken(setup.body.token);
+  api.setToken(setup.body.token, setup.body.refreshToken || '');
   const secret = setup.body.totpSecret;
   const usedPort = new URL(SERVER).port;
   const projDir = `/tmp/crundi-devtest-${usedPort}/proj`;
@@ -253,7 +274,7 @@ export async function begin(name, { proxy: withProxy = false, via: front = '', a
     // (The operations suite's settings section signs in again with these.)
     password, secret, projDir,
     /** The owner's first session (a token and its refresh token): what a web page beside the client signs in with. */
-    session: { token: setup.body.token, refreshToken: setup.body.refreshToken || '' },
+    session: api.session,
     get exited() { return exited; },
     state,
     /** Before an idle check: wait until no frame has been drawn for `quiet` ms
@@ -266,6 +287,9 @@ export async function begin(name, { proxy: withProxy = false, via: front = '', a
       return false;
     },
     ui: (n, ...args) => d.send({ cmd: 'ui', name: n, args }),
+    /** Several ui commands, [name, ...args] each, in one turn of the UI (a double press: two T.ui calls are
+     *  answered one after the other, so the first's request may be back before the second). */
+    many: (...calls) => d.send({ cmd: 'many', cmds: calls.map(([n, ...args]) => ({ cmd: 'ui', name: n, args: args.map(String) })) }),
     /** Every window of ours, the main one first (windows spec 3.10): { id, main, project, panel, title, bounds, active, visible, draws }. */
     windows: async () => (await state()).windows || [],
     /** A command for one window (its `id` from `windows`; without one, every command goes to the main window). */

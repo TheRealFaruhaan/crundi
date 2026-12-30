@@ -138,7 +138,7 @@ export async function run(T, t) {
   await T.act('homepool-edit', 'kind', 'software');
   await T.act('homepool-edit', 'name', 'second-test');
   await T.act('homepool-edit', 'nets', 'server');
-  await Promise.all([T.act('homepool-edit', 'ok'), T.act('homepool-edit', 'ok')]);
+  await T.many(['ops:homepool-edit', 'ok'], ['ops:homepool-edit', 'ok']);   // in one turn of the UI
   await T.until('homepool: the second key\'s secret', (p) => /second-test/.test(hp(p).once?.title || ''), 15000);
   await once('the second secret');
   p = await T.until('homepool: two keys, not three', (p) => hp(p).keys.length === 2 && !!key(p, 'second-test'));

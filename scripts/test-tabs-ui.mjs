@@ -35,6 +35,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { SIDE_SCROLL } from './side-scroll.mjs';
+import { PAGE_WATCH, SETTLE } from './settle.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'crundi-tabs-ui-'));
@@ -168,7 +169,8 @@ TABS.push({
     const W = `const mkw = (o) => { if (window.WH) WH.remove(); window.CH = []; const n = window.WH = CrundiDS.when(Object.assign({ label: 'Starts', onChange: (v) => CH.push(v) }, o)); n.addEventListener('change', () => CH.push('change')); const b = $('.ds-bar'); b.insertBefore(n, b.lastChild); return n; };
       const pk = () => $('.ds-pop--when, .ds-sheet--when'), gone = () => wait(() => !document.querySelector('.ds-pop--when, .ds-sheet--when')), on = () => (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || '');
       const days = () => $$('.ds-when__d'), sel = () => $$('.ds-when [aria-selected=true]').map((x) => x.textContent).join(':'), month = () => $('.ds-when__m').textContent, foot = (t) => $$('.ds-when__foot .ds-btn').find((x) => x.textContent === t);`;
-    r = await run(W + `const n = mkw({ kind: 'date', value: '2026-12-24' }); const o = { text: n.textContent, name: n.getAttribute('aria-label') }; n.focus(); key('ArrowDown'); await wait(pk); await idle();
+    // (Measured once it has opened: at 390 the sheet rises, and a busy machine was still moving it at a fixed 250 ms.)
+    r = await run(W + `const n = mkw({ kind: 'date', value: '2026-12-24' }); const o = { text: n.textContent, name: n.getAttribute('aria-label') }; n.focus(); key('ArrowDown'); await wait(pk); await idle(); await settle();
       o.at = on(); o.n = days().length; o.month = month(); o.sel = sel(); o.pop = !!$('.ds-pop--when'); o.title = ($('.ds-sheet__title') || {}).textContent; o.exp = n.getAttribute('aria-expanded'); const b = days()[0].getBoundingClientRect(), p = pk().getBoundingClientRect(); o.cell = [Math.round(b.width), Math.round(b.height)]; o.in = p.left >= 0 && p.right <= innerWidth && p.bottom <= innerHeight + 1; o.wide = pk().scrollWidth > pk().clientWidth;
       const step = []; for (const k of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'PageUp', 'PageDown', 'PageDown', 'PageDown']) { key(k); step.push(on()); } o.step = step; key('Home'); const h = on(); key('End'); o.week = [h, on()]; o.month2 = month(); o.none = CH.slice(); key('Escape'); await gone(); o.kept = n.value; o.back = document.activeElement === n; o.exp2 = n.getAttribute('aria-expanded'); o.ch = CH.slice(); return o;`);
     ok(r.text === 'Thu 24 Dec 2026' && r.name === 'Starts, Thu 24 Dec 2026' && r.at === 'Thursday 24 December 2026' && r.n === 42 && r.month === 'December 2026' && r.sel === '24' && r.exp === 'true' && r.in && !r.wide && (w <= 640 ? !r.pop && r.title === 'Starts' : r.pop), at + 'a day opens on its month, the focus on the day, in ' + (w <= 640 ? 'a sheet with the label' : 'a popover'), r);
@@ -261,7 +263,8 @@ TABS.push({
 
     // Every page: it draws, holds nothing sideways, and rests.
     for (const id of ST_PAGES) {
-      r = await run(`click($('[data-st-page=${id}]')); const up = await wait(() => TAB.page === '${id}' && $('.ds-page').textContent.trim() && !$('.ds-page .ds-load')); await idle(300);
+      // (Rests once it has its answers: settle(), not a fixed 300 ms after it drew; a busy machine put a late answer in the window.)
+      r = await run(`click($('[data-st-page=${id}]')); const up = await wait(() => TAB.page === '${id}' && $('.ds-page').textContent.trim() && !$('.ds-page .ds-load')); await idle(300); await settle();
         const s = sideScroll(''); if (document.documentElement.scrollWidth > innerWidth + 1) s.push('the page is ' + document.documentElement.scrollWidth);
         const st = window.setTimeout, si = window.setInterval, rf = window.requestAnimationFrame; let drawn = 0; const seen = []; window.setTimeout = function () { drawn++; return st.apply(window, arguments); }; window.setInterval = function () { drawn++; return si.apply(window, arguments); }; window.requestAnimationFrame = function (f) { drawn++; return rf.call(window, f); };
         const mo = new MutationObserver((l) => { drawn += l.length; l.forEach((m) => seen.push(m.type + ' ' + (m.target.className || m.target.nodeName) + ' ' + (m.attributeName || ''))); }); mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }); await new Promise((f) => st(f, 400)); mo.disconnect(); window.setTimeout = st; window.setInterval = si; window.requestAnimationFrame = rf;
@@ -1420,7 +1423,8 @@ async function mmKept({ run, ok, at, shot }) {
   await run(E + `await TAB.load(); await idle(100); return 1;`);
   // Two quick edits of one idea: one after the other, the newer words last, and the older ones never come back meanwhile.
   MM.slow = 'First words'; MM.sent.length = 0;
-  r = await run(E + `put(await editing('r7c1'), 'First words'); key('Enter'); await idle(60); put(await editing('r7c1'), 'Second words'); key('Enter'); await TAB.load(); const mid = words('r7c1'); await idle(900); return { mid, end: words('r7c1') };`);
+  // (The end is read once both saves have their answers: settle(), not a fixed 900 ms a busy machine can outlast.)
+  r = await run(E + `put(await editing('r7c1'), 'First words'); key('Enter'); await idle(60); put(await editing('r7c1'), 'Second words'); key('Enter'); await TAB.load(); const mid = words('r7c1'); await idle(900); await settle(); return { mid, end: words('r7c1') };`);
   MM.slow = '';
   ok(r.mid === 'Second words' && r.end === 'Second words' && MM.list.find((n) => n.id === 'r7c1').text === 'Second words' && MM.sent.filter((b) => b.action === 'updateNode').map((b) => b.text).join() === 'First words,Second words', at + 'two quick edits of one idea go one after the other: the newer words stand', { r, sent: MM.sent });
   // A new idea not saved, and the one above it: a refused deletion brings both back; deleted by someone else, the new one stays, at the nearest above.
@@ -1496,15 +1500,20 @@ async function mmDrags({ run, ok, at, mouse }) {
     if (${scroll}) { n.scrollIntoView({ block: 'center', inline: 'center' }); await idle(150); } const b = n.getBoundingClientRect(), t = n.querySelector('.mm-idea__t').getBoundingClientRect();
     const y = { top: b.top + b.height * 0.12, mid: b.top + b.height / 2, bottom: b.bottom - b.height * 0.12, text: t.top + t.height / 2 }[${JSON.stringify(part)}];
     return { x: Math.round(${JSON.stringify(part)} === 'text' ? t.left + Math.min(20, t.width / 2) : b.left + b.width / 2), y: Math.round(y) };`);
-  const drag = async (from, to) => {
+  // again(): where [to] is now. On the way there the pointer crosses other ideas' edges; held there a moment (a busy machine
+  // makes the moment longer), the map opens a gap and the ideas below move. So the drag waits for the map to settle and goes
+  // on to where its idea is then, as a hand would (9eb48e45726df8d5), and after the drop waits for the move to be answered.
+  const drag = async (from, to, again = null) => {
     await mouse({ action: 'down', x: from.x, y: from.y });
     await mouse({ action: 'move', x: from.x + 12, y: from.y + 8, duration: 80 });
     await mouse({ action: 'move', x: to.x, y: to.y, duration: 300 });
-    await run('await idle(200); return 1;');                           // held a moment: the map opens the gap
+    await run('await idle(200); await settle(); return 1;');           // held a moment: the map opens the gap
+    if (again) { const now = await again(); if (!now.none) to = now; }
     await mouse({ action: 'move', x: to.x, y: to.y + 1, duration: 50 });
+    await run('await settle(); return 1;');
     const held = await run(`return { lifted: !!document.querySelector('.mm-idea.is-lifted'), clone: !!$('.drag-clone'), target: ($('.mm-idea.is-target') || {}).dataset ? $('.mm-idea.is-target').dataset.node : '', gap: !!$('.mm-drop') };`);
     await mouse({ action: 'up' });
-    await run('await idle(500); return 1;');
+    await run('await idle(500); await settle(); return 1;');
     return held;
   };
   const moved = (id) => MM.sent.filter((b) => b.action === 'moveNode' && b.id === id);
@@ -1512,13 +1521,13 @@ async function mmDrags({ run, ok, at, mouse }) {
   // Nest: on the middle of another idea.
   MM.sent.length = 0;
   let b = await spot('r2c1l3', 'mid'), a = await spot('r2c1l1', 'text', false);
-  let held = await drag(a, b);
+  let held = await drag(a, b, () => spot('r2c1l3', 'mid', false));
   ok(held.lifted && held.clone && held.target === 'r2c1l3' && same(moved('r2c1l1').map((x) => [x.parentId, x.index]), [['r2c1l3', undefined]]) && MM.list.find((n) => n.id === 'r2c1l1').parentId === 'r2c1l3',
     at + 'drag onto the middle of an idea nests it there (lifted, a clone under the pointer, the idea it goes into lit)', [a, b, held, MM.sent]);
   // Reorder: on the top edge of the first sibling.
   MM.sent.length = 0;
   b = await spot('r2c2l1', 'top'); a = await spot('r2c2l4', 'text', false);
-  held = await drag(a, b);
+  held = await drag(a, b, () => spot('r2c2l1', 'top', false));
   ok(held.gap && held.lifted && same(moved('r2c2l4').map((x) => [x.parentId, x.index]), [['r2c2', 0]]) && /^r2c2l4,r2c2l1,r2c2l2,r2c2l3/.test(order('r2c2')),
     at + 'drag onto the top edge of an idea puts it before that one: a gap opens where it lands, the idea stays lifted through the redraw', [a, b, held, MM.sent, order('r2c2')]);
   // Top level: on the empty canvas.
@@ -1597,7 +1606,7 @@ TABS.push({
     ok(r.title === phone && r.filter === 'Harbour' && /Add/.test(r.add || ''), at + 'the bar: the project filter and Add' + (phone ? ', and the tab\'s name on the phone' : ''), r);
     r = await run(MENU + `click($('.sch-filter')); const ok1 = await pick(/^All projects$/); await wait(() => $$('.sch-item').length === 4); const o = { ok1, tags: $$('.sch-item .ds-tag').map((n) => n.textContent), sub: $$('.sch-item .ds-lrow__sub')[3].innerText }; click($('.sch-filter')); o.ok2 = await pick(/^Harbour$/); await wait(() => $$('.sch-item').length === 3); o.back = $$('.sch-item').length; return o;`);
     ok(r.ok1 && same(r.tags, phone ? [] : ['Harbour', 'Harbour', 'Harbour', 'Atlas']) && r.sub === (phone ? 'Atlas · ' : '') + 'Starts or stops web' && r.ok2 && r.back === 3, at + 'All projects shows each one\'s project by its name; back to this project', r);
-    r = await run(`click($$('.sch-item .ds-switch')[2]); await idle(400); return { on: $$('.sch-item .ds-switch')[2].getAttribute('aria-checked'), dot: $$('.sch-item .ds-dot')[2].className };`);
+    r = await run(`click($$('.sch-item .ds-switch')[2]); await idle(400); await settle(); return { on: $$('.sch-item .ds-switch')[2].getAttribute('aria-checked'), dot: $$('.sch-item .ds-dot')[2].className };`);
     ok(SC.sent.some((b) => b.action === 'enable' && b.id === 's3' && b.enabled === true) && r.on === 'true' && /ds-dot--ok/.test(r.dot), at + 'the switch turns it on', [SC.sent, r]);
     r = await run(MENU + `click($$('.sch-item .sch-more')[1]); const a = await items(); key('Escape'); await idle(300); click($$('.sch-item .sch-more')[0]); const b = await items(); const o = { a, b }; await pick(/^Delete$/); const d = await wait(() => $('.ds-dlg.is-open')); o.asked = d && d.textContent; o.first = document.activeElement && document.activeElement.textContent; await idle(250); click([...d.querySelectorAll('button')].find((n) => /^Delete$/.test(n.textContent.trim()))); await wait(() => !$('.ds-dlg.is-open')); await idle(300); return o;`);
     ok(r.a && same(r.a.map((t) => t.replace(/\s+/g, ' ')), ['Edit', 'Copy the address', 'Delete']) && same(r.b, ['Edit', 'Delete']) && /Delete “Morning review”\?/.test(r.asked || '') && r.first === 'Cancel', at + '"…": Edit, Copy the address when called, Delete last, which asks first', r);
@@ -1637,7 +1646,8 @@ TABS.push({
     ok(r.date === SC_ONCE.full && r.cmd === 'npm run build' && same(r.items, ['5h usage', 'Weekly usage', 'Open terminals', 'A card’s status']) && /Card.*Pick a card.*is.*Backlog/.test(r.cond || '') && r.none, at + 'once shows its day in the shared picker; a condition is a row with Remove', r);
     ok(/Leave this page\?/.test(r.asked || '') && r.left, at + 'Back with something changed asks first, then leaves', r);
     // UAT 7c, F12: what a schedule was set to and is no longer there is shown as that, and Save asks for another.
-    const GO = `const openRow = async (re) => { click($$('.sch-item .ds-lrow').find((n) => re.test(n.textContent))); await wait(() => $('.sch-edit .ds-page__foot')); await idle(250); }; const save = async () => { click($('.sch-edit .ds-page__foot .ds-btn--primary')); await idle(250); }; const errs = () => $$('.sch-edit .ds-dlg__err').map((n) => n.textContent); const leaveIt = async () => { TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 600); if (d) { await idle(250); click([...d.querySelectorAll('button')].find((n) => /^Leave$/.test(n.textContent.trim()))); } await wait(() => !$('.sch-edit')); await idle(200); };`;
+    // (After a step that asks the server, settle(): the answer is waited for, not a fixed 250 to 400 ms. 9eb48e45726df8d5.)
+    const GO = `const openRow = async (re) => { click($$('.sch-item .ds-lrow').find((n) => re.test(n.textContent))); await wait(() => $('.sch-edit .ds-page__foot')); await idle(250); await settle(); }; const save = async () => { click($('.sch-edit .ds-page__foot .ds-btn--primary')); await idle(250); await settle(); }; const errs = () => $$('.sch-edit .ds-dlg__err').map((n) => n.textContent); const leaveIt = async () => { TAB.back(); const d = await wait(() => $('.ds-dlg.is-open'), 600); if (d) { await idle(250); click([...d.querySelectorAll('button')].find((n) => /^Leave$/.test(n.textContent.trim()))); } await wait(() => !$('.sch-edit')); await idle(200); };`;
     SC.list.push({ id: 'd1', name: 'Dead ends', project: 'harbour', enabled: true, conditions: [{ type: 'kanban', taskId: 'nope', todoId: '', status: 'todo' }], when: { mode: 'recurring', time: '09:00', days: [1] }, action: { kind: 'service', serviceKey: 'harbour:old', op: 'start' } },
       { id: 'd2', name: 'Long past', project: 'harbour', enabled: true, conditions: [{ type: 'terminals', op: 'below', value: 3 }], when: { mode: 'once', date: '2024-02-03', time: '23:00', days: [] }, action: { kind: 'command', command: 'ls' } });
     SC.sent.length = 0;
@@ -1649,7 +1659,7 @@ TABS.push({
     // Another project: its conditions stay, the card said to be no longer there; the project back, the card is there again.
     SC.list.push({ id: 'd3', name: 'Follows', project: 'harbour', enabled: true, conditions: [{ type: 'kanban', taskId: 't1', todoId: 'd1', status: 'done' }], when: { mode: 'recurring', time: '09:00', days: [1] }, action: { kind: 'command', command: 'ls' } });
     r = await run(GO + MENU + `await TAB.load(); await idle(200); await openRow(/Follows/); const v = (k) => ($('.sch-edit [data-k=' + k + '] .ds-field__v') || {}).textContent; const proj = () => $$('.sch-edit .sch-field .ds-field').find((n) => /^(Harbour|Atlas)$/.test((n.querySelector('.ds-field__v') || {}).textContent)); const o = { was: [v('c0task'), v('c0todo')] };
-      click(proj()); await pick(/^Atlas$/); await idle(300); o.other = v('c0task'); await save(); o.errs = errs(); click(proj()); await pick(/^Harbour$/); await idle(300); o.again = [v('c0task'), v('c0todo')]; await leaveIt(); return o;`);
+      click(proj()); await pick(/^Atlas$/); await idle(300); await settle(); o.other = v('c0task'); await save(); o.errs = errs(); click(proj()); await pick(/^Harbour$/); await idle(300); await settle(); o.again = [v('c0task'), v('c0todo')]; await leaveIt(); return o;`);
     ok(same(r.was, ['Ship 1.23', 'Notes']) && r.other === 'No longer there' && same(r.errs, ['This card is no longer there: pick another']) && same(r.again, ['Ship 1.23', 'Notes']), at + 'another project keeps the conditions, the card marked as no longer there', r);
     SC.list.pop();
     // A time gone by, an emptied number; the board that does not load.
@@ -1661,7 +1671,7 @@ TABS.push({
     ok(/Once, Sat 3 Feb 2024 at 23:00, past/.test(r.row) && !/ds-dot--ok/.test(r.dot) && same(r.errs, ['That is past: pick a later time', 'Give a number']) && !SC.sent.length, at + 'a time gone by is said, in the list and on Save; an emptied number is asked for', { r, sent: SC.sent });
     ok(/The board did not load/.test(r.board) && r.retry && /Pick a card/.test(rb.board), at + 'a board that does not load says so, with Retry', { r, rb });
     // The switch keeps the focus and has the task's name; another project that does not load leaves no old rows.
-    r = await run(`const sw = () => $$('.sch-item').find((n) => /Morning review/.test(n.textContent)).querySelector('.ds-switch'); const o = { name: sw().getAttribute('aria-label') }; sw().focus(); click(sw()); await idle(400); o.kept = document.activeElement === sw(); o.now = sw().getAttribute('aria-label'); click(sw()); await idle(400); return o;`);
+    r = await run(`const sw = () => $$('.sch-item').find((n) => /Morning review/.test(n.textContent)).querySelector('.ds-switch'); const o = { name: sw().getAttribute('aria-label') }; sw().focus(); click(sw()); await idle(400); await settle(); o.kept = document.activeElement === sw(); o.now = sw().getAttribute('aria-label'); click(sw()); await idle(400); await settle(); return o;`);
     ok(r.name === 'Morning review: on, switch off' && r.kept && r.now === 'Morning review: off, switch on', at + 'a switch says whose it is and keeps the focus', r);
     SC.no = { status: 500, ok: false, error: 'The disk is gone' };
     r = await run(`const p0 = window.SCPROJ; window.SCPROJ = 'atlas'; await TAB.load(); await idle(200); const o = { words: $('.sch-list').textContent, rows: $$('.sch-item').length }; return o;`);
@@ -2453,9 +2463,13 @@ if (!headless.isSupported()) {
   const iconsJs = DSM.iconsScript(iconPathsFromPage(main));
   const tokens = (/:root\s*\{[\s\S]*?\n\s*\}/.exec(main) || [''])[0];
   // Before anything else on the page: what must never be called, every call to the server, and what a script got wrong.
-  const WATCH = "<script>window.ASKED=[];window.CALLS=[];window.ERRS=[];['confirm','prompt','alert'].forEach(function(k){window[k]=function(t){ASKED.push(k+': '+t);return k==='prompt'?null:false;};});"
+  // TABS_UI_STALL=<ms>: the page's thread held that long every 5 ms, as on a loaded machine (to show a wait that is a fixed time).
+  const STALL = Number(process.env.TABS_UI_STALL) > 0 ? '<script>setInterval(function(){var e=performance.now()+' + Number(process.env.TABS_UI_STALL) + ';while(performance.now()<e){}},5);<\/script>' : '';
+  const WATCH = STALL + "<script>window.ASKED=[];window.CALLS=[];window.ERRS=[];['confirm','prompt','alert'].forEach(function(k){window[k]=function(t){ASKED.push(k+': '+t);return k==='prompt'?null:false;};});"
     + "window.addEventListener('error',function(e){ERRS.push(String(e.message));});window.addEventListener('unhandledrejection',function(e){ERRS.push('unhandled: '+String(e.reason&&e.reason.stack||e.reason));});"
-    + "(function(){var f=window.fetch;window.fetch=function(u,i){var m=(i&&i.method)||'GET';CALLS.push([m,String(u&&u.url||u)]);return f.apply(window,arguments);};})();<\/script>";
+    + "(function(){var f=window.fetch;window.fetch=function(u,i){var m=(i&&i.method)||'GET';CALLS.push([m,String(u&&u.url||u)]);return f.apply(window,arguments);};})();<\/script>"
+    // What the page still has under way, for settle() (scripts/settle.mjs): a check at rest waits for it, not a fixed time.
+    + PAGE_WATCH;
   let tab = null;
   const bare = (t) => '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' + WATCH
     + '<style>' + tokens + '\n' + DSM.DS_CSS + '\n' + (t.css || []).map((f) => read('src', 'design-system', f)).join('\n') + '\nhtml,body{margin:0;height:100%;background:var(--bg0)}#host{height:100vh;display:flex;flex-direction:column;overflow:hidden}</style>'
@@ -2470,19 +2484,22 @@ if (!headless.isSupported()) {
     if (v) { const f = join(root, 'app', 'vendor', v[1]); return existsSync(f) ? send(/\.woff2$/.test(f) ? 'font/woff2' : /\.css$/.test(f) ? 'text/css' : 'text/javascript; charset=utf-8', readFileSync(f)) : send('text/plain', '', 404); }
     let raw = ''; for await (const c of req) raw += c;
     let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { /* a file */ }
+    // TABS_UI_SLOW=<ms>: every answer that long on its way, as from a loaded server (to show a wait that is a fixed time).
+    if (Number(process.env.TABS_UI_SLOW) > 0) await new Promise((r) => setTimeout(r, Number(process.env.TABS_UI_SLOW)));
     const a = tab.api ? await tab.api(req.method, p, body, u.searchParams) : undefined;
     return a === undefined ? send('application/json', JSON.stringify({ ok: false, error: 'Not found' }), 404) : send('application/json', JSON.stringify(a), a && a.status > 399 ? a.status : 200);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
   const PRE = `
-    const wait = async (f, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await new Promise((r) => setTimeout(r, 25)); } return null; };
+    const wait = async (f, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await new Promise((r) => (window.__st || setTimeout)(r, 25)); } return null; };
     const $$ = (s) => [...document.querySelectorAll(s)].filter((n) => n.getClientRects().length);
     const $ = (s) => $$(s)[0] || null;
     const click = (n) => n.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, view: window, pointerType: window.TOUCH ? 'touch' : 'mouse' }));
     const key = (k, o) => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o || {})));
     const put = (n, v) => { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); };
-    const idle = (ms) => new Promise((r) => setTimeout(r, ms || 250));
+    const idle = (ms) => new Promise((r) => (window.__st || setTimeout)(r, ms || 250));
+    ${SETTLE}
     const watched = async (f) => { let n = 0; const what = []; const mo = new MutationObserver((l) => { n += l.length; l.slice(0, 3).forEach((m) => what.push(m.type + ' ' + (m.target.className || m.target.nodeName) + ' ' + (m.attributeName || ''))); }); mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }); await f(); await idle(500); mo.disconnect(); return { n, what: what.slice(0, 6) }; };
     ${SIDE_SCROLL}
   `;
@@ -2530,7 +2547,7 @@ if (!headless.isSupported()) {
         };
         await everyWidth('');
         const still = async (where) => {
-          const x = await run(`await idle(300); const st = window.setTimeout, si = window.setInterval, rf = window.requestAnimationFrame; let timers = 0, frames = 0;
+          const x = await run(`await idle(300); await settle(); const st = window.setTimeout, si = window.setInterval, rf = window.requestAnimationFrame; let timers = 0, frames = 0;
             window.setTimeout = function () { timers++; return st.apply(window, arguments); }; window.setInterval = function () { timers++; return si.apply(window, arguments); }; window.requestAnimationFrame = function (f) { frames++; return rf.call(window, f); };
             let n = 0; const mo = new MutationObserver((l) => { n += l.length; }); mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
             await new Promise((r) => st(r, 1200)); mo.disconnect(); window.setTimeout = st; window.setInterval = si; window.requestAnimationFrame = rf;

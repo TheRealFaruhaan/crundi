@@ -664,7 +664,9 @@ export function createHomepool({ store, checkLogin, allowPrivateTargets = false,
     for (const k of want) if (k.ports && k.ports.base) for (let p = k.ports.base; p <= k.ports.status; p++) taken.add(p);
     for (const k of want) {
       const size = (k.slots || 0) + 2;
-      if (!k.ports || k.ports.status - k.ports.base + 1 !== size) {
+      // A block outside this server's range is moved into it: one kept from a copy of another
+      // server's data (a dev instance on the live server's, say) would take that server's ports.
+      if (!k.ports || k.ports.status - k.ports.base + 1 !== size || k.ports.base < minBlock || k.ports.status > maxBlock) {
         let base = null;
         for (let p = minBlock; p + size - 1 <= maxBlock; p++) {
           let free = true;

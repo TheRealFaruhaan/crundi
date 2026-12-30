@@ -1862,6 +1862,7 @@ dependencies = [
  "image",
  "pprof",
  "raw-window-handle",
+ "rust-embed",
  "serde_json",
  "winresource",
  "x11rb",

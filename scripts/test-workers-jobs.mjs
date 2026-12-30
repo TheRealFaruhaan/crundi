@@ -530,8 +530,11 @@ try {
       ok(r.ok && r.state === 'done' && (!canDeny || (r.copy.skipped === 2 && r.notes.some(n => /Not copied to New PC/.test(n)))), 'the finished job\'s result carries the note', JSON.stringify(r.notes));
     }
 
-    // A file that gets shorter while it is on its way (it is larger than what
-    // the link buffers, so the PC sees the first pieces before the last is read).
+    // A file that gets shorter while it is on its way: cut as the server reads
+    // its second piece, after its header and first piece have gone. (It was cut
+    // when the PC saw its first piece, which came "before the last is read" only
+    // while the link buffered less than the file: on a busy PC the server had
+    // read all 12 MB by then, and the check missed. 9eb48e45726df8d5.)
     {
       const V = join(D, 'video'); mkdirSync(V);
       writeFileSync(join(V, 'keep.txt'), 'kept\n');
@@ -543,10 +546,27 @@ try {
         if (m.type !== 'job.files' || m.job !== J3) return;
         // What the job says of itself while pieces are still arriving.
         details.push(s2.jobs.get(J3).detail || '');
-        if (!cut && m.b64.length > 0) { cut = true; truncateSync(join(V, 'video.bin'), 1024 * 1024); }
       };
+      // The server's own reads of video.bin, seen through node:fs (tar-lite reads it with openSync and readSync).
+      const fsm = (await import('node:fs')).default;
+      const { syncBuiltinESMExports } = await import('node:module');
+      const real = { openSync: fsm.openSync, readSync: fsm.readSync, closeSync: fsm.closeSync };
+      let videoFd = null;
+      fsm.openSync = function (path, ...a) { const fd = real.openSync.call(this, path, ...a); if (String(path).endsWith('video.bin')) videoFd = fd; return fd; };
+      fsm.readSync = function (fd, buf, off, len, pos, ...a) {
+        if (fd === videoFd && !cut && pos > 0) {
+          cut = true;
+          // What the job says of itself while the file is still being read.
+          details.push(s2.jobs.get(J3).detail || '');
+          truncateSync(join(V, 'video.bin'), 1024 * 1024);
+        }
+        return real.readSync.call(this, fd, buf, off, len, pos, ...a);
+      };
+      fsm.closeSync = function (fd, ...a) { if (fd === videoFd) videoFd = null; return real.closeSync.call(this, fd, ...a); };
+      syncBuiltinESMExports();
       newer.send({ type: 'job.manifest', job: J3, files: {} });
       const last = await until(() => piecesOf(newer, J3).find(m => m.last), 20000);
+      Object.assign(fsm, real); syncBuiltinESMExports();
       onNew = null;
       ok(!!last && !last.error && cut, 'a file that shrinks while it is being sent does not break the copy');
       ok(details.some(d => /^Copying the project to New PC: \d of 2 files, \d+ of 12 MB$/.test(d)), 'while it copies, the job says how far it is: files and MB', [...new Set(details)].slice(0, 6).join(' | '));

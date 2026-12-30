@@ -260,17 +260,25 @@ const alive = (team, emp) => team.of(emp).filter(s => s.alive).pop();
 {
   const n = M.normalizeFactory(standard());
   ok(n.settings.workerOfflineMinutes === 30 && M.normalizeFactory({ ...standard(), settings: { workerOfflineMinutes: 0 } }).settings.workerOfflineMinutes === 0 && M.normalizeFactory({ ...standard(), settings: { workerOfflineMinutes: 99999 } }).settings.workerOfflineMinutes === 1440, 'model: workerOfflineMinutes, default 30, 0 kept (wait forever), at most 1440');
+  // Each notice with the run as it was then, and when (a clock the load cannot make run early: a timer is
+  // only ever late). The checks below read these, never the run some milliseconds later, which a slow machine
+  // (the Windows VM, 30 Dec) found already overdue: 2 minutes of 40 ms are 80 ms, and W.set waits 60.
   const said = [];
+  const MINUTE_MS = 40;
   const W = fakeWorkers([{ id: 'w1', name: 'Laptop' }]);
-  const { team, r } = setup('w6', { fe: 'Laptop', workers: W, settings: { workerOfflineMinutes: 2 }, opts: { minuteMs: 40, notify: (kind, run, text) => said.push({ kind, run, text }) } });
+  const { team, r } = setup('w6', { fe: 'Laptop', workers: W, settings: { workerOfflineMinutes: 2 }, opts: { minuteMs: MINUTE_MS, notify: (kind, run, text) => said.push({ kind, run, text, at: performance.now() }) } });
   const st = await r.startRun({ project: 'w6', factoryId: 'x', task: 'Do it' });
   await until(() => team.of('fe')[0]?.msgs.length);
   const fe = team.of('fe')[0];
   await W.set('w1', false);
-  let run = r.getRun(st.run.id);
-  ok(run.pcsAway.length === 1 && run.pcsAway[0].worker === 'Laptop' && !run.pcsAway[0].overdue && run.pcsAway[0].employees.includes('Frontend dev'), 'offline: the run lists the PC it waits for (not yet overdue)', JSON.stringify(run.pcsAway));
-  ok(!said.some(x => x.kind === 'worker-away'), 'not told before the minutes are up');
+  // The offline notice goes out in the same turn as the PC's clock starts: what it lists is before any timer.
+  const off = said.find(x => x.kind === 'worker-offline');
+  const away = off?.run.pcsAway || [];
+  ok(away.length === 1 && away[0].worker === 'Laptop' && !away[0].overdue && away[0].employees.includes('Frontend dev'), 'offline: the run lists the PC it waits for (not yet overdue)', JSON.stringify(away));
   const told = await until(() => said.find(x => x.kind === 'worker-away'), 3000);
+  // (Less 1 ms: a timer's own rounding.)
+  ok(told && off && said.indexOf(told) > said.indexOf(off) && told.at - off.at >= 2 * MINUTE_MS - 1, 'not told before the minutes are up', told && off && `${Math.round(told.at - off.at)} ms after it went offline`);
+  let run;
   ok(!!told && /Laptop has been offline for 2 minutes/.test(told.text) && /Frontend dev waits/.test(told.text) && /Move that step to this server/.test(told.text), 'offline that long: the owner is notified, with what to do', told && told.text);
   run = r.getRun(st.run.id);
   ok(run.pcsAway[0].overdue && hist(r, st.run.id, 'worker-away').length === 1, 'the run marks it overdue (event worker-away)');

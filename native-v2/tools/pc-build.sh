@@ -7,6 +7,7 @@
 #   tools/pc-build.sh test -p crundi-core      their tests, the same way
 #   CRUNDI_FULL="why" tools/pc-build.sh        the whole client: once a step,
 #                                              when your work is ready to try
+#   tools/pc-build.sh worker --release         the worker crate (../worker): small, any time
 #   CRUNDI_JOINED=1 tools/pc-build.sh ...      --workspace or --release: only the
 #                                              Director's or UAT's, on the joined tree
 #
@@ -18,7 +19,9 @@
 #   CRUNDI_BUILD_CAP=<n>G   the cap (default 10G)
 #   CRUNDI_AFTER="<cmd>"    run after a build that worked, the lock still held
 #                           (copy what it made out of the shared folder before
-#                           another tree's build replaces it); its fail fails the run
+#                           another tree's build replaces it); its fail fails the run.
+#                           It runs with CRUNDI_BUILD_LOCKED=1, so a script that takes
+#                           the lock itself (package/check.sh) does not wait for it
 #
 # Refuses on a machine under 13 GB (the Crundi server): never build there.
 # Each run adds a line to ~/.cache/crundi-native-logs/builds.tsv: when, HEAD,
@@ -30,7 +33,8 @@ mem() { awk -v k="$1:" '$1==k {print int($2/1024)}' /proc/meminfo; }
 [ "$(mem MemTotal)" -ge 13000 ] || { echo "not here: native-v2 is built on the owner's PC only" >&2; exit 3; }
 export CRUNDI_BUILD_JOBS="${CRUNDI_BUILD_JOBS:-6}"
 CAP="${CRUNDI_BUILD_CAP:-10G}"
-KIND=full; for a in "$@"; do case "$a" in -p|--package|-p?*|--package=*) [ $KIND = joined ] || KIND=crate;; --workspace|--all|--release|-r) KIND=joined;; esac; done
+KIND=full; [ "${1:-}" = worker ] && KIND=worker
+[ $KIND = worker ] || for a in "$@"; do case "$a" in -p|--package|-p?*|--package=*) [ $KIND = joined ] || KIND=crate;; --workspace|--all|--release|-r) KIND=joined;; esac; done
 if [ $KIND = joined ] && [ -z "${CRUNDI_JOINED:-}" ]; then echo "--workspace and --release are run once, on the joined tree (CRUNDI_JOINED=1: the Director's or UAT's). Use -p <your crate>." >&2; exit 5; fi
 if [ $KIND = full ] && [ -z "${CRUNDI_FULL:-}${CRUNDI_JOINED:-}" ]; then echo "the whole client: once a step, when your work is ready to try (CRUNDI_FULL=\"why\"). Use check or test -p <your crate>." >&2; exit 5; fi
 LOGS="$HOME/.cache/crundi-native-logs"; mkdir -p "$LOGS"
@@ -59,7 +63,7 @@ S=$(date +%s)
 systemd-run --user --scope --quiet --unit="$UNIT" -p MemoryMax="$CAP" -p MemorySwapMax=0 tools/build.sh "$@" 8>&-
 RC=$?
 # (The lock is ours until this script ends: fd 8 is still open here.)
-if [ $RC = 0 ] && [ -n "${CRUNDI_AFTER:-}" ]; then bash -c "$CRUNDI_AFTER" 8>&- || RC=$?; fi
+if [ $RC = 0 ] && [ -n "${CRUNDI_AFTER:-}" ]; then CRUNDI_BUILD_LOCKED=1 bash -c "$CRUNDI_AFTER" 8>&- || RC=$?; fi
 rm -f "$OUT"; wait $SP 2>/dev/null
 read -r PEAK LOW < "$OUT.v"; rm -f "$OUT.v"
 SECS=$(( $(date +%s) - S ))

@@ -1,0 +1,26 @@
+== 02:57:52 session start, 0 Chrome processes of the run
+== 02:57:52 short temp: C:\Users\agent\CRUNDI~1\TEMPOR~1 (8.3 state put back: The volume state is: 0 (8dot3 name creation is ENABLED) The registry state is: 2 (Per volume setting - the default) Based on the above settings, 8dot3 name creation is ENABLED on "C:")
+== 02:57:52 contexts
+== 03:04:28 after the contexts: 0 Chrome processes of the run
+== 03:04:28 the Chrome job: start check
+== 03:04:31 the Chrome job: run-checks --only-chrome
+== 03:37:14 second half: 0 Chrome processes of the run
+== 03:37:14 uprof: before
+== 03:37:55 uprof: after
+== 03:37:58 after uprof: 0 Chrome processes of the run
+== 03:37:58 the Chrome job: start check
+== 03:38:01 the Chrome job: run-checks --only-chrome
+== 04:13:20 after the job: 0 Chrome processes of the run
+== 04:13:20 server browser
+== 04:13:48 after the server browser: 0 Chrome processes of the run
+== 04:13:48 after: test-browser-stop
+== 04:13:54 after: test-tabs-ui (cold copy B)
+== 04:30:40 after the after runs: 0 Chrome processes of the run
+== 04:30:40 before: test-tabs-ui, Settings only (cold copy A)
+== 04:34:46 before: Chrome processes after test-tabs-ui: 0
+== 04:34:46 before: test-browser-stop
+== 04:35:30 before: Chrome processes after test-browser-stop: 0
+== 04:35:30 cleanup
+== 04:35:35 done
+
+

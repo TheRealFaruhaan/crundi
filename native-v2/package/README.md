@@ -12,6 +12,6 @@ Rules and ids: `CONTRACT.md`. Nothing here publishes anything.
 | `upgrade-test/linux.sh` | Docker: Electron .deb → data, config, launch at login (set by Electron itself) → new .deb → checks → remove. |
 | `upgrade-test/windows.ps1` | CI windows-latest: the same from Electron's Setup.exe, plus the uninstall entry, shortcuts and Run value. |
 | `upgrade-test/electron-login.mjs` | Turns launch at login on in a running Electron through its inspector. |
-| `check.sh` | The pack stream's check on the PC: worker, node_modules, both .debs, both Docker upgrade tests, sizes. |
+| `check.sh` | The pack stream's check on the PC: worker, node_modules, both .debs, both Docker upgrade tests, sizes. On the machine's one build lock (`/tmp/crundi-build.lock`); fetches the Electron references (`ELECTRON_TAG` of `native-v2-package.yml`, Node 22) when they are missing; the worker into `worker/pack` of the shared Rust folder. |
 
 CI: `.github/workflows/native-v2-package.yml` (jobs `windows` and `linux`).

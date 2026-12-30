@@ -70,29 +70,28 @@ export async function run(T, t) {
   await T.until('…the drawer open', (p) => T.D(p).drawer?.open === true);
   // Settled first: showing the tab redraws its bars (the address follows it;
   // on the CPU path the page's first frame after it was hidden can come past
-  // 500 ms). The check below is about the pin alone. A quiet 400 ms before
-  // the open's first draw of the address is not settled (round 15: after the
-  // drawer suite, that draw, the address leaving the drawer suite's tab for
-  // this one, could land after a quiet window and inside the pin's 600 ms),
-  // so this waits for that draw (or 3 s, if the address showed this tab
-  // already) and then for a quiet window.
-  for (let i = 0, a = await T.state(); i < 25; i++) {
-    await t.sleep(400);
-    const b = await T.state();
-    const d = rendersSince(a, b);
-    a = b;
-    const drawn = rendersSince(shown0, b)['drawer-address'] > 0 || i >= 7;
-    if (drawn && ['drawer-tabs', 'drawer-address', 'drawer-pw', 'drawer-body'].every((k) => !d[k])) break;
-  }
+  // 500 ms). The check below is about the pin alone. Waited for, not a fixed
+  // time (card 9eb48e45726df8d5: a quiet 400 ms was not settled, and the
+  // address's late draw landed inside the pin's 600 ms, phase 2): the
+  // address's draw for this tab (up to 3 s, if it showed this tab already),
+  // then the window at rest (no frame for 1.5 s).
+  for (const end = Date.now() + 3000; Date.now() < end && !(rendersSince(shown0, await T.state())['drawer-address'] > 0);) await t.sleep(100);
+  t.check('…the drawer at rest before the pin', await T.settle(1500, 15000));
   {
     // A chat's pin: drawn on the page alone (the bars keep their caches).
     const a = await T.state();
+    const pinned = Date.now();
     r = await mcp('browser_point', { key, selector: '#b', label: 'This one' });
     t.check('browser_point drops a pin on the element', r.ok, r);
-    await t.sleep(600);
-    const b = await T.state();
-    const d = rendersSince(a, b);
-    t.check('…the pin redraws the page, no bar', d.page > 0 && ['drawer-tabs', 'drawer-address', 'drawer-pw', 'drawer-body'].every((k) => !d[k]), d);
+    // Until the page has drawn it (not a fixed time); then on, until at least 600 ms after the pin and the
+    // window at rest, so a bar that draws late is counted too (F4: stopping at the page's first draw, often
+    // within 300 ms, missed one); then everything that drew since a.
+    const b = await T.until('…the page redrawn with the pin', (p) => rendersSince(a, p).page > 0, 10000);
+    const rest = 600 - (Date.now() - pinned);
+    if (rest > 0) await t.sleep(rest);
+    const rested = await T.settle(1000, 10000);
+    const d = b ? rendersSince(a, await T.state()) : {};
+    t.check('…the pin redraws the page, no bar', rested && d.page > 0 && ['drawer-tabs', 'drawer-address', 'drawer-pw', 'drawer-body'].every((k) => !d[k]), { ...d, rested, ms: Date.now() - pinned });
   }
   await T.snap('desktop', 'drawer-claude-pin');
   r = await mcp('browser_annotations', { key, image: true });

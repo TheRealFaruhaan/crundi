@@ -1,0 +1,339 @@
+{
+  "node": "v22.24.0",
+  "platform": "win32",
+  "arch": "x64",
+  "home": "C:\\Users\\agent",
+  "userprofile": "C:\\Users\\agent",
+  "tmp": "C:\\Users\\agent\\AppData\\Local\\Temp",
+  "results": [
+    {
+      "name": "cft: module, HOME and USERPROFILE as the tests set them",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe",
+      "module": true,
+      "asTests": true,
+      "open": {
+        "ok": true
+      },
+      "ms": 30305,
+      "sandbox": {
+        "running": true,
+        "sandboxDisabled": true
+      },
+      "eval": {
+        "ok": true,
+        "result": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "name": "cft: module, the real HOME and USERPROFILE",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe",
+      "module": true,
+      "asTests": false,
+      "open": {
+        "ok": true
+      },
+      "ms": 1783,
+      "sandbox": {
+        "running": true,
+        "sandboxDisabled": false
+      },
+      "eval": {
+        "ok": true,
+        "result": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "name": "cft: pipe, as the module spawns it, 90 s",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe",
+      "pipe": true,
+      "stdio": "ignore",
+      "env": [],
+      "noSandbox": false,
+      "pid": 4800,
+      "ms": 874,
+      "up": true,
+      "first": "{\"id\":1,\"result\":{\"protocolVersion\":\"1.3\",\"product\":\"Chrome/152.0.7977.64\",\"revision\":\"@506c834ecceaa943c5f41e6cfe7f68acb5c45346\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36\",\"jsVersion\":\"15.2.124.18\"}}",
+      "exit": null,
+      "stderr": "",
+      "stdout": "",
+      "spawnError": "",
+      "profile": [
+        "ActorSafetyLists",
+        "AmountExtractionHeuristicRegexes",
+        "CaptchaProviders",
+        "CertificateRevocation",
+        "component_crx_cache",
+        "Crashpad",
+        "Crowd Deny",
+        "Default",
+        "DictationConnector",
+        "FileTypePolicies",
+        "FirstPartySetsPreloaded",
+        "GPUPersistentCache",
+        "HistorySearch",
+        "hyphen-data",
+        "indigo",
+        "Last Version",
+        "Local State",
+        "lockfile",
+        "MEIPreload",
+        "OnDeviceHeadSuggestModel",
+        "OptimizationGuideModelsManifest",
+        "OptimizationHints",
+        "OriginTrials",
+        "PKIMetadata",
+        "PKIMetadataFastpush",
+        "PrivacySandboxAttestationsPreloaded",
+        "Safe Browsing",
+        "SafetyTips",
+        "segmentation_platform",
+        "SODA"
+      ]
+    },
+    {
+      "name": "cft: pipe, stderr read",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe",
+      "pipe": true,
+      "stdio": "pipe",
+      "env": [],
+      "noSandbox": false,
+      "pid": 4684,
+      "ms": 702,
+      "up": true,
+      "first": "{\"id\":1,\"result\":{\"protocolVersion\":\"1.3\",\"product\":\"Chrome/152.0.7977.64\",\"revision\":\"@506c834ecceaa943c5f41e6cfe7f68acb5c45346\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36\",\"jsVersion\":\"15.2.124.18\"}}",
+      "exit": null,
+      "stderr": "[4684:5420:1230/001054.221:ERROR:sandbox\\policy\\win\\sandbox_win.cc:804] Sandbox cannot access executable C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe. Check filesystem permissions are valid. See https://bit.ly/31yqMJR.: Access is denied. (0x5)\r\n[4684:4940:1230/001054.314:ERROR:content\\browser\\network_service_instance_impl.cc:650] Network service crashed or was terminated, restarting service.\r\n",
+      "stdout": "",
+      "spawnError": "",
+      "profile": [
+        "component_crx_cache",
+        "Crashpad",
+        "Default",
+        "FirstPartySetsPreloaded",
+        "GPUPersistentCache",
+        "Last Version",
+        "Local State",
+        "lockfile",
+        "OptimizationGuideModelsManifest",
+        "PrivacySandboxAttestationsPreloaded",
+        "segmentation_platform",
+        "Variations"
+      ]
+    },
+    {
+      "name": "cft: port, stderr read",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe",
+      "pipe": false,
+      "stdio": "pipe",
+      "env": [],
+      "noSandbox": false,
+      "pid": 6140,
+      "ms": 1495,
+      "up": true,
+      "first": "Chrome/152.0.7977.64",
+      "exit": null,
+      "stderr": "[6140:3128:1230/001056.598:ERROR:sandbox\\policy\\win\\sandbox_win.cc:804] Sandbox cannot access executable C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe. Check filesystem permissions are valid. See https://bit.ly/31yqMJR.: Access is denied. (0x5)\r\n[6140:632:1230/001056.661:ERROR:content\\browser\\network_service_instance_impl.cc:650] Network service crashed or was terminated, restarting service.\r\n\r\nDevTools listening on ws://127.0.0.1:65398/devtools/browser/bf0dbedd-b485-483c-9de0-6e3f913cc752\r\n",
+      "stdout": "",
+      "spawnError": "",
+      "profile": [
+        "ActorSafetyLists",
+        "AmountExtractionHeuristicRegexes",
+        "CaptchaProviders",
+        "CertificateRevocation",
+        "component_crx_cache",
+        "Crashpad",
+        "Crowd Deny",
+        "Default",
+        "DevToolsActivePort",
+        "DictationConnector",
+        "FileTypePolicies",
+        "FirstPartySetsPreloaded",
+        "GPUPersistentCache",
+        "HistorySearch",
+        "hyphen-data",
+        "indigo",
+        "Last Version",
+        "Local State",
+        "lockfile",
+        "MEIPreload",
+        "OnDeviceHeadSuggestModel",
+        "OptimizationGuideModelsManifest",
+        "OptimizationHints",
+        "OriginTrials",
+        "PKIMetadata",
+        "PKIMetadataFastpush",
+        "PrivacySandboxAttestationsPreloaded",
+        "Safe Browsing",
+        "SafetyTips",
+        "segmentation_platform"
+      ]
+    },
+    {
+      "name": "cft: pipe, stderr read, HOME and USERPROFILE as the tests set them",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe",
+      "pipe": true,
+      "stdio": "pipe",
+      "env": [
+        "HOME",
+        "USERPROFILE"
+      ],
+      "noSandbox": false,
+      "pid": 3252,
+      "ms": 609,
+      "up": true,
+      "first": "{\"id\":1,\"result\":{\"protocolVersion\":\"1.3\",\"product\":\"Chrome/152.0.7977.64\",\"revision\":\"@506c834ecceaa943c5f41e6cfe7f68acb5c45346\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36\",\"jsVersion\":\"15.2.124.18\"}}",
+      "exit": null,
+      "stderr": "[3252:7736:1230/001059.465:ERROR:sandbox\\policy\\win\\sandbox_win.cc:804] Sandbox cannot access executable C:\\Users\\agent\\crundi-hprobe\\chrome-win64\\chrome.exe. Check filesystem permissions are valid. See https://bit.ly/31yqMJR.: Access is denied. (0x5)\r\n[3252:6244:1230/001059.543:ERROR:content\\browser\\network_service_instance_impl.cc:650] Network service crashed or was terminated, restarting service.\r\n",
+      "stdout": "",
+      "spawnError": "",
+      "profile": [
+        "ActorSafetyLists",
+        "AmountExtractionHeuristicRegexes",
+        "CaptchaProviders",
+        "CertificateRevocation",
+        "component_crx_cache",
+        "Crashpad",
+        "Crowd Deny",
+        "Default",
+        "DictationConnector",
+        "FileTypePolicies",
+        "FirstPartySetsPreloaded",
+        "GPUPersistentCache",
+        "HistorySearch",
+        "hyphen-data",
+        "indigo",
+        "Last Version",
+        "Local State",
+        "lockfile",
+        "MEIPreload",
+        "OnDeviceHeadSuggestModel",
+        "OptimizationGuideModelsManifest",
+        "OptimizationHints",
+        "OriginTrials",
+        "PKIMetadata",
+        "PKIMetadataFastpush",
+        "Safe Browsing",
+        "SafetyTips",
+        "segmentation_platform",
+        "SODA",
+        "SODALanguagePacks"
+      ]
+    },
+    {
+      "name": "shell: module, HOME and USERPROFILE as the tests set them",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-headless-shell-win64\\chrome-headless-shell.exe",
+      "module": true,
+      "asTests": true,
+      "open": {
+        "ok": true
+      },
+      "ms": 31282,
+      "sandbox": {
+        "running": true,
+        "sandboxDisabled": false
+      },
+      "eval": {
+        "ok": true,
+        "result": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.7977.64 Safari/537.36"
+      }
+    },
+    {
+      "name": "shell: module, the real HOME and USERPROFILE",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-headless-shell-win64\\chrome-headless-shell.exe",
+      "module": true,
+      "asTests": false,
+      "open": {
+        "ok": true
+      },
+      "ms": 392,
+      "sandbox": {
+        "running": true,
+        "sandboxDisabled": false
+      },
+      "eval": {
+        "ok": true,
+        "result": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.7977.64 Safari/537.36"
+      }
+    },
+    {
+      "name": "shell: pipe, as the module spawns it, 90 s",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-headless-shell-win64\\chrome-headless-shell.exe",
+      "pipe": true,
+      "stdio": "ignore",
+      "env": [],
+      "noSandbox": false,
+      "pid": 7624,
+      "ms": 344,
+      "up": true,
+      "first": "{\"id\":1,\"result\":{\"protocolVersion\":\"1.3\",\"product\":\"HeadlessChrome/152.0.7977.64\",\"revision\":\"@506c834ecceaa943c5f41e6cfe7f68acb5c45346\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.7977.64 Safari/537.36\",\"jsVersion\":\"15.2.124.18",
+      "exit": null,
+      "stderr": "",
+      "stdout": "",
+      "spawnError": "",
+      "profile": [
+        "Default"
+      ]
+    },
+    {
+      "name": "shell: pipe, stderr read",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-headless-shell-win64\\chrome-headless-shell.exe",
+      "pipe": true,
+      "stdio": "pipe",
+      "env": [],
+      "noSandbox": false,
+      "pid": 3124,
+      "ms": 184,
+      "up": true,
+      "first": "{\"id\":1,\"result\":{\"protocolVersion\":\"1.3\",\"product\":\"HeadlessChrome/152.0.7977.64\",\"revision\":\"@506c834ecceaa943c5f41e6cfe7f68acb5c45346\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.7977.64 Safari/537.36\",\"jsVersion\":\"15.2.124.18",
+      "exit": null,
+      "stderr": "",
+      "stdout": "",
+      "spawnError": "",
+      "profile": [
+        "Default"
+      ]
+    },
+    {
+      "name": "shell: port, stderr read",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-headless-shell-win64\\chrome-headless-shell.exe",
+      "pipe": false,
+      "stdio": "pipe",
+      "env": [],
+      "noSandbox": false,
+      "pid": 2588,
+      "ms": 266,
+      "up": true,
+      "first": "HeadlessChrome/152.0.7977.64",
+      "exit": null,
+      "stderr": "\r\nDevTools listening on ws://127.0.0.1:59515/devtools/browser/24cb0451-d2b8-4ec1-b314-87898e8f4fc9\r\n",
+      "stdout": "",
+      "spawnError": "",
+      "profile": [
+        "Default",
+        "DevToolsActivePort"
+      ]
+    },
+    {
+      "name": "shell: pipe, stderr read, HOME and USERPROFILE as the tests set them",
+      "bin": "C:\\Users\\agent\\crundi-hprobe\\chrome-headless-shell-win64\\chrome-headless-shell.exe",
+      "pipe": true,
+      "stdio": "pipe",
+      "env": [
+        "HOME",
+        "USERPROFILE"
+      ],
+      "noSandbox": false,
+      "pid": 6004,
+      "ms": 569,
+      "up": true,
+      "first": "{\"id\":1,\"result\":{\"protocolVersion\":\"1.3\",\"product\":\"HeadlessChrome/152.0.7977.64\",\"revision\":\"@506c834ecceaa943c5f41e6cfe7f68acb5c45346\",\"userAgent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.7977.64 Safari/537.36\",\"jsVersion\":\"15.2.124.18",
+      "exit": null,
+      "stderr": "",
+      "stdout": "",
+      "spawnError": "",
+      "profile": [
+        "Default"
+      ]
+    }
+  ]
+}

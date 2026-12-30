@@ -227,8 +227,9 @@ async function kid(T, t, still) {
   await T.until('kid: Pause', (p) => K(p).note?.paused === true && / · paused$/.test(K(p).note.line) && !K(p).note.going);
   await set('note', 'pause');
   await T.until('kid: Resume', (p) => K(p).note?.paused === false && !K(p).note.going);
-  await set('note', 'time');
-  await set('note', 'time');
+  // Two quick presses, in one turn of the UI (T.many): two commands apart could be two presses with the
+  // first's answer between them, and then 30 would be right.
+  await T.many(['ops:settings-do', 'note', 'time'], ['ops:settings-do', 'note', 'time']);
   await T.until('kid: two quick presses of Add 15 min are 15', (p) => /\+15 added/.test(K(p).note?.line || '') && !K(p).note.going);
   t.check('kid: …at the server too', (await tells()).extraMinutes === 15);
   await T.snap('settings-kid-running');

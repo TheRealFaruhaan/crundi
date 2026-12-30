@@ -1,0 +1,12 @@
+[7.0 s] server up on 4821, pid 4500
+[9.2 s] browser_open on: server -> {"ok":true,"key":"p1:w20","on":"server"} (2187 ms)
+[9.3 s] browser_eval -> {"ok":true,"result":"Crundi | http://127.0.0.1:4821/"}
+[9.4 s] browser_screenshot -> ok, 26509 bytes of answer
+[10.1 s] Chrome processes of this server while it runs: 14
+[10.2 s] browser_close -> {"ok":true}
+[18.8 s] after browser_close and the idle stop (3 s): 0 Chrome processes
+[20.4 s] browser_open again -> {"ok":true,"key":"p1:w20b","on":"server"}; 14 Chrome processes
+[26.9 s] after the server was ended (taskkill /F): 0 Chrome processes left
+[26.9 s] profile folders left in its temp folder: 1 (the sweep takes them at the next start)
+
+

@@ -1,0 +1,94 @@
+PASS  model: runsOn trimmed on a member, '' by default
+PASS  model: runsOn on steps, at most 80 characters, only on people's steps
+PASS  validate: without a list of PCs nothing is said
+PASS  validate: an unknown PC is a warning, not an error; a known one (by name, any case) is fine
+PASS  validate: known PCs as plain ids
+PASS  no workersApi: runsOn is ignored, the step runs here as before
+PASS  no workersApi: nobody on a PC
+PASS  on a PC: the chat is spawned with where worker:<id>, no server folders
+PASS  the rest: on this server
+PASS  on a PC: the step says where it runs
+PASS  on a PC: the run that holds a chat can be asked for (its folder there is in use while the run is alive)
+PASS  summary: onPcs says who runs where
+PASS  summary: the person's chat is on the PC
+PASS  factory_status: where each person runs
+PASS  a failed pull refuses the handoff, with the reason
+PASS  refused: the step is still theirs
+PASS  handoff: the PC's work is pulled and committed before it is accepted
+PASS  pull: the chat, the commit it started from, the worktree and its branch
+PASS  handoff accepted after the pull
+PASS  a step on the server hands off without any pull
+PASS  on a PC: after the run is stopped its chat is still known as that run's (from the run's record), and the run is over
+PASS  dispose: stops listening to the PCs
+PASS  offline at start: the step waits, the other one starts (it holds no seat)
+PASS  summary: shown as waiting for the PC
+PASS  factory_status: which PCs are offline
+PASS  back online: it no longer waits for the PC, and takes a seat like anyone
+PASS  back online: the waiting step starts there when a seat is free
+PASS  offline: event worker-offline {worker, employees}
+PASS  offline: the step is held, the run is not paused
+PASS  offline: its seat is released, the next person starts
+PASS  offline: the rest of the run carries on
+PASS  its chat ending while the PC is away: held, not escalated
+PASS  online: event worker-online
+PASS  online: the step carries on there with a recovery message
+PASS  online: the conversation is resumed on the PC
+PASS  online: what the ended chat did is brought back first
+PASS  online: no longer held
+PASS  online: a chat that kept running is told to carry on (recovery prompt)
+PASS  Director's PC offline at start: the run does not start, and says why
+PASS  the Director runs on its PC
+PASS  Director's PC offline: the whole run pauses, by worker
+PASS  paused for the Director's PC: the team may still hand off
+PASS  Director's PC back: the run resumes
+PASS  model: workerOfflineMinutes, default 30, 0 kept (wait forever), at most 1440
+FAIL  offline: the run lists the PC it waits for (not yet overdue)
+PASS  not told before the minutes are up
+PASS  offline that long: the owner is notified, with what to do
+PASS  the run marks it overdue (event worker-away)
+PASS  told once, not again and again
+PASS  Move to this server
+PASS  the step starts again on the server, from the run's worktree, with a recovery prompt; its PC chat is given up
+PASS  nothing waits for the PC now (event worker-moved)
+PASS  the PC coming back changes nothing for the moved step
+PASS  moving again: nothing to move
+PASS  workerOfflineMinutes 0: waits for the PC however long, nobody is pinged
+PASS  the Director runs on its PC (its first step did not restart it)
+PASS  the team hands off on the server
+PASS  and again: the Director is due a step
+PASS  before the Director's step its PC work is pulled into the run's worktree
+PASS  the run's branch moved on: the Director's PC chat starts again from the run's head, a new chat, the conversation resumed
+PASS  event worker-resync; the run's Director chat is the new one
+PASS  in place: the team hands off on the server
+PASS  in place: the Director is due a step
+PASS  in place: the PC chat is asked to come up to the run's head, for the step's folder
+PASS  in place: the same chat carries on (build caches kept), told its folder now has what the others committed
+PASS  in place: event worker-resync, in place, with the head
+PASS  fails: the team hands off on the server
+PASS  fails: the Director is due a step
+PASS  it fails: a fresh chat from the run's head instead, the conversation resumed (never a stale folder)
+PASS  it fails: event worker-resync, not in place
+PASS  nothing new: the PC folder is brought up to the run's head before the step
+PASS  nothing new: the run's history says so
+PASS  nothing new: nothing is said to be missing
+PASS  cannot come back: the PC folder is brought up to the run's head before the step
+PASS  cannot come back: the run's history says so
+PASS  cannot come back: the step is told what is missing from its folder, and where it is kept
+PASS  cannot come back: the run shows the reason
+PASS  the first bring-back of a chat has nothing to compare with
+PASS  a handoff called again gives what is here already, so it is not applied twice
+PASS  a PC that could not prepare the folder: the Director is told that the step could not start there, and why
+PASS  not "session ended unexpectedly", and without the PC's log tail
+PASS  the reason is in the run's history too
+PASS  the run is not crashed: it is the Director's to sort out
+PASS  a chat that was running and ended with a reason: said as ended, with the reason
+PASS  a PC chat that ended without a reason: "ended unexpectedly", as before
+PASS  and a chat on this server is unchanged
+PASS  the Director's chat refused by its PC: the run stops with the PC's reason, not just "the Director's chat ended"
+PASS  a workersApi without chatEnd: the plain sentence, no error
+PASS  the real workersApi has every method the runner calls (chatEnd, isOnline, onChange, pullChat, resolve, syncChat)
+PASS  the real pullChat answers an unknown chat with an error, not a throw
+
+1 failed
+[run-checks] 142/202 FAILED in 97s: node scripts/test-factory-workers.mjs
+

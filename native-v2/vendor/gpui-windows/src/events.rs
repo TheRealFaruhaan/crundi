@@ -239,10 +239,13 @@ impl WindowsWindowInner {
         let scale_factor = self.state.scale_factor.get();
         let mut should_resize_renderer = false;
         if let Some(restore_from_minimized) = self.state.restore_from_minimized.take() {
-            self.state
-                .callbacks
-                .request_frame
-                .set(Some(restore_from_minimized));
+            // crundi patch (i), F13: never back into a window that was let go.
+            if !self.state.callbacks.closed.get() {
+                self.state
+                    .callbacks
+                    .request_frame
+                    .set(Some(restore_from_minimized));
+            }
         } else {
             should_resize_renderer = true;
         }
@@ -1241,7 +1244,7 @@ impl WindowsWindowInner {
                     let mut callback = self.state.callbacks.appearance_changed.take()?;
 
                     callback();
-                    self.state.callbacks.appearance_changed.set(Some(callback));
+                    self.state.callbacks.put(&self.state.callbacks.appearance_changed, callback);
                     configure_dwm_dark_mode(handle, new_appearance);
                 }
             }
@@ -1390,7 +1393,7 @@ impl WindowsWindowInner {
             signal_source,
         });
 
-        self.state.callbacks.request_frame.set(Some(request_frame));
+        self.state.callbacks.put(&self.state.callbacks.request_frame, request_frame);
         self.update_ime_enabled(handle);
         unsafe { ValidateRect(Some(handle), None).ok().log_err() };
 
@@ -1452,10 +1455,8 @@ impl WindowsWindowInner {
             };
             if let Some(mut callback) = self.state.callbacks.hovered_status_change.take() {
                 callback(true);
-                self.state
-                    .callbacks
-                    .hovered_status_change
-                    .set(Some(callback));
+                // crundi patch (i): not back if the window went meanwhile.
+                self.state.callbacks.put(&self.state.callbacks.hovered_status_change, callback);
             }
         }
     }
@@ -1904,5 +1905,69 @@ mod crundi_tests {
         let f = cb.moved.take().unwrap();
         cb.put(&cb.moved, f);
         assert!(cb.moved.take().is_some(), "a window still there gets it back");
+    }
+
+    /// Every callback a window can hold, set.
+    fn all_set(cb: &Callbacks) {
+        cb.request_frame.set(Some(Box::new(|_| {})));
+        cb.input.set(Some(Box::new(|_| DispatchEventResult::default())));
+        cb.active_status_change.set(Some(Box::new(|_| {})));
+        cb.visibility_change.set(Some(Box::new(|_| {})));
+        cb.hovered_status_change.set(Some(Box::new(|_| {})));
+        cb.resize.set(Some(Box::new(|_, _| {})));
+        cb.moved.set(Some(Box::new(|| {})));
+        cb.display_changed.set(Some(Box::new(|| {})));
+        cb.should_close.set(Some(Box::new(|| true)));
+        cb.close.set(Some(Box::new(|| {})));
+        cb.hit_test_window_control.set(Some(Box::new(|| None)));
+        cb.appearance_changed.set(Some(Box::new(|| {})));
+    }
+
+    /// The callbacks still held, by name.
+    fn kept(cb: &Callbacks) -> Vec<&'static str> {
+        let left = [
+            ("request_frame", cb.request_frame.take().is_some()),
+            ("input", cb.input.take().is_some()),
+            ("active_status_change", cb.active_status_change.take().is_some()),
+            ("visibility_change", cb.visibility_change.take().is_some()),
+            ("hovered_status_change", cb.hovered_status_change.take().is_some()),
+            ("resize", cb.resize.take().is_some()),
+            ("moved", cb.moved.take().is_some()),
+            ("display_changed", cb.display_changed.take().is_some()),
+            ("should_close", cb.should_close.take().is_some()),
+            ("close", cb.close.take().is_some()),
+            ("hit_test_window_control", cb.hit_test_window_control.take().is_some()),
+            ("appearance_changed", cb.appearance_changed.take().is_some()),
+        ];
+        left.iter().filter(|(_, k)| *k).map(|(n, _)| *n).collect()
+    }
+
+    /// crundi patch (i), card 038561955345065e: a window let go holds no
+    /// callback at all (`WindowsWindow::drop`): the hover report of the
+    /// `WM_MOUSELEAVE` after a panel window's × found no window ("handling
+    /// hover status change ...: window not found", VM 29 Dec). Every one is
+    /// set and only `let_go` clears them (red without its hover line).
+    #[::core::prelude::v1::test]
+    fn a_window_let_go_holds_no_callback() {
+        let cb = Callbacks::default();
+        all_set(&cb);
+        cb.let_go();
+        let kept = kept(&cb);
+        assert!(kept.is_empty(), "callbacks kept after the window was let go: {kept:?}");
+        assert!(cb.closed.get());
+    }
+
+    /// The same, for a call running as the window goes (its drop inside the
+    /// call): its callback is not put back after it.
+    #[::core::prelude::v1::test]
+    fn a_call_running_as_its_window_is_let_go_does_not_get_it_back() {
+        let cb = Callbacks::default();
+        all_set(&cb);
+        let mut hover = cb.hovered_status_change.take().unwrap();
+        cb.let_go();
+        hover(false);
+        cb.put(&cb.hovered_status_change, hover);
+        let kept = kept(&cb);
+        assert!(kept.is_empty(), "callbacks kept after the window was let go: {kept:?}");
     }
 }

@@ -163,6 +163,49 @@ async fn hello_welcome_and_settings_persist() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Opens terminal `r`, types a command once the shell is ready, and checks its
+/// output, its folder and its exit code.
+#[cfg(unix)]
+async fn run_a_command(ws: &mut Ws, r: &str) {
+    send(ws, json!({"type": "term.open", "ref": r, "cols": 100, "rows": 30})).await;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let mut out = String::new();
+    // Its first output (the prompt) first: a shell not yet reading may drop a
+    // line typed ahead, as macOS's did on GitHub.
+    loop {
+        let v = recv(ws).await;
+        match v["type"].as_str().unwrap() {
+            "term.data" => {
+                assert_eq!(v["ref"], r);
+                out.push_str(&String::from_utf8_lossy(&b64.decode(v["b64"].as_str().unwrap()).unwrap()));
+                break;
+            }
+            "term.exit" => panic!("the shell ended before its prompt: {v}"),
+            "term.error" => panic!("term.error: {v}"),
+            _ => {}
+        }
+    }
+    let input = b64.encode("echo hi-$((40+2)); pwd; exit 7\n");
+    send(ws, json!({"type": "term.input", "ref": r, "b64": input})).await;
+    send(ws, json!({"type": "term.resize", "ref": r, "cols": 120, "rows": 40})).await;
+
+    let code = loop {
+        let v = recv(ws).await;
+        match v["type"].as_str().unwrap() {
+            "term.data" => {
+                assert_eq!(v["ref"], r);
+                out.push_str(&String::from_utf8_lossy(&b64.decode(v["b64"].as_str().unwrap()).unwrap()));
+            }
+            "term.exit" => break v["code"].as_u64().unwrap(),
+            "term.error" => panic!("term.error: {v}"),
+            _ => {}
+        }
+    };
+    assert!(out.contains("hi-42"), "output: {out:?}");
+    assert!(out.contains("work"), "cwd is the work folder: {out:?}");
+    assert_eq!(code, 7);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn terminal_runs_a_command() {
@@ -174,28 +217,7 @@ async fn terminal_runs_a_command() {
     recv_type(&mut ws, "hello").await;
     welcome(&mut ws, json!({"allowChats": true, "allowCommands": true, "paused": false})).await;
 
-    send(&mut ws, json!({"type": "term.open", "ref": "t1", "cols": 100, "rows": 30})).await;
-    let b64 = base64::engine::general_purpose::STANDARD;
-    let input = b64.encode("echo hi-$((40+2)); pwd; exit 7\n");
-    send(&mut ws, json!({"type": "term.input", "ref": "t1", "b64": input})).await;
-    send(&mut ws, json!({"type": "term.resize", "ref": "t1", "cols": 120, "rows": 40})).await;
-
-    let mut out = String::new();
-    let code = loop {
-        let v = recv(&mut ws).await;
-        match v["type"].as_str().unwrap() {
-            "term.data" => {
-                assert_eq!(v["ref"], "t1");
-                out.push_str(&String::from_utf8_lossy(&b64.decode(v["b64"].as_str().unwrap()).unwrap()));
-            }
-            "term.exit" => break v["code"].as_u64().unwrap(),
-            "term.error" => panic!("term.error: {v}"),
-            _ => {}
-        }
-    };
-    assert!(out.contains("hi-42"), "output: {out:?}");
-    assert!(out.contains("work"), "cwd is the work folder: {out:?}");
-    assert_eq!(code, 7);
+    run_a_command(&mut ws, "t1").await;
 
     // More than 8 terminals are refused; an unknown ref is an error.
     send(&mut ws, json!({"type": "term.input", "ref": "nope", "b64": "eA=="})).await;
@@ -215,6 +237,32 @@ async fn terminal_runs_a_command() {
             exits += 1;
         }
     }
+
+    h.ctrl.send(link::Control::Quit).unwrap();
+    assert_eq!(h.task.await.unwrap(), Outcome::Quit);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A shell that throws away what was typed before it reads (seen on GitHub's
+/// macOS runner, card 3ce09ff7720bb492: link.rs, 20 s without a frame): the
+/// command is typed once the shell has shown its prompt, never ahead.
+#[cfg(unix)]
+#[tokio::test]
+async fn terminal_types_once_the_shell_is_ready() {
+    let dir = tmp("term-ready");
+    let path = dir.join("config.json");
+    let (url, mut links) = server(false).await;
+    let mut o = opts(&path);
+    // Everything typed in its first moments is read and dropped (no echo
+    // meanwhile), then the real shell starts.
+    let drop_ahead = r#"old=$(stty -g); stty -echo -icanon min 0 time 10; cat >/dev/null; stty "$old"; exec /bin/sh"#;
+    o.shell = Some(vec!["/bin/sh".into(), "-c".into(), drop_ahead.into()]);
+    let h = link::spawn(cfg(&url, &dir), o);
+    let mut ws = accept(&mut links).await;
+    recv_type(&mut ws, "hello").await;
+    welcome(&mut ws, json!({"allowChats": true, "allowCommands": true, "paused": false})).await;
+
+    run_a_command(&mut ws, "t1").await;
 
     h.ctrl.send(link::Control::Quit).unwrap();
     assert_eq!(h.task.await.unwrap(), Outcome::Quit);

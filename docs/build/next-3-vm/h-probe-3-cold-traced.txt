@@ -1,0 +1,148 @@
+== chrome.exe asTests=true HOME=C:\Users\agent\AppData\Local\Temp\probe-mod-VMWBIc USERPROFILE=C:\Users\agent\AppData\Local\Temp\probe-mod-VMWBIc
+  [trace 0 ms] sweep start
+  [trace 16 ms] sweep done {"removed":[],"kept":[],"failed":[],"skipped":"only done on Linux"}
+  [trace 16 ms] profile C:\Users\agent\AppData\Local\Temp\crundi-chrome-Z8gnR6
+  [trace 16 ms] spawn C:\Users\agent\crundi-hprobe\cold-chrome-win64\chrome.exe sandbox
+  [trace 829 ms] spawned pid 7844
+  [trace 845 ms] cdp send 1 Browser.getVersion
+  [trace 13459 ms] cdp answer 1 ok
+  [trace 13459 ms] start result up= true
+  [trace 13459 ms] cdp send 2 Target.createBrowserContext
+  [trace 13475 ms] cdp answer 2 ok
+  [trace 13475 ms] cdp send 3 Target.createTarget
+  [trace 13787 ms] cdp answer 3 ok
+  [trace 13787 ms] cdp send 4 Target.attachToTarget
+  [trace 14084 ms] cdp answer 4 ok
+  [trace 14084 ms] cdp send 5 Page.enable
+  [trace 14334 ms] cdp answer 5 ok
+  [trace 14334 ms] cdp send 6 Runtime.enable
+  [trace 14397 ms] cdp answer 6 ok
+  [trace 14397 ms] cdp send 7 Log.enable
+  [trace 14422 ms] cdp answer 7 ok
+  [trace 14422 ms] cdp send 8 Network.enable
+  [trace 14422 ms] cdp answer 8 ok
+  [trace 14422 ms] cdp send 9 Fetch.enable
+  [trace 14428 ms] cdp answer 9 ok
+  [trace 14428 ms] cdp send 10 Emulation.setDeviceMetricsOverride
+  [trace 14428 ms] cdp answer 10 ok
+  [trace 14428 ms] cdp send 11 Page.setInterceptFileChooserDialog
+  [trace 14428 ms] cdp answer 11 ok
+  [trace 14428 ms] cdp send 12 Page.navigate
+  [trace 14539 ms] cdp answer 12 ok
+   open {"ok":true} in 14621 ms; {"running":true,"sandboxDisabled":false}
+  [trace 14590 ms] cdp send 13 Target.closeTarget
+  [trace 14647 ms] cdp answer 13 ok
+  [trace 14647 ms] cdp send 14 Target.disposeBrowserContext
+  [trace 14850 ms] cdp answer 14 ok
+  [trace 15945 ms] chrome exit null SIGTERM
+== chrome.exe asTests=true HOME=C:\Users\agent\AppData\Local\Temp\probe-mod-bRgs8d USERPROFILE=C:\Users\agent\AppData\Local\Temp\probe-mod-bRgs8d
+  [trace 0 ms] sweep start
+  [trace 0 ms] sweep done {"removed":[],"kept":[],"failed":[],"skipped":"only done on Linux"}
+  [trace 0 ms] profile C:\Users\agent\AppData\Local\Temp\crundi-chrome-XkiRBO
+  [trace 0 ms] spawn C:\Users\agent\crundi-hprobe\cold-chrome-win64\chrome.exe sandbox
+  [trace 16 ms] spawned pid 7336
+  [trace 16 ms] cdp send 1 Browser.getVersion
+  [trace 454 ms] cdp answer 1 ok
+  [trace 454 ms] start result up= true
+  [trace 454 ms] cdp send 2 Target.createBrowserContext
+  [trace 469 ms] cdp answer 2 ok
+  [trace 469 ms] cdp send 3 Target.createTarget
+  [trace 860 ms] cdp answer 3 ok
+  [trace 860 ms] cdp send 4 Target.attachToTarget
+  [trace 1256 ms] cdp answer 4 ok
+  [trace 1256 ms] cdp send 5 Page.enable
+  [trace 1399 ms] cdp answer 5 ok
+  [trace 1399 ms] cdp send 6 Runtime.enable
+  [trace 1470 ms] cdp answer 6 ok
+  [trace 1470 ms] cdp send 7 Log.enable
+  [trace 1533 ms] cdp answer 7 ok
+  [trace 1533 ms] cdp send 8 Network.enable
+  [trace 1569 ms] cdp answer 8 ok
+  [trace 1570 ms] cdp send 9 Fetch.enable
+  [trace 1591 ms] cdp answer 9 ok
+  [trace 1591 ms] cdp send 10 Emulation.setDeviceMetricsOverride
+  [trace 1617 ms] cdp answer 10 ok
+  [trace 1617 ms] cdp send 11 Page.setInterceptFileChooserDialog
+  [trace 1622 ms] cdp answer 11 ok
+  [trace 1623 ms] cdp send 12 Page.navigate
+  [trace 1695 ms] cdp answer 12 ok
+   open {"ok":true} in 1710 ms; {"running":true,"sandboxDisabled":false}
+  [trace 1696 ms] cdp send 13 Target.closeTarget
+  [trace 1717 ms] cdp answer 13 ok
+  [trace 1717 ms] cdp send 14 Target.disposeBrowserContext
+  [trace 1772 ms] cdp answer 14 ok
+  [trace 3627 ms] chrome exit null SIGTERM
+== chrome-headless-shell.exe asTests=true HOME=C:\Users\agent\AppData\Local\Temp\probe-mod-oUIEuu USERPROFILE=C:\Users\agent\AppData\Local\Temp\probe-mod-oUIEuu
+  [trace 0 ms] sweep start
+  [trace 0 ms] sweep done {"removed":[],"kept":[],"failed":[],"skipped":"only done on Linux"}
+  [trace 0 ms] profile C:\Users\agent\AppData\Local\Temp\crundi-chrome-M2Y8IA
+  [trace 0 ms] spawn C:\Users\agent\crundi-hprobe\cold-shell-win64\chrome-headless-shell.exe sandbox
+  [trace 14204 ms] spawned pid 1012
+  [trace 14215 ms] cdp send 1 Browser.getVersion
+  [trace 14588 ms] cdp answer 1 ok
+  [trace 14588 ms] start result up= true
+  [trace 14588 ms] cdp send 2 Target.createBrowserContext
+  [trace 14588 ms] cdp answer 2 ok
+  [trace 14588 ms] cdp send 3 Target.createTarget
+  [trace 14603 ms] cdp answer 3 ok
+  [trace 14603 ms] cdp send 4 Target.attachToTarget
+  [trace 14603 ms] cdp answer 4 ok
+  [trace 14603 ms] cdp send 5 Page.enable
+  [trace 14710 ms] cdp answer 5 ok
+  [trace 14710 ms] cdp send 6 Runtime.enable
+  [trace 14718 ms] cdp answer 6 ok
+  [trace 14718 ms] cdp send 7 Log.enable
+  [trace 14729 ms] cdp answer 7 ok
+  [trace 14729 ms] cdp send 8 Network.enable
+  [trace 14737 ms] cdp answer 8 ok
+  [trace 14737 ms] cdp send 9 Fetch.enable
+  [trace 14737 ms] cdp answer 9 ok
+  [trace 14737 ms] cdp send 10 Emulation.setDeviceMetricsOverride
+  [trace 14737 ms] cdp answer 10 ok
+  [trace 14737 ms] cdp send 11 Page.setInterceptFileChooserDialog
+  [trace 14745 ms] cdp answer 11 ok
+  [trace 14745 ms] cdp send 12 Page.navigate
+  [trace 14761 ms] cdp answer 12 ok
+   open {"ok":true} in 14777 ms; {"running":true,"sandboxDisabled":false}
+  [trace 14761 ms] cdp send 13 Target.closeTarget
+  [trace 14761 ms] cdp answer 13 ok
+  [trace 14761 ms] cdp send 14 Target.disposeBrowserContext
+  [trace 14761 ms] cdp answer 14 ok
+  [trace 15340 ms] chrome exit null SIGTERM
+== chrome-headless-shell.exe asTests=true HOME=C:\Users\agent\AppData\Local\Temp\probe-mod-Px5Oiz USERPROFILE=C:\Users\agent\AppData\Local\Temp\probe-mod-Px5Oiz
+  [trace 0 ms] sweep start
+  [trace 0 ms] sweep done {"removed":[],"kept":[],"failed":[],"skipped":"only done on Linux"}
+  [trace 0 ms] profile C:\Users\agent\AppData\Local\Temp\crundi-chrome-28OJHN
+  [trace 16 ms] spawn C:\Users\agent\crundi-hprobe\cold-shell-win64\chrome-headless-shell.exe sandbox
+  [trace 110 ms] spawned pid 3932
+  [trace 110 ms] cdp send 1 Browser.getVersion
+  [trace 253 ms] cdp answer 1 ok
+  [trace 253 ms] start result up= true
+  [trace 253 ms] cdp send 2 Target.createBrowserContext
+  [trace 268 ms] cdp answer 2 ok
+  [trace 268 ms] cdp send 3 Target.createTarget
+  [trace 268 ms] cdp answer 3 ok
+  [trace 268 ms] cdp send 4 Target.attachToTarget
+  [trace 268 ms] cdp answer 4 ok
+  [trace 268 ms] cdp send 5 Page.enable
+  [trace 363 ms] cdp answer 5 ok
+  [trace 363 ms] cdp send 6 Runtime.enable
+  [trace 379 ms] cdp answer 6 ok
+  [trace 379 ms] cdp send 7 Log.enable
+  [trace 379 ms] cdp answer 7 ok
+  [trace 379 ms] cdp send 8 Network.enable
+  [trace 379 ms] cdp answer 8 ok
+  [trace 379 ms] cdp send 9 Fetch.enable
+  [trace 379 ms] cdp answer 9 ok
+  [trace 379 ms] cdp send 10 Emulation.setDeviceMetricsOverride
+  [trace 403 ms] cdp answer 10 ok
+  [trace 403 ms] cdp send 11 Page.setInterceptFileChooserDialog
+  [trace 409 ms] cdp answer 11 ok
+  [trace 409 ms] cdp send 12 Page.navigate
+  [trace 425 ms] cdp answer 12 ok
+   open {"ok":true} in 426 ms; {"running":true,"sandboxDisabled":false}
+  [trace 426 ms] cdp send 13 Target.closeTarget
+  [trace 432 ms] cdp answer 13 ok
+  [trace 432 ms] cdp send 14 Target.disposeBrowserContext
+  [trace 436 ms] cdp answer 14 ok
+  [trace 782 ms] chrome exit null SIGTERM

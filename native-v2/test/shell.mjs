@@ -100,7 +100,7 @@ await snap('topbar-no-project');
 // The API, signed in as the owner.
 const login = await api.http('POST', '/api/auth/password', { password, code: totpNow(secret) });
 ok('the test signs in to the API', login.body?.token, login.body);
-api.setToken(login.body?.token);
+api.setToken(login.body?.token, login.body?.refreshToken);
 const dir = (n) => `/tmp/crundi-devtest-${new URL(SERVER).port}/${n}`;
 for (const [alias, name] of [['demo', 'Demo'], ['other', 'Other'], ['third', 'Third']]) {
   const p = await api.http('POST', '/api/projects', { alias, name, path: dir(alias), create: true });

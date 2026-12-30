@@ -1115,7 +1115,10 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // alert: in the inbox and on his channels.
   const homepool = createHomepoolService({
     dataDir: config.dataDir,
-    basePort: Number(process.env.HOMEPOOL_PORT) || (process.env.CRUNDI_DEV === '1' ? 7580 : 7480),
+    // A dev instance: 7600-7699, outside the live server's 7480-7599
+    // (docs/homepool.md), from config.js alone, which refuses an inherited
+    // HOMEPOOL_PORT reaching the live range.
+    basePort: Number(config.homepoolPort || (process.env.CRUNDI_DEV === '1' ? 0 : process.env.HOMEPOOL_PORT)) || (process.env.CRUNDI_DEV === '1' ? 7600 : 7480),
     publicUrl: () => publicBaseUrl({ tunnelUrl, tlsMode: config.tlsMode, tlsDomain: config.tlsDomain, tlsPort: config.tlsPort, port }) || '',
     notifyOwner: ({ title, body, chat }) => {
       // A chat waiting on this request: the channels get the needs-input line in the chat's own words
@@ -10401,9 +10404,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           server = createServer(onRequest);
           // A dev instance speaks plain HTTP and hands out owner sessions. On a
           // machine with a public address that must not be reachable from
-          // outside: loopback unless WEB_HOST says otherwise. Production keeps
-          // every interface, which is how an install without TLS is reached.
-          const bindHost = process.env.WEB_HOST || (process.env.CRUNDI_DEV === '1' ? '127.0.0.1' : '0.0.0.0');
+          // outside: loopback unless its own .env's WEB_HOST or DEV_WEB_HOST says
+          // otherwise (config.js; an inherited WEB_HOST never counts). Production
+          // keeps every interface, which is how an install without TLS is reached.
+          const devBind = process.env.CRUNDI_DEV === '1';
+          const bindHost = config.webHost || (devBind ? '127.0.0.1' : (process.env.WEB_HOST || '0.0.0.0'));
           server.listen(listenPort, bindHost, () => {
             port = server.address().port;
             console.log(`[webapp] HTTP server on ${bindHost}:${port}`);

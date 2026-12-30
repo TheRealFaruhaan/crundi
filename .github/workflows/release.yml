@@ -23,7 +23,9 @@ permissions:
 
 jobs:
   # The checks the Electron build ran before publishing: nothing is released
-  # unless they pass. On Windows, where they always ran.
+  # unless they pass. On Windows, where they always ran. Two jobs side by
+  # side: `check` runs every step but those that drive a real Chrome, `chrome`
+  # runs those (run-checks.mjs reads which they are from the tests themselves).
   check:
     runs-on: windows-latest
     # A job that hangs should die in minutes, not burn six hours of the
@@ -63,21 +65,65 @@ jobs:
           [ "$missing" -eq 0 ] || { echo "A binary payload is missing — refusing to ship a half-built installer."; exit 1; }
 
       # webapp-html.js is one big template literal, so a SyntaxError in the
-      # page's own JS gets past `node --check`; this runs the full check.
-      # A real Chrome does not start on this Windows runner yet (each page
-      # waited 80 s and the job hit its limit): the UI suites that drive one
-      # SKIP here and are run on Linux before tagging. Kanban card: headless
-      # Chrome on Windows.
-      - name: Check syntax and tests
+      # page's own JS gets past `node --check`; this runs the full check but
+      # for the steps that drive a real Chrome: the `chrome` job runs those.
+      # CRUNDI_NO_CHROME stays for whatever else would start one.
+      - name: Check syntax and tests (all but the real-Chrome steps)
         env:
           CRUNDI_NO_CHROME: '1'
-        run: npm run check
+        run: node scripts/run-checks.mjs --no-chrome
+
+  # The steps that drive a real Chrome (the UI suites), beside `check`. On 25
+  # Dec every start of one timed out here and the whole check hit its limit
+  # (docs/build/next-3.md, H). So it first starts one Chrome, four minutes at
+  # most: if it comes up the suites run for real; if not, a warning says why
+  # (each variant tried, Chrome's own log) and the suites SKIP, NOT verified,
+  # as they did before this job, so a release is never held up for it again.
+  # Once a real Chrome has been seen to start here, that way out can go: drop
+  # the GITHUB_ENV line from chrome-start-check.mjs and let a failed start fail.
+  # The cause of 25 Dec was found in the Windows VM (30 Dec): the suites' own
+  # temporary USERPROFILE, which made branded Chrome refuse its pipe;
+  # browser-headless.js gives such a Chrome a home of its own now.
+  # Its length: the 18 steps took 35 min in the VM (test-tabs-ui alone 17 min),
+  # slow all through, none waiting out a limit. 90 min leaves room for a
+  # slower runner; it runs beside `check`, so a release waits for the longer
+  # of the two.
+  chrome:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Does a real Chrome start here?
+        timeout-minutes: 5
+        run: node scripts/chrome-start-check.mjs --limit-s 240 --report chrome-start.txt
+
+      - name: The steps that drive a real Chrome
+        run: node scripts/run-checks.mjs --only-chrome
+
+      - name: Keep the start check's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-start-check
+          path: chrome-start.txt
+          if-no-files-found: ignore
 
   # The release itself, made before any upload (release-extra.yml waits for
   # it). A tag with a "-" is a prerelease from the start, so there is no
   # window in which a dev build is the latest release.
   create:
-    needs: check
+    needs: [check, chrome]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

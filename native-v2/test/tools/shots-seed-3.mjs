@@ -55,7 +55,7 @@ export async function before({ D, data, put, git, seed, registerProject }) {
 export async function after({ chat, session }) {
   const ferry = await chat(PROJECT, CHAT, 'List the numbers one to ten as words');
   const D = `/tmp/crundi-devtest-${session.port}`, port = session.port + 3, me = fileURLToPath(import.meta.url);
-  execFileSync(process.execPath, [me, 'dock', ferry], { stdio: 'inherit', env: { ...process.env, HOME: `${D}-home`, USERPROFILE: `${D}-home`, DATA_DIR: join(D, 'data'), DOTENV_PATH: join(D, 'config', 'crundi', '.env'), CRUNDI_DEV: '1' } });
+  execFileSync(process.execPath, [me, 'dock', ferry], { stdio: 'inherit', env: { ...process.env, HOME: `${D}-home`, USERPROFILE: `${D}-home`, DATA_DIR: join(D, 'data'), DOTENV_PATH: join(D, '.env'), CRUNDI_DEV: '1' } });
   if (execFileSync('ss', ['-ltnH', `sport = :${port}`]).toString().trim()) throw new Error(`port ${port} (the third front's) is taken; pick another port`);
   const out = openSync(`${D}/front-3.log`, 'a');
   const f = spawn(process.execPath, [fileURLToPath(new URL('shots-front-3.mjs', import.meta.url)), String(port), String(session.port + 2), D, ferry], { detached: true, stdio: ['ignore', out, out] });

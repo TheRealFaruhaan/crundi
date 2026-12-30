@@ -415,6 +415,22 @@ pub(crate) struct Callbacks {
 }
 
 impl Callbacks {
+    /// crundi patch (i): the window was let go (`WindowsWindow::drop`):
+    /// every callback goes, and none is put back after a call that was
+    /// running (`put*`). Each holds the app's window by its id, which is
+    /// gone: a report to one only logs "window not found".
+    pub(crate) fn let_go(&self) {
+        self.closed.set(true);
+        let Callbacks {
+            request_frame, input, active_status_change, visibility_change, hovered_status_change,
+            resize, moved, display_changed, should_close, close, hit_test_window_control,
+            appearance_changed, closed: _,
+        } = self;
+        drop((request_frame.take(), input.take(), active_status_change.take(), visibility_change.take()));
+        drop((hovered_status_change.take(), resize.take(), moved.take(), display_changed.take()));
+        drop((should_close.take(), close.take(), hit_test_window_control.take(), appearance_changed.take()));
+    }
+
     /// crundi patch (i): the input callback back after its call, unless the
     /// window was let go meanwhile (a panel window's × is pressed in it).
     pub(crate) fn put_input(&self, func: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>) {
@@ -645,14 +661,16 @@ impl Drop for WindowsWindow {
         unsafe { ShowWindowAsync(self.0.hwnd, SW_HIDE).ok().log_err() };
         // `DestroyWindow` below sends `WM_SHOWWINDOW`; without a callback the
         // resulting visibility report has nothing to notify.
-        self.0.state.callbacks.visibility_change.take();
-        // crundi patch (i): nor an activation report, nor an input: the
-        // active-state task (events.rs) may run after the window is let go,
-        // and found no window ("Window not found"). Nor are they put back by
-        // a handler this drop runs inside (`Callbacks::put_input`).
-        self.0.state.callbacks.closed.set(true);
-        self.0.state.callbacks.active_status_change.take();
-        self.0.state.callbacks.input.take();
+        // crundi patch (i): nor any other report: the active-state task
+        // (events.rs) may run after the window is let go, the `WM_MOUSELEAVE`
+        // after a close calls the hover callback, and each found no window
+        // ("Window not found"). Nor are they put back by a handler this drop
+        // runs inside (`Callbacks::put*`).
+        self.0.state.callbacks.let_go();
+        // F13: and the frame callback a minimized window keeps aside for its
+        // restore (events.rs `handle_size_msg`), which would otherwise outlive
+        // the window and come back as `request_frame` on a late `WM_SIZE`.
+        drop(self.0.state.restore_from_minimized.take());
         // clone this `Rc` to prevent early release of the pointer
         let this = self.0.clone();
         self.0

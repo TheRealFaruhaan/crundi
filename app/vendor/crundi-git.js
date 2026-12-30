@@ -325,8 +325,9 @@
         if (r.op) trackOp(Object.assign({ repo: r.repo }, r.op));
         else dropGone(r.repo, asked);
       });
-      // What is not on view is read again when it is shown: its graph is marked old.
-      moved.forEach(function (k) { var g = S.graphs[k]; if (g && (g.rows.length || g.error)) g.stale = true; });
+      // What is not on view is read again when it is shown: its graph is marked old. Also one whose first read is out:
+      // that read may have left before the move.
+      moved.forEach(function (k) { var g = S.graphs[k]; if (g && (g.rows.length || g.error || g.loading)) g.stale = true; });
       // Gone repositories leave their cache.
       Object.keys(S.infos).forEach(function (k) { if (!S.list.repos.some(function (r) { return r.repo === k; })) { delete S.infos[k]; delete S.infoRev[k]; } });
       if (S.list.repos.length === 1) S.want[S.list.repos[0].repo] = true;
@@ -680,6 +681,9 @@
       if (!more && g.loading && g.loadGen === g.gen) return g;
       var mine = g.gen, gen = S.gen, a, restarted = false;
       g.loading = true; g.loadGen = mine; g.quiet = false; g.wantMore = false;
+      // Old no more once the first page is ASKED (F31, F138): a move while it is out marks it old again, for one read
+      // after it, and a view built again meanwhile asks nothing.
+      if (!more) g.stale = false;
       var mineNow = function () { return gen === S.gen && mine === g.gen; };
       try {
         if (caps().graph && !collab()) {
@@ -702,7 +706,7 @@
             if (!mineNow()) return g;
           }
           if (!a || !a.ok) { g.error = a || { ok: false, code: 'git', error: 'Git could not do it' }; said(g, { repo: repo, graph: g }); return g; }
-          g.error = null; g.dropped = false; g.stale = false;
+          g.error = null; g.dropped = false;
           g.rev = a.rev; g.flat = !!a.flat;
           g.rows = more ? g.rows.concat(a.rows || []) : (a.rows || []);
           g.cursor = a.cursor || null;
@@ -712,7 +716,7 @@
           a = await get('/api/git/log', addr(repo, { limit: 50, skip: more ? g.rows.length : 0 }));
           if (!mineNow()) return g;
           if (!a || !a.ok) { g.error = a && a.code === 'unsupported-server' ? a : { ok: false, code: a && a.code === 'offline' ? 'offline' : 'git', error: a && a.code === 'offline' ? a.error : 'Git could not do it', detail: a && a.error }; said(g, { repo: repo, graph: g }); return g; }
-          g.error = null; g.flat = true; g.older = true; g.stale = false;
+          g.error = null; g.flat = true; g.older = true;
           var rows = (a.commits || []).map(function (c) { return Object.assign({}, c, { refs: refsFromLog(c.refs) }); });
           g.rows = more ? g.rows.concat(rows) : rows;
           g.done = !a.more;
@@ -736,10 +740,15 @@
      * The graph read again after the repository moved (quietly, what is drawn stays): the first page, and when it is
      * what is drawn already (a file edited, nothing else), nothing changes; else as many rows as were loaded, so a
      * place deep in the list is kept (HEAD or the refs moved).
+     *
+     * One read for one move (F31, F138): the graph is old no more once the read is asked, not when it answers, so a view
+     * built again while it is out (the info read re-lays the tab) asks nothing, and a move while it is out marks it old
+     * again: read once more after it (on view at once, by the move; else when shown).
      */
     async function graphRefresh(repo) {
       var g = graphState(repo);
-      if (!g.rows.length || g.older || !caps().graph || collab()) { g.stale = false; return graphReset(repo, { keep: true }); }
+      if (!g.rows.length || g.older || !caps().graph || collab()) return graphReset(repo, { keep: true });
+      g.stale = false;
       g.gen++;
       var mine = g.gen, gen = S.gen, want = g.rows.length, a;
       // Quiet: what is drawn stays as it is, with no "Older commits" row for it (F188).
@@ -749,11 +758,11 @@
         if (gen !== S.gen || mine !== g.gen) return g;
         if (!a || !a.ok) {
           if (a && a.code === 'not-found' && g.refs && g.refs.length) { g.loading = false; return graphReset(repo, { keep: true }); }
-          g.stale = false; g.error = a || { ok: false, code: 'git', error: 'Git could not do it' }; said(g, { repo: repo, graph: g }); return g;
+          g.error = a || { ok: false, code: 'git', error: 'Git could not do it' }; said(g, { repo: repo, graph: g }); return g;
         }
         var rows = a.rows || [], cursor = a.cursor || null;
         var same = g.rows.length >= rows.length && sameJson(rows, g.rows.slice(0, rows.length)) && !!a.flat === !!g.flat;
-        g.stale = false; g.rev = a.rev;
+        g.rev = a.rev;
         if (same) {
           // Nothing drawn moved: nothing is written. An error said before goes, and a next page the view wanted while
           // this was read is asked for now (the view is told) (F188).

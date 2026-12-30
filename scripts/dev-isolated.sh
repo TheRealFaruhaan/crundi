@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Start a dev Crundi that cannot touch the live one on the same machine.
 #
-# `npm run dev:headless` alone is not enough here: started from a shell that
-# Crundi itself spawned, it inherits the live server's environment - the
-# Telegram token (two pollers on one token fight), the Cloudflare tokens, the
-# TLS settings and the live data folder (schedules would fire twice).
+# A Crundi from this release on hands none of its secrets, folders or ports on
+# to what it starts, and a dev instance takes its secrets only from its own
+# .env and keeps its data in a folder of its own (src/own-env.js, paths.js).
+# A shell of an older live server still carries them all - the Telegram token
+# (two pollers on one token fight), the Cloudflare tokens, the TLS settings,
+# its data folder (schedules would fire twice) - so this still strips them.
 #
-# This strips those, uses .dev-data/ for state, and binds loopback on 8889.
+# It uses .dev-data/ for state, and binds loopback on 8889.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .dev-data

@@ -20,7 +20,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, renameSync, cpSyn
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import dotenv from 'dotenv';
-import { defaultAppDir, resolveEnvPath, restoreHome } from './paths.js';
+import { defaultAppDir, resolveEnvPath, restoreHome, resolveDataDir } from './paths.js';
 
 const KEEP_SAFETY_COPIES = 3;
 
@@ -41,14 +41,15 @@ export function applyStagedRestore({ appDir = defaultAppDir(), log = console.log
   if (existsSync(envPath)) {
     try { dataDirSetting = dotenv.parse(readFileSync(envPath)).DATA_DIR || ''; } catch { /* ignore */ }
   }
-  const home = restoreHome(appDir, process.env.DATA_DIR || dataDirSetting);   // a dev instance's own folder, never the installed server's
+  // The data folder as config.js will take it (paths.js resolveDataDir: a dev instance's own, never the live one).
+  const { dir: dataDir } = resolveDataDir({ appDir, fromEnv: process.env.DATA_DIR || '', fromFile: dataDirSetting });
+  const home = restoreHome(appDir, dataDir);   // a dev instance's own folder, never the installed server's
   const stage = join(home, '.restore-staging');
   const ready = join(stage, 'READY');
   if (!existsSync(ready)) return null;
   let info = {};
   try { info = JSON.parse(readFileSync(ready, 'utf-8')); } catch { /* still apply */ }
 
-  const dataDir = process.env.DATA_DIR || dataDirSetting || join(appDir, 'data');
 
   const when = new Date().toISOString().replace(/[:.]/g, '-');
   const safety = join(home, 'pre-restore-' + when);

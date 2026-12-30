@@ -34,21 +34,39 @@ T.dialog = (ok, value = '') => T.ui('dialog-answer', ok ? 'true' : 'false', valu
 T.menuPick = (id) => T.ui('menu-pick', id);
 
 /** No frames for a while with nothing animating (rule 6): the toasts
- *  cleared first (a toast fades out), then 3 s with no frame and no view
- *  of the window rendered. */
-async function idle(name, live = null) {
+ *  cleared first (a toast fades out), the tab's own data in (`ready`), and
+ *  the window at rest (no frame for a while: a page shown again paints once,
+ *  a busy machine's answers come late); then 3 s with no frame and no view
+ *  of the window rendered. Waited for, not a fixed time (card
+ *  9eb48e45726df8d5: under load the info tab's sections landed after the
+ *  1.5 s this waited). A tab that never rests is measured all the same, and
+ *  fails. The downloads tray is emptied first too: a saved file's row goes
+ *  by itself 4.5 s after (crates/shell/src/downloads.rs SAVED_FOR), which
+ *  was the panels tab's one frame inside its 3 s (F5, 30 Dec: the panels
+ *  section saves one just before; the tray, empty, counts no render). */
+async function quiet() {
   await T.ui('toasts-clear');
-  await t.sleep(1500);
-  const r0 = (await T.state()).renders || {};
+  for (const r of (await T.state()).downloads?.rows || []) await T.ui('dl-x', String(r.n));
+  await T.until('the downloads tray empty', (s) => !(s.downloads?.rows?.length), 10000);
+}
+const SHELL = ['top-bar', 'sidebar', 'project-bar', 'meters', 'top-right', 'conn-badge', 'reconn-line'];
+async function idle(name, live = null, ready = null) {
+  await quiet();
+  if (ready) await T.until(`${name}: its data in`, ready, 30000);
+  // (A live tab draws its figures each poll: at rest between two polls.)
+  const rested = await T.settle(live ? Math.min(1500, live.every / 2) : 1500, 15000);
+  const s0 = await T.state(), r0 = s0.renders || {};
   const m = T.frames.mark();
   await t.sleep(3000);
   const f = T.frames.since(m);
-  const r1 = (await T.state()).renders || {};
+  const s1 = await T.state(), r1 = s1.renders || {};
+  // What woke the desktop area meanwhile, and the pages' own frames (a widget's page in the host).
+  const b0 = s0.areas?.desktop || {}, b1 = s1.areas?.desktop || {}, pumps = (b1.pumps ?? 0) - (b0.pumps ?? 0);
+  Object.assign(f, { rested, pumps, why: pumps > 0 ? (b1.pumpWhy || []).slice(-pumps) : [], pageFrames: (b1.browserHost?.frames ?? 0) - (b0.browserHost?.frames ?? 0) });
   const drawn = Object.keys(r1).filter((k) => r1[k] !== (r0[k] ?? 0));
   // The shell's bars redraw on the server's own pushes (the top bar's usage):
   // such a frame is not this area's (the tab's layout view re-runs with the
   // shell). Anything of the area drawing, or more frames than those, fails.
-  const SHELL = ['top-bar', 'sidebar', 'project-bar', 'meters', 'top-right', 'conn-badge', 'reconn-line'];
   const shellDrew = SHELL.reduce((n, k) => n + ((r1[k] ?? 0) - (r0[k] ?? 0)), 0);
   const mine = drawn.filter((k) => !SHELL.includes(k) && k !== 'ops-tab');
   if (!live) return t.check(`${name}: idle draws no frames`, mine.length === 0 && f.frames <= shellDrew, { f, drawn });
@@ -78,12 +96,41 @@ for (const name of SECTIONS) {
 // new draws nothing; nothing animates).
 if (!ONLY.length || ONLY.includes('idle')) {
   console.log('\n── idle tabs ──');
+  // Info's sections, each its own answer: all in before it is still.
+  const info = (s) => s.areas?.ops?.info;
+  const infoIn = (s) => { const i = info(s); return !!i?.shown && i.polling && i.sys?.ready && !i.logsLoading && ['maint', 'collab', 'forwards'].every((k) => i[k]?.state !== 'loading'); };
+  // Each tab's own data in, as its state says (F15: the tab shown was all these waited for), or its error.
+  const READY = {
+    panels: (o) => o.panels?.loaded === true || !!o.panels?.error,
+    services: (o) => !!o.services?.shown && (o.services.loaded === true || !!o.services.error) && !o.services.loading,
+    docker: (o) => !!o.docker?.shown && o.docker.gate !== 'asking' && (o.docker.gate !== 'ok' || o.docker.loaded === true || !!o.docker.error),
+    homepool: (o) => !!o.homepool?.shown && o.homepool.state !== 'loading',
+    secrets: (o) => o.vault?.loaded === true || !!o.vault?.error,
+    settings: (o) => !!o.settings?.state && o.settings.state !== 'loading',
+    info: (_, s) => infoIn(s),
+  };
   for (const tab of ['panels', 'services', 'docker', 'homepool', 'info', 'secrets', 'settings']) {
+    if (tab === 'panels') {
+      // F5: a fixed 8 s from the moment it is shown, nothing settled away first: its own first frames,
+      // then none (bar the shell's own, on the server's pushes).
+      await quiet();
+      await T.settle(1500, 15000);
+      const s0 = await T.state(), from = T.frames.mark();
+      await T.ui('tab', tab);
+      await t.sleep(8000);
+      const s1 = await T.state(), r0 = s0.renders || {}, r1 = s1.renders || {};
+      const at = T.frames.frames.filter(([w]) => w >= from && w <= from + 8000).map(([w]) => w - from);
+      // Its first frames: up to the first second with none.
+      let end = 0;
+      for (const w of at) { if (w - end >= 1000 && end > 0) break; end = w; }
+      const late = at.filter((w) => w > end);
+      const shellDrew = SHELL.reduce((n, k) => n + ((r1[k] ?? 0) - (r0[k] ?? 0)), 0);
+      t.check('the panels tab, 8 s from when it is shown: its first frames, then nothing draws', late.length <= shellDrew, { at, end, late, shellDrew });
+    }
     await T.ui('tab', tab);
-    await t.sleep(1500);
     // Info's machine figures (2 s) and Docker's container list (3 s) are live.
     const live = { info: { every: 2000, view: 'info' }, docker: { every: 3000, view: ['docker', 'docker-list'] } }[tab] || null;
-    await idle(`the ${tab} tab`, live);
+    await idle(`the ${tab} tab`, live, (s) => s.tab === tab && (READY[tab] || infoIn)(s.areas?.ops || {}, s));
   }
   await T.ui('tab', 'workbench');
 }

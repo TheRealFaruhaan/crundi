@@ -36,7 +36,7 @@ async function serverDown() {
   try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
 }
 async function serverUp() {
-  const env = { ...process.env, XDG_CONFIG_HOME: `${D}/config`, DATA_DIR: `${D}/data`, DOTENV_PATH: `${D}/config/crundi/.env`, CRUNDI_DEV: '1', DEV_WEB_PORT: SPORT, HOMEPOOL_DISABLE: '1', FACTORY_WORKTREES_DIR: `${D}/worktrees` };
+  const env = { ...process.env, XDG_CONFIG_HOME: `${D}/config`, DATA_DIR: `${D}/data`, DOTENV_PATH: `${D}/.env`, CRUNDI_DEV: '1', DEV_WEB_PORT: SPORT, HOMEPOOL_DISABLE: '1', FACTORY_WORKTREES_DIR: `${D}/worktrees` };
   for (const k of Object.keys(env)) if (/^(CRUNDI_TEST_|CLAUDE_CODE_)/.test(k) || ['TELEGRAM_BOT_TOKEN', 'ALLOWED_USERNAME', 'PROJECTS_DIR', 'CRUNDI_CONFIG_DIR'].includes(k)) delete env[k];
   const root = new URL('../../', import.meta.url).pathname;
   const p = spawn('node', ['src/index.js', '--dev'], { cwd: root, env, detached: true, stdio: ['ignore', 'ignore', 'ignore'] });
@@ -46,13 +46,11 @@ async function serverUp() {
   for (let i = 0; i < 120 && !up; i++) { try { up = (await fetch(`${SERVER}/api/auth/methods`)).ok; } catch { /* not yet */ } if (!up) await t.sleep(250); }
   if (!up) throw new Error('the server did not come back');
   // This test's own calls: a fresh access token from its refresh token (access tokens live in the server's memory).
-  const r = await T.api.http('POST', '/api/auth/refresh', { refreshToken: refresh });
-  if (r.body?.token) { T.api.setToken(r.body.token); refresh = r.body.refreshToken || refresh; } else console.log('(the test\'s own sign-in after the restart failed)', r.status, r.body);
+  // (T.api renews by itself on a 401 too; once here, so a failure is said.)
+  if (!(await T.api.renew())) console.log('(the test\'s own sign-in after the restart failed)');
 }
-let refresh = '';
 
 const T = await t.begin('kid-restart');
-refresh = T.session.refreshToken;
 
 /** The client killed (if it runs) and started again on the same config folder, as a person's restart:
  *  its state read from the driver's first answer on, nothing waited for (test/desktop/drawer.mjs relaunch waits for the sign-in). */

@@ -133,8 +133,8 @@ export async function run(T, t) {
   check('…on the server', (await http_('/api/voice/kid')).paused === true);
   await click('Resume');
   await T.until('Resume goes on', (p) => C(p) && !C(p).paused && !C(p).going, 8000);
-  // Pressed twice at once: once.
-  await Promise.all([press('time'), press('time')]);
+  // Pressed twice at once: once (in one turn of the UI: T.many).
+  await T.many(['kid-card:kid-card', 'time'], ['kid-card:kid-card', 'time']);
   await T.until('Add 15 min adds them, once', (p) => C(p)?.line === W + '0 min, +15 added' && !C(p).going, 8000);
   check('…on the server', (await http_('/api/voice/kid')).extraMinutes === 15, await http_('/api/voice/kid'));
 

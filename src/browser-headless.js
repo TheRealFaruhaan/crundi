@@ -24,15 +24,23 @@
  */
 
 import { spawn } from 'child_process';
-import { existsSync, mkdtempSync, rmSync, readdirSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, readdirSync } from 'fs';
 import { sweepStaleProfiles, sweepLine, socketDirOf, removeSocketDir } from './browser-profile-sweep.js';
-import { join, dirname } from 'path';
+import { join, dirname, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
 import os from 'os';
 import { config } from './config.js';
 
-const LAUNCH_TIMEOUT_MS = 20000;
-const CMD_TIMEOUT_MS = 30000;
+// How long a Chrome is given to answer for the first time, counted from when spawn() has returned
+// (on Windows the spawn itself can hold Node for 14 s while Defender scans the exe). A first start of a
+// Chrome just unpacked on Windows took 13.5 s to answer in the VM (next-3.md, H), so it gets 90 s
+// there; elsewhere one answers in a second or exits at once. CRUNDI_CHROME_START_MS: the tests' own.
+const LAUNCH_TIMEOUT_MS = parseInt(process.env.CRUNDI_CHROME_START_MS || '', 10) > 0
+  ? parseInt(process.env.CRUNDI_CHROME_START_MS, 10)
+  : process.platform === 'win32' ? 90000 : 20000;
+// How long a command is given. Read at each command, so a test can make it short for one part of it.
+const cmdTimeoutMs = () => parseInt(process.env.CRUNDI_CDP_TIMEOUT_MS || '', 10) > 0
+  ? parseInt(process.env.CRUNDI_CDP_TIMEOUT_MS, 10) : 30000;
 const LOAD_GRACE_MS = 15000;
 const MAX_CONSOLE = 500;
 const MAX_NETWORK = 1000;
@@ -126,6 +134,9 @@ let browserProc = null;
 let browserLink = null;           // the two pipes: { open, send, close }
 let profileDir = '';
 let launching = null;
+// The start in progress: { proc, dir, stopped, wake }. Its Chrome is known from the moment it is
+// spawned, on both tries, so a stop in the seconds before it answers stops that Chrome too.
+let starting = null;
 let nextId = 1;
 const pending = new Map();          // command id -> {resolve, reject, timer}
 const sessionHandlers = new Map();  // sessionId -> (method, params) => void
@@ -136,14 +147,15 @@ export function sandboxStatus() {
   return { running: !!browserProc, sandboxDisabled };
 }
 
-function cdpSend(method, params = {}, sessionId) {
+/** One command. untimed: no limit of its own (the first one, which the start's own limit bounds). */
+function cdpSend(method, params = {}, sessionId, { untimed = false } = {}) {
   return new Promise((resolve, reject) => {
     if (!browserLink || !browserLink.open) return reject(new Error('The browser is not running'));
     const id = nextId++;
-    const timer = setTimeout(() => {
+    const timer = untimed ? null : setTimeout(() => {
       pending.delete(id);
       reject(new Error(method + ' timed out'));
-    }, CMD_TIMEOUT_MS);
+    }, cmdTimeoutMs());
     pending.set(id, { resolve, reject, timer });
     const msg = { id, method, params };
     if (sessionId) msg.sessionId = sessionId;
@@ -196,7 +208,32 @@ function linkTo(proc) {
   return link;
 }
 
+const STDERR_TAIL = 4000;
+
+/**
+ * The environment Chrome is started with. On Windows it finds its app-data folders through USERPROFILE
+ * (the shell's known folders, %USERPROFILE%\AppData\Local): with a USERPROFILE that has none (a test's
+ * temporary home, as every suite sets it), branded Chrome cannot work out its default profile, takes ours
+ * for it and refuses its pipe ("DevTools remote debugging requires a non-default data directory"), so it
+ * never answers (the VM, 30 Dec: every page of test-tabs-ui; GitHub's runner has branded Chrome). Such a
+ * Chrome gets a home of its own inside its profile folder, with those two folders, gone with it.
+ */
+function chromeEnv(dir) {
+  if (process.platform !== 'win32') return process.env;
+  const up = process.env.USERPROFILE || '';
+  if (up && existsSync(join(up, 'AppData', 'Local')) && existsSync(join(up, 'AppData', 'Roaming'))) return process.env;
+  const home = join(dir, 'home');
+  const local = join(home, 'AppData', 'Local');
+  const roaming = join(home, 'AppData', 'Roaming');
+  mkdirSync(local, { recursive: true });
+  mkdirSync(roaming, { recursive: true });
+  return { ...process.env, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: roaming };
+}
+
 function spawnChrome(bin, dir, noSandbox) {
+  // Never without a folder of its own: an empty --user-data-dir is Chrome's default profile (the
+  // user's own), and a relative one lands in the server's working folder.
+  if (!dir || !isAbsolute(dir)) throw new Error('Chrome is never started without a profile folder of its own');
   const args = [
     '--headless=new',
     '--disable-gpu',
@@ -213,24 +250,110 @@ function spawnChrome(bin, dir, noSandbox) {
     'about:blank',
   ];
   if (noSandbox) args.unshift('--no-sandbox');
-  const proc = spawn(bin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: false });
-  proc.on('error', () => { /* it did not start: startChrome sees no answer */ });
+  // stderr is read all along, its end kept: it is what says why a Chrome did not start, and a
+  // pipe nobody reads fills and holds the Chrome writing to it.
+  const proc = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], detached: false, env: chromeEnv(dir) });
+  let tail = '';
+  proc.stderr?.on('data', (chunk) => { tail = (tail + chunk.toString('utf8')).slice(-STDERR_TAIL); });
+  proc.stderr?.on('error', () => { /* gone with it */ });
+  proc.stderrTail = () => tail;
+  proc.on('error', (err) => { proc.spawnError = err; /* it did not start: startChrome sees no answer */ });
   return proc;
 }
 
-/** Start it and wait for its first answer. null when it did not come up. */
-async function startChrome(bin, dir, noSandbox) {
-  const proc = spawnChrome(bin, dir, noSandbox);
-  if (!proc.pid) return { proc, up: false };
+/** Has it ended? */
+const ended = (proc) => !proc || proc.exitCode !== null || proc.signalCode !== null || (!proc.pid && !!proc.spawnError);
+
+/** Wait at most ms for it to end. true when it has. */
+function waitExit(proc, ms) {
+  if (ended(proc)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), ms);
+    proc.once('exit', () => { clearTimeout(t); resolve(true); });
+  });
+}
+
+/**
+ * Windows: end the whole tree of a Chrome, at once. proc.kill() there ends chrome.exe alone, and its
+ * helpers (crashpad, the GPU and network services, renderers) are found by their parent only while it
+ * is alive: so they go first, with it. Never throws; resolves when taskkill is done.
+ */
+function killTree(pid) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true });
+    } catch { resolve(); return; }
+    const t = setTimeout(resolve, 5000);
+    child.once('error', () => { clearTimeout(t); resolve(); });
+    child.once('exit', () => { clearTimeout(t); resolve(); });
+  });
+}
+
+/** Stop one Chrome and wait for it: asked first, then killed (on Windows, its whole tree at once). Never throws. */
+async function stopChrome(proc, askMs = 3000) {
+  if (ended(proc)) return;
+  if (process.platform === 'win32' && proc.pid) {
+    await killTree(proc.pid);
+    if (await waitExit(proc, 2000)) return;
+  }
+  try { proc.kill(); } catch { /* already gone */ }
+  if (await waitExit(proc, askMs)) return;
+  try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+  await waitExit(proc, 2000);
+}
+
+/** Why a Chrome did not come up, for the error: how it ended and the end of its stderr. */
+async function whyNotUp(proc, { timedOut = false, exited = true, answer = null } = {}) {
+  // What it wrote last comes in after its exit: its stderr is waited for, briefly (a helper of it may hold it open).
+  if (proc.stderr && !proc.stderr.destroyed && !proc.stderr.readableEnded) {
+    await new Promise((resolve) => { const t = setTimeout(resolve, 500); proc.stderr.once('close', () => { clearTimeout(t); resolve(); }); });
+  }
+  const how = proc.spawnError ? `it could not be run (${proc.spawnError.message})`
+    : timedOut ? `it did not answer within ${secs(LAUNCH_TIMEOUT_MS)} s, and was still running: it was stopped`
+      : !exited ? `it did not answer${answer ? ` (${answer.message})` : ''}, and was still running: it was stopped`
+      : proc.exitCode !== null ? `it exited with code ${proc.exitCode} before it answered`
+        : proc.signalCode ? `it was ended by ${proc.signalCode} before it answered` : 'it did not answer';
+  const said = String(proc.stderrTail?.() || '').trim().split(/\r?\n/).slice(-6).join(' | ').slice(-600);
+  return said ? `${how}; its last output: ${said}` : how;
+}
+
+const secs = (ms) => String(Math.round(ms / 100) / 10);
+
+/** The error a start that was stopped ends with. */
+const stoppedError = () => new Error('The browser was stopped while it was starting');
+
+/** Start it and wait for its first answer, or for a stop. up false when it did not come up. */
+async function startChrome(bin, run, noSandbox) {
+  const proc = spawnChrome(bin, run.dir, noSandbox);
+  run.proc = proc;
+  if (!proc.pid) return { proc, up: false, exited: true, why: await whyNotUp(proc) };
+  // (spawn() is synchronous: the limit below counts from its return, however long it held Node.)
   browserLink = linkTo(proc);
   let timer = null;
+  let timedOut = false;
+  let answer = null;
+  // The first question has no limit of its own: the start's limit is the one (a command's 30 s cut a cold
+  // Windows start short, and its rejection read as an exit, so the second try without the sandbox followed).
   const up = await Promise.race([
-    cdpSend('Browser.getVersion').then(() => true, () => false),
-    new Promise((r) => { proc.once('exit', () => r(false)); timer = setTimeout(() => r(false), LAUNCH_TIMEOUT_MS); }),
+    cdpSend('Browser.getVersion', {}, undefined, { untimed: true }).then(() => true, (err) => { answer = err; return false; }),
+    new Promise((r) => {
+      proc.once('exit', () => r(false));
+      timer = setTimeout(() => { timedOut = true; r(false); }, LAUNCH_TIMEOUT_MS);
+      run.wake = () => r(false);
+    }),
   ]);
   clearTimeout(timer);
-  if (!up) { browserLink?.close(); browserLink = null; dropPending('The browser did not start'); }
-  return { proc, up };
+  run.wake = null;
+  if (!up || run.stopped) { browserLink?.close(); browserLink = null; dropPending(run.stopped ? 'The browser was stopped' : 'The browser did not start'); }
+  if (up || run.stopped) return { proc, up };
+  // Not up. Only a Chrome that exited by itself is one its sandbox may have stopped: that is what decides a
+  // second try. (Its link closes just before its exit is seen, so the exit is given a moment.)
+  if (!timedOut) await waitExit(proc, 2000);
+  const exited = ended(proc);
+  // It is stopped here (a hung one does not end by itself), so how it ended can be told.
+  await stopChrome(proc, 0);
+  return { proc, up, exited, timedOut, why: await whyNotUp(proc, { timedOut, exited, answer }) };
 }
 
 /** Nobody is left to answer these. */
@@ -262,19 +385,38 @@ async function ensureBrowser() {
     // to matter beside starting Chrome.
     lastSweepResult = sweepStaleProfiles({ ...(sweepClock ? { now: sweepClock() } : {}) });
     { const line = sweepLine(lastSweepResult); if (line) console.log(line); }
-    profileDir = mkdtempSync(join(os.tmpdir(), 'crundi-chrome-'));
-    let { proc, up } = await startChrome(bin, profileDir, false);
+    const dir = mkdtempSync(join(os.tmpdir(), 'crundi-chrome-'));
+    profileDir = dir;
+    const run = { proc: null, dir, stopped: false, wake: null };
+    starting = run;
+    let { proc, up, why, timedOut, exited } = await startChrome(bin, run, false);
+    if (run.stopped) throw stoppedError();
 
+    // A Chrome that is still running when it has not come up is not one the sandbox stopped: a second,
+    // as cold as the first, would only wait as long again (25 Dec: two tries, both out of time).
+    if (!up && !exited) {
+      await removeProfile(dir);
+      if (profileDir === dir) profileDir = '';
+      const slow = timedOut ? ' A first start can be slow (on Windows, while Defender scans it).' : '';
+      throw new Error(`Chrome did not start: ${why}.${slow} CRUNDI_CHROME names another Chrome.`);
+    }
+
+    // It exited before it answered: Linux refuses the sandbox's user namespaces that way, at once. Once more without it.
     if (!up) {
       // (What the first try left in the temp folder for its socket goes with it:
       // the second makes its own, and nothing would point at the first's again.)
-      const firstSocket = socketDirOf(profileDir);
-      try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+      const firstSocket = socketDirOf(dir);
       removeSocketDir(firstSocket);
-      ({ proc, up } = await startChrome(bin, profileDir, true));
+      if (run.stopped) throw stoppedError();
+      const first = why;
+      ({ proc, up, why, exited } = await startChrome(bin, run, true));
+      if (run.stopped) throw stoppedError();
       if (!up) {
-        try { proc.kill('SIGKILL'); } catch { /* already gone */ }
-        throw new Error('Chrome would not start. Check its shared libraries are installed.');
+        // Nothing is left of it: neither try, nor the profile.
+        await removeProfile(dir);
+        if (profileDir === dir) profileDir = '';
+        const hint = process.platform === 'linux' && exited ? ' Check its shared libraries are installed.' : '';
+        throw new Error(`Chrome would not start: ${first}. Without the sandbox: ${why}.${hint}`);
       }
       sandboxDisabled = true;
     } else {
@@ -282,6 +424,7 @@ async function ensureBrowser() {
     }
 
     browserProc = proc;
+    starting = null;   // up: from here on a stop is a plain one
     const over = () => {
       if (browserProc !== proc) return;   // a later one is running
       browserProc = null;
@@ -289,7 +432,7 @@ async function ensureBrowser() {
       dropPending('The browser exited');
     };
     if (proc.exitCode !== null || proc.signalCode !== null) over(); else proc.once('exit', over);
-  })().finally(() => { launching = null; });
+  })().finally(() => { launching = null; starting = null; });
 
   return launching;
 }
@@ -317,40 +460,48 @@ function armIdleShutdown() {
 /** Is the shared browser process running right now? */
 export function isRunning() { return !!browserProc; }
 
-/** Stop the shared browser and clean up its profile. */
+/**
+ * Remove a profile folder once its Chrome has gone, with the socket folder
+ * beside it. Its helper processes (renderers, the crash handler) outlive it
+ * by a moment and may still write: removing is tried until the folder is gone.
+ */
+async function removeProfile(dir) {
+  if (!dir) return;
+  // Chrome's own folder for its socket, beside the profile in the temp folder: it goes with the profile.
+  const socket = socketDirOf(dir);
+  for (let i = 0; i < 20; i++) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* something in it is still being written */ }
+    if (!existsSync(dir)) break;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  removeSocketDir(socket);
+}
+
+/**
+ * Stop the shared browser and clean up its profile. Also while it is still
+ * starting: that Chrome is stopped and waited for, the start ends with an
+ * error that says it was stopped, and it does not go on to its second try.
+ */
 export async function shutdown() {
   clearTimeout(idleTimer);
   idleTimer = null;
-  for (const key of [...pages.keys()]) { try { await closePage(key); } catch { /* going away anyway */ } }
-  const proc = browserProc;
-  const dir = profileDir;
-  // Chrome's own folder for its socket, beside the profile in the temp folder: it goes with the profile.
-  const socket = dir ? socketDirOf(dir) : '';
+  const run = starting;
+  if (run && !run.stopped) { run.stopped = true; run.wake?.(); }
+  if (!run) for (const key of [...pages.keys()]) { try { await closePage(key); } catch { /* going away anyway */ } }
+  const procs = [...new Set([browserProc, run?.proc].filter(Boolean))];
+  const dir = profileDir || run?.dir || '';
   try { browserLink?.close(); } catch { /* ignore */ }
-  try { proc?.kill(); } catch { /* ignore */ }
   browserLink = null;
   browserProc = null;
   profileDir = '';
-  if (dir) {
-    // The profile goes once the browser has: one that is still on its way
-    // out writes into the folder again, and a folder removed under it was
-    // left half there (crundi-chrome-* piling up in the temp folder).
-    if (proc && proc.exitCode === null && proc.signalCode === null) {
-      const gone = (ms) => new Promise((resolve) => {
-        const t = setTimeout(() => resolve(false), ms);
-        proc.once('exit', () => { clearTimeout(t); resolve(true); });
-      });
-      if (!(await gone(3000))) { try { proc.kill('SIGKILL'); } catch { /* already gone */ } await gone(1000); }
-    }
-    // Its helper processes (renderers, the crash handler) outlive it by a
-    // moment and may still write: removing is tried until the folder is gone.
-    for (let i = 0; i < 20; i++) {
-      try { rmSync(dir, { recursive: true, force: true }); } catch { /* something in it is still being written */ }
-      if (!existsSync(dir)) break;
-      await new Promise((r) => setTimeout(r, 150));
-    }
-    removeSocketDir(socket);
-  }
+  // The profile goes once the browser has: one that is still on its way
+  // out writes into the folder again, and a folder removed under it was
+  // left half there (crundi-chrome-* piling up in the temp folder).
+  await Promise.all(procs.map((p) => stopChrome(p)));
+  // A start that was stopped may have been between its two tries: whatever it spawned is gone too.
+  if (run?.proc && !procs.includes(run.proc)) await stopChrome(run.proc);
+  await removeProfile(dir);
+  if (launching) { try { await launching; } catch { /* it was stopped: said to its caller */ } }
 }
 
 /** The running browser's profile folder ('' when none): for the tests, which check it is gone afterwards. */
@@ -371,7 +522,7 @@ export function setSweepClock(fn) { sweepClock = typeof fn === 'function' ? fn :
  * next start of a browser.
  */
 export async function stopForExit(ms = 6000) {
-  if (!browserProc && !profileDir) return;
+  if (!browserProc && !profileDir && !starting) return;
   let timer = null;
   try {
     await Promise.race([shutdown(), new Promise((resolve) => { timer = setTimeout(resolve, ms); })]);

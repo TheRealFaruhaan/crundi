@@ -101,8 +101,12 @@ in the Android app:
 
 Listening on 127.0.0.1 and the Docker bridge gateways only (docker0, br-*),
 never a public interface. Production: SOCKS5 on 7480, HTTP on 7481, port
-blocks from 7490 to 7579. A dev instance (`CRUNDI_DEV=1`) uses 7580 and up.
-`HOMEPOOL_PORT` moves the base, `HOMEPOOL_DISABLE=1` turns it off.
+blocks from 7490 to 7579. A dev instance (`--dev` or `CRUNDI_DEV=1`) uses
+7600 to 7699 (SOCKS5 7600, HTTP 7601, blocks from 7610), outside the live
+range. A key whose block lies outside the server's range (kept from a copy of
+another server's data) gets a block in it.
+`HOMEPOOL_PORT` moves the base (in dev, one whose range reaches 7480 to 7599
+is refused and 7600 used), `HOMEPOOL_DISABLE=1` turns it off.
 
 - SOCKS5 login: user `<key id>`, `<key id>@<network>` to pin a network,
   `#<n>` for slot n; password the key's secret.

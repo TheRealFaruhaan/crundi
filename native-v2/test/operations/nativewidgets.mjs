@@ -59,7 +59,7 @@ async function press(words) {
 
 // ─── The four examples, from the server ───
 {
-  const out = execFileSync(process.execPath, [join(ROOT, 'scripts/seed-widgets.mjs'), join(base, 'data'), 'demo'], { env: { ...process.env, DATA_DIR: join(base, 'data'), DOTENV_PATH: join(base, 'config/crundi/.env') } }).toString();
+  const out = execFileSync(process.execPath, [join(ROOT, 'scripts/seed-widgets.mjs'), join(base, 'data'), 'demo'], { env: { ...process.env, DATA_DIR: join(base, 'data'), DOTENV_PATH: join(base, '.env') } }).toString();
   check('the examples are the server\'s', /Seeded \d+ native/.test(out), out);
 }
 for (const [id, slot] of [['server', 'tab'], ['task-progress', 'dock'], ['release-builds', 'inline'], ['ci-chip', 'chip']]) {

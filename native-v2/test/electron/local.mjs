@@ -55,11 +55,15 @@ const ROOT = mkdtempSync(join(tmpdir(), 'crundi-v2-electron-'));
 const XDG = join(ROOT, 'xdg');
 const CFG = join(ROOT, 'native');
 const ELECTRON = join(XDG, 'crundi-desktop');
+// The server runs in dev (CRUNDI_DEV, above): a bundled client in dev gives it the dev folder, never the
+// live install's .env and data (next-3.md B, local::server_files_for); outside dev those are Electron's
+// (its unit tests).
+const DEV_DATA = join(XDG, 'crundi', 'dev-data');
 const OUT = process.env.DRIVE_OUT || join(tmpdir(), 'crundi-v2-electron-out');
 mkdirSync(OUT, { recursive: true });
 // The worker program the package bundles (worker/, built by package/check.sh), if built here:
 // it then runs for real (its lock and config under the run's XDG folder, its work folder the run's).
-const PACKED = join(homedir(), '.cache', 'crundi-pack', 'worker-target', 'release', 'crundi-worker');
+const PACKED = join(homedir(), '.cache', 'crundi-native-target', 'worker', 'pack', 'release', 'crundi-worker');
 const WORKER = PKG ? join(PKG, 'crundi-worker') : process.env.WORKER_BIN || (existsSync(PACKED) ? PACKED : '');
 const DEVICE = 'pc-electrontest' + Math.random().toString(36).slice(2, 8);
 
@@ -243,8 +247,9 @@ await until('step 7 again', (s) => s.localScreen.setup.step === 7);
 // "Restore from a backup" instead: setup:save with nothing set up; the server starts.
 await ui('setup-restore');
 s = await until('restore: the server starts, then the sign-in page offers the restore', (s) => local(s).status === 'running' && !s.localScreen?.active, 90000);
-const envText = existsSync(join(ELECTRON, '.env')) ? readFileSync(join(ELECTRON, '.env'), 'utf8') : '';
-check('setup:save\'s .env, in Electron\'s folder', envText.split('\n').join('|') === '# ─── Crundi Configuration ───|TELEGRAM_BOT_TOKEN=|ALLOWED_USERNAME=|PROJECTS_DIR=|WEB_PORT=0|CLOUDFLARE_TUNNEL_TOKEN=|CLOUDFLARE_TUNNEL_URL=|DATA_DIR=', envText);
+const envText = existsSync(join(DEV_DATA, '.env')) ? readFileSync(join(DEV_DATA, '.env'), 'utf8') : '';
+check('setup:save\'s .env: none in Electron\'s live folder (dev)', !existsSync(join(ELECTRON, '.env')));
+check('setup:save\'s .env, in the dev folder', envText.split('\n').join('|') === '# ─── Crundi Configuration ───|TELEGRAM_BOT_TOKEN=|ALLOWED_USERNAME=|PROJECTS_DIR=|WEB_PORT=0|CLOUDFLARE_TUNNEL_TOKEN=|CLOUDFLARE_TUNNEL_URL=|DATA_DIR=', envText);
 check('first-run consent: update checks on', JSON.parse(readFileSync(join(CFG, 'update-config.json'), 'utf8')).autoUpdate === true);
 check('first-run consent: launch at startup (Electron\'s entry, crundi.desktop)', existsSync(join(XDG, 'autostart', 'crundi.desktop')));
 let pid = local(s).pid;
@@ -293,7 +298,7 @@ if (PKG) {
 }
 pid = local(s).pid; pidsSeen.add(pid);
 const e = environ(pid);
-check('startBot\'s environment: DATA_DIR and DOTENV_PATH in Electron\'s folder', e.DATA_DIR === join(ELECTRON, 'data') && e.DOTENV_PATH === join(ELECTRON, '.env'), { DATA_DIR: e.DATA_DIR, DOTENV_PATH: e.DOTENV_PATH });
+check('startBot\'s environment: DATA_DIR and DOTENV_PATH in the dev folder, not Electron\'s', e.DATA_DIR === DEV_DATA && e.DOTENV_PATH === join(DEV_DATA, '.env'), { DATA_DIR: e.DATA_DIR, DOTENV_PATH: e.DOTENV_PATH });
 check('CRUNDI_DEVICE_ID is Electron\'s device', e.CRUNDI_DEVICE_ID === DEVICE, e.CRUNDI_DEVICE_ID);
 check('CRUNDI_DEV kept, NODE_OPTIONS removed', e.CRUNDI_DEV === '1' && !('NODE_OPTIONS' in e));
 check('CRUNDI_NATIVE_RUN, not ELECTRON_RUN: the server\'s notify and browser calls go over the native-host socket, as a remote server\'s (src/browser.js hasParentIpc)', e.CRUNDI_NATIVE_RUN === '1' && !('ELECTRON_RUN' in e), { CRUNDI_NATIVE_RUN: e.CRUNDI_NATIVE_RUN, ELECTRON_RUN: e.ELECTRON_RUN });

@@ -410,8 +410,50 @@ function pump(src, dst, onStall) {
  * the upstream request is destroyed with it, and an upstream that dies
  * mid-response takes the client's response down rather than leaving it hung.
  */
+// ─── The gate's own cookies ───
+// crundi_fwd (the owner's) and crundi_fwdc (a collaborator's) open the private
+// forwards, and are set for the whole forward domain. What is behind a forward
+// is somebody's app, or another Crundi of any version with the same domain:
+// it may neither see them nor set or clear them. A Crundi behind a private
+// forward of the live one set its own crundi_fwd over the live one's at
+// sign-in (and on every call), and cleared it at sign-out, which locked the
+// owner out of the live server's private forwards (card 8e0f68c8a7801ccb).
+// Its other cookies pass both ways.
+const GATE_COOKIES = new Set(['crundi_fwd', 'crundi_fwdc']);
+const cookieName = (pair) => { const s = String(pair).trim(); const i = s.indexOf('='); return (i < 0 ? s : s.slice(0, i)).trim(); };
+
+/** A request's Cookie header without the gate's cookies ('' when nothing is left). */
+export function cookiesForUpstream(header) {
+  return String(header || '').split(';').filter((p) => p.trim() && !GATE_COOKIES.has(cookieName(p))).map((p) => p.trim()).join('; ');
+}
+
+/** An answer's Set-Cookie lines without any that set or clear the gate's cookies. */
+export function setCookiesFromUpstream(lines) {
+  return [].concat(lines || []).filter((l) => !GATE_COOKIES.has(cookieName(String(l).split(';')[0])));
+}
+
+/** Request headers for the upstream: the gate's cookies taken out. */
+function upstreamHeaders(reqHeaders) {
+  const headers = { ...reqHeaders };
+  if (headers.cookie !== undefined) {
+    const kept = cookiesForUpstream(headers.cookie);
+    if (kept) headers.cookie = kept; else delete headers.cookie;
+  }
+  return headers;
+}
+
+/** The upstream's answer headers for the client: the gate's cookies taken out. */
+function clientHeaders(upHeaders) {
+  const headers = { ...upHeaders };
+  if (headers['set-cookie'] !== undefined) {
+    const kept = setCookiesFromUpstream(headers['set-cookie']);
+    if (kept.length) headers['set-cookie'] = kept; else delete headers['set-cookie'];
+  }
+  return headers;
+}
+
 export function proxy(forward, req, res, upstreamPath) {
-  const headers = { ...req.headers };
+  const headers = upstreamHeaders(req.headers);
   delete headers['accept-encoding'];   // avoid double-encoding through the hop
   headers['x-forwarded-proto'] = req.socket.encrypted ? 'https' : 'http';
   headers['x-forwarded-host'] = req.headers.host || '';
@@ -437,7 +479,7 @@ export function proxy(forward, req, res, upstreamPath) {
     up.on('close', () => { if (!up.complete) teardown(); });
     up.on('error', () => { /* 'close' follows and does the work */ });
     try {
-      res.writeHead(up.statusCode || 502, up.headers);
+      res.writeHead(up.statusCode || 502, clientHeaders(up.headers));
     } catch {
       teardown();
       return;
@@ -487,7 +529,7 @@ export function proxyUpgrade(forward, req, socket, head, upstreamPath) {
     port: forward.port,
     method: req.method,
     path: upstreamPath || req.url,
-    headers: req.headers,
+    headers: upstreamHeaders(req.headers),
   });
 
   let upSocket = null;
@@ -517,7 +559,7 @@ export function proxyUpgrade(forward, req, socket, head, upstreamPath) {
     try { socket.setKeepAlive(true, KEEPALIVE_MS); upSocket.setKeepAlive(true, KEEPALIVE_MS); } catch { /* ignore */ }
 
     const lines = [`HTTP/1.1 ${upRes.statusCode} ${upRes.statusMessage}`];
-    for (const [k, v] of Object.entries(upRes.headers)) {
+    for (const [k, v] of Object.entries(clientHeaders(upRes.headers))) {
       for (const one of [].concat(v)) lines.push(`${k}: ${one}`);
     }
     socket.write(lines.join('\r\n') + '\r\n\r\n');

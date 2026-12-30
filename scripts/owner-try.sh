@@ -87,7 +87,7 @@ up)
   # bot takes the live one's updates. The try signs in with its own password.
   # And without its PROJECTS_DIR, or the try lists every real project on this machine, with a Git tab that can
   # reset and rebase them: it knows only the projects it was given.
-  CMD="env -u TELEGRAM_BOT_TOKEN -u PROJECTS_DIR CRUNDI_DEV=1 HOMEPOOL_PORT=$HP DATA_DIR=$DATA DOTENV_PATH=$DATA/.env DEV_WEB_PORT=$PORT WEB_HOST=127.0.0.1 node src/index.js --dev"
+  CMD="env -u TELEGRAM_BOT_TOKEN -u PROJECTS_DIR CRUNDI_DEV=1 HOMEPOOL_PORT=$HP DATA_DIR=$DATA DOTENV_PATH=$DATA/.env DEV_WEB_PORT=$PORT DEV_WEB_HOST=127.0.0.1 node src/index.js --dev"
   r="$(api register_service "$(node -e 'console.log(JSON.stringify({alias:"crundi",name:process.argv[1],command:process.argv[2],cwd:process.argv[3]}))' "$SVC" "$CMD" "$WT")")"
   echo "$r" | grep -q '"ok":true' || { echo "register_service: $r" >&2; exit 1; }
   KEY="$(echo "$r" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log((j.service&&j.service.key)||j.key||"crundi:'"$SVC"'")})')"
@@ -101,9 +101,11 @@ up)
     ( cd "$WT" && DOTENV_PATH="$DATA/.env" node scripts/seed-widgets.mjs "$DATA" "$seed" "$PROJ" ) && SEEDED="$seed" \
       || echo "Note: seeding widgets into $seed failed (above); the try works without them." >&2
   fi
-  # Public on purpose: a private forward shares the live site's sign-in gate
-  # and signed the owner out of his real Crundi (phase 3). This instance has
-  # its own password, which the first visitor chooses.
+  # Public: this instance has its own password, which the first visitor
+  # chooses, so the live site's gate in front of it would add nothing. (Not
+  # because a private forward signs the owner out of the live Crundi: that was
+  # the gate's cookie, set over the live one's by the Crundi behind it, and a
+  # forward no longer lets it through; src/forwards.js, phase 3.)
   r="$(api add_forward "{\"name\":\"$HOST\",\"port\":$PORT,\"mode\":\"subdomain\",\"public\":true,\"description\":\"Owner try: $name\"}")"
   echo "$r" | grep -q '"ok":true' || { echo "add_forward: $r" >&2; exit 1; }
   URL="$(api list_forwards '{}' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const f=(JSON.parse(s).forwards||[]).find(x=>x.host===process.argv[1]);console.log(f?f.url:"")})' "$HOST")"

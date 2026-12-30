@@ -42,6 +42,6 @@ Every stream builds to this. A change is a question for the Manager.
 - The `.yml` feed files use electron-updater's format (version, files, sha512) so Electron's updater accepts them. The native updater reads the same files.
 
 ## Checks each stream hands over green
-- **local, updates and gaps:** `flock $HOME/.cache/crundi-build.lock native-v2/tools/build.sh test --workspace` plus their part of `node native-v2/test/electron.mjs` under xvfb-run (local creates the suite; the others add to it).
+- **local, updates and gaps:** `flock /tmp/crundi-build.lock native-v2/tools/build.sh test --workspace` (the one lock every build on the PC takes, `docs/build/next-runs.md`) plus their part of `node native-v2/test/electron.mjs` under xvfb-run (local creates the suite; the others add to it).
 - **pack:** `native-v2/package/check.sh` builds the .debs and runs the Docker upgrade test from the latest Electron release, plus the Windows CI job (`.github/workflows/native-v2-package.yml`) green, with its upgrade test from the latest Electron setup.
 - Release .debs are built on Ubuntu 24.04 (the CI linux job), so their glibc dependency matches Electron's users; a PC build (glibc 2.43) is tested on an ubuntu:26.04 image only.

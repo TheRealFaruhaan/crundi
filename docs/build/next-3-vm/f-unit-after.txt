@@ -1,0 +1,6 @@
+test events::crundi_tests::a_window_closed_inside_its_callback_does_not_get_it_back ... ok
+test events::crundi_tests::the_modifiers_report_goes_to_the_input_callback_and_keeps_it ... ok
+test events::crundi_tests::a_window_let_go_holds_no_callback ... ok
+test directx_renderer::shader_resources::crundi_shader_tests::every_shader_compiles_from_the_source_in_the_exe ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.51s
+exit 0

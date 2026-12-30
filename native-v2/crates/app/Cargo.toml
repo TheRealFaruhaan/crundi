@@ -50,5 +50,12 @@ x11rb = "0.13"
 [target.'cfg(unix)'.dependencies]
 pprof = { version = "0.15", default-features = false, features = ["frame-pointer"], optional = true }
 
+# A Windows debug exe carries gpui-kit-assets' icons too (its RustEmbed reads
+# them from the build machine's cargo registry in a debug build, which the
+# Windows VM has not: the rail's » was blank; card 038561955345065e). A release
+# build embeds them anyway; Linux and macOS debug builds keep reading them.
+[target.'cfg(windows)'.dependencies]
+rust-embed = { version = "8", features = ["debug-embed"] }
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

@@ -2,12 +2,13 @@
 
 This is the published `gpui-pre-windows` 0.3.12 (crates.io; Zed's
 `gpui_windows` at d2a4fb6, the Windows window and renderer of `gpui-pre`)
-with four changes: one marked `crundi patch (w)`, in `src/vsync.rs` (card
+with five changes: one marked `crundi patch (w)`, in `src/vsync.rs` (card
 69a19e4d, "PC client on Windows: spinners don't turn"), the page texture,
 marked `crundi patch (h)`, in `src/directx_atlas.rs`, the dashes, marked
-`crundi patch (k)`, in `src/shaders.hlsl`, and the modifiers after an
+`crundi patch (k)`, in `src/shaders.hlsl`, the modifiers after an
 activation, marked `crundi patch (i)`, in `src/events.rs` and
-`src/window.rs`.
+`src/window.rs`, and a debug build's shaders from its own source, marked
+`crundi patch (s)`, in `src/directx_renderer.rs`.
 
 It is wired in by `[patch.crates-io]` in `native-v2/Cargo.toml`. To go back
 to the published crate, delete that line and this folder. Cargo.lock then
@@ -105,6 +106,19 @@ not set (`Callbacks::put_input`, `put_active`; F39), the others too
 went, the move's, the size's, the close's, the hover's, the display's and
 the title bar's hit test; F59).
 
+Since 30 Dec (card `038561955345065e`) the drop lets go of every callback
+(`Callbacks::let_go`), not only those three: the round 7 VM run logged
+"handling hover status change for window ...: window not found" once after
+a panel window's ×, from the `WM_MOUSELEAVE` after the close
+(`hovered_status_change`, which the drop kept). The hover's, the
+appearance's and the frame request's are put back with `Callbacks::put`
+too, and the frame callback a minimized window keeps aside for its restore
+(`restore_from_minimized`) goes with the drop and is never put back into a
+window let go. Unit tests: `a_window_let_go_holds_no_callback` (every
+callback set, only `let_go` clears them: it fails without its hover line)
+and `a_call_running_as_its_window_is_let_go_does_not_get_it_back` (the
+drop's `let_go` inside a running hover report: none put back).
+
 Lines marked `crundi patch (i)`. Checked in the VM (`tools/win-check.mjs`,
 "Ctrl held as a panel window comes and goes", by each window's
 modifiers-changed listener, the driver's `heard`, not `window.modifiers()`
@@ -117,3 +131,18 @@ build with only this report's hunk taken out (`.bin/windows-before`,
 `src/events.rs` (`crundi_tests`): the report and its callback kept, and a
 window closed inside its callback not given it back (input, activation,
 visibility), one still there given it back.
+
+## (s) A debug build's shaders from its own source
+
+Card `038561955345065e`. Upstream, a debug build compiles its shaders when
+the renderer starts, with `D3DCompileFromFile` on
+`env!("CARGO_MANIFEST_DIR")/src/shaders.hlsl`: the build machine's path. An
+exe cross-built on the PC (`tools/build-windows.sh`) stopped in the VM with
+"Creating DirectX render pipelines ... os error 3", and
+`tools/win-check.mjs` put the two files at that path in the VM. Now the
+source is in the exe (`include_str!` of `shaders.hlsl` and
+`alpha_correction.hlsl`, the one `#include` put in place) and compiled with
+`D3DCompile`, the same entry points, targets and flags. A release build is
+unchanged (`build.rs` compiles the shaders with `fxc.exe`). Unit test:
+`crundi_shader_tests::every_shader_compiles_from_the_source_in_the_exe`
+(every module, vertex and fragment), run in the VM.

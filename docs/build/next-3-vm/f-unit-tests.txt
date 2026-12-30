@@ -1,0 +1,46 @@
+# F, the gpui-pre-windows unit tests in the VM (30 Dec, 10:09), from tools/build-windows.sh test -p gpui-pre-windows --no-run on 8f6a2082 plus this step's tree
+# red: let_go without its hovered_status_change line; green: as committed. The two credential tests are upstream gpui's (CredWriteW, CRED_PERSIST_SESSION): no credential store in a key-auth ssh session.
+#### red
+
+running 2 tests
+test events::crundi_tests::a_call_running_as_its_window_is_let_go_does_not_get_it_back ... ok
+test events::crundi_tests::a_window_let_go_holds_no_callback ... FAILED
+
+failures:
+
+---- events::crundi_tests::a_window_let_go_holds_no_callback stdout ----
+
+thread 'events::crundi_tests::a_window_let_go_holds_no_callback' (7616) panicked at vendor/gpui-windows/src/events.rs:1956:9:
+callbacks kept after the window was let go: ["hovered_status_change"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    events::crundi_tests::a_window_let_go_holds_no_callback
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+rc 101
+#### green
+
+running 2 tests
+test events::crundi_tests::a_call_running_as_its_window_is_let_go_does_not_get_it_back ... ok
+test events::crundi_tests::a_window_let_go_holds_no_callback ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+rc 0
+#### green all
+
+test platform::tests::test_read_credential_with_username ... FAILED
+test platform::tests::test_read_credential_without_username ... FAILED
+test vsync::tests::failed_compositor_wait_reports_local_schedule_even_after_threshold ... ok
+thread 'platform::tests::test_read_credential_with_username' (7856) panicked at 
+vendor/gpui-windows/src/platform.rs:1975:47:
+thread 'platform::tests::test_read_credential_without_username' (7860) panicked at 
+vendor/gpui-windows/src/platform.rs:1975:47:
+test result: FAILED. 26 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.77s
+rc 101
+removed: True
+
+
