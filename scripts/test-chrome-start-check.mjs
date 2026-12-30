@@ -84,7 +84,7 @@ setInterval(() => {}, 1e6);
     ok(/::warning title=No Chrome found/.test(warn), 'with a ::warning::', r.stdout);
     ok(/CRUNDI_NO_CHROME=1/.test(r.env) && /chrome=none/.test(r.out), 'and CRUNDI_NO_CHROME=1 in GITHUB_ENV, chrome=none', r.env + r.out);
   }
-  const real = spawnSync(process.execPath, ['-e', "import('./src/browser-headless.js').then((b) => console.log(b.findChrome() || ''))"], { cwd: root, encoding: 'utf8', env: { ...process.env, CRUNDI_DEV: '1', DATA_DIR: join(tmp, 'd'), DOTENV_PATH: join(tmp, 'no.env') } });
+  const real = spawnSync(process.execPath, ['-e', "import('./src/browser-headless.js').then((b) => console.log(b.findChrome()))"], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, CRUNDI_DEV: '1', DATA_DIR: join(tmp, 'd'), DOTENV_PATH: join(tmp, 'no.env') } });
   if (process.env.CRUNDI_NO_CHROME === '1') console.log('SKIP  a real Chrome: CRUNDI_NO_CHROME is set, a real Chrome does not start here (NOT verified here)');
   else if (!String(real.stdout || '').trim()) console.log('SKIP  a real Chrome: none on this machine (NOT verified here)');
   else {
