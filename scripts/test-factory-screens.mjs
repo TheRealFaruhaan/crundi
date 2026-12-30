@@ -30,6 +30,7 @@ const realHome = process.env.HOME;
 const realUserProfile = process.env.USERPROFILE;
 process.env.HOME = tmp;
 process.env.USERPROFILE = tmp;
+process.env.CRUNDI_CHROME_MOTION = '1'; // the dots' pulse is checked: also where the system asks for reduced motion
 
 let passed = 0, failed = 0;
 function ok(cond, name, detail) {

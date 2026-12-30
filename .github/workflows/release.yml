@@ -85,12 +85,19 @@ jobs:
   # temporary USERPROFILE, which made branded Chrome refuse its pipe;
   # browser-headless.js gives such a Chrome a home of its own now.
   # Its length: the 18 steps took 35 min in the VM (test-tabs-ui alone 17 min),
-  # slow all through, none waiting out a limit. 90 min leaves room for a
-  # slower runner; it runs beside `check`, so a release waits for the longer
-  # of the two.
+  # and 34 here, slow all through, none waiting out a limit. So they run in two
+  # halves of about the same length, test-tabs-ui and all the others, side by
+  # side and beside `check`: a release waits for the longest of the three.
   chrome:
+    name: chrome (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: tabs, pick: --match test-tabs-ui.mjs }
+          - { part: others, pick: --skip test-tabs-ui.mjs }
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -109,13 +116,13 @@ jobs:
         run: node scripts/chrome-start-check.mjs --limit-s 240 --report chrome-start.txt
 
       - name: The steps that drive a real Chrome
-        run: node scripts/run-checks.mjs --only-chrome
+        run: node scripts/run-checks.mjs --only-chrome ${{ matrix.pick }}
 
       - name: Keep the start check's report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: chrome-start-check
+          name: chrome-start-check-${{ matrix.part }}
           path: chrome-start.txt
           if-no-files-found: ignore
 

@@ -42,5 +42,16 @@ const dry = (flag) => spawnSync(process.execPath, [join(root, 'scripts', 'run-ch
 const rest = dry('--no-chrome');
 ok(rest.status === 0 && /1 of 2 steps \(all but/.test(rest.stdout) && /all 1 steps passed/.test(rest.stdout), '--no-chrome runs the others alone', rest.stdout);
 
+// --match and --skip: a half split again (release.yml runs test-tabs-ui apart from the other Chrome steps). Together they are all of it.
+const two = 'node -e "console.log(process.env.CRUNDI_CHROME_MOTION)" && node -e "2+2"';
+const part = (...f) => spawnSync(process.execPath, [join(root, 'scripts', 'run-checks.mjs'), '--steps', two, ...f], { cwd: root, encoding: 'utf8' });
+const only = part('--match', '2+2'), not = part('--skip', '2+2'), none = part('--match', 'nothing-has-this');
+ok(only.status === 0 && /1\/1 passed in \d+s: node -e "2\+2"/.test(only.stdout), '--match runs only the steps that have the text', only.stdout);
+ok(not.status === 0 && /all 1 steps passed/.test(not.stdout) && !/2\+2/.test(not.stdout), '--skip runs all but them', not.stdout);
+ok(none.status === 1 && /no steps left/.test(none.stderr), 'a text no step has is a failure, not a green nothing', none.stdout + none.stderr);
+ok(/^1\r?$/m.test(not.stdout), 'every step runs with motion on, whatever the machine asks for (CRUNDI_CHROME_MOTION)', not.stdout);
+const yml = readFileSync(join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+ok(/--match test-tabs-ui\.mjs/.test(yml) && /--skip test-tabs-ui\.mjs/.test(yml), 'release.yml splits the Chrome steps on the same text, so none is left out');
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
 process.exit(failed ? 1 : 0);

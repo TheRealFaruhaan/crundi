@@ -10,6 +10,7 @@
  *   node scripts/run-checks.mjs --only-chrome    only the steps that drive a real Chrome
  *   node scripts/run-checks.mjs --no-chrome      all the others
  *   node scripts/run-checks.mjs --list-chrome    print the first list, run nothing
+ *   --match <text> / --skip <text>               of those, only / all but the steps whose command has it
  *
  * Which steps drive a real Chrome is read from the tests themselves, never kept as a list: a step
  * does when its script asks src/browser-headless.js whether there is one (isSupported() or
@@ -43,16 +44,19 @@ export function drivesChrome(cmd) {
 }
 
 const half = process.argv.includes('--only-chrome') ? 'chrome' : process.argv.includes('--no-chrome') ? 'rest' : '';
-const steps = half === 'chrome' ? all.filter(drivesChrome) : half === 'rest' ? all.filter((c) => !drivesChrome(c)) : all;
+const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? String(process.argv[i + 1] || '') : ''; };
+const match = arg('--match'), skip = arg('--skip');
+const steps = (half === 'chrome' ? all.filter(drivesChrome) : half === 'rest' ? all.filter((c) => !drivesChrome(c)) : all)
+  .filter((c) => (!match || c.includes(match)) && (!skip || !c.includes(skip)));
 if (process.argv.includes('--list-chrome')) { for (const c of all.filter(drivesChrome)) console.log(c); process.exit(0); }
-if (!steps.length) { console.error(`run-checks: no steps left (${half === 'chrome' ? '--only-chrome' : '--no-chrome'})`); process.exit(1); }
-if (half) console.log(`[run-checks] ${steps.length} of ${all.length} steps (${half === 'chrome' ? 'those that drive a real Chrome' : 'all but those that drive a real Chrome'})`);
+if (!steps.length) { console.error(`run-checks: no steps left (${half === 'chrome' ? '--only-chrome' : half ? '--no-chrome' : 'all'}${match ? ', --match ' + match : ''}${skip ? ', --skip ' + skip : ''})`); process.exit(1); }
+if (half) console.log(`[run-checks] ${steps.length} of ${all.length} steps (${half === 'chrome' ? 'those that drive a real Chrome' : 'all but those that drive a real Chrome'}${match ? ', only ' + match : ''}${skip ? ', not ' + skip : ''})`);
 
 const failed = [];
 const t0 = Date.now();
 for (const [i, cmd] of steps.entries()) {
   const t = Date.now();
-  const r = spawnSync(cmd, { cwd: root, shell: true, stdio: 'inherit', env: process.env });
+  const r = spawnSync(cmd, { cwd: root, shell: true, stdio: 'inherit', env: { ...process.env, CRUNDI_CHROME_MOTION: '1' } });
   const code = r.status === null ? (r.signal || 'killed') : r.status;
   console.log(`[run-checks] ${i + 1}/${steps.length} ${code === 0 ? 'passed' : 'FAILED'} in ${Math.round((Date.now() - t) / 1000)}s: ${cmd}`);
   if (code !== 0) {

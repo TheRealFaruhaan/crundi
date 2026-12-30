@@ -725,6 +725,11 @@ const ops = {
     try {
       await cdpSend('Page.enable', {}, entry.sessionId);
       await cdpSend('Runtime.enable', {}, entry.sessionId);
+      // The tests' own (run-checks.mjs sets it): a machine with animations off (Windows Server, so GitHub's
+      // runner) asks every page for reduced motion, and what a suite says about motion would depend on it.
+      if (process.env.CRUNDI_CHROME_MOTION === '1') {
+        await cdpSend('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }, entry.sessionId);
+      }
       await cdpSend('Log.enable', {}, entry.sessionId);
       await cdpSend('Network.enable', {}, entry.sessionId);
       await cdpSend('Fetch.enable', { patterns: LINK_LOCAL.map((urlPattern) => ({ urlPattern })) }, entry.sessionId);
