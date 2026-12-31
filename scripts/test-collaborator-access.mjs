@@ -207,8 +207,56 @@ check('getProject is shadowed so new routes inherit the scope',
   check('Files: a refused path answers 403', /err && err\.outside\) \{ try \{ json\(res, \{ ok: false, error: err\.message \}, 403\)/.test(webapp));
   check('Files: move, copy and the paths of a chat are theirs too, inside only', mayAccess(collab, 'POST', '/api/files/transfer') && mayAccess(collab, 'GET', '/api/files/resolve'));
 }
-check('state is filtered per principal before it is sent',
-  /function filterStateFor\(principal, state\)[\s\S]{0,2200}?scheduled: \[\]/.test(webapp));
+// By its structure, not by a window of characters (F17: the window broke when the function grew): the function's
+// own body, found by matching its braces, and the places the state leaves the server.
+/** The text of `function <name>(…) { … }` up to its own closing brace, or '' (strings, templates, comments skipped). */
+function bodyOf(src, name) {
+  const m = new RegExp('function ' + name + '\\([^)]*\\)\\s*\\{').exec(src);
+  if (!m) return '';
+  let i = m.index + m[0].length, depth = 1;
+  const tpl = [];               // brace depths at which a template's ${ } was opened
+  while (i < src.length && depth > 0) {
+    const c = src[i], n = src[i + 1];
+    if (c === '/' && n === '/') { i = src.indexOf('\n', i); if (i < 0) return ''; continue; }
+    if (c === '/' && n === '*') { i = src.indexOf('*/', i + 2); if (i < 0) return ''; i += 2; continue; }
+    if (c === "'" || c === '"') { i++; while (i < src.length && src[i] !== c) i += src[i] === '\\' ? 2 : 1; i++; continue; }
+    if (c === '`' || (c === '}' && tpl.length && tpl[tpl.length - 1] === depth)) {
+      if (c === '}') { tpl.pop(); depth--; }
+      i++;
+      while (i < src.length && src[i] !== '`' && !(src[i] === '$' && src[i + 1] === '{')) i += src[i] === '\\' ? 2 : 1;
+      if (src[i] === '$') { depth++; tpl.push(depth); i += 2; } else i++;
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    i++;
+  }
+  return depth === 0 ? src.slice(m.index, i) : '';
+}
+/** Is the state narrowed per principal on every way out? Each part must hold. */
+function stateFiltered(src) {
+  const body = bodyOf(src, 'filterStateFor');
+  // The owner gets the state; anyone confined gets an object named field by field, with no spread of the state.
+  const confinedPart = body.split(/if \(!isConfined\(principal\)\) return [^;]*;/)[1] || '';
+  const named = !!confinedPart && /scheduled: \[\]/.test(confinedPart) && /factoryRuns: \[\]/.test(confinedPart) && !/\.\.\.state\b/.test(confinedPart);
+  const route = /path === '\/api\/state' && req\.method === 'GET'\) \{\s*return json\(res, filterStateFor\(principal, buildState\(\)\)\)/.test(src);
+  const pushed = bodyOf(src, 'broadcastState');
+  const sse = /filterStateFor\(p, full\)/.test(pushed) && !/JSON\.stringify\(full\)/.test(pushed);
+  return { named, route, sse, ok: named && route && sse };
+}
+{
+  const r = stateFiltered(webapp);
+  check('state is filtered per principal before it is sent (/api/state, the event stream, field by field)', r.ok);
+  if (!r.ok) console.log('     ', JSON.stringify(r));
+  // The check itself: it must fail when the filter is gone or loosened.
+  const without = webapp.replace(/function filterStateFor\(/, 'function filterStateForGone(');
+  const loose = webapp.replace(/(function filterStateFor\(principal, state\) \{[\s\S]*?)scheduled: \[\],/, '$1');
+  const spread = webapp.replace(/return \{(\s*)uptime: state\.uptime,/, 'return {$1...state,$1uptime: state.uptime,');
+  const route = webapp.replace("return json(res, filterStateFor(principal, buildState()));", 'return json(res, buildState());');
+  check('... and that check fails without the filter, without scheduled: [], with the state spread, or with the route unfiltered',
+    !stateFiltered(without).ok && !stateFiltered(loose).ok && !stateFiltered(spread).ok && !stateFiltered(route).ok
+    && loose !== webapp && spread !== webapp && route !== webapp);
+}
 check('the websocket refuses terminal traffic',
   /confined && \(msg\.type === 'subscribe'[\s\S]{0,160}?return;/.test(webapp));
 check('the websocket checks chat ownership before replaying a transcript',

@@ -239,7 +239,7 @@ if (process.platform === 'win32') {
   ok(eq(launchPermissionArgs({}), ['--allow-dangerously-skip-permissions']) && eq(launchPermissionArgs({ skipPermissions: true }), ['--dangerously-skip-permissions']), 'owner: the allow flag, or the old skip flag when asked');
   ok(eq(launchPermissionArgs({ blocked: 'root', collaborator: true }), []) && eq(launchPermissionArgs({ blocked: 'root' }), []), 'none where Claude Code refuses it (as root)');
   const web = read('src', 'webapp.js');
-  ok(/const forViewer = \(o\) => \(confined && o && o\.bypass && o\.bypass\.ok \? \{ \.\.\.o, bypass: \{ ok: false, why: 'Only the owner can turn this on' \} \} : o\);/.test(web) && /const h = forViewer\(claudeUi\.history\(sid\)\);/.test(web), 'collaborator: their own stream shows Bypass unavailable, "Only the owner can turn this on"');
+  ok(/const forViewer = \(o\) => \(confined && o && o\.bypass && o\.bypass\.ok \? \{ \.\.\.o, bypass: \{ ok: false, why: 'Only the owner can turn this on' \} \} : o\);/.test(web) && /const h = forViewer\(withWorktree\(claudeUi\.history\(sid\)\)\);/.test(web) && /ev = \{ \.\.\.ev, session: forViewer\(withWorktree\(ev\.session\)\) \};\s*else ev = forViewer\(ev\);/.test(web), 'collaborator: their own stream (the snapshot and every event, a worktree\'s too) shows Bypass unavailable, "Only the owner can turn this on"');
   ok(/args\.push\(\.\.\.launchPermissionArgs\(\{ blocked: bypassBlocked, skipPermissions, collaborator: !!collaborator \}\)\)/.test(src), 'create() launches through that one rule');
 }
 

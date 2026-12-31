@@ -138,8 +138,12 @@ impl Bands {
         let detail = !x.f.fail.detail.is_empty();
         if detail { b = b.action(w::small_button(key("words"), if x.words { "Hide details" } else { "Details" }, None, w::Kind::Ghost).on_click(cx.listener(move |b, _, _, cx| { if let Some(f) = b.fails.iter_mut().find(|f| f.id == id) { f.words = !f.words; } cx.notify(); }))); }
         let b = b.action(w::row_icon_button(key("x"), IconName::X, "Dismiss").on_click(cx.listener(move |b, _, _, cx| { b.drop_one(id, cx); })));
+        // The files it names (`overlap`'s: their staged and unstaged changes on the same lines), as a question lists them.
+        let rows = asks::file_rows(&x.f.fail.answer["files"]);
         // (Git's own words, all of them, to be scrolled when they are many.)
-        div().w_full().flex().flex_col().child(b).when(detail && x.words, |d| d.child(div().id(key("text")).w_full().max_h(S::WORDS_MAX).overflow_y_scroll().py(T::S_3).pr(T::S_4).pl(if narrow { T::S_3 } else { S::WORDS_PL }).border_b_1().border_color(T::line())
+        div().w_full().flex().flex_col().child(b)
+            .when(!rows.is_empty(), |d| d.child(div().id(key("files")).w_full().py(T::S_2).pr(T::S_4).pl(if narrow { T::S_3 } else { S::WORDS_PL }).border_b_1().border_color(T::line()).child(w::lose_list(&rows, 0))))
+            .when(detail && x.words, |d| d.child(div().id(key("text")).w_full().max_h(S::WORDS_MAX).overflow_y_scroll().py(T::S_3).pr(T::S_4).pl(if narrow { T::S_3 } else { S::WORDS_PL }).border_b_1().border_color(T::line())
             .text_size(T::TX_META).font_family(T::MONO_DS).text_color(T::t2()).child(x.f.fail.detail.clone()))).into_any_element()
     }
 
@@ -151,7 +155,7 @@ impl Bands {
                 let left = cf.map_or(r.counts.conflicted as usize, |c| c.files.len());
                 json!({ "kind": d.kind, "label": d.label, "left": left, "go": left == 0 && !cf.is_some_and(|c| c.can_continue == Some(false)) })
             }),
-            "stale": s.stale.as_ref().map(|f| f.error.clone()), "fails": self.fails.iter().map(|x| json!({ "error": x.f.fail.error, "act": x.f.act, "repo": x.f.repo, "code": x.f.fail.code, "ways": x.f.ways.iter().map(|w| w.label.clone()).collect::<Vec<_>>(), "words": x.words, "detail": x.f.fail.detail })).collect::<Vec<_>>() })
+            "stale": s.stale.as_ref().map(|f| f.error.clone()), "fails": self.fails.iter().map(|x| json!({ "error": x.f.fail.error, "act": x.f.act, "repo": x.f.repo, "code": x.f.fail.code, "ways": x.f.ways.iter().map(|w| w.label.clone()).collect::<Vec<_>>(), "words": x.words, "detail": x.f.fail.detail, "files": asks::file_rows(&x.f.fail.answer["files"]).iter().map(|l| l.name.to_string()).collect::<Vec<_>>() })).collect::<Vec<_>>() })
     }
     /// For the driver: a failure's way on, by its words.
     pub fn press(&mut self, label: &str, cx: &mut Context<Self>) {

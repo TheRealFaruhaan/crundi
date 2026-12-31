@@ -104,19 +104,20 @@ fn is_chat(t: &Value) -> bool {
     }
 }
 
-/// A chat's project (its row's), else the open one (the web's
-/// `t.project || currentProject`).
+/// A chat's folder (its row's: a worktree's alias, else its project), else the open one (the web's
+/// `t.project || currentProject`; the Director's shapes of 30 Dec).
 pub(crate) fn project_of_chat(id: &str, cx: &App) -> String {
     let p = crundi_shell::stores(cx).projects.read(cx);
     p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id))
-        .and_then(|t| t.get("project").and_then(|x| x.as_str())).filter(|x| !x.is_empty())
+        .map(crundi_core::worktrees::folder).filter(|x| !x.is_empty())
         .map(str::to_string).unwrap_or_else(|| p.open.clone())
 }
 
 /// The open project's running chats.
 fn live_chats(stores: &Stores, cx: &App) -> Vec<Value> {
     let p = stores.projects.read(cx);
-    p.terminals.iter().filter(|t| is_chat(t) && t.get("project").and_then(|x| x.as_str()) == Some(p.open.as_str())).cloned().collect()
+    // A worktree's chats are listed in their project's workbench too (next-4.md E).
+    p.terminals.iter().filter(|t| is_chat(t) && crundi_core::worktrees::listed_in(t, &p.open, p.open_parent(), true)).cloned().collect()
 }
 
 /// The running chats of every kept project (redesign-8-2.md 7.2): (chat id, project).
@@ -125,9 +126,10 @@ fn kept_chats(stores: &Stores, cx: &App) -> Vec<(String, String)> {
     let mut kept = crundi_shell::keep::kept(cx);
     if !p.open.is_empty() && !kept.contains(&p.open) { kept.push(p.open.clone()); }
     p.terminals.iter().filter(|t| is_chat(t)).filter_map(|t| {
-        let project = t.get("project").and_then(|x| x.as_str())?;
         let id = t.get("id").and_then(|i| i.as_str())?;
-        kept.iter().any(|k| k == project).then(|| (id.to_string(), project.to_string()))
+        // Its folder's; a worktree's chat shows in its project's workbench too while that is open (next-4.md E): the
+        // same panel; while another is open it is kept with its folder or, a worktree's, with its project.
+        crundi_core::worktrees::kept_in(t, &p.open, p.open_parent(), &kept).map(|project| (id.to_string(), project.to_string()))
     }).collect()
 }
 

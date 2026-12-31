@@ -35,10 +35,11 @@ pub fn act(op: &str, a: &[String], window: &mut Window, cx: &mut App) -> Option<
         "discard" => go(Do::Discard(a.to_vec()), window, cx),
         "open" | "diff" => { let staged = s(1) == "1" || s(1) == "true"; let f = file(&s(0), staged, cx); let hot = f.status == "conflicted"; changes.update(cx, |c, cx| c.choose(&repo, f, hot, window, cx)) }
         "window" => { let t = super::diff::pane::Target::of(&repo, &file(&s(0), s(1) == "1", cx)); super::windows::diff(&store, t, cx) }
+        "diff-menu" => if let Some(p) = g.read(cx).diff() { p.update(cx, |p, cx| p.open_menu(cx)) },
         "diff-step" => if let Some(v) = view_of(&g, cx) { v.update(cx, |v, cx| v.step(s(0) != "prev", cx)) },
         "lines" => if let Some(v) = view_of(&g, cx) { v.update(cx, |v, cx| v.choose(s(0).parse().unwrap_or(0), s(1).parse().unwrap_or(0), cx)) },
         "layout" => super::keep::set_layout(if s(0) == "split" { super::diff::rows::Layout::Split } else { super::diff::rows::Layout::Unified }, cx),
-        "file-menu" => { let c = g.read(cx).changes.clone(); c.update(cx, |c, cx| c.menu_of(&s(0), cx)) }
+        "file-menu" => { let c = g.read(cx).changes.clone(); c.update(cx, |c, cx| c.menu_of(&s(0), s(1) == "1", cx)) }
         "whole" => super::keep::set_whole(s(0) != "0", cx),
         "message" => if let Some(b) = changes.read(cx).commit_box(&repo).cloned() { b.update(cx, |b, cx| b.set_text(&s(0), window, cx)) },
         "amend" => if let Some(b) = changes.read(cx).commit_box(&repo).cloned() { b.update(cx, |b, cx| b.set_amend(s(0) != "0", window, cx)) },
@@ -104,6 +105,9 @@ fn show(g: &Entity<Git>, a: &[String], window: &mut Window, cx: &mut App) -> Val
     match s(0) {
         "branches" => branches::open(&at, window, cx),
         "stashes" => super::stashes::open(&at, window, cx),
+        // The open stashes: its choice (0 Everything, 1 Staged, 2 Not staged) and a name, then Stash.
+        "stash-part" => super::stashes::choose(s(1).parse().unwrap_or(0), a.get(2).cloned(), window, cx),
+        "stash-save" => super::stashes::save(cx),
         "remotes" => asks::go(Do::Remotes, &at, window, cx),
         "tags" => asks::go(Do::Tags, &at, window, cx),
         "pop-close" => branches::pop_close(cx),
@@ -140,7 +144,7 @@ fn show(g: &Entity<Git>, a: &[String], window: &mut Window, cx: &mut App) -> Val
         _ => {}
     }
     let st = store.read(cx);
-    json!({ "ok": true, "screens": screens.map(|x| x.read(cx).props(cx)), "ask": asks::props(cx), "error": st.error.as_ref().map(|e| e.error.clone()),
+    json!({ "ok": true, "screens": screens.map(|x| x.read(cx).props(cx)), "ask": asks::props(cx), "stashes": super::stashes::shown(cx), "bands": g.read(cx).bands.read(cx).props(cx), "error": st.error.as_ref().map(|e| e.error.clone()),
         "repos": st.list.iter().flat_map(|l| &l.repos).map(|r| json!({ "repo": r.repo, "branch": r.head.branch, "files": r.counts.files, "stashes": r.stashes })).collect::<Vec<_>>(),
         "ops": st.ops.iter().map(|o| json!([o.act, o.state, o.said])).collect::<Vec<_>>(),
         "refs": st.refs(&repo).and_then(|r| r.held.as_ref()).map(|r| json!({ "branches": r.branches.iter().map(|b| b.name.clone()).collect::<Vec<_>>(), "tags": r.tags.len() })) })

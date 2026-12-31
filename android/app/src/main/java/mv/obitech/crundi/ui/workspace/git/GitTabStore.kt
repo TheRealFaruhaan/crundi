@@ -37,6 +37,7 @@ import mv.obitech.crundi.api.model.GitConflict
 import mv.obitech.crundi.api.model.GitConflicts
 import mv.obitech.crundi.api.model.GitCounts
 import mv.obitech.crundi.api.model.GitError
+import mv.obitech.crundi.api.model.gitLabelled
 import mv.obitech.crundi.api.model.GitFileDiff
 import mv.obitech.crundi.api.model.GitGraphRow
 import mv.obitech.crundi.api.model.GitHead
@@ -72,6 +73,18 @@ import mv.obitech.crundi.ui.ds.DiffSelection
  */
 
 /** runCatching that never takes a cancellation for a failure (F54): the coroutine ends and nothing is written. */
+/**
+ * errorText, and for a worktree whose main repository is gone (card cfe17c00, code `main-gone`) the path the server names
+ * with its words, when they do not hold it already.
+ */
+internal fun gitErrorText(e: Throwable): String {
+    val words = errorText(e)
+    val b = (e as? ApiException)?.body ?: return words
+    if (b.str("code") != "main-gone") return words
+    val path = b.str("detail")?.ifEmpty { null } ?: b.str("path")?.ifEmpty { null } ?: return words
+    return if (path in words) words else "${words.trimEnd('.')}: $path"
+}
+
 private inline fun <T> attempt(block: () -> T): Result<T> = try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
 /** Where the tab keeps what this device remembers (the commit text, the folds, Whole file). */
@@ -280,6 +293,8 @@ data class GitTabState(
     /** The server has the graph and the acts (`git-graph`). */
     val graphs: Boolean = true,
     val collaborator: Boolean = false,
+    /** The server stashes a part alone, staged or not, or some files of it (`git-stash-parts`). Without it: no part's Stash is shown. */
+    val stashParts: Boolean = false,
     val loaded: Boolean = false,
     val rev: String? = null,
     val repos: List<GitRepo> = emptyList(),
@@ -367,6 +382,7 @@ class GitTabStore(
             lists = capabilities.isEmpty() || GitApi.Caps.REPOS in capabilities,
             graphs = capabilities.isEmpty() || GitApi.Caps.GRAPH in capabilities,
             collaborator = collaborator,
+            stashParts = GitApi.Caps.STASH_PARTS in capabilities,
             open = prefs.get(foldsKey())?.split('\n')?.filter { it.startsWith("r:") }?.map { it.removePrefix("r:") }?.toSet() ?: emptySet(),
             wholeFile = prefs.get(WHOLE_KEY) == "1",
             splitChosen = prefs.get(SPLIT_KEY)?.let { it == "1" },
@@ -453,18 +469,19 @@ class GitTabStore(
         val fresh = freshNext.also { freshNext = false }
         val r = try { api.repos(project, since = s0.rev.takeIf { s0.error == null && !fresh }, fresh = fresh) } catch (e: ApiException) {
             if (probing && e.notFound && e.body?.get("code") == null) { set { it.copy(lists = false, graphs = false) }; refreshOld(); return }
-            failedAgain(s0, errorText(e))
+            failedAgain(s0, gitErrorText(e))
             return
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            failedAgain(s0, errorText(e))
+            failedAgain(s0, gitErrorText(e))
             return
         }
         if (s0.stale != null) set { it.copy(stale = null) }
         if (r.same) { settleOps(s0.repos); catchUp(); return }
         val keep = r.repos.map { it.repo }.toSet()
+        val repos = gitLabelled(r.repos)
         set { s ->
             s.copy(
-                loaded = true, error = null, rev = r.rev, repos = r.repos, truncated = r.truncated,
+                loaded = true, error = null, rev = r.rev, repos = repos, truncated = r.truncated,
                 selected = if (s.selected in keep) s.selected else r.repos.firstOrNull()?.repo.orEmpty(),
                 views = s.views.filterKeys { it in keep },
                 ops = s.ops + r.repos.mapNotNull { it.op?.takeIf { op -> op.running && !ended(op.id) } }.associateBy { it.id },
@@ -496,7 +513,7 @@ class GitTabStore(
         for (x in s.repos) {
             val repo = x.repo
             if ((repo == s.selected || repo in s.open || s.views[repo] != null) && stale("info", repo)) loadInfo(repo)
-            if (s.graph[repo] != null && graphShown(repo) && stale("graph", repo)) reloadGraph(repo)
+            if (s.graph[repo] != null && graphShown(repo) && graphBehind(repo)) reloadGraph(repo)
             if (s.refsError.containsKey(repo) || (s.refs.containsKey(repo) && graphShown(repo) && stale("refs", repo))) loadRefs(repo)
             if (s.stashesError.containsKey(repo)) loadStashes(repo)
             // The conflicts list and the open diff hold a rev too (F206): a failed or cancelled read is asked again.
@@ -552,7 +569,7 @@ class GitTabStore(
         val s0 = _state.value
         val info = try { api.status(project) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // One failed question does not turn a tab already shown into the error page (A25); a first one does.
-            val words = errorText(e)
+            val words = gitErrorText(e)
             if (s0.loaded && s0.repos.isNotEmpty() && (e as? ApiException)?.offline == true) { failedAgain(s0, words); return }
             if (s0.error != words) set { it.copy(loaded = true, error = words, stale = null, repos = emptyList()) }
             return
@@ -600,11 +617,12 @@ class GitTabStore(
         set { it.copy(ops = it.ops - op.id) }
         idle(op.repo, opTicket.remove(op.id))
         val then = opDone.remove(op.id)
-        val again = opAct.remove(op.id)
+        // (Its answer not come yet: the act its repository is held busy for, when it is this one.)
+        val again = opAct.remove(op.id) ?: asking[op.repo]?.takeIf { it.act == op.act && _state.value.doing[op.repo] == op.act }
         if (!end(op.id)) return
         if (op.state == "done" && then != null) scope.launch { then() }
         when {
-            op.state == "done" -> { set { it.copy(failures = it.failures - op.repo, retry = it.retry - op.repo) }; if (op.said.isNotEmpty()) _said.tryEmit(op.said) }
+            op.state == "done" -> { set { it.copy(failures = it.failures - op.repo, retry = it.retry - op.repo) }; if (op.said.isNotEmpty()) _said.tryEmit(saidOf(again?.act, again?.args.orEmpty(), op.said)) }
             op.error?.code == "conflict" -> scope.launch { openConflicts(op.repo) }
             op.state == "cancelled" -> _said.tryEmit(op.said.ifEmpty { "Cancelled" })
             // The act it came from, so its ways on (Try again, Merge, Push and track) run it again (F50).
@@ -625,7 +643,7 @@ class GitTabStore(
     /** The graph comes into view: read it, or read it again if the repository changed while it was not shown (A20). */
     private fun showGraph(repo: String) {
         if (_state.value.graph[repo] == null) openGraph(repo)
-        else if (stale("graph", repo)) scope.launch { reloadGraph(repo) }
+        else if (graphBehind(repo)) scope.launch { reloadGraph(repo) }
     }
 
     /** Unfold or fold a repository's own changes (G1), kept for the project. */
@@ -639,7 +657,7 @@ class GitTabStore(
         // Read again after a failure: the reason stays until the answer, so a quiet question draws nothing meanwhile.
         _state.value.views[repo].let { v -> if (v?.info == null && v?.error == null) set { it.copy(views = it.views + (repo to GitRepoView(loading = true))) } }
         val rev = revOf(repo)
-        val v = try { GitRepoView(api.status(project, repoArg(repo))) } catch (e: CancellationException) { throw e } catch (e: Exception) { GitRepoView(_state.value.views[repo]?.info, error = errorText(e)) }
+        val v = try { GitRepoView(api.status(project, repoArg(repo))) } catch (e: CancellationException) { throw e } catch (e: Exception) { GitRepoView(_state.value.views[repo]?.info, error = gitErrorText(e)) }
         hold("info:$repo", rev, v.error == null)
         set { it.copy(views = it.views + (repo to v)) }
         val i = v.info
@@ -688,12 +706,20 @@ class GitTabStore(
     /** A next page asked for and not written yet: a quiet reload that overtakes it asks for it again (F206). */
     private val graphMore = HashSet<String>()
 
+    /*
+     * The rev each graph's read from the top (not a next page) is out at (card 312160ec): coming back to the graph, or a
+     * refresh, while it is out at the rev the list has asks nothing more; one out at an older rev is overtaken.
+     */
+    private val graphOut = HashMap<String, String>()
+    private fun graphBehind(repo: String) = stale("graph", repo) && graphOut[repo] != revOf(repo)
+
     private suspend fun reloadGraph(repo: String) = graphPage(repo, more = false, quiet = true)
 
     private suspend fun graphPage(repo: String, more: Boolean, quiet: Boolean = false, again: Boolean = false) {
         val n = ++graphReads
         graphRead[repo] = n
         val rev = revOf(repo)
+        if (!more) graphOut[repo] = rev else graphOut.remove(repo)
         val g = _state.value.graph[repo] ?: GitGraphView()
         val next = try {
             if (!_state.value.graphs || _state.value.collaborator) {
@@ -731,9 +757,10 @@ class GitTabStore(
                 set { it.copy(graph = it.graph + (repo to GitGraphView(loading = true, refs = g.refs - missing.toSet(), search = g.search, opened = ++graphOpens))) }
                 return graphPage(repo, more = false, again = true)
             }
-            g.copy(loading = false, error = errorText(e))
+            g.copy(loading = false, error = gitErrorText(e))
         }
         if (graphRead[repo] != n) return
+        graphOut.remove(repo)
         hold("graph:$repo", rev, next.error == null)
         // A page asked for before this read and dropped by it: asked again, so the end of the list does not look finished.
         val wanted = graphMore.remove(repo) && !more
@@ -747,7 +774,7 @@ class GitTabStore(
         val rev = revOf(repo)
         attempt { api.refs(project, repoArg(repo)) }
             .onSuccess { r -> hold("refs:$repo", rev, true); set { it.copy(refs = it.refs + (repo to r), refsError = it.refsError - repo) } }
-            .onFailure { e -> hold("refs:$repo", rev, false); set { it.copy(refsError = it.refsError + (repo to errorText(e))) } }
+            .onFailure { e -> hold("refs:$repo", rev, false); set { it.copy(refsError = it.refsError + (repo to gitErrorText(e))) } }
     }
 
     suspend fun loadStashes(repo: String) {
@@ -755,7 +782,7 @@ class GitTabStore(
         val rev = revOf(repo)
         attempt { api.stashes(project, repoArg(repo)) }
             .onSuccess { r -> hold("stashes:$repo", rev, true); set { it.copy(stashes = it.stashes + (repo to r.stashes), stashesError = it.stashesError - repo) } }
-            .onFailure { e -> hold("stashes:$repo", rev, false); set { it.copy(stashesError = it.stashesError + (repo to errorText(e))) } }
+            .onFailure { e -> hold("stashes:$repo", rev, false); set { it.copy(stashesError = it.stashesError + (repo to gitErrorText(e))) } }
     }
 
     // ─── The diff ───
@@ -825,7 +852,7 @@ class GitTabStore(
         val v = try {
             if (_state.value.graphs) GitCommitView(api.commitInfo(project, repoArg(repo), hash), loading = false)
             else api.show(project, hash).let { d -> GitCommitView(legacyCommit(d), loading = false, patch = d.diff) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { GitCommitView(loading = false, error = errorText(e)) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { GitCommitView(loading = false, error = gitErrorText(e)) }
         set { it.copy(commits = it.commits + (key to v)) }
     }
 
@@ -849,7 +876,7 @@ class GitTabStore(
                 if (_state.value.commits[key]?.parent == at) followSide(repo, hash, at)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 if (_state.value.commits[key]?.parent == at) choose(0)
-                _said.tryEmit(errorText(e))
+                _said.tryEmit(gitErrorText(e))
             }
         }
     }
@@ -902,7 +929,7 @@ class GitTabStore(
             val now = st.diff
             if (now?.file != d.file || now.of != d.of || now.repo != d.repo) return@set st
             st.copy(diff = when (next) {
-                is Exception -> now.copy(loading = false, error = errorText(next))
+                is Exception -> now.copy(loading = false, error = gitErrorText(next))
                 else -> {
                     @Suppress("UNCHECKED_CAST") val pair = next as Pair<GitFileDiff, String?>
                     val (data, patch) = pair
@@ -965,6 +992,7 @@ class GitTabStore(
     private fun idle(repo: String, ticket: Int?) {
         if (ticket == null || holding[repo] != ticket) return
         holding.remove(repo)
+        asking.remove(repo)
         set { it.copy(doing = it.doing - repo) }
     }
 
@@ -1074,6 +1102,7 @@ class GitTabStore(
     fun act(repo: String, act: String, args: Map<String, Any?> = emptyMap(), option: GitAskOption? = null, onDone: suspend () -> Unit = {}) {
         if (!_state.value.graphs) { _said.tryEmit(GIT_UNSUPPORTED); return }
         val n = busy(repo, act)
+        asking[repo] = GitRetry(act, args)
         scope.launch {
             val r = api.act(project, repoArg(repo), act, args.filterValues { it != null })
             handle(repo, act, args, r, onDone, option, n)
@@ -1089,7 +1118,7 @@ class GitTabStore(
             is GitDo.Done -> {
                 idle(repo, ticket)
                 set { it.copy(failures = it.failures - repo, retry = it.retry - repo) }
-                if (!shown) r.op?.said?.takeIf { it.isNotEmpty() }?.let { _said.tryEmit(it) }
+                if (!shown) r.words?.let { _said.tryEmit(saidOf(act, args, it)) }
                 onDone()
                 poke()
             }
@@ -1126,6 +1155,11 @@ class GitTabStore(
 
     /** What each running operation was asked to do, so a failure that comes as its event can be tried again (F50). */
     private val opAct = HashMap<String, GitRetry>()
+    /**
+     * The act each repository is held busy for, while its answer is on its way: an operation's end that comes as its
+     * events before that answer (a fast one, a part stashed) still knows what it was asked (its words, its retry).
+     */
+    private val asking = HashMap<String, GitRetry>()
 
     /**
      * A merge, a pull, a rebase or a stash stopped on conflicts (3.3, the web's openConflicts): Changes in view, what
@@ -1172,8 +1206,19 @@ class GitTabStore(
     fun createBranch(repo: String, name: String, at: String? = null, checkout: Boolean = true) =
         act(repo, "branch-create", mapOf("name" to name.trim(), "at" to at, "checkout" to checkout), onDone = { loadRefs(repo) })
 
-    fun stashSave(repo: String, message: String, untracked: Boolean) =
-        act(repo, "stash-save", mapOf("message" to message.trim().ifEmpty { null }, "untracked" to untracked.takeIf { it }), onDone = { loadStashes(repo) })
+    /**
+     * Stash with a name. [what]: everything when null (as before), else one part, `staged` or `unstaged` (with
+     * `git-stash-parts`); a part never takes [untracked], which goes with everything alone.
+     */
+    fun stashSave(repo: String, message: String, untracked: Boolean, what: String? = null) =
+        act(repo, "stash-save", mapOf("what" to what, "message" to message.trim().ifEmpty { null }, "untracked" to untracked.takeIf { it && what == null }), onDone = { loadStashes(repo) })
+
+    /**
+     * Stash one part, at one press (STEP 5): the staged changes ([staged]) or the ones not staged, all of that part or
+     * only [files] of it. The server says what went ("Stashed 3 staged files"); the toast adds where they wait.
+     */
+    fun stashPart(repo: String, staged: Boolean, files: List<String>? = null) =
+        act(repo, "stash-save", mapOf("what" to if (staged) "staged" else "unstaged", "files" to files?.takeIf { it.isNotEmpty() }), onDone = { loadStashes(repo) })
 
     /** apply, pop or drop a stash, always by its hash. */
     fun stash(repo: String, what: String, hash: String) = act(repo, "stash-$what", mapOf("hash" to hash), onDone = {
@@ -1302,7 +1347,7 @@ class GitTabStore(
     suspend fun loadForm() {
         val f = _state.value.form ?: return
         val next = try { f.copy(preview = api.preview(project, repoArg(f.repo), f.act, f.args.filterValues { it != null }), loading = false, error = null) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { f.copy(loading = false, error = if ((e as? ApiException)?.notFound == true) GIT_UNSUPPORTED else errorText(e)) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { f.copy(loading = false, error = if ((e as? ApiException)?.notFound == true) GIT_UNSUPPORTED else gitErrorText(e)) }
         set { s -> if (s.form?.act == f.act && s.form.args == f.args) s.copy(form = next.copy(stale = s.form.stale)) else s }
     }
 
@@ -1354,7 +1399,7 @@ class GitTabStore(
     suspend fun loadCompare() {
         val c = _state.value.compare ?: return
         val next = try { c.copy(data = api.compare(project, repoArg(c.repo), c.from, c.to), loading = false, error = null) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { c.copy(loading = false, error = if ((e as? ApiException)?.notFound == true) GIT_UNSUPPORTED else errorText(e)) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { c.copy(loading = false, error = if ((e as? ApiException)?.notFound == true) GIT_UNSUPPORTED else gitErrorText(e)) }
         set { s -> if (s.compare?.from == c.from && s.compare.to == c.to) s.copy(compare = next.copy(behind = s.compare.behind)) else s }
     }
 
@@ -1438,7 +1483,7 @@ class GitTabStore(
         val next = try {
             val page = api.fileHistory(project, repoArg(h.repo), h.file, if (more) h.cursor else null)
             h.copy(commits = if (more) h.commits + page.commits else page.commits, cursor = page.cursor, end = page.cursor == null, loading = false, error = null)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { h.copy(loading = false, error = if ((e as? ApiException)?.notFound == true) GIT_UNSUPPORTED else errorText(e)) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { h.copy(loading = false, error = if ((e as? ApiException)?.notFound == true) GIT_UNSUPPORTED else gitErrorText(e)) }
         set { s -> if (s.history?.file == h.file && s.history.repo == h.repo) s.copy(history = next) else s }
     }
 
@@ -1457,7 +1502,7 @@ class GitTabStore(
             val page = api.blame(project, repoArg(b.repo), b.file, b.rev, start = start)
             val joined = if (more && b.data != null) b.data.copy(lines = page.lines, text = b.data.text + page.text, blocks = b.data.blocks + page.blocks) else page
             b.copy(data = joined, loading = false, error = null)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { b.copy(loading = false, error = if ((e as? ApiException)?.notFound == true) GIT_UNSUPPORTED else errorText(e)) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { b.copy(loading = false, error = if ((e as? ApiException)?.notFound == true) GIT_UNSUPPORTED else gitErrorText(e)) }
         set { s -> if (s.blame?.file == b.file && s.blame.rev == b.rev && s.blame.repo == b.repo) s.copy(blame = next) else s }
     }
 
@@ -1498,7 +1543,7 @@ class GitTabStore(
                 editing = k?.text != null || (same && k!!.editing), text = k?.text,
             )
         }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { c.copy(loading = false, error = errorText(e)) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { c.copy(loading = false, error = gitErrorText(e)) }
         set { s -> if (s.conflict?.file == c.file && s.conflict.repo == c.repo) s.copy(conflict = next) else s }
     }
 
@@ -1582,7 +1627,7 @@ class GitTabStore(
         if (_state.value.collabBusy != null) return
         set { it.copy(collabBusy = what) }
         scope.launch {
-            attempt { block() }.onFailure { e -> _said.tryEmit(errorText(e)) }
+            attempt { block() }.onFailure { e -> _said.tryEmit(gitErrorText(e)) }
             set { it.copy(collabBusy = null) }
         }
     }
@@ -1639,8 +1684,8 @@ class GitTabStore(
     /** The server's GitError when its answer has a code (a hook's words in its detail), else the words of the failure. */
     private fun errorOf(e: Throwable): GitError {
         val b = (e as? ApiException)?.body
-        if (b != null && b["code"] != null) attempt { CrundiJson.decodeFromJsonElement<GitError>(b) }.getOrNull()?.let { return if (it.error.isEmpty()) it.copy(error = errorText(e)) else it }
-        return GitError(errorText(e), if ((e as? ApiException)?.offline == true) "network" else "git")
+        if (b != null && b["code"] != null) attempt { CrundiJson.decodeFromJsonElement<GitError>(b) }.getOrNull()?.let { return if (it.error.isEmpty()) it.copy(error = gitErrorText(e)) else it }
+        return GitError(gitErrorText(e), if ((e as? ApiException)?.offline == true) "network" else "git")
     }
 
     companion object {
@@ -1651,6 +1696,9 @@ class GitTabStore(
             act = "resolve", title = "The text still has conflict markers",
             body = "Lines starting <<<<<<<, ======= or >>>>>>> are still in it. Mark it resolved anyway?", confirm = "Mark resolved",
         )
+        /** A part's stash says where it waits (STEP 5); every other act's words are the server's alone. */
+        fun saidOf(act: String?, args: Map<String, Any?>, said: String): String =
+            if (act == "stash-save" && args["what"] != null) said.trimEnd().trimEnd('.') + ". Stashes… brings them back" else said
         /** The most rows one graph page holds (the server's cap). */
         const val GRAPH_PAGE_MAX = 300
         /** The box of the Delete questions (the mockup's words). */

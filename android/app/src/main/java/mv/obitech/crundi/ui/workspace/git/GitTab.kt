@@ -58,6 +58,22 @@ import mv.obitech.crundi.ui.workspace.rememberToast
  * and nothing is written when nothing changed, so a still tab draws nothing.
  */
 
+/**
+ * A worktree's Merge back (next-4.md E): the project's Git tab opens on the compare of its branch ([from]) with the
+ * worktree's ([to]), where Merge is. Asked from the project sheet, taken by the Git tab of that project.
+ */
+object GitCompareOpen {
+    private val want = kotlinx.coroutines.flow.MutableStateFlow<Triple<String, String, String>?>(null)
+    val wanted: kotlinx.coroutines.flow.StateFlow<Triple<String, String, String>?> get() = want
+    fun open(project: String, from: String, to: String) { if (project.isNotEmpty() && from.isNotEmpty() && to.isNotEmpty()) want.value = Triple(project, from, to) }
+    /** The compare asked for in [project], taken (the next call gives null). */
+    fun take(project: String?): Pair<String, String>? {
+        val w = want.value ?: return null
+        if (w.first != project) return null
+        return if (want.compareAndSet(w, null)) w.second to w.third else null
+    }
+}
+
 /** The Git tab with live data. */
 @Composable
 fun GitRoute() {
@@ -69,7 +85,8 @@ fun GitRoute() {
     val scope = rememberCoroutineScope()
     val shell by services.shell.state.collectAsStateWithLifecycle()
     val live by api.events.state.collectAsStateWithLifecycle(initialValue = null)
-    val project = shell.currentProject
+    // The folder on show: an open worktree's own Git (next-4.md E).
+    val project = shell.currentFolder
     val collaborator = live?.role == "collaborator"
     if (project == null) { GitNoProject(); return }
     val ctx = LocalContext.current
@@ -84,6 +101,7 @@ fun GitRoute() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(store, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { store.watch() } }
     LaunchedEffect(store) { store.said.collect { toast(it) } }
+    LaunchedEffect(store) { GitCompareOpen.wanted.collect { GitCompareOpen.take(project)?.let { (from, to) -> store.openCompare(store.state.value.selected, from, to) } } }
     val state by store.state.collectAsStateWithLifecycle()
     val ui = remember(store) {
         StoreGitUi(store, object : GitOutside {

@@ -68,4 +68,6 @@ They bind the Director and the workers. Everyone runs without permission prompts
 - A new feature gets its What's new step in `app/vendor/whatsnew/next/`. Bug fixes do not.
 - New kanban cards go in Backlog, never To do.
 
+**The owner's try** (owner, 31 Dec): everything is done when it reaches him. A problem he finds, and the same fault on the other clients, goes to a worker at once, while he is still testing; it is never held back for one build or left for after he says good. Before asking whether it is good, name what is still open. Before his try, the new screens are looked at with very long names at 360 to 390 wide and in a low window, and a menu whose rows change keeps its place.
+
 **Storage on the server** is short. One build folder per run (`<run folder>/build/`), scratch deleted, and under 10 GB free the Director stops heavy work and tells the owner.

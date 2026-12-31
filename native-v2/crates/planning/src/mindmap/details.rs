@@ -187,7 +187,7 @@ pub(super) fn d_act(at: &At, a: &str, window: &mut Window, cx: &mut App) {
 
 /// The card on its board, its project opened first.
 fn open_card(at: &At, project: String, card: String, cx: &mut App) {
-    if !project.is_empty() && project != crundi_shell::project(cx) { crundi_shell::stores(cx).projects.update(cx, |p, cx| p.pick(&project, cx)); }
+    if !project.is_empty() && project != crundi_shell::home(cx) { crundi_shell::stores(cx).projects.update(cx, |p, cx| p.pick(&project, cx)); }
     crate::util::show_tab(cx, "kanban");
     show_card(at.clone(), card, 0, cx);
 }

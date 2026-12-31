@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.workbench
 
+import mv.obitech.crundi.api.model.listedIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,11 +40,14 @@ import mv.obitech.crundi.ui.shell.Host
  * state; [sync] keeps the layout in step, as the web's mosaicSync does.
  */
 class WorkbenchController(
+    /** The folder on show: a project's alias, or an open worktree's (its own workbench and layout, next-4.md E). */
     val project: String?,
     private val store: WorkbenchStore,
     private val api: CrundiClient?,
     private val scope: CoroutineScope,
     private val host: Host,
+    /** The project [project] belongs to (itself unless a worktree is open): its widgets, and its worktrees' chats listed. */
+    val home: String? = project,
 ) : WorkbenchActions {
     var tree by mutableStateOf(project?.let { store.tree(it) } ?: Mosaic.leaf(null)); private set
     var cells by mutableStateOf(project?.let { store.cells(it) }.orEmpty()); private set
@@ -159,7 +163,7 @@ class WorkbenchController(
 
     /** Every pane by key, as the frame draws it. */
     fun panes(): Map<String, PaneView> = buildMap {
-        for (p in serverPanes) put("t:" + p.id, PaneView.ofPane(p))
+        for (p in serverPanes) put("t:" + p.id, PaneView.ofPane(p, project))
         for (c in widgetCells) put(c.key, PaneView.ofCell(c))
         for (c in cells) put(c.key, PaneView.ofCell(c))
         for (p in pending) put(p.key, PaneView.ofPending(p))
@@ -174,7 +178,8 @@ class WorkbenchController(
         if (project == null || state == null) return
         // A Factory or Notes panel kept from the owner's visit is not a collaborator's (the web's wbHidden): it goes.
         if (collaborator && cells.any { it.kind in PaneKind.collabHidden }) cells = cells.filter { it.kind !in PaneKind.collabHidden }
-        serverPanes = state.terminals.filter { it.project.equals(project, true) }.sortedBy { it.order }
+        // Its own chats and terminals, and in a project its worktrees' chats too (not their terminals), the branch beside them.
+        serverPanes = state.terminals.filter { listedIn(it, project, home ?: project, it.isChat) }.sortedBy { it.order }
         val now = System.currentTimeMillis()
         grace.entries.removeAll { now - it.value > 20_000 || serverPanes.any { p -> "t:" + p.id == it.key } }
         val keys = serverPanes.map { "t:" + it.id } + grace.keys + pending.map { it.key } + cells.map { it.key } + widgetCells.map { it.key }
@@ -208,6 +213,19 @@ class WorkbenchController(
         save()
         focused = key
         reveal = key
+    }
+
+    /** A worktree's menu (next-4.md E): New chat, New terminal: a launcher panel, pressed at once with [mode]. */
+    /** A new pane of [mode]; with [ask] false (a worktree's New chat, F35) nothing asks: a new chat, a new terminal. */
+    fun startNew(mode: LaunchMode, ask: Boolean = true) {
+        if (project == null || (collaborator && mode != LaunchMode.Chat)) return
+        val p = PendingCell(Mosaic.newId())
+        pending = pending + p
+        tree = tree.addKey(p.key)
+        save()
+        focused = p.key
+        reveal = p.key
+        if (ask) pick(p.key, mode) else if (mode == LaunchMode.Shell) launch(p.key, mode) else launch(p.key, mode, "new", null)
     }
 
     /** The "+" menu's and the Workbench sheet's Add a panel. */
@@ -602,15 +620,17 @@ val LocalWorkbench = compositionLocalOf<WorkbenchController?> { null }
 
 /** The workbench of the current project, kept in step with the live state. */
 @Composable
-fun rememberWorkbench(api: CrundiClient?, project: String?, store: WorkbenchStore, host: Host, lists: WidgetListStore? = null): WorkbenchController {
+fun rememberWorkbench(api: CrundiClient?, project: String?, store: WorkbenchStore, host: Host, lists: WidgetListStore? = null, home: String? = project): WorkbenchController {
     val scope = rememberCoroutineScope()
-    val wb = remember(api, project, store) { WorkbenchController(project, store, api, scope, host) }
+    val wb = remember(api, project, home, store) { WorkbenchController(project, store, api, scope, host, home) }
     if (api != null) LaunchedEffect(wb) { api.events.state.collect { wb.sync(it) } }
     // The project's widgets, for the ones placed in the workbench: the shared list (one GET per change for every
     // reader), each time it comes back.
     if (api != null && project != null) {
         val shared = lists ?: remember(api) { WidgetListStore(api, scope) }
-        val entry = remember(shared, project) { shared.entry(project) }
+        // Widgets belong to the project, also in a worktree.
+        val owner = home ?: project
+        val entry = remember(shared, owner) { shared.entry(owner) }
         DisposableEffect(shared, entry) {
             shared.acquire(entry)
             onDispose { shared.release(entry) }

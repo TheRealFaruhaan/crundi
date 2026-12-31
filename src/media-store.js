@@ -26,6 +26,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync, rmSyn
 import { join, extname, basename } from 'path';
 import { randomBytes } from 'crypto';
 import { config } from './config.js';
+import { baseAlias } from './project-store.js';
 
 const FILE = () => join(config.dataDir, 'media.json');
 const MEDIA_DIR = () => join(config.dataDir, 'media');
@@ -83,7 +84,7 @@ function genId() {
   return randomBytes(8).toString('hex');
 }
 
-function scopeOf(project) { return project ? String(project).toLowerCase() : null; }
+function scopeOf(project) { return project ? baseAlias(project) : null; }
 
 /** Normalise a link descriptor; returns null for an unlinked item. */
 function normalizeLink(link) {

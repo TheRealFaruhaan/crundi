@@ -1,0 +1,53 @@
+<div class="wna a-gsp">
+  <div class="bg"></div>
+  <div class="pnl">
+    <div class="top"><span class="t1">Git</span><span class="sb"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg>Stashes<span class="n1">1</span></span></div>
+    <div class="blk">
+      <div class="sh"><span class="st">Staged</span><span class="sn">2</span><span class="sp"></span>
+        <span class="ib on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg></span>
+        <span class="ib"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></span></div>
+      <div class="f"><span class="c">M</span><span class="nm">login.js</span><span class="d">src</span></div>
+      <div class="f"><span class="c">A</span><span class="nm">form.css</span><span class="d">src</span></div>
+    </div>
+    <div class="sh"><span class="st">Changes</span><span class="sn">2</span><span class="sp"></span>
+      <span class="ib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg></span>
+      <span class="ib"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></span>
+      <span class="ib"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span></div>
+    <div class="f"><span class="c">M</span><span class="nm">README.md</span><span class="d"></span></div>
+    <div class="f"><span class="c u">U</span><span class="nm">notes.txt</span><span class="d"></span></div>
+  </div>
+  <div class="toast">Stashed 2 staged files. Stashes&hellip; brings them back</div>
+  <div class="pt"></div>
+  <style>
+    /* The design system's tokens and Geist, as the page around it (docs/design-system.md, G9). */
+    .a-gsp{position:absolute;inset:0;font-family:var(--sans);color:var(--t1);font-size:18px;line-height:1.2}
+    .a-gsp .bg{position:absolute;inset:0;background:var(--bg0)}
+    .a-gsp svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .a-gsp .pnl{position:absolute;left:70px;top:20px;width:500px;height:304px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line-2);border-radius:12px;background:var(--bg1);overflow:hidden}
+    .a-gsp .top{display:flex;align-items:center;height:52px;border-bottom:1px solid var(--line);margin:0 -12px 6px;padding:0 16px}
+    .a-gsp .t1{flex:1;font-weight:500}
+    .a-gsp .sb{display:flex;align-items:center;gap:8px;color:var(--t2);font-size:16px}
+    .a-gsp .sb svg{width:18px;height:18px}
+    .a-gsp .n1{font-family:"Geist Mono",var(--mono);color:var(--t1);opacity:0;animation:gsN 8s both}
+    .a-gsp .blk{overflow:hidden;max-height:120px;animation:gsB 8s both}
+    .a-gsp .sh{display:flex;align-items:center;gap:8px;height:40px;color:var(--t2);font-size:15px}
+    .a-gsp .sn{color:var(--t3);font-family:"Geist Mono",var(--mono);font-size:14px}
+    .a-gsp .sp{flex:1}
+    .a-gsp .ib{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:6px;color:var(--t3)}
+    .a-gsp .ib svg{width:17px;height:17px}
+    .a-gsp .ib.on{animation:gsI 8s both}
+    .a-gsp .f{display:flex;align-items:center;gap:12px;height:40px;padding:0 6px}
+    .a-gsp .c{width:14px;font-family:"Geist Mono",var(--mono);font-size:15px;color:var(--t3)}
+    .a-gsp .c.u{color:var(--ok)}
+    .a-gsp .d{color:var(--t3);font-size:15px}
+    .a-gsp .toast{position:absolute;left:110px;top:338px;width:420px;box-sizing:border-box;padding:10px 16px;border:1px solid var(--line-2);border-radius:10px;background:var(--bg2);font-size:15px;color:var(--t1);text-align:center;opacity:0;animation:gsT 8s both}
+    .a-gsp .pt{position:absolute;left:493px;top:88px;width:22px;height:22px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 6px var(--line-2);opacity:0;animation:gsP 8s both}
+    @keyframes gsP{0%,6%{opacity:0;transform:translate(40px,120px)}16%{opacity:1;transform:none}20%{transform:scale(.8)}24%{transform:none;opacity:1}34%,100%{opacity:0;transform:none}}
+    @keyframes gsI{0%,14%{background:transparent;color:var(--t3)}18%,26%{background:var(--bg3);color:var(--t1)}32%,100%{background:transparent;color:var(--t3)}}
+    @keyframes gsB{0%,28%{max-height:120px;opacity:1}40%,100%{max-height:0;opacity:0}}
+    @keyframes gsN{0%,38%{opacity:0}44%,100%{opacity:1}}
+    @keyframes gsT{0%,40%{opacity:0;transform:translateY(8px)}48%,100%{opacity:1;transform:none}}
+    /* Plays once and stays on its last frame (the staged part stashed, the toast saying how it comes back); with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-gsp .n1,.a-gsp .blk,.a-gsp .ib.on,.a-gsp .toast,.a-gsp .pt{animation:none}.a-gsp .n1{opacity:1}.a-gsp .blk{max-height:0;opacity:0}.a-gsp .toast{opacity:1}.a-gsp .pt{opacity:0}}
+  </style>
+</div>

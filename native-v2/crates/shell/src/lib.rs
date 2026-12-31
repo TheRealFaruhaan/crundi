@@ -51,6 +51,9 @@ mod usage_rows;
 pub mod viewer;
 mod views;
 pub mod winctl;
+// Worktrees under each project (next-4.md).
+pub mod worktrees;
+pub mod wt_menu;
 
 pub use nav::Nav;
 pub use projects::{Project, ProjectPicked, Projects};
@@ -106,10 +109,10 @@ impl Global for OpenPath {}
 /// the one open now (W-C).
 pub struct OpenPathChat(pub String);
 impl Global for OpenPathChat {}
-/// The project of a chat (the event stream's list), if it is there.
+/// The folder of a chat (the event stream's list: a worktree's alias, else its project), if it is there.
 pub fn project_of_chat(chat: &str, cx: &App) -> Option<String> {
     stores(cx).projects.read(cx).terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(chat))
-        .and_then(|t| t.get("project").and_then(|p| p.as_str()).map(String::from))
+        .map(crundi_core::worktrees::folder).filter(|x| !x.is_empty()).map(String::from)
 }
 
 /// Layers an area draws over the whole window (the Files area's file
@@ -236,6 +239,10 @@ pub fn collaborator(cx: &App) -> bool { cx.try_global::<StoresHandle>().is_some_
 /// The open project's alias ("" for none).
 pub fn project(cx: &App) -> String { cx.try_global::<StoresHandle>().map(|h| h.0.projects.read(cx).open.clone()).unwrap_or_default() }
 
+/// The alias of what belongs to the project, not the folder (Kanban, mind map, notes, media, schedules, secrets,
+/// widgets, factories, the system prompt): the open project's, and a worktree's project's (next-4.md A).
+pub fn home(cx: &App) -> String { cx.try_global::<StoresHandle>().map(|h| h.0.projects.read(cx).open_parent().to_string()).unwrap_or_default() }
+
 /// Hold a chat's stream on /ws (its history now, then its events): every
 /// holder keeps its guard, and the last one dropped unsubscribes (3.3). The
 /// chat's project (from the event stream's list) puts it first after a
@@ -244,7 +251,7 @@ pub fn subscribe(cx: &App, id: &str) -> crundi_core::live::Held {
     let Some(h) = cx.try_global::<StoresHandle>() else { return crundi_core::live::Held::none() };
     let Some(l) = h.0.session.read(cx).live() else { return crundi_core::live::Held::none() };
     let p = h.0.projects.read(cx);
-    let project = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).and_then(|t| t.get("project")).and_then(|x| x.as_str()).unwrap_or("");
+    let project = p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).map(crundi_core::worktrees::folder).unwrap_or("");
     l.hold(id, project)
 }
 /// Ask for a held chat's history again (a chat resumed elsewhere: the
@@ -327,6 +334,7 @@ pub fn init(cx: &mut App) -> Stores {
             let c = conn::conn(cx);
             c.update(cx, |c, cx| c.reset(cx));
             s.projects.update(cx, |p, cx| p.clear(cx));
+            worktrees::reset(cx);
             s.usage.update(cx, |u, cx| u.clear(cx));
             for a in registry::list(cx) { if let Some(f) = &a.on_signed_out { f(&s, cx); } }
         }
@@ -437,14 +445,59 @@ pub fn load_projects(stores: &Stores, cx: &mut App) {
     call(cx, |api| api.get("/api/projects"), move |r, cx| {
         let list = r.ok().and_then(|v| v.as_array().cloned().or_else(|| v.get("projects").and_then(|p| p.as_array()).cloned())).unwrap_or_default();
         let want = s.session.read(cx).want_project.clone();
-        s.projects.update(cx, |p, cx| {
-            p.set_projects(list, cx);
-            let pick = p.list.iter().find(|x| x.alias == want).or_else(|| p.list.first()).map(|x| x.alias.clone());
-            if let Some(a) = pick { p.pick(&a, cx); }
-        });
-        // No project to open: the tab bar's global scope, on Info.
-        if s.projects.read(cx).open.is_empty() { s.nav.update(cx, |n, cx| n.sync_scope(false, true, cx)); }
+        s.projects.update(cx, |p, cx| p.set_projects(list, cx));
+        // A worktree open when the client closed opens again in its project (next-4.md E), decided once the server's
+        // capabilities are known (F74: /api/projects often answers before the handshake).
+        let home = crundi_core::store::load().project_home;
+        let decide = { let s = s.clone(); move |cx: &mut App| {
+            let has_home = s.projects.read(cx).list.iter().any(|x| x.alias == home);
+            let on = if caps::failed(cx) { Some(false) } else { caps::has(cx, crundi_core::worktrees::CAP).map(|c| c && !collaborator(cx)) };
+            match reopen(&want, &home, has_home, on) {
+                Reopen::Wait => return false,
+                Reopen::Worktree => s.projects.update(cx, |p, cx| p.pick_worktree(&want, &home, cx)),
+                Reopen::Project(a) => s.projects.update(cx, |p, cx| {
+                    let pick = p.list.iter().find(|x| x.alias == a).or_else(|| p.list.first()).map(|x| x.alias.clone());
+                    if let Some(a) = pick { p.pick(&a, cx); }
+                }),
+            }
+            // No project to open: the tab bar's global scope, on Info.
+            if s.projects.read(cx).open.is_empty() { s.nav.update(cx, |n, cx| n.sync_scope(false, true, cx)); }
+            true
+        } };
+        if decide(cx) { return; }
+        // Not known yet: decided when the handshake answers (or fails), unless a project was picked meanwhile.
+        let done = std::rc::Rc::new(std::cell::Cell::new(false));
+        let s2 = s.clone();
+        let caps = caps::entity(cx);
+        cx.observe(&caps, move |_, cx| {
+            if done.get() { return; }
+            if !s2.projects.read(cx).open.is_empty() { done.set(true); return; }
+            if decide(cx) { done.set(true); }
+        }).detach();
     });
+}
+
+/// What opens at sign-in (F74).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reopen {
+    /// The server's capabilities are not known yet: wait for them.
+    Wait,
+    /// The worktree kept open (`want` in `home`).
+    Worktree,
+    /// A project: the one kept (the worktree's project when one was kept), else the first.
+    Project(String),
+}
+
+/// The worktree `want` kept open in its project `home` opens again only where worktrees are on (`on`: the
+/// capability and the owner; None while the handshake is out) and its project is listed: an older server is never
+/// sent an @ alias. One gone since is found by its list, read for the top bar, and its project opens then.
+pub fn reopen(want: &str, home: &str, has_home: bool, on: Option<bool>) -> Reopen {
+    if home.is_empty() || want.is_empty() { return Reopen::Project(want.to_string()); }
+    match on {
+        None => Reopen::Wait,
+        Some(true) if has_home => Reopen::Worktree,
+        _ => Reopen::Project(home.to_string()),
+    }
 }
 
 /// The Telegram bot's status for the top bar (GET /api/status), then again
@@ -460,4 +513,21 @@ fn load_status(s: Stores, cx: &mut App) {
         let t = cx.background_executor().timer(std::time::Duration::from_secs(15));
         cx.spawn(async move |cx: &mut AsyncApp| { t.await; let _ = cx.update(|cx| if s.session.read(cx).signed_in() { load_status(s, cx) }); }).detach();
     });
+}
+
+#[cfg(test)]
+mod reopen_tests {
+    use super::{reopen, Reopen};
+
+    /// F74: a worktree kept open opens again once the server is known to have worktrees; while the handshake is out it
+    /// waits (before, it took "not known" for "no" and opened the project); never on a server without them.
+    #[test]
+    fn a_kept_worktree_waits_for_the_capability() {
+        let (want, home) = ("trees@login-page-3ca312", "trees");
+        assert_eq!(reopen(want, home, true, None), Reopen::Wait);
+        assert_eq!(reopen(want, home, true, Some(true)), Reopen::Worktree);
+        assert_eq!(reopen(want, home, true, Some(false)), Reopen::Project("trees".into()), "an older server, or a collaborator");
+        assert_eq!(reopen(want, home, false, Some(true)), Reopen::Project("trees".into()), "its project gone: the first then");
+        assert_eq!(reopen("trees-quiet", "", true, None), Reopen::Project("trees-quiet".into()), "a project waits for nothing");
+    }
 }

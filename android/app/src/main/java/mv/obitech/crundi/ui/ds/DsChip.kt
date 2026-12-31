@@ -62,6 +62,8 @@ fun DsChip(
     hovered: Boolean = false,
     /** After the title (a badge), which shortens first so this stays whole. */
     trailing: (@Composable () -> Unit)? = null,
+    /** The title in mono 12 (a branch name: the web's .shl-wt-new__chip). */
+    mono: Boolean = false,
 ) {
     val src = dsSource(interactionSource)
     val pressed by src.collectIsPressedAsState()
@@ -82,7 +84,7 @@ fun DsChip(
         if (dot != null) DsStatusDot(dot.dot, live = dot.live, label = dot.word)
         DsChatIcon(icon, size = DsDimens.ChatIconSm, tint = if (selected) DsColors.T1 else DsColors.T2)
         Text(
-            title, style = DsType.Control.copy(color = if (selected) DsColors.T1 else DsColors.T2), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            title, style = (if (mono) DsType.Meta.copy(fontFamily = DsType.Mono) else DsType.Control).copy(color = if (selected) DsColors.T1 else DsColors.T2), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             modifier = if (trailing != null) Modifier.weight(1f, fill = false) else Modifier,
         )
         trailing?.invoke()

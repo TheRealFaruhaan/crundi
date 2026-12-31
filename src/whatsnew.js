@@ -161,13 +161,24 @@ export const PALETTE = {
 };
 
 /**
+ * The design system's tokens (src/webapp-html.js :root), under their own names, for steps drawn in them since
+ * phase 4: the page's tour has them already; the page below (the PC client's frame) gets them here. None of
+ * PALETTE's names is among them, so a step made in PALETTE looks as it did.
+ */
+export const DS_TOKENS = {
+  bg0: '#0e0f11', bg1: '#141518', bg2: '#1a1b1f', bg3: '#212226', line: 'rgba(230,232,238,.07)', 'line-2': 'rgba(230,232,238,.12)',
+  t1: '#e7e8eb', t2: '#a2a4ac', t3: '#6b6e77', ok: '#5fb98a', warn: '#d6a24a', bad: '#d0736c',
+  sans: '"Geist", ui-sans-serif, system-ui, sans-serif',
+};
+
+/**
  * The whole page around a fragment. `nonce` is the one script's (the fitting);
  * the response's Content-Security-Policy allows only it, so a script in a
  * fragment never runs here either.
  */
 export function artPage(fragment, { title = '', nonce = '' } = {}) {
   const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const vars = Object.entries(PALETTE).map(([k, v]) => `--${k}:${v}`).join(';');
+  const vars = Object.entries({ ...DS_TOKENS, ...PALETTE }).map(([k, v]) => `--${k}:${v}`).join(';');
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + `<title>${esc(title)}</title><style>`
     + `:root{${vars}}`

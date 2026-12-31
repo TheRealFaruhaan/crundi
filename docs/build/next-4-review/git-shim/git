@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Logs each git call of the server it is put in front of (pair.sh: first in PATH), then runs the real git.
+# One line: <unix time>\t<cwd>\t<args>. GIT_SHIM_LOG names the file; GIT_SHIM_REAL the real git.
+real="${GIT_SHIM_REAL:-/usr/bin/git}"
+[ -n "${GIT_SHIM_LOG:-}" ] && printf '%s\t%s\t%s\n' "$(date +%s.%N)" "$PWD" "$*" >> "$GIT_SHIM_LOG"
+exec "$real" "$@"

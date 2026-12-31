@@ -1,0 +1,24 @@
+{
+  "steps": [
+    {
+      "id": "project-worktrees",
+      "tag": "Projects",
+      "title": "Worktrees under each project",
+      "body": "A project's git worktrees are listed under it: open the arrow to see each one's branch, what changed and its chats. Open one to work in it like a project, with its own chats and terminals; make a new one, merge it back or remove it from its menu. On the web, the phone and the PC app.",
+      "keys": [
+        { "keys": ["Arrow"], "text": "show or hide a project's worktrees" },
+        { "keys": ["Right-click"], "text": "a worktree's menu: Merge back, Remove" }
+      ],
+      "art": "project-worktrees.html",
+      "artTitle": "Projects"
+    },
+    {
+      "id": "git-stash-parts",
+      "tag": "Git",
+      "title": "Stash the staged or the unstaged part",
+      "body": "In the Git tab, the Stash button on the Staged heading puts away only what is staged, and the one on Changes only what is not, leaving the other part as it is. A file's menu stashes just that file, and Stashes… can stash either part with a name. Stashes… brings them back.",
+      "art": "git-stash-parts.html",
+      "artTitle": "Git"
+    }
+  ]
+}

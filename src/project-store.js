@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync, renameSync, rmSync } from 'fs';
 import { join } from 'path';
 import { config } from './config.js';
+import { ID_RE, findRecord, worktreeCount } from './worktree-records.js';
 
 const FILE = () => join(config.dataDir, 'projects.json');
 // Custom sidebar order (array of aliases). Kept separate from the registry so it
@@ -28,7 +29,7 @@ function loadOrder() {
 export function setProjectOrder(aliases) {
   if (!Array.isArray(aliases)) return { ok: false, error: 'order must be an array' };
   ensureDataDir();
-  writeFileSync(ORDER_FILE(), JSON.stringify(aliases.map(s => String(s).toLowerCase()), null, 2), { mode: 0o600 });
+  writeFileSync(ORDER_FILE(), JSON.stringify([...new Set(aliases.map(s => baseAlias(s)))], null, 2), { mode: 0o600 });
   return { ok: true };
 }
 
@@ -46,14 +47,15 @@ function loadIcons() {
 }
 
 /** The stored icon path of a project: a path, '' for "looked, none", undefined for "never looked". */
-export function getProjectIconFile(alias) {
-  const v = loadIcons()[String(alias || '').toLowerCase()];
+export function getProjectIconFile(alias) { return iconFileRaw(baseAlias(alias)); }
+function iconFileRaw(key) {
+  const v = loadIcons()[key];
   return typeof v === 'string' ? v : undefined;
 }
 
 /** Record what was found for a project. Written only when it differs. */
 export function setProjectIconFile(alias, file) {
-  const key = String(alias || '').toLowerCase();
+  const key = baseAlias(alias);
   if (!key) return false;
   const icons = loadIcons();
   const next = String(file || '');
@@ -66,7 +68,7 @@ export function setProjectIconFile(alias, file) {
 
 /** Forget what was found for a project, so its folder is searched again. */
 export function clearProjectIconFile(alias) {
-  const key = String(alias || '').toLowerCase();
+  const key = baseAlias(alias);
   const icons = loadIcons();
   if (!key || !(key in icons)) return false;
   delete icons[key];
@@ -92,14 +94,15 @@ function loadOwnIcons() {
 }
 
 /** A project's own icon record, or undefined when it has none. */
-export function getOwnIcon(alias) {
-  const v = loadOwnIcons()[String(alias || '').toLowerCase()];
+export function getOwnIcon(alias) { return ownIconRaw(baseAlias(alias)); }
+function ownIconRaw(key) {
+  const v = loadOwnIcons()[key];
   return v && typeof v === 'object' && typeof v.file === 'string' ? v : undefined;
 }
 
 /** Set (a record) or clear (null) a project's own icon. */
 export function setOwnIcon(alias, rec) {
-  const key = String(alias || '').toLowerCase();
+  const key = baseAlias(alias);
   if (!key) return false;
   const own = loadOwnIcons();
   if (!rec && !(key in own)) return false;
@@ -177,13 +180,11 @@ export function listProjects() {
   });
 }
 
-/** Get a single project by alias. Returns { alias, path, name } or null. */
-export function getProject(alias) {
-  const key = String(alias).toLowerCase();
-
+/** A project of the list (registered or found in PROJECTS_DIR) by its alias, or null. */
+function realProject(key) {
   // Check registered first
   const map = load();
-  if (map[key]) return { ...normalize(key, map[key]), iconFile: getProjectIconFile(key) || '', iconOwn: getOwnIcon(key) || null };
+  if (map[key]) return { ...normalize(key, map[key]), iconFile: iconFileRaw(key) || '', iconOwn: ownIconRaw(key) || null };
 
   // Check auto-discovered
   if (config.projectsDir && existsSync(config.projectsDir)) {
@@ -192,14 +193,121 @@ export function getProject(alias) {
         if (entry.toLowerCase() === key) {
           const fullPath = join(config.projectsDir, entry);
           if (statSync(fullPath).isDirectory()) {
-            return { alias: key, path: fullPath, name: entry, iconFile: getProjectIconFile(key) || '', iconOwn: getOwnIcon(key) || null };
+            return { alias: key, path: fullPath, name: entry, iconFile: iconFileRaw(key) || '', iconOwn: ownIconRaw(key) || null };
           }
         }
       }
     } catch { /* skip */ }
   }
-
   return null;
+}
+
+// Worktrees being removed (worktrees.js): their alias answers nothing meanwhile, so no chat,
+// terminal or service starts in a folder that is going.
+const removing = new Set();
+export function markRemoving(alias, on = true) {
+  const k = String(alias || '').toLowerCase();
+  if (on) removing.add(k); else removing.delete(k);
+}
+
+/** `<parent>@<id>` split, or null when the alias is not of that form (the id has no `@`). */
+export function splitWorktreeAlias(alias) {
+  const key = String(alias ?? '').toLowerCase();
+  const at = key.lastIndexOf('@');
+  if (at <= 0) return null;
+  const id = key.slice(at + 1);
+  if (!ID_RE.test(id)) return null;
+  return { parent: key.slice(0, at), id };
+}
+
+/**
+ * A worktree of a project, as a project whose folder is the worktree:
+ * { alias, path, name, parent, worktree: { id, branch } } and what belongs to
+ * the project (name, system prompt, icon) from the parent. Read from git's
+ * record without starting git; null when the record or its folder is gone.
+ */
+function worktreeProject(key) {
+  const w = splitWorktreeAlias(key);
+  if (!w) return null;
+  const parent = realProject(w.parent);
+  if (!parent || !parent.path) return null;
+  const rec = findRecord(parent.path, w.id);
+  if (!rec || !rec.exists) return null;
+  return {
+    ...parent,
+    alias: key, path: rec.dir,
+    parent: parent.alias,
+    worktree: { id: rec.id, branch: rec.branch },
+  };
+}
+
+/**
+ * A folder as a message names it (review F62): a project by its alias, as always; a worktree as "<Project> · <branch>",
+ * never by its @ alias (a notification, Telegram's text, the inbox). No git: the record is read; a worktree whose
+ * record is gone is named by the id's slug.
+ */
+export function folderWords(alias) {
+  const raw = String(alias ?? '');
+  const key = raw.toLowerCase();
+  const w = splitWorktreeAlias(key);
+  if (!w || realProject(key)) return raw;
+  const parent = realProject(w.parent);
+  let branch = '';
+  try { const wp = worktreeProject(key); branch = (wp && wp.worktree && wp.worktree.branch) || ''; } catch { branch = ''; }
+  if (!branch) branch = w.id.replace(/-[0-9a-f]{6}$/, '');
+  return `${(parent && parent.name) || w.parent} \u00b7 ${branch}`;
+}
+
+/**
+ * Get a single project by alias. Returns { alias, path, name } or null.
+ * A worktree's alias, `<project>@<id>`, answers its folder (worktreeProject);
+ * a real project of that alias wins. Worktrees are never in listProjects().
+ */
+export function getProject(alias) {
+  const key = String(alias).toLowerCase();
+  const p = realProject(key);
+  if (p) return p;
+  if (!key.includes('@') || removing.has(key)) return null;
+  return worktreeProject(key);
+}
+
+/**
+ * The project an alias belongs to: a worktree's `<project>@<id>` gives
+ * `<project>`, anything else itself (lower case). Whatever belongs to the
+ * project rather than the folder (Kanban, the mind map, notes, media,
+ * schedules, widgets, the system prompt, the icon, the order) is kept under
+ * this, so no store ever holds a worktree's alias. Applied for the owner
+ * only, after a collaborator's alias was checked (aliasDenied), never before.
+ */
+export function baseAlias(alias) {
+  const key = String(alias ?? '').toLowerCase();
+  const w = key.includes('@') ? splitWorktreeAlias(key) : null;
+  if (!w) return key;
+  if (realProject(key)) return key;
+  return realProject(w.parent) ? w.parent : key;
+}
+
+/** Is this alias a worktree's (not a project of the list)? */
+export function isWorktreeAlias(alias) {
+  const key = String(alias ?? '').toLowerCase();
+  return !!splitWorktreeAlias(key) && baseAlias(key) !== key;
+}
+
+/**
+ * When the person was last at `project` (epoch ms, 0 when never), from `seen` (lower-case alias → ms). A worktree's
+ * chat shows in its project's workbench too (next-4.md E), so being at the project counts for it, and the other way
+ * round never: the parent's chats are not shown in a worktree.
+ */
+export function seenAtProject(seen, project) {
+  const k = String(project ?? '').toLowerCase();
+  const own = (seen && seen.get(k)) || 0;
+  if (!isWorktreeAlias(k)) return own;
+  return Math.max(own, (seen && seen.get(baseAlias(k))) || 0);
+}
+
+/** The arrow's count: how many linked worktrees a project's repository has, read without git. */
+export function projectWorktreeCount(p) {
+  return p && p.path ? worktreeCount(p.path) : 0;
 }
 
 /**
@@ -221,6 +329,8 @@ export function getProjectMode() {
 export function registerProject(alias, path, name, opts = {}) {
   const key = String(alias).toLowerCase();
   if (!key) return { ok: false, error: 'Alias is required' };
+  const bad = newAliasProblem(key);
+  if (bad) return { ok: false, error: bad };
   if (!path) return { ok: false, error: 'Path is required' };
   if (opts.create && !existsSync(path)) {
     try {
@@ -240,6 +350,22 @@ export function registerProject(alias, path, name, opts = {}) {
   return { ok: true };
 }
 
+export const AT_IN_ALIAS = 'A project name cannot contain "@": Crundi uses it for a project\'s worktrees (project@worktree). Choose a name without it.';
+
+/**
+ * Why a new project may not have this alias, or '' when it may. An '@' would
+ * read as `<project>@<worktree>` (splitWorktreeAlias), so a new alias may not
+ * have one. A project that already answers to the alias (registered, or a
+ * folder in PROJECTS_DIR whose own name has an '@') keeps working, and saving
+ * its path or name again re-registers it as before.
+ */
+export function newAliasProblem(alias) {
+  const key = String(alias ?? '').toLowerCase();
+  if (!key.includes('@')) return '';
+  if (realProject(key)) return '';
+  return AT_IN_ALIAS;
+}
+
 /**
  * Set (or clear, with '') a project's own system-prompt layer.
  *
@@ -248,7 +374,7 @@ export function registerProject(alias, path, name, opts = {}) {
  * would appear to work and then vanish on the next read.
  */
 export function setProjectSystemPrompt(alias, text) {
-  const key = String(alias || '').toLowerCase();
+  const key = baseAlias(alias);
   if (!key) return { ok: false, error: 'Alias is required' };
   const map = load();
   let entry = map[key];

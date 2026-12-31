@@ -188,11 +188,12 @@ await until('back on Demo', (s) => s.projectName === 'Demo');
 
 // The project menu (8.3): a right-click on a rail item, beside it; the switcher (Project ▾).
 await ui('project-menu', 'third');
-await until('the rail item\'s menu: Open, Icon…, Remove project…', (s) => JSON.stringify(s.shellMenu?.items?.map((i) => i.id)) === '["open","icon","remove"]' && s.shellMenu.items[2].danger, 3000);
+// (A server with worktrees, as the test server is since phase 4: New worktree… after Open, for the owner.)
+await until('the rail item\'s menu: Open, New worktree…, Icon…, Remove project…', (s) => JSON.stringify(s.shellMenu?.items?.map((i) => i.id)) === '["open","new-worktree","icon","remove"]' && s.shellMenu.items[3].danger, 3000);
 await ui('menu-pick', 'open');
 await until('its Open: Third', (s) => s.projectName === 'Third' && !s.shellMenu, 3000);
 await ui('switcher');
-await until('the switcher: every project, then Icon…, Remove project…, Add project', (s) => JSON.stringify(s.shellMenu?.items?.map((i) => i.id)) === '["pick:demo","pick:other","pick:third","icon","remove","add"]', 3000);
+await until('the switcher: every project, then New worktree…, Icon…, Remove project…, Add project', (s) => JSON.stringify(s.shellMenu?.items?.map((i) => i.id)) === '["pick:demo","pick:other","pick:third","new-worktree","icon","remove","add"]', 3000);
 await ui('menu-pick', 'pick:demo');
 await until('a pick: Demo', (s) => s.projectName === 'Demo' && !s.shellMenu, 3000);
 

@@ -1,0 +1,9 @@
+{
+ "ok": false,
+ "code": "overlap",
+ "error": "The staged and unstaged changes of these files are on the same lines, nothing was touched",
+ "files": [
+  "src/a.js",
+  "src/git/run.js"
+ ]
+}

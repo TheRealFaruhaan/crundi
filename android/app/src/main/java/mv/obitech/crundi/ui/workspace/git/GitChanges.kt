@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -140,6 +141,8 @@ internal fun LazyListScope.gitChangeItems(state: GitTabState, repo: GitRepo, inf
         item(key = "$r#sh") {
             Padded {
                 GitSection(fk, "s", "Staged", staged.size, w) {
+                    // STEP 5: the staged part stashed at one press, beside Unstage all (with `git-stash-parts`).
+                    if (gitStashPartsOn(state, repo)) GitStashPartButton(state, repo, ui, w, staged = true)
                     DsIconButton("minus", "Unstage all", { ui.unstage(r, staged.map { it.file }) }, row = !w.phone)
                 }
             }
@@ -149,9 +152,10 @@ internal fun LazyListScope.gitChangeItems(state: GitTabState, repo: GitRepo, inf
     val changes = info.changes
     if (changes.isNotEmpty()) {
         item(key = "$r#uh") {
-            // Discard all and Stage all only: Stash is in the head's bar and its "…" (the mockup's).
+            // Discard all and Stage all; with `git-stash-parts` also this part's Stash (STEP 5). Stash with a name is Stashes….
             Padded {
                 GitSection(fk, "u", "Changes", changes.size, w) {
+                    if (gitStashPartsOn(state, repo)) GitStashPartButton(state, repo, ui, w, staged = false)
                     if (owner) DsIconButton("rotate-ccw", "Discard all…", { ui.discard(r, changes.map(GitWords::changed)) }, row = !w.phone)
                     DsIconButton("plus", "Stage all", { ui.stage(r, changes.map { it.file }) }, row = !w.phone)
                 }
@@ -167,22 +171,38 @@ internal fun LazyListScope.gitChangeItems(state: GitTabState, repo: GitRepo, inf
     items(elsewhere, key = { "$r#wt:" + it.dir }) { t -> Padded { GitWorktreeLine(t, w) } }
 }
 
-/** "fix/login is open in ../gitproj-fix": the branch in --t1 500, the place in mono (the server's short form when it sends one). */
+/**
+ * "fix/login is open in ../gitproj-fix": the branch in --t1 500, the words, the place in mono (the server's short form when
+ * it sends one), as the web's `.gt-wt`. A long branch gives way at 55 % of the row and ends in "…"; "is open in" stays
+ * whole; the place keeps the rest and loses its start; the row is never wider than the list (owner, 31 Dec). A plain
+ * Layout, no SubcomposeLayout. TalkBack reads it as one row, with the names whole.
+ */
 @Composable
-private fun GitWorktreeLine(t: mv.obitech.crundi.api.model.GitWorktree, w: GitWhere) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = if (w.phone) DsGitDimens.FileHPhone else DsGitDimens.FileH).padding(start = if (w.phone) DsDimens.S05 else DsDimens.S2),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
-    ) {
-        DsIcon("layers", size = DsDimens.IconRow, tint = DsColors.T3, modifier = Modifier.width(DsGitDimens.LetterW))
-        Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = DsColors.T1, fontWeight = FontWeight.Medium)) { append(t.branch.orEmpty()) }
-                withStyle(SpanStyle(color = DsColors.T3)) { append("  is open in ") }
-                withStyle(SpanStyle(color = DsColors.T2, fontFamily = DsType.Mono)) { append(t.place) }
-            },
-            style = DsType.Meta, maxLines = 1, overflow = TextOverflow.StartEllipsis,
-        )
+internal fun GitWorktreeLine(t: mv.obitech.crundi.api.model.GitWorktree, w: GitWhere) {
+    Layout(
+        content = {
+            DsIcon("layers", size = DsDimens.IconRow, tint = DsColors.T3, modifier = Modifier.width(DsGitDimens.LetterW))
+            Text(t.branch.orEmpty(), style = DsType.Meta, color = DsColors.T1, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text("is open in", style = DsType.Meta, color = DsColors.T2, maxLines = 1, softWrap = false)
+            Text(t.place, style = DsType.Meta, color = DsColors.T3, fontFamily = DsType.Mono, maxLines = 1, softWrap = false, overflow = TextOverflow.StartEllipsis)
+        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = if (w.phone) DsGitDimens.FileHPhone else DsGitDimens.FileH)
+            .padding(start = if (w.phone) DsDimens.S05 else DsDimens.S2).semantics(mergeDescendants = true) {},
+    ) { parts, c ->
+        val gap = DsDimens.S2.roundToPx()
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val icon = parts[0].measure(loose)
+        val words = parts[2].measure(loose)
+        // What the branch and the place share; the branch first, up to 55 % of the row.
+        val room = (c.maxWidth - icon.width - words.width - 3 * gap).coerceAtLeast(0)
+        val branch = parts[1].measure(loose.copy(maxWidth = minOf((c.maxWidth * 0.55f).toInt(), room)))
+        val place = parts[3].measure(loose.copy(maxWidth = (room - branch.width).coerceAtLeast(0)))
+        val all = listOf(icon, branch, words, place)
+        val h = maxOf(c.minHeight, all.maxOf { it.height })
+        layout(c.maxWidth, h) {
+            var x = 0
+            for (p in all) { p.placeRelative(x, (h - p.height) / 2); x += p.width + gap }
+        }
     }
 }
 
@@ -332,8 +352,33 @@ internal fun gitFileMenu(state: GitTabState, repo: GitRepo, f: GitFile, ui: GitU
             DsActItem("Blame", "user", why = if (!state.graphs) GIT_NOT_SUPPORTED else if (fresh) NO_HISTORY_YET else if (deleted) "The file is deleted" else null) { ui.openFileHistory(r, f.file, blame = true) },
         ),
         listOf(DsActItem("Copy the path", "copy") { ui.copy(abs, "Path") }),
-        if (owner && !f.staged && !conflicted) listOf(DsActItem("Discard…", "rotate-ccw", danger = true) { ui.discard(r, listOf(GitWords.changed(f))) }) else emptyList(),
+        // STEP 5: the file stashed from the section it stands in, before Discard….
+        listOfNotNull(
+            if (conflicted || f.submodule && !f.staged) null else gitStashFileItem(state, repo, f.file, f.staged, ui),
+            if (owner && !f.staged && !conflicted) DsActItem("Discard…", "rotate-ccw", danger = true) { ui.discard(r, listOf(GitWords.changed(f))) } else null,
+        ),
     )
+}
+
+/**
+ * "Stash this file" of a file's menu and of its open diff (STEP 5): only [file], of the part it stands in ([staged] or
+ * not). Null without `git-stash-parts`; off with why as the plain Stash. A new file goes with the changes not staged,
+ * as the Changes section shows it (the server's "unstaged" takes the untracked files with it).
+ */
+internal fun gitStashFileItem(state: GitTabState, repo: GitRepo, file: String, staged: Boolean, ui: GitUi): DsActItem? {
+    if (!gitStashPartsOn(state, repo)) return null
+    val why = gitStashWhy(state, repo)
+    return DsActItem("Stash this file", "archive", why = why) { ui.stashPart(repo.repo, staged, listOf(file)) }
+}
+
+/** A section's Stash (STEP 5): that part at one press, no question. Off: greyed in its place, and a press says why (rule 4.3). */
+@Composable
+private fun GitStashPartButton(state: GitTabState, repo: GitRepo, ui: GitUi, w: GitWhere, staged: Boolean) {
+    val why = gitStashWhy(state, repo)
+    Box {
+        DsIconButton("archive", if (staged) "Stash the staged files" else "Stash these changes", { ui.stashPart(repo.repo, staged) }, row = !w.phone, enabled = why == null)
+        if (why != null) Box(Modifier.matchParentSize().clickable(onClickLabel = why) { ui.say(why) })
+    }
 }
 
 /** Why File history and Blame are off for a file git does not track yet (the web's words). */

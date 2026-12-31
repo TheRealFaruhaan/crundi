@@ -32,6 +32,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from '
 import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { config } from './config.js';
+import { getProject, splitWorktreeAlias } from './project-store.js';
 
 const TICK_MS = 15_000;
 // How long an observed-but-undelivered rollover stays deliverable.
@@ -48,7 +49,11 @@ export const TRIGGERS = ['time', 'turn-end', 'limit-reset'];
  * @param {object} [o.panes]  parked panes ({ has(id), resume(id) }): a chat with a
  *   message due is woken rather than left asleep with the message stuck.
  */
-export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = () => false, panes = null } = {}) {
+export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = () => false, panes = null, projectExists = null } = {}) {
+  // A project is there while Crundi can find its folder, or while a chat of it is open (a project found another way,
+  // as in the tests). Gone: neither (review F1).
+  const exists = projectExists || ((alias) => !!getProject(alias)
+    || !!(claudeUi && claudeUi.list && claudeUi.list().some((s) => s && s.project === alias)));
   const FILE = () => join(config.dataDir, 'chat-schedule.json');
   let items = [];
   let timer = null;
@@ -218,8 +223,11 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
       if (!m) return { ok: false, error: 'That chat is not open' };
       chat = { id: String(chatId), conversation: m.sessionId || '', title: m.title || '' };
     }
+    // A worktree's message keeps its branch and project, to be said if it cannot be sent (review F61).
+    let where = null;
+    if (k.includes('@')) { try { const p = getProject(k); if (p && p.parent && p.worktree) where = { project: p.parent, name: String(p.name || ''), branch: p.worktree.branch || '' }; } catch { where = null; } }
     const it = {
-      id: genId(), project: k, text: body.slice(0, MAX_TEXT), ...(chat ? { chat } : {}),
+      id: genId(), project: k, text: body.slice(0, MAX_TEXT), ...(chat ? { chat } : {}), ...(where ? { where } : {}),
       trigger: type === 'time' ? { type, at } : { type },
       status: 'pending', createdAt: Date.now(), firedAt: 0, error: '',
     };
@@ -289,11 +297,17 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
         if (x.status === 'pending') x.woken = true;
         if (r && r.ok && r.id && r.id !== id) x.chat.id = r.id;
       }
-      if (!r || !r.ok) console.warn(`[chat-schedule] could not wake the chat: ${(r && r.error) || 'unknown'}`);
       save();
+      if (!r || !r.ok) {
+        // Not woken: the next try waits WAKE_RETRY_MS from now, whatever the cause (it used to be tried again 5 s
+        // later, and every 5 s after that, for as long as the server ran: review F1).
+        waking.set(id, Date.now());
+        console.warn(`[chat-schedule] could not wake the chat: ${(r && r.error) || 'unknown'}; trying again in ${Math.round(WAKE_RETRY_MS / 60_000)} min`);
+        return;
+      }
       // Give the resumed chat a moment to come up idle, then try.
       setTimeout(() => { waking.delete(id); tick(); }, 5000);
-    }).catch((err) => { waking.delete(id); console.warn('[chat-schedule] wake failed:', err.message); });
+    }).catch((err) => { waking.set(id, Date.now()); console.warn('[chat-schedule] wake failed:', err.message); });
     return true;
   }
 
@@ -325,9 +339,44 @@ export function createChatSchedule({ claudeUi, getLatestUsage, warmerActive = ()
     return items.some(it => it.status === 'pending' && !!it.chat && forChat(it, chatId));
   }
 
+  /**
+   * Why a message whose place is gone cannot be sent, in the person's words (review F61): a worktree by its branch
+   * and its project's name, never its @ alias. An older item has no `where`: its folder's name stands for the branch.
+   */
+  function goneWords(it) {
+    const w = it.where || null;
+    const split = splitWorktreeAlias(it.project);
+    let parentP = null;
+    const parent = w ? w.project : split ? split.parent : '';
+    if (parent) { try { parentP = getProject(parent); } catch { parentP = null; } }
+    if (w || (split && parentP && !parentP.parent)) {
+      const name = (parentP && parentP.name) || (w && w.name) || parent;
+      const branch = (w && w.branch) || (split ? split.id.replace(/-[0-9a-f]{6}$/, '') : '');
+      return `The worktree ${branch ? `${branch} ` : ''}of the project ${name} is gone, so this message cannot be sent.`;
+    }
+    let name = '';
+    try { const p = getProject(it.project); name = p && p.name ? p.name : ''; } catch { name = ''; }
+    return `The project ${name || it.project} no longer exists, so this message cannot be sent.`;
+  }
+
   function deliver(it) {
     const s = idleSessionFor(it);
-    if (!s) { wake(it); return false; }   // asleep: wake it; busy: try again next tick
+    if (!s) {
+      // Its project is gone (a worktree removed, its folder deleted, a project removed): nothing will ever take it.
+      // Failed once, with the reason, rather than woken and retried for ever (review F1).
+      let there = true;
+      try { there = exists(it.project); } catch { there = true; }
+      if (!there) {
+        it.status = 'failed';
+        it.error = goneWords(it);
+        it.firedAt = Date.now();
+        touch(it);
+        console.warn(`[chat-schedule] ${it.error}`);
+        return true;
+      }
+      wake(it);
+      return false;   // asleep: wake it; busy: try again next tick
+    }
     const r = claudeUi.sendMessage(s.id, it.text);
     it.firedAt = Date.now();
     touch(it);

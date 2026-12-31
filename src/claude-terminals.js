@@ -134,7 +134,7 @@ export function writeMcpConfig(projectPath, apiUrl, apiKey, projectAlias) {
  * CRUNDI_TERMINAL_ID env var (injected at spawn). Existing user hooks are kept;
  * any stale Crundi hook entries are refreshed (path may change across updates).
  */
-function writeHooksConfig(projectPath) {
+export function writeHooksConfig(projectPath) {
   const dir = join(projectPath, '.claude');
   const file = join(dir, 'settings.local.json');
   // Forward slashes work on Windows node and avoid backslash escaping in JSON.
@@ -163,19 +163,74 @@ function writeHooksConfig(projectPath) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     writeFileSync(file, JSON.stringify(cfg, null, 2));
   } catch { /* non-fatal */ }
+  // Out of git's sight, also on a dev Crundi, which writes no .mcp.json (writeMcpConfig returns first) and so never
+  // reached ensureGitignore: the file showed as a change, and Remove asked for force (review F4).
+  try { ensureGitignore(projectPath); } catch { /* non-fatal */ }
+}
+
+/** The repository's common git folder for a working copy at or above `projectPath` (main or linked), or ''. */
+function commonGitDir(projectPath) {
+  let at = resolvePath(projectPath);
+  for (let i = 0; i < 64; i++) {
+    const dotGit = join(at, '.git');
+    let st = null;
+    try { st = lstatSync(dotGit); } catch { /* none here */ }
+    if (st && st.isDirectory()) return dotGit;
+    if (st && st.isFile()) {
+      try {
+        const m = readFileSync(dotGit, 'utf-8').match(/^gitdir:\s*(.+?)\s*$/m);
+        const gitDir = m ? resolvePath(at, m[1]) : '';
+        const common = gitDir && existsSync(join(gitDir, 'commondir')) ? resolvePath(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf-8').trim()) : '';
+        return common && existsSync(common) ? common : '';
+      } catch { return ''; }
+    }
+    const up = dirname(at);
+    if (up === at) return '';
+    at = up;
+  }
+  return '';
+}
+
+/** Crundi's names into `<common>/info/exclude`. True when they are all there now; false when it cannot be written. */
+function excludeLocally(common, wanted) {
+  if (!common) return false;
+  const ex = join(common, 'info', 'exclude');
+  try {
+    try { if (lstatSync(ex).isSymbolicLink()) return false; } catch { /* not there yet */ }
+    const had = existsSync(ex) ? readFileSync(ex, 'utf-8') : '';
+    const lines = had.split(/\r?\n/).map(l => l.trim());
+    const missing = wanted.filter(w => !lines.includes(w) && !lines.includes(w.replace(/\/$/, '')));
+    if (!missing.length) return true;
+    mkdirSync(join(common, 'info'), { recursive: true });
+    writeFileSync(ex, had + (had && !had.endsWith('\n') ? '\n' : '') + '# Added by Crundi: local machine config, not for committing.\n' + missing.join('\n') + '\n');
+    return true;
+  } catch { return false; }
 }
 
 /**
- * Add Crundi's local artifacts (.mcp.json and the crundi_attachments folder) to
- * .gitignore if a .gitignore exists and doesn't already list them.
+ * Keep Crundi's local files (.mcp.json, the crundi_attachments folder, .claude/settings.local.json) out of git's
+ * sight: in .gitignore if one exists and doesn't already list them, or in the repository's info/exclude (below).
+ * @param {string} projectPath
+ * @param {{ local?: boolean }} [o] local: only the repository's own info/exclude, never a tracked .gitignore. The
+ *   default on a dev Crundi (review F4): a throwaway instance changes nothing in a real project's .gitignore, and
+ *   still keeps its own files out of git's sight.
+ * @returns {boolean} whether Crundi's names are out of git's sight now (false: nothing could be written)
  */
-export function ensureGitignore(projectPath) {
+export function ensureGitignore(projectPath, { local = process.env.CRUNDI_DEV === '1' } = {}) {
   const gitignoreFile = join(projectPath, '.gitignore');
   const wanted = ['.mcp.json', 'crundi_attachments/', '.claude/settings.local.json'];
+  // A linked worktree (its .git is a file): the repository's shared info/exclude, which git honours in every
+  // worktree, rather than its tracked .gitignore, which would be a change of its own to list and commit
+  // (docs/build/next-4.md A). The same three names the main checkout's .gitignore gets.
+  let linked = false;
+  try { linked = lstatSync(join(projectPath, '.git')).isFile(); } catch { /* not a linked worktree's top */ }
+  // info/exclude is read from the repository's top, where a name with a slash in it is anchored: `**/` so a
+  // project that is a sub-folder of its repository is covered too.
+  if (linked || local) return excludeLocally(commonGitDir(projectPath), wanted.map((w) => (w.slice(0, -1).includes('/') ? '**/' + w : w)));
   try {
     // A .gitignore that is a link is left alone: writing through it would change a file
     // somewhere else (a collaborator's worktree is theirs to make links in).
-    try { if (lstatSync(gitignoreFile).isSymbolicLink()) return; } catch { /* not there */ }
+    try { if (lstatSync(gitignoreFile).isSymbolicLink()) return false; } catch { /* not there */ }
     if (!existsSync(gitignoreFile)) {
       // No .gitignore at all used to mean "do nothing" — which left .mcp.json,
       // and the API KEY inside it, untracked and unignored in a git repo. One
@@ -184,21 +239,22 @@ export function ensureGitignore(projectPath) {
       // Only for an actual repository: writing a .gitignore into a plain folder
       // that has nothing to do with git would be Crundi leaving litter in
       // somebody's directory for no benefit.
-      if (!existsSync(join(projectPath, '.git'))) return;
+      if (!existsSync(join(projectPath, '.git'))) return false;
       writeFileSync(gitignoreFile,
         '# Added by Crundi: local machine config, not for committing.\n'
         + '# .mcp.json holds this machine\'s Crundi API key.\n'
         + wanted.join('\n') + '\n');
       console.log(`[claude-terminals] Created .gitignore in ${projectPath} (.mcp.json holds an API key)`);
-      return;
+      return true;
     }
     const content = readFileSync(gitignoreFile, 'utf-8');
     const lines = content.split('\n').map(l => l.trim());
     const missing = wanted.filter(w => !lines.includes(w) && !lines.includes(w.replace(/\/$/, '')));
-    if (!missing.length) return;
+    if (!missing.length) return true;
     const nl = content.endsWith('\n') ? '' : '\n';
     writeFileSync(gitignoreFile, content + nl + missing.join('\n') + '\n');
-  } catch { /* non-fatal */ }
+    return true;
+  } catch { return false; }
 }
 
 /**

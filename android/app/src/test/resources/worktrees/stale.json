@@ -1,0 +1,32 @@
+{
+ "ok": false,
+ "code": "stale",
+ "error": "What would be lost changed since it was listed",
+ "preview": {
+  "changes": [
+   {
+    "file": "src/login.js",
+    "status": "modified"
+   },
+   {
+    "file": "src/new.js",
+    "status": "untracked"
+   }
+  ],
+  "moreChanges": 0,
+  "ignored": [],
+  "loose": [],
+  "closed": 0,
+  "services": [],
+  "branch": "login-page",
+  "merged": false,
+  "into": "dev",
+  "unmerged": 3,
+  "token": "t-5",
+  "ok": true,
+  "can": true,
+  "skipped": [],
+  "moreIgnored": 0,
+  "moreLoose": 0
+ }
+}

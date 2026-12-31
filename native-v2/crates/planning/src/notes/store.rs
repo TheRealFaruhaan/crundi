@@ -294,7 +294,7 @@ pub(super) fn place_new(key: &str, project: &str) -> Place {
 
 pub(super) fn jstr(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
 pub(super) fn truthy(v: &Value) -> bool { v.as_bool().unwrap_or(false) }
-pub(super) fn project(cx: &App) -> String { crundi_shell::project(cx) }
+pub(super) fn project(cx: &App) -> String { crundi_shell::home(cx) }
 pub(super) fn enc(t: &str) -> String { util::enc(t) }
 pub(super) fn now() -> f64 { crundi_core::time::now_secs() }
 

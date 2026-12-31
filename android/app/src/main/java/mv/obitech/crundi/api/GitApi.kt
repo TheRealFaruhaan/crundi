@@ -42,6 +42,8 @@ class GitApi internal constructor(private val rpc: Rpc) {
         const val GRAPH = "git-graph"
         /** The act `commit` of POST /api/git/do: a commit whose hook runs long can be cancelled. Without it: POST /api/git/commit. */
         const val COMMIT_ACT = "git-commit-act"
+        /** `stash-save` takes `what` ("staged" | "unstaged") and `files`: a part of the changes is stashed alone. */
+        const val STASH_PARTS = "git-stash-parts"
     }
 
     private fun q(project: String, repo: String?, vararg more: Pair<String, String?>): Map<String, String?> =
@@ -163,7 +165,7 @@ class GitApi internal constructor(private val rpc: Rpc) {
         val op = o["op"]?.let { runCatching { CrundiJson.decodeFromJsonElement<GitOp>(it) }.getOrNull() }
         val rev = o.str("rev")
         return when {
-            op == null -> GitDo.Done(null, rev)
+            op == null -> GitDo.Done(null, rev, o.str("said"))
             op.running -> GitDo.Running(op, rev)
             op.state == "done" -> GitDo.Done(op, rev)
             op.error?.code == "conflict" -> GitDo.Conflict(op.error, op)
@@ -187,8 +189,11 @@ class GitStale(message: String) : Exception(message)
 
 /** Every way POST /api/git/do can end. One path for the client: do, ask if told to, do again with the token. */
 sealed interface GitDo {
-    /** Finished; [op] carries `said` for a toast (none on a quick act). */
-    data class Done(val op: GitOp?, val rev: String?) : GitDo
+    /** Finished; [op] carries `said` for a toast (none on a quick act), or the answer's own [said] (a stash of a part). */
+    data class Done(val op: GitOp?, val rev: String?, val said: String? = null) : GitDo {
+        /** What to toast: the op's words, else the answer's. */
+        val words get() = op?.said?.takeIf { it.isNotEmpty() } ?: said?.takeIf { it.isNotEmpty() }
+    }
     /** Still running after 2 s: follow it by `git-op` events or [GitApi.op]. */
     data class Running(val op: GitOp, val rev: String?) : GitDo
     /** It would lose something: ask with [preview], then send the same body with its token. */

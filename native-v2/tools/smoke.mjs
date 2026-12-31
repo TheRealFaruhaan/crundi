@@ -10,7 +10,8 @@
 
 import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { mkdirSync, createWriteStream } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, createWriteStream } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FrameMeter } from './frames.mjs';
 
@@ -20,7 +21,10 @@ mkdirSync(out, { recursive: true });
 const port = Number(process.env.CRUNDI_TEST_PORT || 7622);
 const log = createWriteStream(join(out, 'client.log'));
 // (Never on a Wayland session the shell carries: Linux runs it under xvfb-run.)
-const env = { ...process.env, ZED_MEASUREMENTS: '1' };
+// Its own config, whatever the caller's: with the person's, it met their running client (F115).
+const home = mkdtempSync(join(tmpdir(), 'crundi-smoke-'));
+const env = { ...process.env, ZED_MEASUREMENTS: '1', CRUNDI_CONFIG_DIR: join(home, 'config'), XDG_CONFIG_HOME: join(home, 'xdg'), ...(process.platform === 'win32' ? { APPDATA: join(home, 'xdg') } : {}) };
+for (const d of ['config', 'xdg']) mkdirSync(join(home, d), { recursive: true });
 if (process.platform === 'linux') delete env.WAYLAND_DISPLAY;
 const app = spawn(bin, [], { env, stdio: ['ignore', 'pipe', 'pipe'] });
 app.stdout.pipe(log);
@@ -73,5 +77,7 @@ try {
   check('the client runs', false, String(e));
 }
 app.kill();
+for (let i = 0; i < 20 && exited === null; i++) await sleep(250);
+try { rmSync(home, { recursive: true, force: true }); } catch { /* temporary */ }
 console.log(failed ? `${failed} failed` : 'smoke ok');
 process.exit(failed ? 1 : 0);

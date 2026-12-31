@@ -624,9 +624,13 @@ fn notify(p: &Value) { notify::from_server(p); }
 /// project, the workbench. (Focusing its composer waits for the chats'
 /// focus_composer, shared/requests.md.)
 fn go_to_chat(chat: &str) {
-    let c = ctx::get();
-    let project = c.terminals.iter().find(|t| ctx::s(t, "id") == chat).map(|t| ctx::s(t, "project")).unwrap_or_default();
-    if !project.is_empty() && !project.eq_ignore_ascii_case(&c.project) { ctx::select_project(&project); }
+    // Where it shows (worktrees::chat_home): what is open when that shows it, else its project.
+    let chat = chat.to_string();
+    ctx::on_app(move |_, cx| {
+        let s = crundi_shell::stores(cx);
+        let pick = { let p = s.projects.read(cx); p.terminals.iter().find(|t| t.get("id").and_then(Value::as_str) == Some(chat.as_str())).and_then(|t| crundi_core::worktrees::chat_home(t, &p.open, p.open_parent())) };
+        if let Some(a) = pick { s.projects.update(cx, |p, cx| p.pick(&a, cx)); }
+    });
     ctx::show_tab("workbench");
 }
 

@@ -23,6 +23,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rename
 import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { config } from './config.js';
+import { baseAlias } from './project-store.js';
 
 export const BLOCK_TYPES = ['p', 'h1', 'h2', 'h3', 'todo', 'bullet', 'number', 'quote', 'code', 'table', 'divider'];
 const MAX_BLOCKS = 3000;
@@ -30,7 +31,8 @@ const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_TITLE = 200;
 const TABLE_MAX = 60;           // rows and columns, each
 
-const dirFor = (alias) => join(config.dataDir, 'notes', String(alias || '').toLowerCase().replace(/[^a-z0-9._-]/g, '_'));
+// A worktree's notes are its project's (baseAlias), so `<project>@<id>` never becomes a folder of its own.
+const dirFor = (alias) => join(config.dataDir, 'notes', baseAlias(alias).replace(/[^a-z0-9._-]/g, '_'));
 const fileFor = (alias, id) => join(dirFor(alias), id + '.json');
 const genId = () => randomBytes(8).toString('hex');
 const validId = (id) => /^[0-9a-f]{16}$/.test(String(id || ''));

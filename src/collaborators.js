@@ -33,7 +33,7 @@
  * one does not.
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, readdirSync, statSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, readdirSync, statSync, realpathSync } from 'fs';
 import { join, dirname, basename, resolve, sep } from 'path';
 import { homedir } from 'os';
 import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
@@ -644,7 +644,9 @@ const beingMade = new Set();   // "person project" of the accesses being created
 export async function create({ name, project, days, hours, telegram = '', withPasscode = true, tokenLimit } = {}) {
   const nm = String(name || '').trim();
   if (!nm) return { ok: false, error: 'A name is required' };
-  if (!getProject(project)) return { ok: false, error: `Project "${project}" not found` };
+  // A project of the list only: a worktree's alias (`<project>@<id>`) is the owner's folder, never shared on its own.
+  const proj = getProject(project);
+  if (!proj || proj.parent) return { ok: false, error: `Project "${project}" not found` };
   const tg = String(telegram || '').trim().replace(/^@/, '').toLowerCase();
   if (!tg && !withPasscode) return { ok: false, error: 'Give them a Telegram username, a passcode, or both — otherwise there is no way in.' };
 
@@ -931,6 +933,18 @@ export function markBriefed(id) {
   for (const c of mine) c.briefed = true;
   saveAll(all);
   return true;
+}
+
+/**
+ * Whose worktree this folder is: { id, name, live } of the access that made it, or null. `live`: the access is
+ * still open (not revoked, not expired), so the worktree is in use and goes only with the access (worktrees.js).
+ */
+export function worktreeOwner(dir) {
+  const norm = (p) => { let r; try { r = realpathSync.native(p); } catch { r = resolve(p); } return process.platform === 'win32' ? r.toLowerCase() : r; };
+  const want = norm(String(dir || ''));
+  const hits = loadAll().filter(c => c.worktreePath && norm(c.worktreePath) === want);
+  const c = hits.find(x => !isExpired(x)) || hits[0];
+  return c ? { id: c.id, name: c.name || '', live: !isExpired(c) } : null;
 }
 
 // ─── Lookups used by the auth paths ───

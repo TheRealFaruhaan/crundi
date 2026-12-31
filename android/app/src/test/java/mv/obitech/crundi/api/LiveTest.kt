@@ -115,6 +115,62 @@ class LiveTest {
     }
 
     /**
+     * F88: a `worktrees` event's count holds only until something newer: the next state frame (also one equal to
+     * the last), a new connection. A count told before the state now shown is not drawn.
+     */
+    @Test fun anEventsWorktreeCountGivesWayToANewerState() = runBlocking {
+        val t = FakeApi.transport()
+        val client = CrundiClient(t)
+        val src = LiveShellSource(client, "dev.faruhaan.com", "faruhaan", null, "project.x")
+        val job = launch { src.state.collect {} }
+        val n0 = pushUntil(src, { it.projects.any { p -> p.alias == "crundi" } }) { t.pushEvent("state", FixtureText.state) }
+            .projects.first { it.alias == "crundi" }.worktrees
+        fun shown(n: Int) = suspend { withTimeout(5_000) { src.state.first { it.projects.firstOrNull { p -> p.alias == "crundi" }?.worktrees == n } } }
+        src.worktreeCount("crundi", n0 + 7)
+        shown(n0 + 7)()
+        // The same state again: the server counted after the event, so the state's number is the newest.
+        val before = client.events.stateSeq.value
+        pushUntil(src, { client.events.stateSeq.value > before && it.projects.first { p -> p.alias == "crundi" }.worktrees == n0 }) { t.pushEvent("state", FixtureText.state) }
+        // An event that came before that state (its seq older) is not drawn over it.
+        src.worktreeCount("crundi", n0 + 3, before)
+        delay(300)
+        assertEquals(n0, src.state.first().projects.first { it.alias == "crundi" }.worktrees)
+        // A new connection overtakes what was told on the old one.
+        src.worktreeCount("crundi", n0 + 5)
+        shown(n0 + 5)()
+        val seq = client.events.stateSeq.value
+        client.reconnect()
+        withTimeout(10_000) { client.events.stateSeq.first { it > seq } }
+        shown(n0)()
+        job.cancel()
+    }
+
+    /** An event is stamped with the state it came after (F88). */
+    @Test fun anEventCarriesTheStateItCameAfter() = runBlocking {
+        val client = CrundiClient(FakeApi.transport())
+        val e = client.events
+        val heard = kotlinx.coroutines.channels.Channel<ServerEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val job = launch { e.changes("worktrees").collect { heard.send(it) } }
+        // The collector subscribes asynchronously (no replay), and the stream connects: probe until both are done.
+        withTimeout(10_000) {
+            while (e.status.value != LiveStatus.Connected || heard.tryReceive().getOrNull() == null) {
+                e.dispatch(SseFrame("worktrees", """{"project":"crundi","rev":"probe"}""")); delay(50)
+            }
+        }
+        delay(100)
+        while (heard.tryReceive().getOrNull() != null) Unit
+        e.dispatch(SseFrame("state", FixtureText.state))
+        val s1 = e.stateSeq.value
+        e.dispatch(SseFrame("worktrees", """{"project":"crundi","rev":"r1","count":4}"""))
+        val got = withTimeout(5_000) { heard.receive() }
+        assertEquals("r1", got.data.str("rev"))
+        assertEquals(s1, got.seq)
+        e.dispatch(SseFrame("state", FixtureText.state))
+        assertTrue(e.stateSeq.value > got.seq)
+        job.cancel()
+    }
+
+    /**
      * Push with [push] until [src]'s state matches [ok]. A pushed frame goes
      * only to whoever listens at that moment (the fake stream has no replay,
      * as the real one), and the source subscribes to the stream and to its

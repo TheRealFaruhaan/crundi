@@ -136,8 +136,12 @@ fn state(stores: &Stores, window: &mut Window, cx: &mut App) -> Map<String, Valu
     m.insert("live".into(), live);
     let p = stores.projects.read(cx);
     m.insert("projects".into(), json!(p.list.iter().map(|x| x.alias.clone()).collect::<Vec<_>>()));
+    m.insert("worktreeCounts".into(), json!(p.list.iter().map(|x| (x.alias.clone(), Value::from(x.worktrees))).collect::<serde_json::Map<String, Value>>()));
     m.insert("project".into(), json!(p.open));
+    m.insert("home".into(), json!(p.open_parent()));
     m.insert("tab".into(), json!(stores.nav.read(cx).tab));
+    m.insert("worktrees".into(), crundi_shell::worktrees::props(cx));
+    m.insert("menu".into(), crundi_widgets::menu_props(cx));
     m.insert("dialog".into(), crundi_widgets::ask_props(cx));
     m.insert("notices".into(), crundi_shell::notices::props(cx));
     m.insert("toast".into(), json!(crundi_widgets::toast_text(cx).to_string()));
@@ -184,7 +188,18 @@ fn ui(r: &Request, stores: &Stores, window: &mut Window, cx: &mut App) -> Value 
         // Words into the open dialog's first box, not sent (next-2.md: the side question).
         "dialog-type" => { crundi_widgets::ask_type(&a(0), window, cx); }
         "menu-pick" => { crundi_widgets::menu_pick(&a(0), window, cx); }
+        // A press on a question's own button, by its label (Clean up's Keep those, F85).
+        "dialog-pick" => { crundi_widgets::ask_pick(&a(0), window, cx); }
         "toasts-clear" => crundi_widgets::clear_toasts(window, cx),
+        // Worktrees (next-4.md E): the rail's arrow and groups, a worktree's menu, the project's, its dialogs, opening one.
+        "wt-toggle" => crundi_shell::worktrees::toggle(&a(0), cx),
+        "wt-group" => crundi_shell::worktrees::toggle_group(&a(0), crundi_core::worktrees::Kind::read(&a(1)), cx),
+        "wt-menu" => { let at = crundi_widgets::Placement::At(window.viewport_size().center()); crundi_shell::wt_menu::open_for(stores, &a(0), &a(1), at, cx) }
+        "wt-project-menu" => { let at = crundi_widgets::Placement::At(window.viewport_size().center()); crundi_shell::project_menu::open_for(stores, &a(0), at, cx) }
+        "wt-new" => crundi_shell::wt_menu::new_worktree(&a(0), window, cx),
+        "wt-remove" => crundi_shell::wt_menu::remove(&a(0), &a(1), window, cx),
+        "wt-open" => { crundi_shell::wt_menu::open(stores, &a(0), &a(1), cx); }
+        "fold" => stores.nav.update(cx, |n, cx| n.toggle_fold(cx)),
         // The updater's state as its status would bring it (the notices strip's pictures).
         "notice-update" => crundi_shell::notices::set_update(cx, &serde_json::from_str(&a(0)).unwrap_or(Value::Null)),
         // The window's × (or the system's close), as a click on it.

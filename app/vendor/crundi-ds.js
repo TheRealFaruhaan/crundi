@@ -7,7 +7,8 @@
 // outside text is ever written as HTML.
 //
 //   CrundiDS.openMenu(trigger, menu, { align: 'start' | 'end', beside, keyboard })   CrundiDS.closeMenu()
-//   CrundiDS.placeMenu(trigger, menu, { align, beside })   an open menu placed again by the same rule (its rows changed)
+//   CrundiDS.placeMenu(trigger, menu, { align, beside, stay })   an open menu placed again by the same rule (its rows
+//                                              changed); stay: it keeps its place (rows opened or closed in it)
 //   CrundiDS.openSheet(sheet, { keyboard })                                           CrundiDS.closeSheet()
 //     beside: the menu opens to the side of its trigger (its right, or its left where there is no room), top to top,
 //     as a popover beside a rail item; otherwise under it (or over it where there is no room). beside may be an
@@ -212,6 +213,36 @@
     menu.style.top = Math.round(topPx) + 'px';
   }
 
+  // An open menu whose rows the person opened or closed stays where it is: its corner does not move, and what no longer
+  // fits under it scrolls inside. Only where that would leave less than STAY_MIN of it does it move up, by what is missing.
+  var STAY_MIN = 240;
+  function stayPut(menu) {
+    var vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    var at = menu.getBoundingClientRect(), was = menu.scrollTop;
+    menu.style.maxHeight = '';
+    var h = menu.offsetHeight, room = vh - MARGIN - at.top;
+    if (h > room) { h = Math.min(h, Math.max(room, STAY_MIN)); menu.style.maxHeight = Math.floor(h) + 'px'; }
+    menu.style.left = Math.round(Math.max(MARGIN, Math.min(at.left, vw - menu.offsetWidth - MARGIN))) + 'px';
+    menu.style.top = Math.round(Math.max(MARGIN, Math.min(at.top, vh - h - MARGIN))) + 'px';
+    menu.scrollTop = was;
+  }
+
+  // An open menu placed again after its rows changed. trigger: what it hangs on as it is drawn now (its list may have
+  // been drawn again with it). stay: the person opened or closed rows in it, from then on it keeps its place. A trigger
+  // that is gone from the page has no place to measure: the menu keeps its own, never the page's corner.
+  function placeAgain(trigger, menu, opts) {
+    var layer = layers.filter(function (l) { return l.kind === 'menu' && l.el === menu; })[0];
+    var live = !!(trigger && trigger.isConnected && trigger.getClientRects().length);
+    if (layer && live && layer.trigger !== trigger) {
+      if (layer.back === layer.trigger) layer.back = trigger;
+      layer.trigger = trigger;
+      trigger.setAttribute('aria-expanded', 'true');
+    }
+    if (layer && opts && opts.stay) layer.stay = true;
+    if (!live || (layer && layer.stay)) stayPut(menu);
+    else { menu.style.maxHeight = ''; place(trigger, menu, opts && opts.align, opts && opts.beside); }
+  }
+
   // How the last thing was opened: from the keyboard (a key went down since the last press of a pointer) or not.
   var byKeys = false;
   document.addEventListener('keydown', function () { byKeys = true; }, true);
@@ -248,6 +279,7 @@
     toBody(menu);
     overCru(menu, trigger);
     menu.hidden = false;
+    menu.style.maxHeight = '';
     place(trigger, menu, opts && opts.align, parent ? parent.el : opts && opts.beside);
     menu.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
@@ -662,8 +694,9 @@
     var layer = find('menu');
     // (An item that is a switch stays: it is flipped, not chosen.)
     // (Nor does an item that opens a submenu: its submenu opens beside it.)
+    // (Nor one marked data-stay: it opens or closes rows of this same menu, a group of worktrees.)
     var chosen = layer && layer.el.contains(t) ? t.closest('.ds-mi') : null;
-    if (chosen && chosen.getAttribute('role') !== 'menuitemcheckbox' && chosen.getAttribute('aria-haspopup') !== 'menu') { closeMenus(); return; }
+    if (chosen && chosen.getAttribute('role') !== 'menuitemcheckbox' && chosen.getAttribute('aria-haspopup') !== 'menu' && !chosen.hasAttribute('data-stay')) { closeMenus(); return; }
     // An item of a submenu's parent: the submenu goes, the parent stays for that item.
     if (layer && layer.parent && !layer.el.contains(t)) {
       var pItem = layer.parent.el.contains(t) ? t.closest('.ds-mi') : null;
@@ -2775,7 +2808,8 @@
   //
   //   CrundiDS.ask(preview, { onOk, icon, alt: { label, danger, run }, extra, top, bind }) -> Promise: true, false, or 'alt'
   //     preview: { title, body, note, confirm, danger, files: [{ file, status, add, del, size, icon }], moreFiles,
-  //     commits: [{ hash, short, subject, date }], moreCommits, conflicts, stale }. Cancel has the focus; the button
+  //     commits: [{ hash, short, subject, date }], moreCommits, items: [{ name, note }], moreItems, conflicts, stale }
+  //     (items: things named, each with a quiet word at the row's end, e.g. a worktree and "2 commits"). Cancel has the focus; the button
   //     repeats the verb. Eight of a list are shown, then "and 12 more". onOk() may be async: the dialog stays, busy and
   //     not to be closed, until it settles. What it gives back: nothing or anything true closes it (true);
   //     { stale: true, preview } draws the open question again in place, saying "This changed since you were asked";
@@ -2956,6 +2990,13 @@
     if (f.add) make('span', 'ds-lose__add ds-mono', row).textContent = '+' + f.add;
     if (f.del) make('span', 'ds-lose__del ds-mono', row).textContent = '\u2212' + f.del;
   }
+  // A thing named, with a quiet word at the row's end (a worktree and what it alone holds: Android's and the PC's list).
+  function askItem(row, it) {
+    var n = make('span', 'ds-lose__n', row);
+    n.textContent = it.name || '';
+    n.title = n.textContent;
+    if (it.note) make('span', 'ds-lose__k', row).textContent = it.note;
+  }
   var LOSE_LETTER = { modified: 'M', added: 'A', deleted: 'D', untracked: 'U', renamed: 'R', conflict: '!', conflicted: '!' };
   function askCommit(row, c) {
     make('span', 'ds-lose__c ds-mono', row).textContent = c.short || String(c.hash || '').slice(0, 7);
@@ -2970,6 +3011,7 @@
     var a;
     try { a = fn ? await fn(arg) : true; } catch (e) { return { error: (e && e.message) || 'That did not work' }; }
     if (a && a.stale && a.preview) return { stale: a.preview };
+    if (a && typeof a === 'object' && typeof a.final === 'string') return { final: a.final };
     if (a && typeof a === 'object' && a.ok === false) return { error: a.error || 'That did not work', field: a.field };
     return { done: true };
   }
@@ -2987,6 +3029,7 @@
         while (f.body.lastChild && f.body.lastChild !== o.top) f.body.removeChild(f.body.lastChild);
         if (o.top && !f.body.firstChild) f.body.appendChild(o.top);
         if (p.body) make('p', 'ds-dlg__p', f.body).textContent = p.body;
+        askList(f.body, p.items, p.moreItems, askItem);
         askList(f.body, p.commits, p.moreCommits, askCommit);
         askList(f.body, p.files, p.moreFiles, askFile);
         if (p.conflicts && p.conflicts.length) {
@@ -3011,6 +3054,8 @@
         f.busy(btn, false);
         if (!f.open) { answer = a.done ? value : answer; return; }
         if (a.stale) { draw(a.stale, true); return; }
+        // Nothing left to do (what it was about went away meanwhile): said, with Close only.
+        if (a.final) { f.alert(a.final); if (yes) { f.foot.removeChild(yes); yes = null; } if (other) { f.foot.removeChild(other); other = null; } f.no.textContent = 'Close'; f.no.focus(); return; }
         if (a.error) { f.alert(a.error); return; }
         answer = value;
         f.close();
@@ -4075,7 +4120,7 @@
     closeMenu: function () { closeMenus(); },
     // A submenu alone (focus back on its item); the parent stays open.
     closeSubmenu: function () { var l = find('menu'); if (l && l.parent) closeMenu(); },
-    placeMenu: function (trigger, menu, opts) { if (trigger && menu && !menu.hidden) place(trigger, menu, opts && opts.align, opts && opts.beside); },
+    placeMenu: function (trigger, menu, opts) { if (menu && !menu.hidden) placeAgain(trigger, menu, opts); },
     openSheet: openSheet,
     overCru: overCru,
     closeSheet: function () { closeSheet(); },

@@ -35,6 +35,8 @@ data class Project(
     val iconSource: String? = null,
     /** For a found icon, its path inside the project, forward slashes ("assets/icon.png"): the Icon… sheet's source line. */
     val iconFoundAt: String? = null,
+    /** Its linked worktrees (capability "worktrees"; 0 from an older server and for a collaborator): over 0, the arrow. */
+    val worktrees: Int = 0,
 ) {
     val label get() = name.ifEmpty { alias }
     /** Registered (can be removed and given a prompt); auto-discovered ones cannot be removed. */
@@ -70,8 +72,12 @@ data class Service(
     val createdByName: String = "",
     val byCollaborator: Boolean = false,
     val mine: Boolean = false,
+    /** A worktree's service (capability "worktrees"): [alias] stays its project's, [key] keeps the worktree's alias. */
+    val worktree: PaneWorktree? = null,
 ) {
     val running get() = status == "running"
+    /** The folder it runs in: its worktree's alias, else its project's. */
+    val folder get() = worktree?.alias?.ifEmpty { null } ?: alias
 }
 
 @Serializable data class ServiceContainer(val name: String = "", val service: String = "", val rssBytes: Long? = null, val cpuPct: Double? = null)
@@ -116,7 +122,9 @@ data class ServerState(
 
     /** The project's dot, as the desktop's sidebar draws it: needs input, then working, waiting, running. */
     fun projectState(alias: String): AgentState? {
-        val mine = terminals.filter { it.project.equals(alias, true) && !it.isParked }
+        // A project's entries keep its alias with their worktree beside it, so its worktrees' chats count on its dot
+        // (next-4.md E); a worktree's (its alias as [alias]) are that folder's.
+        val mine = terminals.filter { (it.project.equals(alias, true) || it.folder.equals(alias, true)) && !it.isParked }
         val states = mine.map { it.state }
         return when {
             AgentState.NeedsInput in states -> AgentState.NeedsInput

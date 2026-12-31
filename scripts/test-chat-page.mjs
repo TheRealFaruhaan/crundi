@@ -263,7 +263,7 @@ ok(/addEventListener\('online', function \(\) \{[^}]*netChanged\(\); \}\)/.test(
     const { getWebappHtml } = await import('../src/webapp-html.js');
     const page = getWebappHtml('', 'test');
     const pick = (name) => { const i = page.indexOf('function ' + name + '('); if (i < 0) throw new Error('no ' + name); return page.slice(i, page.indexOf('\n    }\n', i) + 6); };
-    const names = ['escHtml', 'shlAttrs', 'shlDotCls', 'shlStateWord', 'phStateSig', 'phStateHtml', 'panelHeadHtml', 'shlPaneMore', 'tbyMarked', 'tbyOffered', 'nativeChatRows', 'chatSecretsFor', 'chatSecretsBtnHtml', 'planTagFor', 'planTagHtml', 'chatWaitWords', 'chatWaitState', 'chatWaitOf', 'liveState', 'liveMoreRows', 'liveFontBtnHtml', 'chatIconHtml', 'chatIconSig', 'chatAgBtnHtml', 'headHtmlLive'];
+    const names = ['escHtml', 'shlAttrs', 'shlDotCls', 'shlStateWord', 'phStateSig', 'phStateHtml', 'panelHeadHtml', 'shlPaneMore', 'tbyMarked', 'tbyOffered', 'nativeChatRows', 'chatSecretsFor', 'chatSecretsBtnHtml', 'planTagFor', 'planTagHtml', 'chatWaitWords', 'chatWaitState', 'chatWaitOf', 'liveState', 'liveMoreRows', 'liveFontBtnHtml', 'chatIconHtml', 'chatIconSig', 'chatAgBtnHtml', 'wtTagBranch', 'wtTagHtml', 'headHtmlLive'];
     let render = null;
     try {
       const src = names.map(pick).join('\n');
@@ -330,7 +330,7 @@ ok(/#cp-sub\{[^}]*font-size:12px;line-height:1\.5;color:var\(--t2\)/.test(html),
   ok(/\.ds-ph__tool \{ display: none; \}/.test(readFileSync(join(root, 'src', 'design-system', 'ds.css'), 'utf8').replace(/\r\n/g, '\n').slice(readFileSync(join(root, 'src', 'design-system', 'ds.css'), 'utf8').replace(/\r\n/g, '\n').indexOf('@media (max-width: 640px)'))) && !/never folded/.test(js + html), 'the pill is a header tool (ds-ph__tool): folded under 640 with the others, as on the workbench and Android, the sheet\'s "Show the plan" row standing for it (F294)');
   ok(/if \(\$\('cp-proj'\)\.title !== projTip\) \$\('cp-proj'\)\.title = projTip;/.test(js) && !/\$\('cp-proj'\)\.title = whose/.test(js), 'the line under the title rewrites its tooltip only when it changes (F295)');
   ok(/meta\.planStatus = patch\.plan \?/.test(js) && /if \(patch\.permissionMode\) \{ meta\.permissionMode = patch\.permissionMode; paintPlan\(\); \}/.test(js) && js.includes("meta.planStatus = s.planStatus || '';"), 'it follows the chat: from the list at start, then the chat\'s own plan and mode changes (F279)');
-  ok(/var whose = [^;]*meta\.collabName[^;]*viewerRole === 'owner'/.test(js) && /\[projectLabel\(\), whose, pc, word\]/.test(js), 'a collaborator\'s chat seen by the owner says whose it is, under the title (F279)');
+  ok(/var whose = [^;]*meta\.collabName[^;]*viewerRole === 'owner'/.test(js) && /\[projectLabel\(\), branchLabel\(\), whose, pc, word\]/.test(js), 'a collaborator\'s chat seen by the owner says whose it is, under the title (F279)');
   ok(html.includes('id="cp-aside-t">Ask on the side</div>') && !html.includes('>On the side<') && /#cp-aside \.cp-aside-why\{[^}]*color:var\(--t2\)/.test(html) && /\{ act: 'aside', icon: 'message-square', label: 'Ask on the side' \}/.test(readFileSync(join(root, 'src', 'chat-page.js'), 'utf8').replace(/\r\n/g, '\n')), 'one "Ask on the side": the row (no subtitle), the sheet\'s title, and its explanation in --t2 (F280)');
 }
 // ─── A parked chat (docs/build/redesign-4.md 3.2, D8; capability 'parked-gauge') ───

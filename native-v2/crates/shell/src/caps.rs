@@ -18,6 +18,8 @@ pub struct Caps {
     /// The live link as last told (None: not since sign-in), so the first
     /// connection after a sign-in is not taken for a reconnect.
     online: Option<bool>,
+    /// The last handshake failed while nothing was known: what waits on the list decides without it.
+    failed: bool,
 }
 
 struct Handle(Entity<Caps>);
@@ -35,6 +37,9 @@ pub fn entity(cx: &mut App) -> Entity<Caps> {
 pub fn has(cx: &App, name: &str) -> Option<bool> {
     cx.try_global::<Handle>().and_then(|h| h.0.read(cx).list.as_ref().map(|l| l.iter().any(|c| c == name)))
 }
+
+/// The handshake failed and nothing is known: whoever waits for the list goes on without it.
+pub fn failed(cx: &App) -> bool { cx.try_global::<Handle>().is_some_and(|h| { let c = h.0.read(cx); c.list.is_none() && c.failed }) }
 
 /// The whole list (None while not known).
 pub fn list(cx: &App) -> Option<Vec<String>> { cx.try_global::<Handle>().and_then(|h| h.0.read(cx).list.clone()) }
@@ -54,7 +59,12 @@ pub fn answered(cx: &mut App, turn: u64, list: Option<Vec<String>>) {
     let e = entity(cx);
     e.update(cx, |c, cx| {
         if c.turn != turn { return; }
-        let Some(list) = list else { return };
+        let Some(list) = list else {
+            // Failed with nothing known: told, so nothing waits for it forever (what is known stays otherwise).
+            if c.list.is_none() && !c.failed { c.failed = true; cx.notify(); }
+            return;
+        };
+        c.failed = false;
         if c.list.as_ref() != Some(&list) { c.list = Some(list); cx.notify(); }
     });
 }
@@ -73,6 +83,7 @@ pub fn clear(cx: &mut App) {
     e.update(cx, |c, cx| {
         c.turn += 1;
         c.online = None;
+        c.failed = false;
         if c.list.take().is_some() { cx.notify(); }
     });
 }
@@ -123,5 +134,12 @@ mod tests {
         // An answer from before the sign-out is dropped.
         cx.update(|cx| answered(cx, second, Some(vec!["chat-times".into()])));
         assert_eq!(cx.update(|cx| has(cx, "chat-times")), None);
+        // A handshake that fails with nothing known says so (who waits for it goes on); the next answer clears it.
+        let third = cx.update(|cx| { e.update(cx, |c, _| c.turn += 1); turn(cx) });
+        cx.update(|cx| answered(cx, third, None));
+        assert!(cx.update(|cx| super::failed(cx)));
+        assert_eq!(told.get(), 4);
+        cx.update(|cx| answered(cx, third, Some(vec!["worktrees".into()])));
+        assert!(!cx.update(|cx| super::failed(cx)));
     }
 }

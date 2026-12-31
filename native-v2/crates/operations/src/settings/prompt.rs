@@ -37,7 +37,7 @@ impl Prompt {
     /// The open project's box, unless something is typed in the one that is here.
     fn show_project(&mut self, cx: &mut Context<Self>) {
         if self.at[1].touched(cx) || self.saving { return; }
-        let alias = crundi_shell::try_stores(cx).map(|_| crundi_shell::project(cx)).unwrap_or_default();
+        let alias = crundi_shell::try_stores(cx).map(|_| crundi_shell::home(cx)).unwrap_or_default();
         let p = crate::compat::session::get(cx).projects.iter().find(|p| s(p, "alias") == alias && !alias.is_empty()).cloned();
         self.name = p.as_ref().map(|p| s(p, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| alias.clone());
         self.alias = if p.is_some() { alias } else { "".into() };

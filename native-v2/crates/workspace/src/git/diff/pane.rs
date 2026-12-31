@@ -189,6 +189,8 @@ impl DiffPane {
     pub fn set_whole(&mut self, on: bool, cx: &mut Context<Self>) { cx.defer(move |cx| keep::set_whole(on, cx)); }
 
     /// "…": what does not fit in the head, in a file's order and words (4.3).
+    /// For the driver: its "…" menu, as a press on it opens it.
+    pub fn open_menu(&self, cx: &mut Context<Self>) { self.menu(self.more.get(), false, cx) }
     fn menu(&self, place: Bounds<Pixels>, keyboard: bool, cx: &mut Context<Self>) {
         let (t, whole) = (self.target.clone(), self.whole);
         let n = Now::of(self.store.read(cx), &t.repo);
@@ -213,16 +215,25 @@ impl DiffPane {
             ]);
         }
         group(vec![Some(it("copy", IconName::Copy, "Copy the path"))]);
-        if !t.fixed() && !t.staged() { group(vec![Some(it("discard", IconName::RotateCcw, "Discard…").danger())]); }
+        // Stash this file, of the part it shows (`git-stash-parts`), before Discard….
+        if !t.fixed() { group(vec![self.stashable(&n, cx).then(|| why(it("stash", IconName::Archive, "Stash this file"), n.stash_off())), (!t.staged()).then(|| it("discard", IconName::RotateCcw, "Discard…").danger())]); }
         let me = cx.weak_entity();
         let path = if n.repo.dir.is_empty() { t.file.clone() } else { format!("{}/{}", n.repo.dir, t.file) };
         cx.defer(move |cx| w::open_menu(cx, w::Placement::BelowEnd(place), rows, w::MenuOpts { keyboard, ..Default::default() }, move |id, _, cx| {
             let _ = me.update(cx, |p, cx| p.do_file(match id.as_str() {
                 "whole" => return p.set_whole(!whole, cx),
                 "open" => Do::OpenFile(t.as_file()), "files" => Do::ShowInFiles(t.as_file()), "stage" => Do::Stage(one.clone()), "unstage" => Do::Unstage(one.clone()), "discard" => Do::Discard(one.clone()),
+                "stash" => Do::StashPart { staged: t.staged(), files: one.clone() },
                 "history" => Do::History(t.file.clone()), "blame" => Do::Blame(t.file.clone()), _ => Do::Copy { text: path.clone(), said: "Copied the path" },
             }, cx));
         }));
+    }
+    /// "Stash this file" is offered (`git-stash-parts`): a file's own part, not a commit's or a stash's,
+    /// not a conflicted file, not a submodule's own changes.
+    fn stashable(&self, n: &Now, cx: &App) -> bool {
+        let t = &self.target;
+        let sub = self.view.as_ref().is_some_and(|v| v.read(cx).file().submodule);
+        n.parts && !t.fixed() && t.status != "conflicted" && !(sub && !t.staged())
     }
     fn more(&self, cx: &mut Context<Self>) -> impl IntoElement {
         spot(&self.more, w::icon_button("diff-more", IconName::Ellipsis, "More").on_click(cx.listener(|p, _: &ClickEvent, window, cx| p.menu(p.more.get(), window.last_input_was_keyboard(), cx))))
@@ -270,7 +281,8 @@ impl DiffPane {
                 .when(history, |d| d
                     .child(tool("diff-history", Ico::History, if fresh { NEW } else { "File history" }, fresh, false).on_click(say(Do::History(t.file.clone()), cx)))
                     .child(tool("diff-blame", Ico::User, if fresh { NEW } else if gone { "The file is deleted" } else { "Blame" }, fresh || gone, false).on_click(say(Do::Blame(t.file.clone()), cx))))
-                .when(self.has.open_file && !t.fixed() && !gone, |d| d.child(tool("diff-open", Ico::File, "Open the file", false, false).on_click(say(Do::OpenFile(t.as_file()), cx)))))
+                .when(self.has.open_file && !t.fixed() && !gone, |d| d.child(tool("diff-open", Ico::File, "Open the file", false, false).on_click(say(Do::OpenFile(t.as_file()), cx))))
+                .when(self.stashable(&n, cx), |d| { let off = n.stash_off(); let b = tool("diff-stash", Ico::Archive, off.as_deref().unwrap_or("Stash this file"), off.is_some(), false); d.child(b.on_click(say(Do::StashPart { staged: t.staged(), files: one.clone() }, cx))) }))
             .when(!self.form.window, |d| d.child(tool("diff-window", Ico::Window, "Open in a window", false, false).on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Window)))))
             .when_some(self.form.full, |d, on| d.child(tool("diff-full", if on { Ico::Minimize } else { Ico::Maximize }, if on { "Back beside the list" } else { "Full screen" }, false, on).on_click(cx.listener(|_, _, _, cx| cx.emit(Wants::Full)))))
             .when(folded, |d| d.child(self.more(cx)))

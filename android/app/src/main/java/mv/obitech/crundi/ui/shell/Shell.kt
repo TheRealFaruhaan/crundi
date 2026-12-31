@@ -67,6 +67,8 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -200,6 +202,8 @@ class ShellCallbacks(
     val onAdd: (PaneKind) -> Unit = {},
     val onFit: () -> Unit = {},
     val onPreset: (WbPreset) -> Unit = {},
+    /** A worktree row's or menu's act (next-4.md E): open it, a new pane there, Files, Merge back, Remove, New worktree… */
+    val onWorktree: (WorktreeAct) -> Unit = {},
 )
 
 /** A sheet or menu of the shell's own, open at the start (screenshot tests) or by a tap. */
@@ -352,7 +356,7 @@ private fun PhoneTopBar(data: ShellData, callbacks: ShellCallbacks, mark: MarkSt
     Box(Modifier.fillMaxWidth().height(DsDimens.TopBarPhone).background(DsColors.Bg0).hairlineBelow()) {
         Row(Modifier.fillMaxSize().padding(end = DsDimens.S1), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(DsDimens.TopBarPhone), contentAlignment = Alignment.Center) { ShellMark(callbacks.onVoice, mark) }
-            if (width >= WORDMARK_FROM) Wordmark()
+            if (phoneWordmark(width, data.currentProject != null && data.currentWorktree != null)) Wordmark()
             // The name takes all the room the bar leaves and truncates last (P10).
             Box(Modifier.weight(1f)) { ProjectSwitcher(data, onSwitcher, phone = true, onInbox = callbacks.onInbox) }
             // The phone's stacked pair: short labels, no word or reset (3.8).
@@ -490,6 +494,9 @@ private fun DesktopTopBar(
     }
 }
 
+/** The phone's "crundi /": from [WORDMARK_FROM] wide, and not while a worktree is open (it goes before the branch is cut). */
+internal fun phoneWordmark(widthDp: Int, worktreeOpen: Boolean): Boolean = widthDp >= WORDMARK_FROM && !worktreeOpen
+
 /** "crundi" in 13 / 500, then "/" in --t3. Its server is said in the connection sheet. */
 @Composable
 private fun Wordmark() {
@@ -572,17 +579,32 @@ private fun ProjectSwitcher(data: ShellData, onClick: () -> Unit, modifier: Modi
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val p = data.project
+    // A worktree open: its name (the branch) in the project's place, by the project's picture, as the PC's (next-4.md E).
+    // Its list is read while the bar shows it; until then, the project's name.
+    val wtOpen = p != null && data.currentWorktree != null
+    WorktreesShown(p?.alias.orEmpty(), wtOpen)
+    val wts = worktreesView()
+    val branch = if (wtOpen) data.currentWorktree?.let { wts.find(it)?.name } else null
+    val label = if (phone) "Projects" else if (branch != null && p != null) "${p.name}'s worktree $branch: switch project" else "Switch project"
     Row(
         modifier
             .heightIn(min = DsDimens.HSm)
             .background(if (pressed || open) DsColors.Pressed else Color.Transparent, DsDimens.ShapeCtl)
-            .clickable(interactionSource = src, indication = null, role = Role.Button, onClickLabel = if (phone) "Projects" else "Switch project", onClick = onClick)
+            .clickable(interactionSource = src, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(horizontal = DsDimens.S1 + DsDimens.S05),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05),
     ) {
         if (p != null) DsProjectPicture(p.icon, dsProjectLetters(p.name), DsPicSize.S16)
-        Text(
+        if (branch != null && p != null) {
+            // `Project / branch` (the branch in mono, t2): the branch has the larger share, so the project's name gives
+            // way first; on the phone the name goes, the picture stays.
+            if (!phone) {
+                Text(p.name, style = DsType.Label.copy(color = DsColors.T1), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text("/", style = DsType.Label.copy(color = DsColors.T3), maxLines = 1)
+            }
+            Text(branch, style = DsType.Label.copy(fontFamily = DsType.Mono, color = DsColors.T2), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(2f, fill = false).widthIn(min = NAME_MIN))
+        } else Text(
             p?.name ?: "No project",
             style = DsType.Label.copy(color = if (p == null) DsColors.T2 else DsColors.T1),
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -885,11 +907,20 @@ private fun ExpandedNames(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.width(DsDimens.RailExpanded).fillMaxHeight().background(DsColors.Bg1).hairlineRight().padding(vertical = DsDimens.RailPadV)) {
+        val wts = worktreesView()
+        val store = LocalWorktrees.current
         ReorderList(data.projects, rowHeight = DsDimens.RailRow, onReorder = callbacks.onReorder, reset = callbacks.reorderReset, modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = DsDimens.S2)) { p, grip ->
-            Box {
-                ProjectRow(p, p.alias == data.currentProject, small = true, grip = grip, onClick = { onProject(p.alias) }, onLongClick = { onMenu(p.alias) })
-                ProjectMenu(p, data, menuFor == p.alias, fromRail = true, callbacks, onCloseMenu, onRemove)
-                RemoveProjectAsk(p, asking == p.alias, onCancelRemove) { onRemoveNow(p) }
+            val hasWt = data.hasWorktrees && p.worktrees > 0
+            val wtOpen = hasWt && p.alias in wts.open
+            Column {
+                Box {
+                    // A worktree open: its project is lit while its row is not on show.
+                    ProjectRow(p, p.alias == data.currentProject && (data.currentWorktree == null || !wtOpen), small = true, grip = grip, onClick = { onProject(p.alias) }, onLongClick = { onMenu(p.alias) },
+                        trailing = if (hasWt) ({ WorktreeArrow(p, wtOpen) { store?.toggle(p.alias) } }) else null)
+                    ProjectMenu(p, data, menuFor == p.alias, fromRail = true, callbacks, onCloseMenu, onRemove)
+                    RemoveProjectAsk(p, asking == p.alias, onCancelRemove) { onRemoveNow(p) }
+                }
+                if (wtOpen) WorktreeRowsUnder(p, wts, data.currentWorktree, data.folderDots, small = true, indent = DsDimens.S2 + DsDimens.S6 + DsDimens.S2, onAct = callbacks.onWorktree)
             }
         }
         Row(Modifier.padding(start = DsDimens.S2, top = DsDimens.S2), horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
@@ -970,11 +1001,15 @@ internal fun ProjectMenuRows(p: ProjectSummary, data: ShellData, sheetRows: Bool
     val iconOk = icon == IconSupport.Yes
     val iconWhy = when (icon) { IconSupport.Yes -> null; IconSupport.Checking -> ICON_CHECKING; IconSupport.No -> ICON_UNSUPPORTED }
     val canRemove = data.multiProject && p.registered
+    // New worktree… where the server has worktrees, the owner's (next-4.md E).
+    val newWt = data.hasWorktrees
     if (sheetRows) {
+        if (newWt) DsSheetRow("git-branch", "New worktree…", { onClose(); callbacks.onWorktree(WorktreeAct.New(p.alias)) })
         DsSheetRow("image", "Icon…", { onClose(); callbacks.onProjectIcon(p.alias) }, unavailable = !iconOk, description = iconWhy)
         if (canRemove) DsSheetRow("trash", "Remove project…", { onClose(); onRemove(p) }, danger = true)
     } else {
         if (fromRail && p.alias != data.currentProject) DsMenuItem("Open", { onClose(); callbacks.onProject(p.alias) }, tick = false, icon = "folder")
+        if (newWt) DsMenuItem("New worktree…", { onClose(); callbacks.onWorktree(WorktreeAct.New(p.alias)) }, tick = false, icon = "git-branch")
         DsMenuItem("Icon…", { onClose(); callbacks.onProjectIcon(p.alias) }, tick = false, unavailable = !iconOk, description = iconWhy, icon = "image")
         if (canRemove) DsMenuItem("Remove project…", { onClose(); onRemove(p) }, tick = false, danger = true, icon = "trash")
     }
@@ -1032,8 +1067,20 @@ private fun RemoveProjectSheet(p: ProjectSummary, onCancel: () -> Unit, onRemove
 private fun ProjectsSheet(data: ShellData, callbacks: ShellCallbacks, onDismiss: () -> Unit, onMenu: (String) -> Unit) {
     DsBottomSheet(onDismiss = onDismiss, title = "Projects") {
         if (data.projects.isEmpty()) Text(if (data.confined) "No projects yet." else "No projects yet. Add one below, or ask Claude in a chat.", style = DsType.Desc, modifier = Modifier.padding(DsDimens.S3))
+        val wts = worktreesView()
+        val store = LocalWorktrees.current
         ReorderList(data.projects, rowHeight = DsDimens.HRow, onReorder = callbacks.onReorder, reset = callbacks.reorderReset) { p, grip ->
-            ProjectRow(p, p.alias == data.currentProject, small = false, grip = grip, onClick = { onDismiss(); callbacks.onProject(p.alias) }, onLongClick = { onMenu(p.alias) })
+            val hasWt = data.hasWorktrees && p.worktrees > 0
+            val wtOpen = hasWt && p.alias in wts.open
+            Column {
+                ProjectRow(p, p.alias == data.currentProject && (data.currentWorktree == null || !wtOpen), small = false, grip = grip, onClick = { onDismiss(); callbacks.onProject(p.alias) }, onLongClick = { onMenu(p.alias) },
+                    trailing = if (hasWt) ({ WorktreeArrow(p, wtOpen) { store?.toggle(p.alias) } }) else null)
+                // Opening one, or a pane or dialog of one, leaves the sheet.
+                if (wtOpen) WorktreeRowsUnder(p, wts, data.currentWorktree, data.folderDots, small = false, indent = DsDimens.S2 + DsDimens.S6 + DsDimens.S2) { a ->
+                    if (a !is WorktreeAct.Prune) onDismiss()
+                    callbacks.onWorktree(a)
+                }
+            }
         }
         DsMenuSeparator()
         if (!data.confined) DsSheetRow("plus", "Add project", { onDismiss(); callbacks.onAddProject() })
@@ -1049,7 +1096,7 @@ private fun ProjectsSheet(data: ShellData, callbacks: ShellCallbacks, onDismiss:
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectRow(p: ProjectSummary, selected: Boolean, small: Boolean, grip: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun ProjectRow(p: ProjectSummary, selected: Boolean, small: Boolean, grip: Modifier, onClick: () -> Unit, onLongClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     // The grip stands outside the row's press: a long press on the row opens its menu, a drag on the grip moves
@@ -1061,35 +1108,68 @@ private fun ProjectRow(p: ProjectSummary, selected: Boolean, small: Boolean, gri
             .background(if (selected || pressed) DsColors.Selected else Color.Transparent, DsDimens.ShapeSheetRow),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
+        BoxWithConstraints(
             Modifier
                 .weight(1f)
                 .heightIn(min = if (small) DsDimens.RailRow else DsDimens.HRow)
                 .combinedClickable(interactionSource = src, indication = null, role = Role.Button, onLongClick = onLongClick, onLongClickLabel = "Project menu", onClick = onClick)
                 .semantics { contentDescription = projectSentence(p) }
                 .padding(start = DsDimens.S2),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DsDimens.S2),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            DsProjectPicture(p.icon, dsProjectLetters(p.name), DsPicSize.S24)
-            Text(p.name, style = if (small) DsType.Label else DsType.SheetRow, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            projectDot(p)?.let { DsStatusDot(it.dot, live = it.live) }
-            ProjectMarks(p)
-            if (selected) DsIcon("check", size = DsDimens.IconRow, tint = DsColors.T1)
+            // The name keeps RowNameKeep; short of room its marks give way first (schedule, services, a factory that
+            // does not need you). The dot never goes. In the 240 list the tick goes too: the row's highlight says it.
+            val tick = selected && !small
+            val measurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val heartText = "${p.servicesRunning}/${p.servicesTotal}"
+            val heartStyle = DsType.Meta.merge(DsType.Figures)
+            val show = with(density) {
+                val dot = projectDot(p) != null
+                val room = maxWidth - DsDimens.Pic24 - DsDimens.S2 - DsDimens.RowNameKeep - DsDimens.S2 -
+                    (if (dot) DsDimens.Dot + DsDimens.S2 else 0.dp) - (if (tick) DsDimens.IconRow + DsDimens.S2 else 0.dp)
+                val heartW = if (p.hasService) (DsDimens.IconRow + DsDimens.S05).toPx() + measurer.measure(heartText, heartStyle, maxLines = 1).size.width else null
+                projectMarksShown(room.toPx(), if (p.scheduled) DsDimens.IconRow.toPx() else null, p.factory?.let { DsDimens.IconRow.toPx() to (it == FactoryMark.Needs) }, heartW, (DsDimens.S1 + DsDimens.S05).toPx())
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+                DsProjectPicture(p.icon, dsProjectLetters(p.name), DsPicSize.S24)
+                Text(p.name, style = if (small) DsType.Label else DsType.SheetRow, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                projectDot(p)?.let { DsStatusDot(it.dot, live = it.live) }
+                ProjectMarks(p, show)
+                if (tick) DsIcon("check", size = DsDimens.IconRow, tint = DsColors.T1)
+            }
         }
+        trailing?.invoke()
         Box(grip.padding(horizontal = DsDimens.S1).size(DsDimens.IbRow).semantics { contentDescription = "Drag to reorder" }, contentAlignment = Alignment.Center) {
             DsIcon("menu", size = DsDimens.IbRowIcon, tint = DsColors.T3)
         }
     }
 }
 
+/**
+ * Which of a project's marks (schedule, factory, services) stand beside a name kept at its least: short of [room] they
+ * give way in this order, schedule, services, then a factory that does not need you; one that needs you stays. Widths
+ * are each mark's own (null: it has none); [gap] lies between two. The same rule as the PC's `rail::shown_marks`.
+ */
+internal fun projectMarksShown(room: Float, sched: Float?, factory: Pair<Float, Boolean>?, heart: Float?, gap: Float): BooleanArray {
+    val w = floatArrayOf(sched ?: 0f, factory?.first ?: 0f, heart ?: 0f)
+    val on = booleanArrayOf(sched != null, factory != null, heart != null)
+    fun total(): Float { val n = on.count { it }; return (0..2).filter { on[it] }.sumOf { w[it].toDouble() }.toFloat() + gap * maxOf(0, n - 1) }
+    for (i in intArrayOf(0, 2, 1)) {
+        if (total() <= room) break
+        if (i == 1 && factory?.second == true) continue
+        on[i] = false
+    }
+    return on
+}
+
 /** The marks of a project: scheduled tasks, its factory, its services (still: never the old sweep). */
 @Composable
-private fun ProjectMarks(p: ProjectSummary) {
+private fun ProjectMarks(p: ProjectSummary, show: BooleanArray = booleanArrayOf(true, true, true)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1 + DsDimens.S05)) {
-        if (p.scheduled) DsIcon("clock", size = DsDimens.IconRow, tint = DsColors.T3, contentDescription = "Has scheduled tasks")
-        p.factory?.let { DsIcon("factory", size = DsDimens.IconRow, tint = if (it == FactoryMark.Needs) DsColors.Warn else DsColors.T3, contentDescription = if (it == FactoryMark.Needs) "A factory needs you" else "A factory is running") }
-        if (p.hasService) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
+        if (p.scheduled && show[0]) DsIcon("clock", size = DsDimens.IconRow, tint = DsColors.T3, contentDescription = "Has scheduled tasks")
+        p.factory?.takeIf { show[1] }?.let { DsIcon("factory", size = DsDimens.IconRow, tint = if (it == FactoryMark.Needs) DsColors.Warn else DsColors.T3, contentDescription = if (it == FactoryMark.Needs) "A factory needs you" else "A factory is running") }
+        if (p.hasService && show[2]) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S05)) {
             val tint = if (p.liveService) DsColors.Ok else DsColors.T3
             DsIcon("heartbeat", size = DsDimens.IconRow, tint = tint)
             Text("${p.servicesRunning}/${p.servicesTotal}", style = DsType.Meta.merge(DsType.Figures).copy(color = tint), maxLines = 1)

@@ -31,6 +31,7 @@ import mv.obitech.crundi.ui.ds.DsCheckbox
 import mv.obitech.crundi.ui.ds.DsDialog
 import mv.obitech.crundi.ui.ds.DsFieldLabel
 import mv.obitech.crundi.ui.ds.DsIconButton
+import mv.obitech.crundi.ui.ds.DsSegmented
 import mv.obitech.crundi.ui.ds.DsLoading
 import mv.obitech.crundi.ui.ds.DsNote
 import mv.obitech.crundi.ui.ds.DsPopover
@@ -122,15 +123,24 @@ internal fun GitBranchSheet(open: Boolean, onDismiss: () -> Unit, state: GitTabS
 internal fun GitStashSheet(open: Boolean, onDismiss: () -> Unit, state: GitTabState, repo: GitRepo, ui: GitUi, w: GitWhere) {
     var name by remember(open) { mutableStateOf("") }
     var untracked by remember(open) { mutableStateOf(true) }
+    var part by remember(open) { mutableStateOf(0) }
     val r = repo.repo
     val off = state.opIn(r) != null || state.doing[r] != null
+    // STEP 5: with both parts there, which one goes (Everything first); with one part, everything is that part.
+    val parts = gitStashParts(state, repo)
+    val what = if (parts) STASH_WHAT[part] else null
     DsPopover(open, onDismiss, "Put away what is not committed", alignEnd = true) {
         val pad = DsDimens.S2
-        Row(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = DsDimens.S1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
+        if (parts) DsSegmented(
+            STASH_CHOICES, part, { part = it }, Modifier.fillMaxWidth().padding(horizontal = pad).padding(top = DsDimens.S1), fill = true,
+            counts = gitStashCounts(repo).map { it.toString() },
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = pad).padding(top = if (parts) DsDimens.S2 else DsDimens.S1, bottom = DsDimens.S1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S2)) {
             DsSmallField(name, { name = it }, Modifier.weight(1f), placeholder = "A name for it", touch = w.phone, enabled = repo.counts.files > 0)
-            DsButton("Stash", { onDismiss(); ui.stashSave(r, name, untracked && repo.counts.untracked > 0) }, enabled = repo.counts.files > 0 && !off)
+            DsButton("Stash", { onDismiss(); ui.stashSave(r, name, what == null && untracked && repo.counts.untracked > 0, what) }, enabled = repo.counts.files > 0 && !off)
         }
-        if (repo.counts.untracked > 0) DsCheckbox(
+        // The new files go with everything alone: a part never takes them.
+        if (repo.counts.untracked > 0 && what == null) DsCheckbox(
             untracked, { untracked = it }, Modifier.padding(horizontal = pad),
             label = "With the ${GitWords.files(repo.counts.untracked)} git does not track yet",
         )
@@ -159,6 +169,16 @@ internal fun GitStashSheet(open: Boolean, onDismiss: () -> Unit, state: GitTabSt
         }
     }
 }
+
+/** The Stashes sheet's choice (STEP 5), Everything first, and what each sends as `what` (null: everything). */
+internal val STASH_CHOICES = listOf("Everything", "Staged", "Not staged")
+private val STASH_WHAT = listOf(null, "staged", "unstaged")
+/** The count beside each choice, as the web's: every changed file, the staged ones, the rest with the new ones. */
+internal fun gitStashCounts(repo: GitRepo) = listOf(repo.counts.files, repo.counts.staged, repo.counts.unstaged + repo.counts.untracked)
+
+/** The choice shows with `git-stash-parts` when both parts are there: something staged, and something not. */
+internal fun gitStashParts(state: GitTabState, repo: GitRepo) =
+    gitStashPartsOn(state, repo) && repo.counts.staged > 0 && repo.counts.unstaged + repo.counts.untracked > 0
 
 /** "On main, 2 hours ago, 4 files". */
 internal fun stashLine(s: mv.obitech.crundi.api.model.GitStash, now: java.time.Instant, zone: java.time.ZoneId) =

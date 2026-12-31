@@ -119,6 +119,8 @@ pub struct HeadExtra {
     pub counts: Vec<HeadCount>,
     /// The PC it runs on (its chip opens Bring changes back: "chat-pc").
     pub pc: Option<HeadPc>,
+    /// A worktree's chat listed under its project: the branch beside the title (next-4.md E).
+    pub branch: Option<SharedString>,
     /// In this order, before the lock (the web: plan, collaborator, factory, chat).
     pub tags: Vec<HeadTag>,
     /// Some(n): the "Secrets for this chat" lock, n secrets granted (its

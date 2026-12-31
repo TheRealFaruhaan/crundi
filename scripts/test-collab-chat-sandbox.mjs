@@ -11,7 +11,8 @@ import { createServer } from 'http';
 
 let failed = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ' ' + extra}`); if (!ok) failed++; };
-const which = (b) => { try { return execFileSync('sh', ['-c', 'command -v ' + b], { encoding: 'utf8' }).trim(); } catch { return ''; } };
+// ~/.local/bin too: where Claude Code's installer puts it, often not on a service's PATH.
+const which = (b) => { try { return execFileSync('sh', ['-c', 'command -v ' + b], { encoding: 'utf8', env: { ...process.env, PATH: `${process.env.PATH}:${process.env.HOME}/.local/bin` } }).trim(); } catch { return ''; } };
 
 const { sandboxStatus, capDropLauncher, chatHomeRead, worktreeGitPaths } = await import('../src/collab-sandbox.js');
 const claude = process.platform === 'linux' ? which('claude') : '';
@@ -65,8 +66,8 @@ try {
   };
 
   // ─── The model ───
-  const names = Object.keys(COMMANDS), got = {};
-  let asked = 0;
+  const names = Object.keys(COMMANDS);
+  let got = {}, asked = 0;
   const sse = (res, content, stop) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const ev = (type, o) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`);
@@ -104,8 +105,8 @@ try {
     projectsDir: closed[0], worktreesRoot: closed[1], extraDenyRead: [closed[2]], dataDir: closed[3], home, homeRead: chatHomeRead({ env, closed }),
   });
   const drop = capDropLauncher();
-  const args = [...drop.prefix, claude, '-p', 'go', '--restricted', '--tools', 'Bash,Read', '--settings', JSON.stringify(settings), '--strict-mcp-config', '--permission-mode', 'acceptEdits', '--model', 'claude-haiku-4-5', '--output-format', 'stream-json', '--verbose'];
-  const out = await new Promise((done) => {
+  const chat = (sets) => new Promise((done) => {
+    const args = [...drop.prefix, claude, '-p', 'go', '--restricted', '--tools', 'Bash,Read', '--settings', JSON.stringify(sets), '--strict-mcp-config', '--permission-mode', 'acceptEdits', '--model', 'claude-haiku-4-5', '--output-format', 'stream-json', '--verbose'];
     const p = spawn(drop.bin, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, ANTHROPIC_API_KEY: 'made-up', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' } });
     let o = '';
     const t = setTimeout(() => p.kill(), 100_000);
@@ -114,6 +115,15 @@ try {
   });
   // Claude Code adds notes of its own after a command's output.
   const said = (n) => (got['toolu_' + n] || '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  let out = await chat(settings);
+  // Some hosts (Ubuntu with kernel.apparmor_restrict_unprivileged_userns=1) refuse Claude Code's seccomp helper a
+  // nested user namespace, and then every sandboxed command fails before it starts, so none of them ran. Again
+  // without the unix-socket filter, which is the one thing that helper adds: the same mounts, the same denies (F26).
+  if (Object.values(got).some((t) => /apply-seccomp: write \/proc\/self\/setgroups/.test(t))) {
+    console.log('(this host refuses the seccomp helper a nested user namespace: the chat again, with sandbox.network.allowAllUnixSockets, same mounts)');
+    got = {}; asked = 0;
+    out = await chat({ ...settings, sandbox: { ...settings.sandbox, network: { ...(settings.sandbox?.network || {}), allowAllUnixSockets: true } } });
+  }
   if (process.argv.includes('--show')) for (const n of names) console.log(`--- ${n}\n${said(n)}`);
   check('the chat starts and answers', out.code === 0 && out.text.includes('ALL-DONE'), out.text.slice(-1500));
   check('every command ran', names.every((n) => 'toolu_' + n in got), names.filter((n) => !('toolu_' + n in got)).join(', '));

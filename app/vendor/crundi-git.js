@@ -6,7 +6,7 @@
  * mockups/git-redesign.html draws them (the visual spec, 0.3).
  *
  *   CrundiGit.mount(el, ctx) -> { show(), hide(), setProject(alias), event(name, data), openFile(path, view), back(),
- *                                 destroy(), store }
+ *                                 compare(from, to), merge(ref), destroy(), store }
  *     ctx: factoryCtx's shape: apiFetch, ic, toast, project(), projects(), role(), caps(), canDrag, openMenu,
  *     openChatWith, download; and, where the page has them: ask(preview, { onOk }) and form(o) (default CrundiDS.ask
  *     and CrundiDS.form, else the page's own dialog here), openFile(path), showInFiles(path), openWindow(title) ->
@@ -220,7 +220,8 @@
         if (typeof c.has === 'function') return c.has(n);
         return !!c[n];
       };
-      return { repos: has('git-repos'), graph: has('git-graph'), commitAct: has('git-commit-act') };
+      // stashParts: stash-save takes what and files (card 60a28b402c67eb2b); an older server would stash everything.
+      return { repos: has('git-repos'), graph: has('git-graph'), commitAct: has('git-commit-act'), stashParts: has('git-stash-parts') };
     }
     function role() { return typeof ctx.role === 'function' ? ctx.role() : (ctx.role || 'owner'); }
     function collab() { return role() === 'collaborator'; }
@@ -1124,6 +1125,8 @@
     file: function (x, V) {
       var col = V.collab(), doing = V.doing(), g = V.can('graph'), gw = V.why('graph');
       var fresh = x.status === 'untracked';
+      // A submodule's own changes are its own: only its pointer, staged, is stashed here.
+      var sp = !!(V.stashParts && V.stashParts()) && !(x.submodule && !x.staged);
       if (x.status === 'conflicted') {
         return [
           col ? { i: 'git-compare', t: 'Open the diff', run: function () { V.go('openDiff', x); } } : { i: 'git-merge', t: 'Choose what to keep', run: function () { V.go('openConflict', x); } },
@@ -1145,7 +1148,9 @@
         col ? null : { i: 'user', t: 'Blame', off: !g || fresh || x.status === 'deleted', why: gw || (fresh ? 'Git has no history for a new file yet' : 'The file is deleted'), run: function () { V.go('blame', x.file); } },
         '-',
         { i: 'copy', t: 'Copy the path', run: function () { V.go('copy', V.absPath(x.file), 'Copied the path'); } },
-        col || x.staged ? null : '-',
+        sp || !(col || x.staged) ? '-' : null,
+        // Its own part only: a staged row stashes what is staged of it, a row in Changes what is not (G9).
+        sp ? { i: 'archive', t: 'Stash this file', off: !V.can('checkout'), why: V.why('checkout'), run: function () { V.go('stashPart', x.staged ? 'staged' : 'unstaged', [x.file]); } } : null,
         col || x.staged ? null : { i: 'rotate-ccw', t: 'Discard…', danger: true, off: !!doing && x.status === 'conflicted', why: 'Finish the merge first', run: function () { V.go('discard', [x.file]); } },
       ].filter(Boolean);
     },
@@ -1316,6 +1321,7 @@
       amend: {},           // repo -> true while Amend is on
       conflicts: {},       // repo -> GET /api/git/conflicts answer
       said: {},            // op id -> toasted
+      more: {},            // '<act>:<repo>' -> words said after the next such act's own (a part stashed: how it comes back)
       layout: '',
       picks: [],           // the commits chosen together for a cherry-pick (Ctrl-click, or "Choose several…" then taps)
       refs: {},            // repo -> the refs last read, for the menus' reasons and the forms
@@ -1357,6 +1363,16 @@
       if (what === 'graph') return !older;
       if (what === 'write') return !older && !e.doing && !(e.head && e.head.unborn);
       return true;
+    }
+    // Stash one part (card 60a28b402c67eb2b): only with a server that parts it (an older one would stash everything),
+    // never for a collaborator (no stash), and not before the first commit. Off as the plain stash is: can('checkout').
+    function stashParts(repo) { var e = entry(repo); return !!st.caps().stashParts && !st.collab() && !(e.head && e.head.unborn); }
+    /** Stash the staged part or the unstaged one (what), all of it or files; the toast says how it comes back. */
+    function stashPart(what, files, repo) {
+      repo = repo != null ? repo : U.repo;
+      var args = { what: what };
+      if (files && files.length) args.files = files;
+      return doAct('stash-save', args, { repo: repo, more: 'Stashes… brings them back' });
     }
     function why(what, repo) {
       var e = entry(repo), older = !st.caps().graph;
@@ -1759,12 +1775,15 @@
           });
         }
       }
+      // Stash a part at once, with no question (nothing is lost): beside the heading's other buttons (G9).
+      var sp = stashParts(repo), spOff = !can('checkout', repo), spWhy = spOff ? why('checkout', repo) : '';
+      var stashIb = function (label, gt) { return sp ? ib('archive', label, { row: 1, gt: gt, data: { repo: repo }, off: spOff, title: spWhy || label }) : ''; };
       if (staged.length) {
-        items.push({ key: 'h:s', html: sect('Staged', staged.length, { fold: { key: '@s:' + repo, open: openS }, r: ib('minus', 'Unstage all', { row: 1, gt: 's-unstage-all', data: { repo: repo } }) }) });
+        items.push({ key: 'h:s', html: sect('Staged', staged.length, { fold: { key: '@s:' + repo, open: openS }, r: stashIb('Stash the staged files', 's-stash-staged') + ib('minus', 'Unstage all', { row: 1, gt: 's-unstage-all', data: { repo: repo } }) }) });
         if (openS) staged.forEach(function (f) { items.push({ key: 's:' + f.file, html: fileRowHtml(repo, f, { sel: selOf(f, true) }), wire: wire }); });
       }
       if (changes.length) {
-        items.push({ key: 'h:u', html: sect('Changes', changes.length, { fold: { key: '@u:' + repo, open: openU }, r: (col ? '' : ib('rotate-ccw', 'Discard all…', { row: 1, gt: 's-discard-all', data: { repo: repo } })) + ib('plus', 'Stage all', { row: 1, gt: 's-stage-all', data: { repo: repo } }) }) });
+        items.push({ key: 'h:u', html: sect('Changes', changes.length, { fold: { key: '@u:' + repo, open: openU }, r: stashIb('Stash these changes', 's-stash-changes') + (col ? '' : ib('rotate-ccw', 'Discard all…', { row: 1, gt: 's-discard-all', data: { repo: repo } })) + ib('plus', 'Stage all', { row: 1, gt: 's-stage-all', data: { repo: repo } }) }) });
         if (openU) changes.forEach(function (f) { items.push({ key: 'u:' + f.file, html: fileRowHtml(repo, f, { sel: selOf(f, false) }), wire: wire }); });
       }
       if (inf.more) items.push({ key: 'more', html: '<div class="gt-more-n">' + esc('and ' + inf.more + ' more files, not shown') + '</div>' });
@@ -1918,6 +1937,8 @@
       host.appendChild(head); host.appendChild(body); if (foot) host.appendChild(foot);
       function of(sel) { return sel.of || (sel.staged ? 'index' : 'work'); }
       function ro(sel) { return !!sel.of && sel.of !== 'work' && sel.of !== 'index'; }
+      // Its own part can be stashed, as from its row's menu: not a commit's or a stash's diff, not a conflict, not a submodule's own changes.
+      function stashable(sel) { return !ro(sel) && !U.tool && sel.status !== 'conflicted' && !(sel.submodule && !sel.staged) && stashParts(P.repo); }
       function at() { return P.view ? P.view.at() : { n: 0, of: 0 }; }
       function drawHead() {
         var s = P.sel, d = P.data || {}, a = at(), col = st.collab();
@@ -1947,6 +1968,8 @@
           + (hist ? ib('history', 'File history', { gt: 'd-history', cls: 'gt-dh__w', off: s.status === 'untracked', title: s.status === 'untracked' ? 'Git has no history for a new file yet' : 'File history' })
             + ib('user', 'Blame', { gt: 'd-blame', cls: 'gt-dh__w', off: s.status === 'untracked' || s.status === 'deleted', title: s.status === 'untracked' ? 'Git has no history for a new file yet' : s.status === 'deleted' ? 'The file is deleted' : 'Blame' }) : '')
           + (typeof ctx.openFile === 'function' && !ro(s) && s.status !== 'deleted' ? ib('file', 'Open the file', { gt: 'd-open', cls: 'gt-dh__w' }) : '')
+          // Wide, the More menu's "Stash this file" stands here as its button, as history, blame and the file do.
+          + (stashable(s) ? ib('archive', 'Stash this file', { gt: 'd-stash', cls: 'gt-dh__w', off: !can('checkout', P.repo), title: can('checkout', P.repo) ? 'Stash this file' : why('checkout', P.repo) }) : '')
           + (typeof ctx.openWindow === 'function' && !o.win ? ib('window', 'Open in a window', { gt: 'd-window' }) : '')
           + (o.full !== false ? ib('maximize', U.full ? 'Back beside the list' : 'Full screen', { gt: 'd-full', on: U.full }) : '')
           + ib('more', 'More', { gt: 'd-more', cls: 'gt-dh__m', popup: 'menu' }) + tools);
@@ -2028,8 +2051,10 @@
         else if (g === 'd-stage') go('stage', [s.file], P.repo);
         else if (g === 'd-unstage') go('unstage', [s.file], P.repo);
         else if (g === 'd-discard') go('discard', [s.file], P.repo);
+        else if (g === 'd-stash') go('stashPart', s.staged ? 'staged' : 'unstaged', [s.file], P.repo);
         else if (g === 'd-more') {
           var whole = CrundiDiffPrefs().whole;
+          var dsp = stashable(s);
           // The file menu's order and words (7.1): the file, staging, its history, the path; Discard… last after a rule.
           var trig = head.querySelector('[data-gt="d-more"]');
           openRows(trig, [
@@ -2043,7 +2068,8 @@
             st.collab() || U.tool ? null : { i: 'user', t: 'Blame', off: !can('graph') || s.status === 'untracked' || s.status === 'deleted', why: why('graph') || (s.status === 'deleted' ? 'The file is deleted' : 'Git has no history for a new file yet'), run: function () { go('blame', s.file); } },
             '-',
             { i: 'copy', t: 'Copy the path', run: function () { go('copy', absPath(s.file, P.repo), 'Copied the path'); } },
-            ro(s) || s.staged || st.collab() ? null : '-',
+            dsp || !(ro(s) || s.staged || st.collab()) ? '-' : null,
+            dsp ? { i: 'archive', t: 'Stash this file', off: !can('checkout', P.repo), why: why('checkout', P.repo), run: function () { P.cmd('d-stash'); } } : null,
             ro(s) || s.staged || st.collab() ? null : { i: 'rotate-ccw', t: 'Discard…', danger: true, run: function () { P.cmd('d-discard'); } },
           ].filter(Boolean), { title: esc(baseName(s.file)), back: function () { return head.querySelector('[data-gt="d-more"]') || trig; } });
         }
@@ -3157,11 +3183,11 @@
     }
 
     // ── Doing things ──
-    function said(a) {
+    function said(a, more) {
       if (!a) return;
       if (a.op && a.op.id) return;          // the op event says it (once)
       var w = a.op && a.op.said || a.said;
-      if (w) toast(w);
+      if (w) toast(more ? w + '. ' + more : w);
     }
     /** Each failure's way on, by its code: acting on the failure's own repository (x.repo), never the one chosen now. */
     var HELP = {
@@ -3228,9 +3254,16 @@
       var now = st.ops().filter(function (x) { return x.id === op.id; })[0] || op;
       if (now.state === 'running') { U.mine[op.id] = { repo: repo, redo: redo }; if (onEnd) U.onEnd[op.id] = onEnd; return; }
       if (onEnd) onEnd(now.state === 'done');
+      var words = opWords(now, repo);
       // It ended before this answer came (its event first): its failure is still this client's to say, with its way on.
       if (now.state === 'failed' && now.error) { U.said[op.id] = 1; if (now.error.code === 'conflict') openConflicts(repo); else failed(now.error, redo, repo, { act: now.act }); return; }
-      if (!U.said[op.id]) { U.said[op.id] = 1; if (now.state === 'done' && now.said) toast(now.said); }
+      if (!U.said[op.id]) { U.said[op.id] = 1; if (now.state === 'done' && now.said) toast(words); }
+    }
+    /** An operation's words, with what this client asked to say after them (o.more of doAct), once. */
+    function opWords(op, repo) {
+      var k = (op.act || '') + ':' + (op.repo != null ? op.repo : repo), m = U.more[k];
+      if (m) delete U.more[k];
+      return m && op.said ? op.said + '. ' + m : op.said;
     }
     function openConflicts(repo) {
       repo = repo == null ? U.repo : repo;
@@ -3259,11 +3292,14 @@
       clearFails(repo);
       update();
       var a;
+      // Its op's event may come before its answer: the words to add wait for whichever says it first (opWords).
+      if (o.more) U.more[name + ':' + repo] = o.more;
       try { a = await st.act(repo, name, args || {}, { choice: o.choice }); } finally { delete U.busy[key]; }
+      if (o.more && !(a && a.ok && a.op && a.op.id)) delete U.more[name + ':' + repo];
       // An answer for a project left meanwhile is not said in this one.
       if (pj !== st.state.project) return a;
       var redo = function () { return doAct(name, args, o); };
-      if (a && a.ok) { said(a); own(a, repo, redo, o.onEnd); }
+      if (a && a.ok) { said(a, o.more); own(a, repo, redo, o.onEnd); }
       else if (!o.quiet) failed(a, redo, repo, { act: name });
       update();
       return a;
@@ -3683,9 +3719,13 @@
     async function stashesPop(trigger) {
       var e = entry();
       var pop = openPopover(trigger, 'gt-stashes', 420);
-      var untracked = (e.counts || {}).untracked || 0;
-      pop.el.innerHTML = '<div class="gt-pop__h">Put away what is not committed</div><div class="gt-pop__f gt-pop__f--b">' + field('A name for it', { h: onPhone() ? 'ds-field--40' : 'ds-field--32', gt: 's-msg' }) + btn('Stash', { big: 1, gt: 's-save', off: !(e.counts || {}).files || !can('checkout') }) + '</div>'
-        + (untracked ? '<div class="gt-pop__c">' + check('With the ' + plural(untracked, 'file') + ' git does not track yet', true, { gt: 's-untracked' }) + '</div>' : '') + '<div class="ds-menu__sep"></div><div class="gt-stl"><div class="gt-loading"><span class="ds-spin"></span>Reading the stashes</div></div>';
+      var cn = e.counts || {}, untracked = cn.untracked || 0, notStaged = (cn.unstaged || 0) + untracked;
+      // Both parts there, on a server that parts them: which to stash, Everything first; the untracked tick is Everything's.
+      var parts = stashParts() && (cn.staged || 0) > 0 && notStaged > 0;
+      pop.el.innerHTML = '<div class="gt-pop__h">Put away what is not committed</div>'
+        + (parts ? '<div class="gt-pop__c gt-pop__what">' + seg([['Everything', cn.files || '', true, 'all'], ['Staged', cn.staged, false, 'staged'], ['Not staged', notStaged, false, 'unstaged']], { gt: 's-what', label: 'What to stash', full: true }) + '</div>' : '')
+        + '<div class="gt-pop__f gt-pop__f--b">' + field('A name for it', { h: onPhone() ? 'ds-field--40' : 'ds-field--32', gt: 's-msg' }) + btn('Stash', { big: 1, gt: 's-save', off: !(e.counts || {}).files || !can('checkout') }) + '</div>'
+        + (untracked ? '<div class="gt-pop__c gt-pop__un">' + check('With the ' + plural(untracked, 'file') + ' git does not track yet', true, { gt: 's-untracked' }) + '</div>' : '') + '<div class="ds-menu__sep"></div><div class="gt-stl"><div class="gt-loading"><span class="ds-spin"></span>Reading the stashes</div></div>';
       var listEl = pop.el.querySelector('.gt-stl');
       var items = [];
       async function load() {
@@ -3701,10 +3741,17 @@
         var b = ev.target.closest('[data-gt]');
         if (!b || b.disabled) return;
         var g = b.getAttribute('data-gt'), s = items[+b.getAttribute('data-i')];
-        if (g === 's-save') {
+        if (g === 's-what') {
+          var wv = b.getAttribute('data-v');
+          Array.prototype.forEach.call(pop.el.querySelectorAll('[data-gt="s-what"]'), function (x) { x.setAttribute('aria-checked', x === b ? 'true' : 'false'); });
+          var unRow = pop.el.querySelector('.gt-pop__un');
+          if (unRow) unRow.hidden = wv !== 'all';
+        } else if (g === 's-save') {
           var msg = pop.el.querySelector('[data-gt="s-msg"]').value.trim(), un = pop.el.querySelector('[data-gt="s-untracked"]');
+          var on = pop.el.querySelector('[data-gt="s-what"][aria-checked="true"]'), what = on ? on.getAttribute('data-v') : 'all';
           pop.close();
-          doAct('stash-save', { message: msg || undefined, untracked: un ? !!un.checked : false });
+          if (what === 'staged' || what === 'unstaged') doAct('stash-save', { what: what, message: msg || undefined }, { more: 'Stashes… brings them back' });
+          else doAct('stash-save', { message: msg || undefined, untracked: un ? !!un.checked : false });
         } else if (g === 's-open' && s) { pop.close(); openStash(s); }
         else if (g === 's-apply' && s) { pop.close(); doAct('stash-apply', { hash: s.hash }); }
         else if (g === 's-pop' && s) { pop.close(); doAct('stash-pop', { hash: s.hash }).then(function (a) { if (a && a.code === 'conflict') toast('The stash is kept until its conflicts are resolved'); }); }
@@ -3759,6 +3806,7 @@
         case 'stage': return writeFiles('stage', a[0], a[1]);
         case 'unstage': return writeFiles('unstage', a[0], a[1]);
         case 'discard': return doAct('discard', { files: a[0] }, { repo: a[1] != null ? a[1] : U.repo, busy: 'discard:' + (a[1] != null ? a[1] : U.repo) });
+        case 'stashPart': return stashPart(a[0], a[1], a[2]);
         case 'copy': copy(a[0], a[1]); return;
         case 'newBranch': newBranch(a[0], a[1]); return;
         case 'checkout': checkout(a[0]); return;
@@ -3863,6 +3911,7 @@
       caps: function () { return st.caps(); },
       can: function (w) { return can(w); },
       why: function (w) { return why(w); },
+      stashParts: function () { return stashParts(); },
       has: function (n) { return n === 'pick' ? U.view === 'graph' && !!graph : typeof ctx[n] === 'function'; },
       absPath: function (f) { return absPath(f); },
       picks: function () { return U.picks; },
@@ -3969,6 +4018,8 @@
           if (fs.length) writeFiles('stage', fs, repo || '').then(function (a) { if (a && a.ok && inf.more) toast('Staged the ' + plural(fs.length, 'file') + ' listed; ' + inf.more + ' more are not shown, so not staged'); });
           return;
         }
+        case 's-stash-staged': stashPart('staged', null, repo || ''); return;
+        case 's-stash-changes': stashPart('unstaged', null, repo || ''); return;
         case 's-unstage-all': { var inf2 = infoOf(repo || ''); var fs2 = inf2 ? (inf2.files || []).filter(function (f) { return f.staged; }).map(function (f) { return f.file; }) : []; if (fs2.length) writeFiles('unstage', fs2, repo || ''); return; }
         case 's-discard-all': {
           var inf3 = infoOf(repo || '');
@@ -4141,9 +4192,10 @@
         if (U.said[id]) { update(); return; }
         U.said[id] = 1;
         if (end) end(op.state === 'done');
+        var words = opWords(op, opRepo);
         if (op.state === 'done') {
           clearFails(opRepo);
-          if (mineOp || d.was || !op.endedAt || Date.now() - op.endedAt < 60000) toast(op.said);
+          if (mineOp || d.was || !op.endedAt || Date.now() - op.endedAt < 60000) toast(words);
         } else if (op.state === 'failed') {
           // Only the client that started it says its failure, with that act's own way on (Try again, Stash them…);
           // another client's operation only redraws what it changed (the list is read again).
@@ -4194,6 +4246,13 @@
         var inf = infoOf(repo), f = inf && (inf.files || []).filter(function (x) { return x.file === file; })[0];
         go('openDiff', f || { file: file, staged: false, status: 'modified' });
       },
+      // A worktree's Merge back… (docs/build/next-4.md C, E): the project's own compare of its branch with the
+      // worktree's, in the project's repository; the compare's own Merge button then merges it, with its preview.
+      compare: function (from, to) {
+        if (U.repo !== '') selectRepo('');
+        openTool({ kind: 'compare', from: from || 'HEAD', to: to || '' });
+      },
+      merge: function (ref) { if (U.repo !== '') selectRepo(''); go('merge', ref); },
       back: back,
       destroy: function () { teardown(); if (ro) ro.disconnect(); st.destroy(); root.remove(); },
       _ui: U,

@@ -64,10 +64,10 @@ pub mod dropdown; pub use dropdown::{dropdown, dropdown_of, dropdown_off, Select
 pub mod choice; pub use choice::{choice_card, choice_mark, option_tile};
 pub mod suggest_row; pub use suggest_row::suggest_row;
 pub mod overlay; pub use overlay::{dialog, hold_keys, keys_held, modal_foot, modal_head, overlay_modal, Modal};
-mod ask; pub use ask::{ask, ask_buttons, ask_buttons_danger, ask_pick, ask_confirm, ask_answer, ask_type, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_opener, menu_pick, menu_props, menu_refresh, open_menu, form, leave, Ask, MenuEntry};
+mod ask; pub use ask::{ask, ask_buttons, ask_buttons_danger, ask_listed, ask_pick, ask_confirm, ask_answer, ask_type, ask_refocus, ask_release_focus, ask_props, ask_layer, menu_at, menu_close, menu_close_of, menu_opener, menu_openers, menu_pick, menu_props, menu_refresh, menu_refresh_of, open_menu, form, form_held, leave, Ask, MenuEntry};
 pub mod when; pub use when::{when, When, WhenOpts};
 pub use crundi_core::when::WhenKind;
-pub mod form; pub use form::{alert_line, lose_list, Form, FormField, FormReply, Lose};
+pub mod form; pub use form::{alert_line, lose_list, Form, FormField, FormRef, FormReply, Lose};
 pub mod queue_drawer; pub use queue_drawer::{queue_drawer, Drawer};
 pub mod fold; pub use fold::{disclosure_at, fold_chevron, fold_more, fold_more_w};
 pub mod kbd; pub use kbd::kbd;

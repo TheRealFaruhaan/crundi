@@ -670,8 +670,9 @@ impl Workbench {
     /// the focused pane stays focused.
     pub fn preset(&mut self, name: &str, cx: &mut Context<Self>) {
         let project = self.project.clone();
+        let home = self.stores.projects.read(cx).open_parent().to_string();
         let order: Vec<String> = self.stores.projects.read(cx).terminals.iter()
-            .filter(|t| t.get("kind").and_then(|k| k.as_str()) == Some("ui") && t.get("project").and_then(|p| p.as_str()) == Some(project.as_str()))
+            .filter(|t| t.get("kind").and_then(|k| k.as_str()) == Some("ui") && crundi_core::worktrees::listed_in(t, &project, &home, true))
             .filter_map(|t| t.get("id").and_then(|i| i.as_str()).map(|i| format!("live:{i}"))).collect();
         let key = self.key_of(self.focused);
         let m = self.mosaic().preset_from(name, &order);
@@ -1082,6 +1083,51 @@ fn empty_chips(open: &[String], collab: bool) -> Vec<(&'static str, &'static str
 
 /// A "+" menu item (and the driver's "add-pane"): Terminal, a panel
 /// ("files", "git", "kanban", "notes", "mindmap", "media", "factory"),
+/// A new chat (or an empty shell) in a new panel of the open folder's workbench: once the workbench shows that folder
+/// (a worktree just opened switches it on a later frame), a panel is placed and its launcher pressed, so the chat or
+/// the terminal starts there as from the launcher's own button. Tried for a few frames, then left as a launcher.
+/// Put the pane `key` in the open project's workbench and focus it, once the workbench shows that project (a project
+/// just picked is laid out a frame later: done at once, it would land in the one left).
+pub fn show_when_open(key: String, tries: u8, window: &mut Window, cx: &mut App) {
+    const TRIES: u8 = 30;
+    let open = crundi_shell::stores(cx).projects.read(cx).open.clone();
+    let Some(wb) = workbench(cx) else { return };
+    if wb.read(cx).project != open {
+        if tries < TRIES { window.on_next_frame(move |window, cx| show_when_open(key, tries + 1, window, cx)); }
+        return;
+    }
+    wb.update(cx, |w, cx| { w.place(&key, cx); w.focus_key(&key, cx); });
+}
+
+fn new_in_panel(chat: bool, tries: u8, window: &mut Window, cx: &mut App) {
+    const TRIES: u8 = 30;
+    let open = crundi_shell::stores(cx).projects.read(cx).open.clone();
+    let Some(wb) = workbench(cx) else { return };
+    if wb.read(cx).project != open {
+        if tries < TRIES { window.on_next_frame(move |window, cx| new_in_panel(chat, tries + 1, window, cx)); }
+        return;
+    }
+    let key = wb.update(cx, |w, cx| {
+        let n = w.keys().iter().filter_map(|k| k.strip_prefix("pend:")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+        let key = format!("pend:{n}");
+        w.place(&key, cx);
+        w.focus_key(&key, cx);
+        key
+    });
+    press_launcher(open, key, chat, 0, window, cx);
+}
+
+/// Press the launcher of panel `key` in `project` once it is made. (Launchers are found by key alone, and another
+/// project's panel may have the same key: only this folder's is pressed.)
+fn press_launcher(project: String, key: String, chat: bool, tries: u8, window: &mut Window, cx: &mut App) {
+    match launcher::find(&key, cx).filter(|l| l.read(cx).project() == project) {
+        // A chat makes a chat and a terminal a terminal: no panel that asks which, nor which conversation.
+        Some(l) => l.update(cx, |l, cx| if chat { l.chat_new(cx) } else { l.terminal(launcher::LaunchKind::Shell, window, cx) }),
+        None if tries < 30 => window.on_next_frame(move |window, cx| press_launcher(project, key, chat, tries + 1, window, cx)),
+        None => {}
+    }
+}
+
 /// Panel ("widget" or "panel"), "fit", or "layout:<preset>". The workbench
 /// tab comes forward, as the web's; a panel already in it is refused with
 /// the web's words (Notes and Panel open many).
@@ -1380,6 +1426,9 @@ pub fn init(cx: &mut App) {
         })
         // The project bar's "+" (F77).
         .action("add-menu", |_, window, cx| add_menu::toggle(window, cx))
+        // A worktree's menu (next-4.md E): New chat, New terminal, in a new panel of the folder just opened.
+        .action("wb-new-chat", |_, window, cx| new_in_panel(true, 0, window, cx))
+        .action("wb-new-shell", |_, window, cx| new_in_panel(false, 0, window, cx))
         .on_project(|_, alias, cx| if let Some(w) = workbench(cx) { w.update(cx, |w, cx| w.set_project(alias, cx)); })
         // Ctrl K's Panels: a panel picked comes forward, focused and in view.
         .jump(|_, cx| workbench(cx).map(|w| w.read(cx).jump_items(cx)).unwrap_or_default(), |stores, go, _, cx| {

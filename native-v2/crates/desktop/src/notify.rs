@@ -194,7 +194,8 @@ fn go(to: To) {
         return kit::on_app_only(move |cx| {
             let key = format!("live:{c}");
             let own = crundi_workbench::window::all(cx).into_iter().find(|(id, _)| id.key == key).map(|(id, _)| id);
-            match own { Some(id) => { crundi_workbench::window::raise(cx, &id.project, &id.key); } None => { kit::raise(); crate::go_to_chat(&c); } }
+            // In the workbench: its project (or the worktree open), then the chat itself, put in and focused (as the inbox's).
+            match own { Some(id) => { crundi_workbench::window::raise(cx, &id.project, &id.key); } None => { kit::raise(); crate::inbox::to_chat(&c, ""); } }
         });
     }
     kit::raise();

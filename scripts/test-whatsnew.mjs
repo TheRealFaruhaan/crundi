@@ -35,6 +35,7 @@ ok(artFile(join(t, 'wn'), '1.19.24', 'media.html') === join(t, 'wn', '1.19.24', 
 ok([['1.19.24', '../steps.json'], ['1.19.24', 'steps.json'], ['notes', 'x.html'], ['..', 'media.html'], ['1.19.24', 'missing.html'], ['1.19.24', '.html']].every(([v, f]) => artFile(join(t, 'wn'), v, f) === null), 'nothing but an animation in a version folder is served as one');
 const pg = artPage('<div class="wna a-x">hi</div>', { title: 'T<', nonce: 'abc' });
 ok(pg.startsWith('<!doctype html>') && pg.includes('<div class="wn-stage" id="wn-stage"><div class="wna a-x">hi</div></div>') && pg.includes('--bg-secondary:#12121a') && pg.includes('<script nonce="abc">') && pg.includes('<title>T&lt;</title>'), 'the page: the fragment on the 640 x 400 stage, the app\'s colours, one script (the fitting) with its nonce');
+ok(pg.includes('--bg1:#141518') && pg.includes('--t1:#e7e8eb') && pg.includes('--sans:') && pg.includes('--accent:#6366f1'), 'the page also has the design system\'s tokens under their own names, the old ones keeping theirs');
 
 // ─── who sees what ───
 const P = (o) => plan({ editions: E, channel: 'production', ...o });

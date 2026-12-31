@@ -285,4 +285,19 @@ class SessionChooserTest {
         assertTrue(t.requests.none { it.path == "/api/ui-sessions/resumable" })
         assertEquals("true", t.created("/api/terminals/create").single().field("shell"))
     }
+
+    /** F35: a worktree's New chat makes a chat and New terminal a terminal; nothing asks which, nor what to resume. */
+    @Test fun aWorktreesNewChatAsksNothing() = runTest {
+        val t = FakeApi.transport().on("GET /api/ui-sessions/resumable", """{"ok":true,"sessions":[{"id":"old1","title":"Earlier"}]}""")
+        val wb = workbench(t)
+        wb.startNew(LaunchMode.Chat, ask = false)
+        advanceUntilIdle()
+        assertNull(wb.chooser)
+        assertTrue(t.requests.none { it.path == "/api/ui-sessions/resumable" })
+        assertEquals("new", t.created("/api/ui-sessions/create").single().field("sessionMode"))
+        wb.startNew(LaunchMode.Shell, ask = false)
+        advanceUntilIdle()
+        assertNull(wb.chooser)
+        assertEquals("true", t.created("/api/terminals/create").single().field("shell"))
+    }
 }

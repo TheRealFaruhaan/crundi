@@ -34,7 +34,7 @@ import {
 import { createHash, randomBytes } from 'node:crypto';
 import { config } from './config.js';
 import { NATIVE_WIDGETS } from './widget-native-flag.js';
-import { getProject } from './project-store.js';
+import { getProject, baseAlias } from './project-store.js';
 
 export const SLOTS = ['dock', 'cell', 'tab', 'inline', 'chip'];
 export const SOURCE_KINDS = ['push', 'session', 'file', 'sqlite', 'command', 'http', 'crundi'];
@@ -64,7 +64,8 @@ const validName = (n) => /^[a-zA-Z_][a-zA-Z0-9_-]{0,39}$/.test(String(n || ''));
 export { validId, validName };
 
 export function projectKey(alias) {
-  const a = String(alias || '').toLowerCase().replace(/[^a-z0-9._-]/g, '_');
+  // A worktree's widgets are its project's (next-4.md A): `<project>@<id>` is never a folder of its own.
+  const a = baseAlias(alias).replace(/[^a-z0-9._-]/g, '_');
   return a || GLOBAL;
 }
 
@@ -90,7 +91,7 @@ function ensureDir(dir) { if (!existsSync(dir)) mkdirSync(dir, { recursive: true
 export function projectRoot(alias) {
   if (!alias || projectKey(alias) === GLOBAL) return '';
   try {
-    const p = getProject(alias);
+    const p = getProject(baseAlias(alias));
     return p && p.path && existsSync(p.path) ? resolvePath(p.path) : '';
   } catch { return ''; }
 }

@@ -31,7 +31,8 @@
    "stashes": 0,
    "doing": null,
    "worktrees": [],
-   "op": null
+   "op": null,
+   "label": "broken"
   },
   {
    "repo": "lib/bad",
@@ -50,7 +51,8 @@
    "doing": null,
    "worktrees": [],
    "op": null,
-   "error": "Git could not do it"
+   "error": "Git could not do it",
+   "label": "bad"
   }
  ]
 }

@@ -37,6 +37,8 @@ fn route(stores: &Stores, batch: Vec<Event>, cx: &mut App) {
             Event::Network { offline } => { let off = *offline; crate::conn::conn(cx).update(cx, |c, cx| c.set_offline(off, cx)); }
             // Only the last state of the batch matters (each is the whole state).
             Event::State(v) => state = Some(v),
+            // A project's worktrees changed (next-4.md B): read again only where they are shown.
+            Event::Server(n, v) if n == crundi_core::worktrees::EVENT => crate::worktrees::event(v, cx),
             // A new message: its first line in the project name's place, once (not for a collaborator).
             Event::Inbox(v) => {
                 if let Some(line) = v.get("item").and_then(crate::top::flash_line).filter(|_| !stores.projects.read(cx).collaborator()) { crate::top::flash_name(line, cx); }

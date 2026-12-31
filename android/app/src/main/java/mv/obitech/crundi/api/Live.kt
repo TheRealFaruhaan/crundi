@@ -54,7 +54,12 @@ enum class LiveStatus {
  * by}, mindmap, media, schedule, factories {id}, factoryRun {id, project,
  * status}, backup, widget. [data] is what the server sent with it.
  */
-data class ServerEvent(val name: String, val data: JsonObject) {
+data class ServerEvent(
+    val name: String,
+    val data: JsonObject,
+    /** [LiveEvents.stateSeq] when it came: what it says is newer than that state, older than the next. */
+    val seq: Int = 0,
+) {
     val project: String? get() = data.str("project")
     val id: String? get() = data.str("id")
 }
@@ -80,6 +85,13 @@ class LiveEvents internal constructor(private val transport: Transport, scope: C
     private val _secretRequests = MutableStateFlow<List<SecretRequest>>(emptyList())
     private val _changes = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 64)
     private val kick = MutableStateFlow(0)
+    private val _stateSeq = MutableStateFlow(0)
+    /**
+     * Rises with every `state` frame (also one equal to the last), every new
+     * connection and a sign-out: something told by an event stamped with an
+     * older one ([ServerEvent.seq]) has been overtaken.
+     */
+    val stateSeq: StateFlow<Int> = _stateSeq
 
     private val _failure = MutableStateFlow<ApiException?>(null)
     /**
@@ -105,7 +117,7 @@ class LiveEvents internal constructor(private val transport: Transport, scope: C
                 coroutineScope {
                     val stream = launch {
                         transport.events().collect { f ->
-                            if (_status.value != LiveStatus.Connected) { _status.value = LiveStatus.Connected; _connects.value++; failures = 0; _failure.value = null; if (_usage.value == null) storedUsage() }
+                            if (_status.value != LiveStatus.Connected) { _stateSeq.value++; _status.value = LiveStatus.Connected; _connects.value++; failures = 0; _failure.value = null; if (_usage.value == null) storedUsage() }
                             dispatch(f)
                         }
                     }
@@ -119,6 +131,7 @@ class LiveEvents internal constructor(private val transport: Transport, scope: C
             } catch (e: ApiException) {
                 _failure.value = e
                 if (e.signedOut) {
+                    _stateSeq.value++
                     _status.value = LiveStatus.SignedOut
                     onSignedOut()
                     // Wait for a kick (pairing again builds a new client; a manual retry kicks).
@@ -140,7 +153,7 @@ class LiveEvents internal constructor(private val transport: Transport, scope: C
         val data = runCatching { CrundiJson.parseToJsonElement(f.data) }.getOrNull()
         val obj = data as? JsonObject ?: JsonObject(emptyMap())
         when (f.event) {
-            "state" -> runCatching { CrundiJson.decodeFromJsonElement<ServerState>(obj) }.getOrNull()?.let { _state.value = it }
+            "state" -> runCatching { CrundiJson.decodeFromJsonElement<ServerState>(obj) }.getOrNull()?.let { _stateSeq.value++; _state.value = it }
             "usage" -> {
                 val u = runCatching { CrundiJson.decodeFromJsonElement<Usage>(obj) }.getOrNull()
                 if (u != null && u.ok) _usage.value = u
@@ -151,7 +164,7 @@ class LiveEvents internal constructor(private val transport: Transport, scope: C
             }
             "approvals" -> runCatching { CrundiJson.decodeFromJsonElement<Approvals>(obj) }.getOrNull()?.let { _approvals.value = it }
             "secret-requests" -> _secretRequests.value = runCatching { CrundiJson.decodeFromJsonElement<List<SecretRequest>>(obj["requests"] ?: JsonArray(emptyList())) }.getOrDefault(emptyList())
-            else -> _changes.tryEmit(ServerEvent(f.event, obj))
+            else -> _changes.tryEmit(ServerEvent(f.event, obj, _stateSeq.value))
         }
     }
 

@@ -252,10 +252,10 @@
     filesReady = loadScript(at.codemirror).catch(function () {}).then(function () { return loadScript(at.files); }).then(function () {
       window.CrundiFiles.configure({
         apiFetch: apiFetch, toast: toast, download: download, copy: copyText,
-        project: function () { return meta.project || ''; }, role: function () { return viewerRole || 'owner'; }, caps: function () { return caps || []; },
+        project: function () { return folder(); }, role: function () { return viewerRole || 'owner'; }, caps: function () { return caps || []; },
         root: function (alias) { return fileRoots[alias] || ''; },
         // Its history and what it changed are the Git tab's: on the main page. The phone app has its own.
-        openInGit: inBubble ? null : function (path, view, at1) { openMain('/#git-open=' + [meta.project || '', path, view || '', at1 ? at1.repo : '', at1 ? at1.file : ''].map(encodeURIComponent).join('&')); },
+        openInGit: inBubble ? null : function (path, view, at1) { openMain('/#git-open=' + [folder(), path, view || '', at1 ? at1.repo : '', at1 ? at1.file : ''].map(encodeURIComponent).join('&')); },
       });
     });
     filesReady.catch(function () { filesReady = null; });
@@ -267,7 +267,7 @@
     return apiFetch('/api/files/list?project=' + encodeURIComponent(alias)).then(function (r) { return r.json(); }).then(function (d) { if (d && d.ok && d.root) fileRoots[alias] = d.root; }).catch(function () { /* asked again with the next file */ });
   }
   function openPath(raw) {
-    var said = String(raw || '').trim(), line = /:(\d+)(:\d+)?$/.exec(said), p = said.replace(/:\d+(:\d+)?$/, ''), alias = meta.project || '';
+    var said = String(raw || '').trim(), line = /:(\d+)(:\d+)?$/.exec(said), p = said.replace(/:\d+(:\d+)?$/, ''), alias = folder();
     if (!p) return;
     apiFetch('/api/files/resolve?project=' + encodeURIComponent(alias) + '&path=' + encodeURIComponent(p))
       .then(function (r) { return r.json(); })
@@ -455,7 +455,7 @@
   // ─── Header ───
   // Phase 3: icon (the chat's own, 3.13), since (when the turn at work began, D15), waiting (what it waits on, 3.2.6),
   // agents (the view's counts, 3.7.2), sid and cost (the D10 row), each from the view, the socket or the list.
-  var meta = { title: '', project: '', state: '', exited: false, icon: null, since: 0, waiting: null, agents: null, sid: '', cost: 0 };
+  var meta = { title: '', project: '', worktree: null, state: '', exited: false, icon: null, since: 0, waiting: null, agents: null, sid: '', cost: 0 };
   // The state words of the panel header (Q12) and the dot of each state (Q4):
   // needs input and waiting amber, working green with the live pulse (only
   // while it works), idle green and still, an exited chat no dot.
@@ -481,6 +481,10 @@
   // The project as people see it: its display name (projectName, capability
   // 'chat-project-name'), else its alias on an older server.
   function projectLabel() { return meta.projectName || meta.project || ''; }
+  // A worktree's chat (docs/build/next-4.md E): `project` is its project, `worktree` the folder it runs in. The folder
+  // is what files, Git, a PC's bring-back and being here go by; the project's things (widgets) by the project.
+  function folder() { return String((meta.worktree && meta.worktree.alias) || meta.project || ''); }
+  function branchLabel() { var w = meta.worktree; return w ? String(w.branch || w.id || '') : ''; }
   function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
   // Who is looking: 'owner' or 'collaborator', from the server's state push (unknown until it comes).
   var viewerRole = '';
@@ -538,7 +542,10 @@
     var pc = meta.pc && meta.pc.name ? (meta.pc.pulling ? 'bringing back from ' : 'on ') + meta.pc.name + (meta.pc.online ? '' : ' · PC offline') : '';
     // A collaborator's chat, seen by the owner: whose it is (a collaborator is shown only their own chats).
     var whose = meta.collabName && viewerRole === 'owner' ? meta.collabName : '';
-    setText($('cp-proj'), [projectLabel(), whose, pc, word].filter(Boolean).join(' · '));
+    setText($('cp-proj'), [projectLabel(), branchLabel(), whose, pc, word].filter(Boolean).join(' · '));
+    // The same words in its “…”: "crundi · login-page" for a worktree's chat.
+    var where = branchLabel() ? projectLabel() + ' · ' + branchLabel() : '';
+    document.querySelectorAll('.cp-where').forEach(function (n) { setText(n, where); if (n.hidden !== !where) n.hidden = !where; });
     var projTip = whose ? whose + '\u2019s chat (outside collaborator). You can type here; it runs in their sandbox and counts toward their tokens.' : '';
     if ($('cp-proj').title !== projTip) $('cp-proj').title = projTip;
     paintPlan();
@@ -672,6 +679,7 @@
       meta.planStatus = s.planStatus || '';
       meta.permissionMode = s.permissionMode || '';
       meta.project = s.project || '';
+      meta.worktree = s.worktree && s.worktree.alias ? s.worktree : null;
       meta.projectName = s.projectName || '';
       meta.exited = s.status === 'exited';
       meta.state = meta.exited ? '' : (s.agentState || '');
@@ -692,7 +700,7 @@
     var active = document.visibilityState === 'visible';
     // This chat is being looked at: its notification can come down.
     if (active && view) bridge('seen', sid);
-    wsSend({ type: 'presence', active: active, engaged: active, project: meta.project || '' });
+    wsSend({ type: 'presence', active: active, engaged: active, project: folder() });
   }
   // The reconnecting line at the header's foot (ds-reconn, see #cp-conn in
   // chat-page.js). It waits a moment, so a blip shows nothing; then it sweeps
@@ -1442,7 +1450,7 @@
   if (PP) {
     PP.configure({
       apiFetch: apiFetch, toast: toast,
-      openPlace: function (dest) { openMain('/#pc-open=' + encodeURIComponent(dest.project || meta.project || '') + '&path=' + encodeURIComponent(dest.path || '')); },
+      openPlace: function (dest) { openMain('/#pc-open=' + encodeURIComponent(dest.project || folder()) + '&path=' + encodeURIComponent(dest.path || '')); },
     });
   }
   function openPull() { if (PP && meta.pc) PP.open(sid, { pcName: meta.pc.name || '' }); }
@@ -1512,6 +1520,7 @@
     meta.title = pane.longTitle || pane.title || meta.title || 'Chat';
     meta.titleBy = pane.titleBy || '';
     meta.project = pane.project || meta.project || '';
+    if (pane.worktree && pane.worktree.alias) meta.worktree = pane.worktree;
     if (pane.projectName) meta.projectName = pane.projectName;
     meta.icon = pane.icon && pane.icon.name ? pane.icon : meta.icon;
     meta.state = ''; meta.exited = false; meta.since = 0; meta.waiting = null; meta.agents = null;
@@ -1730,7 +1739,7 @@
     var live = function (fn) { return function () { if (!pk) return fn.apply(null, arguments); }; };
     return {
       sessionId: sid,
-      project: meta.project,
+      project: folder(),
       // The chat is the page here: the full-screen log (--bg0, a centred column).
       full: true,
       // Where the reader stopped, for a reload of this page (this tab's own storage, so a chat opened anew, from its

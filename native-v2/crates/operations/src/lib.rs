@@ -113,7 +113,8 @@ pub fn init(cx: &mut App) {
         .on_batch(|_, batch, cx| {
             for e in compat::events(batch) { each!(on_event(&e, cx)); }
         })
-        .on_project(|_, a, cx| { each!(on_project(a, cx)); })
+        // Services are the folder's (a worktree's own); the rest belong to the project, also in a worktree (next-4.md A).
+        .on_project(|_, a, cx| { services::on_project(a, cx); let home = crundi_shell::home(cx); let a = if home.is_empty() { a } else { home.as_str() }; docker::on_project(a, cx); homepool::on_project(a, cx); workers::on_project(a, cx); info::on_project(a, cx); secrets::on_project(a, cx); settings::on_project(a, cx); skills::on_project(a, cx); panels::on_project(a, cx); extras::on_project(a, cx); })
         .on_signed_in(|stores, cx| { watch_tab(stores, cx); each!(on_signed_in(cx)); })
         .on_signed_out(|_, cx| { each!(on_signed_out(cx)); })
         // The sidebar's "+ Add project".

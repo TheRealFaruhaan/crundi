@@ -96,7 +96,7 @@ private fun rememberFiles(of: String? = null, onGit: () -> Unit = {}): FilesStor
     val services = LocalAppServices.current
     val shell by services.shell.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    val project = of?.ifEmpty { null } ?: shell.currentProject
+    val project = of?.ifEmpty { null } ?: shell.currentFolder
     val store = remember(services.api, project, shell.username) { FilesStores.of(ctx, services.api, project, shell.username) }
     val nav = LocalNavigator.current
     val host = LocalHost.current

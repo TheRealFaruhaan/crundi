@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { config, envPath, getOldAppDataDir, isFreshInstall } from './config.js';
 import { createBot } from './bot.js';
 import { createWebApp } from './webapp.js';
+import { folderWords } from './project-store.js';
 import { createClaudeTerminals } from './claude-terminals.js';
 import { createClaudeUiSessions } from './claude-ui.js';
 import { killAllServices } from './services.js';
@@ -380,7 +381,7 @@ try {
       ...extra,
       notify: (outcome, label, text) => {
         try {
-          const proj = sch.project ? ` (${sch.project})` : '';
+          const proj = sch.project ? ` (${folderWords(sch.project)})` : '';
           const body = String(text || '').trim().slice(0, 1200);
           const head = outcome === 'finished' ? `✅ "${label}" finished${proj}.`
             : outcome === 'needs-input' ? `⏳ "${label}" is waiting for you${proj} — the chat is still open.`
@@ -413,7 +414,7 @@ try {
       // same run.
       if (sch.action && sch.action.kind === 'chat') return;
       try {
-        const proj = sch.project ? ` (${sch.project})` : '';
+        const proj = sch.project ? ` (${folderWords(sch.project)})` : '';
         webapp.notifyEvent('scheduleRun', `⏰ Schedule "${sch.name || 'task'}" ran${proj}.`);
       } catch { /* non-fatal */ }
     },

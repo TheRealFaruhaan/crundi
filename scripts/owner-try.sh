@@ -15,7 +15,10 @@
 #                                    <alias>-git (branches, a conflict, a stash, a worktree, a remote) and
 #                                    <alias>-two (two repositories in one folder); and the tabs' seed
 #                                    (scripts/seed-tabs-try.mjs: notes, mind map, media, schedules, services,
-#                                    inbox, secrets, skills and an offline worker in <alias>)
+#                                    inbox, secrets, skills and an offline worker in <alias>); and the worktrees'
+#                                    seed (scripts/seed-worktrees.mjs: <alias>-trees and its sister projects with
+#                                    a worktree of every kind, in <try>/repos and <try>/trees; the try's Crundi
+#                                    gets that seed's roots, so its own factory runs make worktrees there too)
 #   scripts/owner-try.sh git  <name> [<alias>]   make <alias>-git and <alias>-two again from nothing
 #   scripts/owner-try.sh apk  <name>   release APK "Crundi <NAME>", package mv.obitech.crundi.<name>
 #   scripts/owner-try.sh down <name>   stop and remove all of it
@@ -31,7 +34,7 @@ set -euo pipefail
 
 cmd="${1:-}"; name="${2:-}"; seed="${3:-}"
 if [[ ! "$cmd" =~ ^(up|apk|down|git)$ || ! "$name" =~ ^[a-z][a-z0-9]{1,20}$ || ( -n "$seed" && ! "$seed" =~ ^[a-z][a-z0-9-]{0,30}$ ) ]]; then
-  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+  awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0" | sed 's/^# \{0,1\}//'; exit 2
 fi
 
 WT="$(git rev-parse --show-toplevel)"
@@ -81,13 +84,21 @@ up)
     ( cd "$WT" && TRY_DIR="$TRY" DOTENV_PATH="$DATA/.env" node scripts/seed-tabs-try.mjs "$DATA" "$seed" "$TRY" ) && TSEEDED="$seed" \
       || echo "Note: the tabs' seed into $seed failed (above); the try works without it." >&2
   fi
+  # The worktrees' seed (phase 4), before the server starts too: it reads the factory runs and the PC's chats at boot.
+  WSEEDED=""; WENV=""
+  if [ -n "$seed" ]; then
+    if [ -f "$TRY/.seed-worktrees.json" ]; then WSEEDED="$seed-trees"
+    else ( cd "$WT" && DOTENV_PATH="$DATA/.env" node scripts/seed-worktrees.mjs "$TRY" --data "$DATA" --alias "$seed-trees" >/dev/null ) && WSEEDED="$seed-trees" \
+      || echo "Note: the worktrees' seed into $seed-trees failed (above); the try works without it." >&2; fi
+    [ -n "$WSEEDED" ] && [ -f "$TRY/seed-worktrees.env" ] && WENV="$(grep -E '^(FACTORY|COLLAB|PROJECT)_WORKTREES_DIR=' "$TRY/seed-worktrees.env" | tr '\n' ' ')"
+  fi
   PORT="$(pick 4700 4799 1)"; HP="$(pick 9300 9398 2)"
   echo "$PORT" > "$TRY/port"
   # Without the live server's Telegram bot token, which a service inherits: a second Crundi polling the same
   # bot takes the live one's updates. The try signs in with its own password.
   # And without its PROJECTS_DIR, or the try lists every real project on this machine, with a Git tab that can
   # reset and rebase them: it knows only the projects it was given.
-  CMD="env -u TELEGRAM_BOT_TOKEN -u PROJECTS_DIR CRUNDI_DEV=1 HOMEPOOL_PORT=$HP DATA_DIR=$DATA DOTENV_PATH=$DATA/.env DEV_WEB_PORT=$PORT DEV_WEB_HOST=127.0.0.1 node src/index.js --dev"
+  CMD="env -u TELEGRAM_BOT_TOKEN -u PROJECTS_DIR ${WENV}CRUNDI_DEV=1 HOMEPOOL_PORT=$HP DATA_DIR=$DATA DOTENV_PATH=$DATA/.env DEV_WEB_PORT=$PORT DEV_WEB_HOST=127.0.0.1 node src/index.js --dev"
   r="$(api register_service "$(node -e 'console.log(JSON.stringify({alias:"crundi",name:process.argv[1],command:process.argv[2],cwd:process.argv[3]}))' "$SVC" "$CMD" "$WT")")"
   echo "$r" | grep -q '"ok":true' || { echo "register_service: $r" >&2; exit 1; }
   KEY="$(echo "$r" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log((j.service&&j.service.key)||j.key||"crundi:'"$SVC"'")})')"
@@ -136,6 +147,12 @@ $( [ -n "$TSEEDED" ] && echo "- The tabs (phase 7c): \"$TSEEDED\" has five notes
   two skills, and the worker \"Seed PC\" (offline, a record only, with a last storage report). To try
   storage and cleanup on a real PC: Workers, Add a PC, and run its join command on your own PC (or in
   the PC app: Settings, Use this PC as a worker). Homepool, Docker and Browsers show this machine's own." )
+$( [ -n "$WSEEDED" ] && echo "- Worktrees (phase 4): \"$WSEEDED\" has one of every kind: Crundi's (login-page: 3 changed, 2 ahead;
+  fix-behind: 1 behind; clash: a merge in progress; branch names with quotes, other scripts and an emoji), by
+  hand (detached with 2 loose commits, locked, .env ignored, folder gone, Review and review), two factory runs
+  (one running, one finished), collaborators Lena (live) and Omar (expired), and the PC \"Trees PC\" (one chat
+  known, one gone). \"$WSEEDED-wt\" is one of its worktrees as a project, \"$WSEEDED-orphan\" a worktree whose
+  main repository is gone, \"$WSEEDED-plain\" and \"$WSEEDED-sub\" have none." )
 - In the app "Crundi ${name^^}", set the server to $URL.
 - Voice is set up. Notifications and chat bubbles cannot be tried in this build
   (no Firebase for a test package); the bubble's page can be opened in the

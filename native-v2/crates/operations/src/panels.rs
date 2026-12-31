@@ -418,7 +418,7 @@ fn sync_cells(cx: &mut App) {
     let Some(wb) = crundi_workbench::workbench(cx) else { return };
     let picked: Vec<String> = with(cx, |st| st.picked.values().map(|x| x.0.clone()).collect());
     // (The workbench shows the open project's layout.)
-    if !crundi_shell::project(cx).eq_ignore_ascii_case(&p) { return; }
+    if !crundi_shell::home(cx).eq_ignore_ascii_case(&p) { return; }
     wb.update(cx, |wb, cx| {
         let keys = wb.mosaic().keys();
         let stale: Vec<String> = keys.iter().filter(|k| k.strip_prefix(AUTO).is_some_and(|id| !cells.iter().any(|c| c == id))).cloned().collect();
@@ -614,7 +614,7 @@ pub fn on_project(alias: &str, cx: &mut App) {
 }
 
 pub fn on_signed_in(cx: &mut App) {
-    let p = crundi_shell::project(cx);
+    let p = crundi_shell::home(cx);
     with(cx, |st| st.project = p);
     sync_live(cx);
     refresh(cx);

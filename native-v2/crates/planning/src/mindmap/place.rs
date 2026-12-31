@@ -226,14 +226,14 @@ pub(super) fn tab_place(window: &mut Window, cx: &mut App) -> At {
 }
 
 /// The project this place works in: a panel's own, the tab's the open one.
-pub(super) fn project_of(at: &At, cx: &App) -> String { at.read(cx).project.clone().unwrap_or_else(|| crundi_shell::project(cx)) }
+pub(super) fn project_of(at: &At, cx: &App) -> String { at.read(cx).project.clone().unwrap_or_else(|| crundi_shell::home(cx)) }
 
 /// Is it on the screen: the tab, or its panel on its project's workbench.
 pub(super) fn on_show(at: &At, cx: &mut App) -> bool {
     let tab = crate::util::current_tab(cx);
     match at.read(cx).project.clone() {
         None => tab == "mindmap",
-        Some(p) => tab == "workbench" && p == crundi_shell::project(cx) && crate::util::pane_shown(cx, PANEL),
+        Some(p) => tab == "workbench" && p == crundi_shell::home(cx) && crate::util::pane_shown(cx, PANEL),
     }
 }
 

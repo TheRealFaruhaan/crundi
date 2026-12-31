@@ -247,9 +247,9 @@ pub fn go(stores: &Stores, it: &Item, window: &mut Window, cx: &mut App) {
         Go::Panel(_) => stores.nav.update(cx, |n, cx| n.show_tab("workbench", cx)),
         Go::Card(_) => stores.nav.update(cx, |n, cx| n.show_tab("kanban", cx)),
         Go::Chat(id) => {
-            let project = stores.projects.read(cx).terminals.iter().find(|t| t.get("id").and_then(|x| x.as_str()) == Some(id)).and_then(|t| t.get("project").and_then(|x| x.as_str())).unwrap_or("").to_string();
-            let open = stores.projects.read(cx).open.clone();
-            if !project.is_empty() && !project.eq_ignore_ascii_case(&open) {
+            // Where it shows: what is open when it shows there (a worktree's chat in its worktree or its project), else its project.
+            let project = { let p = stores.projects.read(cx); p.terminals.iter().find(|t| t.get("id").and_then(|x| x.as_str()) == Some(id)).and_then(|t| crundi_core::worktrees::chat_home(t, &p.open, p.open_parent())).unwrap_or_default() };
+            if !project.is_empty() {
                 let alias = stores.projects.read(cx).list.iter().find(|p| p.alias.eq_ignore_ascii_case(&project)).map(|p| p.alias.clone()).unwrap_or(project);
                 stores.projects.update(cx, |p, cx| p.pick(&alias, cx));
             }

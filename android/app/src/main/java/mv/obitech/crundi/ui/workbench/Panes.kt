@@ -1,5 +1,6 @@
 package mv.obitech.crundi.ui.workbench
 
+import mv.obitech.crundi.api.model.folder
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -90,13 +91,17 @@ data class PaneView(
     val exited: Boolean = false,
     val pane: Pane? = null,
     val cell: WbCell? = null,
+    /** A worktree's chat in its project's workbench: its branch, beside the title (next-4.md E). */
+    val branch: String? = null,
 ) {
     val paneId: String? get() = pane?.id
     /** The kind of a parked pane: what it will be again. */
     val parkedAs: PaneKind get() = when { pane?.paneKind == "ui" -> PaneKind.Chat; else -> PaneKind.Terminal }
 
     companion object {
-        fun ofPane(p: Pane): PaneView = PaneView(
+        /** [open]: the folder the workbench shows; a chat of another folder (a worktree's) has its branch beside it. */
+        fun ofPane(p: Pane, open: String? = null): PaneView = PaneView(
+            branch = p.worktree?.takeIf { open != null && p.folder != open }?.tag,
             key = "t:" + p.id,
             kind = when { p.isParked -> PaneKind.Parked; p.isChat -> PaneKind.Chat; else -> PaneKind.Terminal },
             title = p.title.ifEmpty { if (p.isChat || p.paneKind == "ui") "Chat" else "Terminal" },

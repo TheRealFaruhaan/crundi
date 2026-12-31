@@ -268,6 +268,18 @@ large). The mindmap view is partial: unscoped and other-project nodes are
 invisible, so "not found" may mean "not linked to this project" — say that rather
 than concluding it does not exist.
 
+### Worktrees
+
+`worktree_list`, `worktree_create { branch, from? }`, `worktree_remove { path, delete_branch? }` — the project's git
+worktrees. Each opens in Crundi like a project (alias `<project>@<id>`, its own chats, terminals, Files, Git and
+services); Kanban, the mind map, schedules, media, widgets and secrets stay the project's. **Make or remove one only
+when the person asked for parallel work in a worktree**, never on your own for a task (as with branches: no
+per-task branches unasked). `worktree_create` makes it in `~/crundi-project-worktrees/<project>/<name>`.
+`worktree_remove` refuses, with the reason, the project itself, a locked one, a factory run's, a collaborator's or
+a PC chat's, one where a chat, terminal or service runs, and the one this chat runs in; with anything that would
+be lost (uncommitted or untracked files, ignored files such as `.env`, commits only it holds) it refuses and lists
+them: tell the person, who removes it from its menu in Crundi. It deletes a branch only when merged.
+
 ### Platform-limited tools
 
 `capture_window` / `capture_display` / `list_windows` need a desktop host. On a headless server they return a graceful

@@ -1,5 +1,9 @@
 package mv.obitech.crundi.ui.workbench
 
+import mv.obitech.crundi.ui.ds.DsIcon
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
 import mv.obitech.crundi.ui.planning.FactoryPaneMenuItems
 import mv.obitech.crundi.ui.planning.FactoryPaneSheetRows
 import mv.obitech.crundi.ui.planning.FactoryPaneTools
@@ -136,6 +140,15 @@ data class PaneHead(
      */
     val closeTwoStep: Boolean,
 )
+
+/** A worktree's chat in its project's workbench: the branch beside the title, mono, muted (next-4.md E). */
+@Composable
+internal fun PaneBranch(branch: String) {
+    Row(Modifier.widthIn(max = DsDimens.WtTagMax), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DsDimens.S1)) {
+        DsIcon("git-branch", size = DsDimens.IconSm, tint = DsColors.T3)
+        Text(branch, style = DsType.Meta.copy(color = DsColors.T3, fontFamily = DsType.Mono), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 /** Why a pane is parked, in the words the web's header uses (parkedWhy). */
 fun parkedWhy(reason: String?): String = when (reason) {
@@ -307,7 +320,7 @@ fun PaneHeader(
             closeLabel = head.closeLabel,
             phone = phone,
             frame = frame,
-            badge = if (fac) ({ mv.obitech.crundi.ui.planning.FactoryPaneRun(v.key, facW, phone) }) else v.cell?.data?.get("widgetId")?.takeIf { v.kind == PaneKind.Panel }?.let { wid -> { WidgetPaneBadge(wid) } },
+            badge = if (fac) ({ mv.obitech.crundi.ui.planning.FactoryPaneRun(v.key, facW, phone) }) else v.branch?.let { b -> { PaneBranch(b) } } ?: v.cell?.data?.get("widgetId")?.takeIf { v.kind == PaneKind.Panel }?.let { wid -> { WidgetPaneBadge(wid) } },
         ) { fold -> PaneTools(v, actions, fold, x, fontScale, with(density) { widthPx.toDp() } + frame) { opens.help = true } }
         if (menu) {
             val paneW = with(density) { widthPx.toDp() } + frame

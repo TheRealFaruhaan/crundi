@@ -225,6 +225,8 @@ object DsDimens {
     val TopBarPhone = 48.dp
     val Rail = 56.dp
     val RailExpanded = 240.dp
+    /** Worktrees (next-4.md E): a branch beside a chat's title in its project's workbench, at most this wide (the PC's WT_TAG_MAX). */
+    val WtTagMax = 170.dp
     /** A row of the rail's expanded list (3.3): 36. */
     val RailRow = 36.dp
     val Tabs = 40.dp
@@ -398,6 +400,8 @@ object DsDimens {
     val Pic24 = 24.dp
     val Pic36 = 36.dp
     val Pic64 = 64.dp
+    /** The least a project's name keeps in its row: its marks give way before it is cut (next-4.md E). */
+    val RowNameKeep = 64.dp
 
     // Jump list.
     val JumpW = 560.dp

@@ -1,0 +1,39 @@
+{
+ "server": 4531,
+ "path": "/",
+ "viewport": "1440x900",
+ "settle": 20,
+ "seconds": 300,
+ "expanded": "1",
+ "at": "2026-12-30T16:08:40.889Z",
+ "requests": 28,
+ "byPath": {
+  "GET /api/status": 20,
+  "GET /api/voice/settings": 1,
+  "GET /api/chat-schedule": 1,
+  "GET /api/chat-models": 1,
+  "GET /api/handshake": 1,
+  "GET /api/chat-defaults": 1,
+  "GET /api/usage": 3
+ },
+ "websocket": {
+  "up": {
+   "n": 13,
+   "bytes": 917
+  },
+  "down": {
+   "n": 3,
+   "bytes": 1358
+  }
+ },
+ "git": 0,
+ "gitBy": {},
+ "gitSample": [],
+ "drawn": {
+  "raf": 2,
+  "animations": [],
+  "projects": 30,
+  "hidden": false
+ },
+ "requestsBeforeWindow": 96
+}

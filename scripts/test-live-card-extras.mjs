@@ -30,9 +30,10 @@ const fnSrc = (name) => {
   return web.slice(i, j + 4);
 };
 
-// The two pure parts, run for real (markOf stubbed: the project's letters are not what is tested here).
-const make = new Function('markOf', fnSrc('liveChatOf') + '\n' + fnSrc('cardState') + '\nreturn { liveChatOf, cardState };');
-const { liveChatOf, cardState } = make((project, title) => ({ initials: 'DE', project, title }));
+// The two pure parts, run for real (markOf stubbed: the project's letters are not what is tested here; chatProject
+// stubbed for a plain project: a worktree's parent and worktree fields are test-worktrees-routes' to check).
+const make = new Function('markOf', 'chatProject', fnSrc('liveChatOf') + '\n' + fnSrc('cardState') + '\nreturn { liveChatOf, cardState };');
+const { liveChatOf, cardState } = make((project, title) => ({ initials: 'DE', project, title }), (alias) => ({ project: alias || '' }));
 const w = { kind: 'homepool', words: 'Waiting for you: homepool access', code: '', target: { entryId: 'e1' } };
 const plain = liveChatOf({ id: 'c1', title: 'A chat', project: 'demo' });
 ok(plain.id === 'c1' && plain.title === 'A chat' && plain.project === 'demo' && plain.mark && !('icon' in plain) && !('waitingOn' in plain),
@@ -53,8 +54,8 @@ ok(/claudeUi\.onWaitingChange\(\(\) => \{ try \{ retitleLiveCards\(\); \}/.test(
 ok(/claudeUi\.setIcon\(sid, body\) \|\| \{\};\n\s+if \(out\.ok\) \{ broadcastState\(\); retitleLiveCards\(\); \}/.test(web), 'so does a new icon');
 ok(/const chat = term\.kind === 'ui' \? liveChatOf\(term\) : null;/.test(web) && /notifyEvent\('needsInput', w \? `⏳ \$\{name\}\$\{proj\}: \$\{w\.words\}`/.test(web),
   'the needs-input notification: the same chat, and the chat\'s own words');
-ok(/t\.waitingOn\.kind === 'homepool'[\s\S]{0,300}const head = w \? `⏳ \$\{t\.title \|\| 'Claude'\}\$\{t\.project \? ` \(\$\{t\.project\}\)` : ''\}: \$\{w\.words\}` : '';[\s\S]{0,200}channelText: head \+ '\\n' \+ body/.test(web),
-  'a homepool request a chat waits on: the channels get the same needs-input line in its words, then the details');
+ok(/t\.waitingOn\.kind === 'homepool'[\s\S]{0,300}const head = w \? `⏳ \$\{t\.title \|\| 'Claude'\}\$\{t\.project \? ` \(\$\{folderWords\(t\.project\)\}\)` : ''\}: \$\{w\.words\}` : '';[\s\S]{0,200}channelText: head \+ '\\n' \+ body/.test(web),
+  'a homepool request a chat waits on: the channels get the same needs-input line in its words (its folder named as everywhere: a worktree as its project and branch), then the details');
 ok(/'live-card-waiting-on'/.test(read('src/client-version.js')), 'CAPABILITIES names live-card-waiting-on');
 
 // The transcript's plug point.

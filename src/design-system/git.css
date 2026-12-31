@@ -41,7 +41,7 @@
 .gt-words { flex: none; margin: 0; padding: var(--s-3) var(--s-4) var(--s-3) 43px; border-bottom: 1px solid var(--line); background: var(--bg1); color: var(--t2); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .gt-note { display: flex; align-items: center; gap: var(--s-2); flex: none; padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border-bottom: 1px solid var(--line); color: var(--t2); font-size: 12.5px; }
 .gt-note > .ic { width: 14px; height: 14px; color: var(--warn); }
-.gt-note > span { flex: 1; min-width: 0; }
+.gt-note > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* Two sides: the list, what is chosen in it */
 .gt-two { display: grid; grid-template-columns: 400px minmax(0, 1fr); flex: 1; min-height: 0; }
 .gt-two:has(> .gt-left--repos) { grid-template-columns: 480px minmax(0, 1fr); }
@@ -102,7 +102,8 @@
 .gt-wt { display: flex; align-items: center; gap: var(--s-2); height: 28px; margin-bottom: var(--s-2); padding: 0 var(--s-2); color: var(--t2); font-size: 12px; }
 .gt-wt .ic { width: 13px; height: 13px; margin: 0 1px; color: var(--t3); }
 .gt-wt__p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); }
-.gt-wt__b { flex: none; color: var(--t1); font-weight: 500; }
+/* A long name gives way (the place keeps the rest), so the list never scrolls sideways (owner, 31 Dec). */
+.gt-wt__b { flex: 0 0 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t1); font-weight: 500; }
 /* Diffs */
 .gt-dh, .gt-sub { display: flex; align-items: center; gap: var(--s-2); flex: none; height: 40px; padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); font-size: 13px; }
 .gt-dh__n, .gt-sub > b { flex: none; font-weight: 500; }

@@ -113,7 +113,7 @@ pub fn panel_of(project: &str, cx: &App) -> Option<Entity<MediaView>> {
 /// Workbench, else the tab's (the driver's).
 pub fn on_screen(cx: &App) -> Option<Entity<MediaView>> {
     let st = crundi_shell::stores(cx);
-    if st.nav.read(cx).tab == "workbench" && let Some(v) = panel_of(&st.projects.read(cx).open, cx) { return Some(v); }
+    if st.nav.read(cx).tab == "workbench" && let Some(v) = panel_of(st.projects.read(cx).open_parent(), cx) { return Some(v); }
     view(cx)
 }
 
@@ -240,7 +240,7 @@ fn save(id: &str, name: &str, size: u64, cx: &mut App) { crundi_shell::downloads
 
 impl MediaView {
     /// The tab's.
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self { let project = crundi_shell::project(cx); Self::with(dialog::About { project, ..Default::default() }, None, window, cx) }
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self { let project = crundi_shell::home(cx); Self::with(dialog::About { project, ..Default::default() }, None, window, cx) }
 
     fn with(a: dialog::About, changed: Option<Rc<dyn Fn(&mut App)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| w::BarSearch::new("Search media", window, cx));
@@ -300,7 +300,7 @@ impl MediaView {
 
     /// Read the list again (the tab shown, a pane's Refresh, Retry).
     pub fn load(&mut self, cx: &mut Context<Self>) {
-        if self.follows { self.project = crundi_shell::project(cx); }
+        if self.follows { self.project = crundi_shell::home(cx); }
         if self.aim(cx) { self.derive(cx); }
         self.store.update(cx, |s, cx| s.load(cx));
     }
@@ -311,7 +311,7 @@ impl MediaView {
     pub fn switched(&mut self, kept: &crundi_shell::keep::Kept<(String, Vec<Value>)>, cx: &mut Context<Self>) {
         let (left, mine) = (self.project.clone(), !self.all());
         if let (true, Some(i)) = (mine, self.store.read(cx).items.clone()) { kept.put(&left, (String::new(), (*i).clone())); }
-        self.project = crundi_shell::project(cx);
+        self.project = crundi_shell::home(cx);
         if self.aim(cx) {
             if let (false, Some((_, items))) = (self.all(), kept.take(&self.project)) { self.store.update(cx, |s, cx| s.seed(items, cx)); }
             self.grid.scroll_to_item(0, ScrollStrategy::Top);

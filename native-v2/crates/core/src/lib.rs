@@ -36,6 +36,8 @@ pub mod tools;
 pub mod voice;
 pub mod voiceio;
 pub mod webmd;
+/// Phase 4 (docs/build/next-4.md): worktrees under each project.
+pub mod worktrees;
 
 // Redesign phase 8: the pure rules the redesign's screens share with the web and Android, each held by the
 // fixture they pass (scripts/fixtures, read through `fixtures`).

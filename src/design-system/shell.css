@@ -200,6 +200,73 @@
 .shl-rail--wide .ds-rail__foot { flex-direction: row; justify-content: flex-start; }
 .shl-rail--wide .shl-dropline { width: 100%; }
 
+/* ─── Worktrees under a project (docs/build/next-4.md E, docs/design-system.md, Rail) ──────────────────
+   The arrow on a project with worktrees: at the row's end in the 240 list and the phone's sheet, the rows open under
+   it; in the 56 rail a small one under the square opens them as a menu beside the rail. A row is 32, indented under
+   the picture: git-branch, the branch (cut at the end), the dot of its chats, then in mono --t3 what applies. Gone
+   rows are dimmed. Groups (Factory runs, Collaborators, PCs) are one row each, closed at first. Nothing moves. */
+/* The arrow is a button of its own after its row (no button in a button, review F55), laid over the room the row keeps
+   for it at its end (.shl-wt-arrow-room): the margins put it there and take its height back, so nothing moves. */
+.shl-wt-arrow-room { flex: none; width: 24px; height: 24px; margin-right: calc(-1 * var(--s-1)); }
+.shl-wt-arrow { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: flex-end; box-sizing: border-box; width: 24px; height: 24px; padding: 0; border: 0; background: none; font: inherit;
+  margin: calc(-1 * (var(--h-ctl) + var(--s-1) + 24px) / 2 - var(--s-1)) var(--s-1) calc((var(--h-ctl) + var(--s-1) - 24px) / 2) 0; border-radius: var(--r-ctl); color: var(--t3); cursor: pointer; }
+.shl-wt-arrow > .ic { width: 14px; height: 14px; }
+@media (hover: hover) { .shl-wt-arrow:hover { background: var(--bg3); color: var(--t1); } }
+.shl-wt-arrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.shl-rail:not(.shl-rail--wide) .shl-wt-arrow, .shl-rail:not(.shl-rail--wide) .shl-wt-arrow-room { display: none; }
+/* The 56 rail's: 36 wide, 12 high, under the square; the list's gap is under it, not between the two. */
+.shl-wt-rarrow { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 12px; margin: calc(-1 * var(--s-1) + 1px) 0 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--t3); cursor: pointer; }
+.shl-wt-rarrow > .ic { width: 12px; height: 12px; }
+@media (hover: hover) { .shl-wt-rarrow:hover { background: var(--bg2); color: var(--t1); } }
+.shl-wt-rarrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.shl-wt-rarrow[aria-expanded="true"] { color: var(--t1); }
+.shl-rail--wide .shl-wt-rarrow { display: none; }
+.shl-wt { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--s-1); }
+.shl-wt__row { height: 32px; padding-left: calc(var(--s-2) + 24px + var(--s-2)); color: var(--t2); font-size: 13px; }
+.shl-wt__row > .ic { width: 14px; height: 14px; color: var(--t3); }
+.shl-wt__row.is-on { color: var(--t1); }
+.shl-wt__row.is-sub { padding-left: calc(var(--s-2) + 24px + var(--s-2) + 22px); }
+.shl-wt__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Short of room (wtFit): ahead/behind go first, then the word "changed" (the number stays), then the name is cut. */
+.shl-wt__row.is-tight1 .shl-wt__st [data-p="ab"], .shl-wt__row.is-tight2 .shl-wt__st [data-p="word"], .ds-mi.is-tight1 .shl-wt__st [data-p="ab"], .ds-mi.is-tight2 .shl-wt__st [data-p="word"] { display: none; }
+.shl-wt__mv .shl-wt__st { max-width: none; }
+/* The line takes what it needs; the name gives way (wtFit): ahead/behind go first, then the name is cut down to 64 px, then
+   "3 changed" becomes "3", and only then is the line itself capped (is-tight3). */
+.shl-wt__st { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t3); }
+.shl-wt__row.is-tight3 .shl-wt__st { max-width: 60%; }
+/* A group row: its count, then the chevron at the right end (right when folded, down when open), as in the apps. */
+.shl-wt__chev { display: inline-flex; flex: none; align-items: center; margin-left: var(--s-1); color: var(--t3); }
+.shl-wt__chev > .ic { width: 14px; height: 14px; }
+.shl-wt__row.is-gone { color: var(--t3); }
+.shl-wt__row.is-gone .shl-wt__name { color: var(--t3); }
+.shl-wt__say { padding: 4px var(--s-2) 4px calc(var(--s-2) + 24px + var(--s-2)); font-size: 12px; color: var(--t3); }
+.shl-wt__say.is-bad { color: var(--bad); }
+/* In the phone's sheet: the sheet's rows, indented the same way under the picture. */
+.shl-prow__wt { flex: none; color: var(--t3); }
+.shl-prow__wt[aria-expanded="true"] { background: none; color: var(--t1); }
+.shl-sheet .shl-wt { margin: 0 var(--s-2) var(--s-1); }
+.shl-sheet .shl-wt__row { height: 44px; padding-left: calc(var(--s-3) + 24px + var(--s-2)); }
+.shl-sheet .shl-wt__row.is-sub { padding-left: calc(var(--s-3) + 24px + var(--s-2) + 22px); }
+.shl-sheet .shl-wt__say { padding-left: calc(var(--s-3) + 24px + var(--s-2)); }
+/* The branch beside a chat's title, in a panel's header and in the phone's strip: the project's workbench shows its
+   worktrees' chats too. */
+.shl-wt-tag { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 160px; margin-left: var(--s-1); overflow: hidden; color: var(--t3); font: 400 12px/1 var(--mono); white-space: nowrap; }
+.shl-wt-tag > .ic { flex: none; width: 12px; height: 12px; }
+.shl-wt-tag > span { overflow: hidden; text-overflow: ellipsis; }
+.ds-chip__wt { flex: none; max-width: 90px; overflow: hidden; text-overflow: ellipsis; color: var(--t3); font: 400 11px/1 var(--mono); white-space: nowrap; }
+/* The top bar's name: "crundi / login-page", the branch cut first. */
+.shl-proj__wt { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); font-family: var(--mono); font-size: 12px; line-height: 1; }
+.shl-proj__wt[hidden] { display: none; }
+/* A worktree open on a phone, short of room (the shared look): the project's name and the slash go, its picture stays, and the
+   branch is cut last. */
+@media (max-width: 640px) { .shl-proj.has-wt > .shl-proj__n, .shl-proj.has-wt .shl-proj__sl, .shl-where.has-wt > .shl-word, .shl-where.has-wt > .shl-slash { display: none; } .shl-proj.has-wt > .shl-proj__wt { flex: 0 1 auto; } }
+/* New worktree…: the branches to choose from, the folder it gets. */
+.shl-wt-new { display: flex; flex-direction: column; gap: var(--s-1); }
+.shl-wt-new__chips { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-bottom: var(--s-2); }
+.shl-wt-new__chip { font-family: var(--mono); font-size: 12px; }
+.shl-wt-new__at { overflow-wrap: anywhere; font-family: var(--mono); }
+.shl-wt-rm__branch { margin-top: var(--s-2); }
+
 /* The marks: schedule, factory (amber while it needs you), services as "2/3" with a still heartbeat. */
 .shl-rail__marks { align-items: center; flex: none; gap: 6px; color: var(--t3); }
 .shl-mk { display: inline-flex; align-items: center; gap: var(--s-05); color: var(--t3); font-size: 12px; }
@@ -207,6 +274,7 @@
 .shl-mk--warn { color: var(--warn); }
 .shl-mk--ok { color: var(--ok); }
 .shl-mk--svc .ds-mono { font-size: 12px; color: var(--t3); }
+.shl-mk.is-gv { display: none; }
 
 /* ─── What is said over every tab ───────────────────────────────────────── */
 /* Kid mode's card and "A backup is due" have a place of their own between the tab bar and the page: they never lie over a
@@ -395,7 +463,7 @@
 /* The project sheet's rows (3.4): the row, then its grip. */
 .shl-prow { display: flex; align-items: center; gap: var(--s-1); }
 .shl-prow .shl-prow__go { flex: 1 1 auto; min-width: 0; }
-.shl-prow.is-on .shl-prow__go { background: var(--bg3); }
+.shl-prow.is-on { border-radius: var(--r-ctl); background: var(--bg3); }
 .shl-prow__grip { flex: none; margin-right: var(--s-2); color: var(--t3); touch-action: none; }
 .shl-prow .shl-rail__marks { display: inline-flex; }
 .shl-prow.dragging { opacity: .4; }

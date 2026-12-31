@@ -656,7 +656,7 @@ pub fn to_chat(id: &str, project: &str) {
     if kit::get().terminals.iter().any(|t| kit::s(t, "id") == id && kit::s(t, "status") != "exited") {
         crate::go_to_chat(id);
         let key = format!("live:{id}");
-        kit::on_app(move |_, cx| if let Some(wb) = crundi_workbench::workbench(cx) { wb.update(cx, |w, cx| { w.place(&key, cx); w.focus_key(&key, cx); }); });
+        kit::on_app(move |window, cx| crundi_workbench::show_when_open(key, 0, window, cx));
         return;
     }
     if !project.is_empty() { kit::select_project(project); }

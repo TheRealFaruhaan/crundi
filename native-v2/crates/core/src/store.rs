@@ -61,6 +61,12 @@ pub struct Saved {
     /// back to it.
     #[serde(default)]
     pub wb_place: std::collections::HashMap<String, WbPlace>,
+    /// When `project` is a worktree's alias: its project (aliases are never taken apart).
+    #[serde(default)]
+    pub project_home: String,
+    /// The projects whose worktrees are open under them in the rail, on this device (next-4.md E).
+    #[serde(default)]
+    pub wt_open: Vec<String>,
 }
 
 /// One project's place in the workbench: the panel in focus, how far the

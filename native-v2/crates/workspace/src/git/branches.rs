@@ -45,6 +45,8 @@ pub fn pop(at: Bounds<Pixels>, body: AnyView, first: &FocusHandle, window: &mut 
     l.update(cx, |l, cx| { l.0 = Some(Shown { at, body, focus, back }); cx.notify(); });
     window.focus(first, cx);
 }
+/// A popover is open.
+pub fn popped(cx: &App) -> bool { cx.try_global::<Host>().is_some_and(|h| h.0.read(cx).0.is_some()) }
 /// Close it (deferred: what is pressed in it may close it); the keys go back to where they were.
 pub fn pop_close(cx: &mut App) {
     let l = layer(cx);

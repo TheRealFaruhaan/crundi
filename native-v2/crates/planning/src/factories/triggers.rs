@@ -158,7 +158,7 @@ pub(super) fn lists_came(cx: &mut App) { if let Some(f) = start::forms(cx, |d| d
 impl Form {
     fn new(project: &str, saved: Option<Value>, cx: &mut Context<Self>) -> Form {
         let projects: Vec<(String, String)> = crundi_shell::try_stores(cx).map(|s| s.projects.read(cx).list.iter().map(|p| (p.alias.clone(), if p.name.is_empty() { p.alias.clone() } else { p.name.clone() })).collect()).unwrap_or_default();
-        let is = [saved.as_ref().map(|t| s(t, "project")).unwrap_or_default(), project.to_string(), crundi_shell::project(cx), projects.first().map(|p| p.0.clone()).unwrap_or_default()].into_iter().find(|p| !p.is_empty()).unwrap_or_default();
+        let is = [saved.as_ref().map(|t| s(t, "project")).unwrap_or_default(), project.to_string(), crundi_shell::home(cx), projects.first().map(|p| p.0.clone()).unwrap_or_default()].into_iter().find(|p| !p.is_empty()).unwrap_or_default();
         let t = saved.clone().unwrap_or_else(|| json!({ "enabled": true, "kind": "kanban", "ifBusy": "queue", "kanban": { "status": "todo" } }));
         let of = |list: &[&str], v: String, or: usize| list.iter().position(|x| *x == v).unwrap_or(or);
         let cols = COLUMNS.map(|c| c.0);

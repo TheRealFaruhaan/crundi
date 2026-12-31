@@ -44,6 +44,7 @@
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { config } from './config.js';
+import { baseAlias } from './project-store.js';
 
 /** Per-layer cap for user-supplied text. Generous for a prompt, far from E2BIG. */
 export const MAX_LAYER = 8000;
@@ -102,7 +103,8 @@ export function projectPrompt(alias) {
     const f = join(config.dataDir, 'projects.json');
     if (!existsSync(f)) return '';
     const map = JSON.parse(readFileSync(f, 'utf-8')) || {};
-    const e = map[String(alias).toLowerCase()];
+    // A worktree's chats get its project's prompt (next-4.md A).
+    const e = map[baseAlias(alias)];
     // Legacy entries are a bare path string and carry no prompt.
     if (!e || typeof e === 'string') return '';
     return clampLayer(e.systemPrompt);

@@ -19,7 +19,7 @@ use gpui::{prelude::FluentBuilder as _, *};
 #[derive(Clone, Default)]
 pub struct Spots { pub repo: Spot, pub branch: Spot, pub stashes: Spot, pub more: Spot }
 
-fn name(r: &Repo, project: &str) -> String { [&r.name, &r.repo].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| project.into()) }
+fn name(r: &Repo, project: &str) -> String { [&r.label, &r.name, &r.repo].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_else(|| project.into()) }
 pub fn now_ms() -> i64 { super::acts::now() }
 
 impl Git {

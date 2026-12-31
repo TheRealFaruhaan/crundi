@@ -612,6 +612,22 @@ export const TOOLS = [
     description: 'Make a widget global, or put a global one back in its project. A global widget shows in every project, not only the one it was built in, and is pinned; with slot "chip" it stays in the top bar across projects and chats. Only the widget\'s own folder goes with it: it is copied into Crundi\'s store (new sourceDir in the result, covered by the backup) along with any data kept inside it, and the original folder is left in the project, unread. Project data its sources read is NOT copied and is still read in place. Read the note in the result: anything that writes the widget\'s own data must be repointed to the new sourceDir. Do this when the person asks for a widget to be available everywhere.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Widget id' }, global: { type: 'boolean', description: 'true (default) to make it global, false to return it to its project' } }, required: ['id'] },
   },
+  // Worktrees (docs/worktrees.md): the owner's chats only, never a collaborator's.
+  {
+    name: 'worktree_list',
+    description: 'List the git worktrees of this chat\'s project (or the project named): each with its alias (<project>@<id>), folder, branch, uncommitted changes, ahead/behind, who made it (crundi, hand, factory, collaborator, worker) and whether its folder is gone. Reading it is always fine.',
+    inputSchema: { type: 'object', properties: { project: { type: 'string', description: 'A project alias; omit for this chat\'s project' } } },
+  },
+  {
+    name: 'worktree_create',
+    description: 'Make a git worktree of this chat\'s project, in ~/crundi-project-worktrees/<project>/<name>, and return it (its folder and alias). ONLY when the person asked for parallel work in a worktree: never on your own for a task, as with branches (no per-task branches unasked). The branch is checked out if it exists, made to follow the remote one if only a remote has it, else made new from `from` (HEAD by default). The person then opens it in Crundi like a project.',
+    inputSchema: { type: 'object', properties: { branch: { type: 'string', description: 'Branch name, new or existing' }, from: { type: 'string', description: 'Commit or branch to cut a new branch from (default HEAD)' }, project: { type: 'string', description: 'A project alias; omit for this chat\'s project' } }, required: ['branch'] },
+  },
+  {
+    name: 'worktree_remove',
+    description: 'Remove a git worktree by its folder. ONLY when the person asked. Refused, with the reason, when it is the project itself, locked, a factory run\'s, a collaborator\'s or a PC chat\'s, when a chat, terminal or service runs in it, or when it is the one this chat runs in. When anything would be lost (uncommitted or untracked files, ignored files such as .env, commits only it holds) it is refused and the list is returned: tell the person, who can remove it from the worktree\'s menu in Crundi. delete_branch deletes its branch too, only when that branch is merged.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'The worktree\'s folder' }, delete_branch: { type: 'boolean', description: 'Also delete its branch, when merged' } }, required: ['path'] },
+  },
   {
     name: 'widget_rollback',
     description: 'Put a widget\'s source back to an earlier version (widget_get lists them). The current source is kept as a version first.',
@@ -647,6 +663,8 @@ export const CHAT_ONLY_TOOLS = new Set(['show_image', 'show_video', 'show_audio'
 export const HOMEPOOL_TOOLS = new Set(['homepool_status', 'homepool_request', 'homepool_proxy', 'homepool_fetch']);
 // Only a factory run's chats are offered factory_handoff.
 export const FACTORY_RUN_TOOLS = new Set(['factory_handoff', 'factory_permission', 'factory_delegate', 'factory_result', 'factory_status', 'factory_control', 'factory_message', 'factory_tick']);
+// The owner's chats only (not in COLLABORATOR_MCP_TOOLS), refused to collaborators on every call.
+export const WORKTREE_TOOLS = new Set(['worktree_list', 'worktree_create', 'worktree_remove']);
 export const FACTORY_LIBRARY_TOOLS = new Set(['factory_guide', 'factory_list', 'factory_get', 'factory_validate', 'factory_save', 'factory_start', 'factory_triggers']);
 
 /**
@@ -822,6 +840,12 @@ export function prepareToolArgs(name, args, env = {}) {
     if (env.CRUNDI_CHAT_ID) args.sessionId = env.CRUNDI_CHAT_ID;
     args.project = PROJECT;
     args.chatToken = env.CRUNDI_CHAT_TOKEN || '';
+  }
+  // Worktrees: which chat asks, and the folder it runs in (its project's alias, or a worktree's), are its own.
+  if (WORKTREE_TOOLS.has(name)) {
+    delete args.sessionId; delete args.chatAlias;
+    if (env.CRUNDI_CHAT_ID) args.sessionId = env.CRUNDI_CHAT_ID;
+    args.chatAlias = PROJECT;
   }
   // Which chat is handing off is this process's own, never an argument.
   if (FACTORY_RUN_TOOLS.has(name)) {

@@ -1,0 +1,24 @@
+{
+ "ok": true,
+ "can": true,
+ "changes": [],
+ "moreChanges": 0,
+ "ignored": [],
+ "loose": [],
+ "closed": 0,
+ "services": [],
+ "branch": "fix/upload-size",
+ "merged": true,
+ "into": "dev",
+ "unmerged": 0,
+ "token": "t-2",
+ "skipped": [
+  {
+   "file": "target/",
+   "bytes": 2147483648
+  }
+ ],
+ "moreIgnored": 0,
+ "moreLoose": 0,
+ "alias": "crundi@login-page-3fa91c"
+}

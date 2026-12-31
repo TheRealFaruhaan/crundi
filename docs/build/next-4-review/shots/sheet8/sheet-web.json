@@ -1,0 +1,52 @@
+{
+ "1-rail": {
+  "menu": [],
+  "dialog": [],
+  "extra": null
+ },
+ "2-menu": {
+  "menu": [
+   "login-page | 3 changed files · 2 commits ahead of origin/login-page · Made in Crundi · /tmp/rv8-pair/seed-new/trees/crundi/trees/login-page | Open | New chat | New terminal | Open in Files | Merge back… | Remove…"
+  ],
+  "dialog": [],
+  "extra": null
+ },
+ "3-new": {
+  "menu": [],
+  "dialog": [
+   "New worktree | A folder of its own on another branch, for work beside the project. It opens like a project. | Branch | In /tmp/rv8-pair/seed-new/trees/crundi/trees/feature-sheet | gone-folder | From | A branch, tag or commit; HEAD when empty | Cancel | Create"
+  ],
+  "extra": null
+ },
+ "4-remove-lose": {
+  "menu": [],
+  "dialog": [
+   "Remove login-page? | Its changes are lost: they are in no commit. | M | src/app.js | A | src/new.js | U | notes.txt | Also delete the branch login-page: 2 commits not merged into dev | Cancel | Remove and lose them"
+  ],
+  "extra": null
+ },
+ "5-remove-refused": {
+  "menu": [],
+  "dialog": [
+   "Remove collab/lena-ffc68b | It is Lena's, whose access is still open: it goes when their access is removed. | Close"
+  ],
+  "extra": null
+ },
+ "6-cleanup-two": {
+  "menu": [],
+  "dialog": [
+   "Clean up 2 worktrees? | Their folders are gone. 2 of them were detached and alone hold 3 commits, which would be lost. | 4633e5b | 2 commits | 5faa879 | 1 commit | Cancel | Keep those | Clean up and lose them"
+  ],
+  "extra": null
+ },
+ "7-opened": {
+  "menu": [],
+  "dialog": [],
+  "extra": "crundi / WT Worktrees try / login-page Jump to a panel, card or chat Ctrl K Usage unavailable Connected"
+ },
+ "7b-compact": {
+  "menu": [],
+  "dialog": [],
+  "extra": "Worktrees try · login-page"
+ }
+}

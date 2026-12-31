@@ -21,7 +21,7 @@ import {
   findProjectIcon, storedIcon, readProjectIcon, ownIcon, ownIconUrl, saveOwnIcon, removeOwnIcon,
   checkOwnIcon, iconFieldsOf, MAX_BYTES, finishOwnIcon, sweepOwnIcons,
 } from './project-icon.js';
-import { getOwnIcon, setOwnIcon, getProjectIconFile, setProjectIconFile, clearProjectIconFile } from './project-store.js';
+import { getOwnIcon, setOwnIcon, getProjectIconFile, setProjectIconFile, clearProjectIconFile, baseAlias } from './project-store.js';
 
 // The same headers webapp.js json() answers with, so these routes are no
 // different to a client from every other JSON route.
@@ -65,7 +65,8 @@ function tooLarge(req, res) {
 
 /** A project's own icon, checked, or null. */
 export function ownIconOf(alias, dataDir) {
-  return ownIcon(dataDir, String(alias || '').toLowerCase(), getOwnIcon(alias));
+  // A worktree's icon is its project's (next-4.md A).
+  return ownIcon(dataDir, baseAlias(alias), getOwnIcon(alias));
 }
 
 /**
@@ -76,7 +77,9 @@ export function ownIconOf(alias, dataDir) {
  * @returns {boolean} whether what is kept changed
  */
 export function lookForIcon(alias, { getProject, dataDir, find = findProjectIcon }) {
-  const p = alias ? getProject(alias) : null;
+  let p = alias ? getProject(alias) : null;
+  // A worktree's icon is its project's, found in the project's folder.
+  if (p && p.parent) p = getProject(p.parent);
   if (!p || !p.path) return false;
   const key = p.alias || alias;
   if (ownIconOf(key, dataDir)) return false;
@@ -110,8 +113,9 @@ export function projectForClient(p, dataDir, { confined = false } = {}) {
 
 /** Narrow a project already sent to the owner to what a collaborator is told. */
 export function stripForCollaborator(p) {
-  if (!p || !('iconFoundAt' in p)) return p;
-  const { iconFoundAt, ...rest } = p;
+  if (!p || (!('iconFoundAt' in p) && !('worktrees' in p))) return p;
+  // Nor how many worktrees it has: those are the owner's (next-4.md C).
+  const { iconFoundAt, worktrees, ...rest } = p;
   return rest;
 }
 
@@ -126,8 +130,10 @@ export function serveProjectIcon(req, res, url, { getProject, rootOf, dataDir })
   const p = getProject(url.searchParams.get('project') || '');
   let icon = null;
   if (p) {
-    icon = ownIconOf(p.alias, dataDir);
-    if (!icon && p.path) icon = storedIcon((rootOf && rootOf(p.alias)) || p.path, getProjectIconFile(p.alias));
+    // A worktree shows its project's picture, found in the project's folder.
+    const a = p.parent || p.alias;
+    icon = ownIconOf(a, dataDir);
+    if (!icon && p.path) icon = storedIcon((rootOf && rootOf(a)) || p.path, getProjectIconFile(a));
   }
   if (!icon) { res.writeHead(404); res.end('Not found'); return; }
   try {
@@ -161,7 +167,7 @@ export async function handleOwnIcon(req, res, url, opts) {
   if (!principal || isConfined(principal)) return send(res, 403, { ok: false, error: "Only the owner can change a project's icon" });
   const p = getProject(url.searchParams.get('project') || '');
   if (!p) return send(res, 404, { ok: false, error: 'Unknown project' });
-  const alias = String(p.alias).toLowerCase();
+  const alias = String(p.parent || p.alias).toLowerCase();
 
   if (req.method === 'PUT') {
     let got;

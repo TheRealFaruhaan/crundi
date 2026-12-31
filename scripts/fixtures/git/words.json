@@ -4,6 +4,10 @@
    "example": {},
    "error": "Not a git repository"
   },
+  "main-gone": {
+   "example": {},
+   "error": "The repository this worktree belongs to is gone"
+  },
   "no-commits": {
    "example": {},
    "error": "This repository has no commits yet"
@@ -186,6 +190,22 @@
   "git": {
    "example": {},
    "error": "Git could not do it"
+  },
+  "overlap": {
+   "example": {
+    "files": [
+     "src/a.js",
+     "src/b.js"
+    ]
+   },
+   "error": "2 files have staged and unstaged changes too close together to stash apart"
+  },
+  "stash-kept": {
+   "example": {
+    "part": "index",
+    "cause": "locked"
+   },
+   "error": "The stash was made, but the staged files could not be put back: another program is using this repository (index.lock). Nothing is lost: the changes are in the stash and still here too"
   },
   "confirm": {
    "example": {},
@@ -777,6 +797,31 @@
     "files": 4
    },
    "said": "Stashed 4 files"
+  },
+  "stash-save-staged": {
+   "act": "stash-save",
+   "example": {
+    "files": 3,
+    "what": "staged"
+   },
+   "said": "Stashed 3 staged files"
+  },
+  "stash-save-unstaged": {
+   "act": "stash-save",
+   "example": {
+    "files": 2,
+    "what": "unstaged"
+   },
+   "said": "Stashed 2 unstaged files"
+  },
+  "stash-save-file": {
+   "act": "stash-save",
+   "example": {
+    "files": 1,
+    "what": "staged",
+    "name": "src/login.js"
+   },
+   "said": "Stashed src/login.js"
   },
   "stash-apply": {
    "act": "stash-apply",

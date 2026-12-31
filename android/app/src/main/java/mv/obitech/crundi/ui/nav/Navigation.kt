@@ -242,6 +242,9 @@ val LocalNavigator = staticCompositionLocalOf { Navigator.None }
  */
 object DeepLinks {
     private val chat = Regex("^/chat/([A-Za-z0-9_-]{1,80})/?$")
+
+    /** The chat a link opened last, until the shell has opened its folder (CrundiApp). */
+    val linkedChat = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val factoryRun = Regex("^/factories/run/([A-Za-z0-9_-]{1,80})/?$")
     private val inbox = Regex("^/inbox(?:/([A-Za-z0-9_.:-]{1,120}))?/?$")
     private val inboxThreadKey = Regex("^[A-Za-z0-9_.:@-]{1,200}$")
@@ -299,6 +302,8 @@ object DeepLinks {
 
     /** Open [path] in the app: its route, and for a link to a widget or a file's history the tab told which. */
     fun open(path: String?): String? {
+        // A chat opened from outside (a bubble's Open in Crundi, a notification): its worktree opens with it (F36).
+        path?.let { chat.find(it) }?.let { linkedChat.value = it.groupValues[1] }
         gitAsk(path)?.let { (project, file, view) -> mv.obitech.crundi.ui.workspace.git.GitOpen.open(project, file, view) }
         widget(path)?.let { mv.obitech.crundi.ui.panels.WidgetsTabBus.open(it.id, it.project) }
         return route(path)

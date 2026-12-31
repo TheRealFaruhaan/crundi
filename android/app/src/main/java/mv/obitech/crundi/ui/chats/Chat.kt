@@ -136,6 +136,7 @@ import mv.obitech.crundi.api.model.ChatMedia
 import mv.obitech.crundi.api.model.ChatPc
 import mv.obitech.crundi.api.model.ChatState
 import mv.obitech.crundi.api.model.Pane
+import mv.obitech.crundi.api.model.folder
 import mv.obitech.crundi.api.model.PendingInjection
 import mv.obitech.crundi.api.ErrorWords
 import mv.obitech.crundi.ui.components.LocalLinkTap
@@ -483,8 +484,8 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, modifier: Modifier = Modifier, 
             ui.schedule, actions,
             Modifier.align(Alignment.BottomCenter).padding(DsDimens.S2).heightIn(max = tall * 0.82f), all = ui.composer.all,
         )
-        pathMenu?.let { p -> PathMenu(p, c.project.ifEmpty { ui.pane?.project.orEmpty() }, onOpen = { viewing = it }) { pathMenu = null } }
-        viewing?.let { p -> FileViewDialog(p, c.project.ifEmpty { ui.pane?.project.orEmpty() }) { viewing = null } }
+        pathMenu?.let { p -> PathMenu(p, c.folder.ifEmpty { ui.pane?.folder.orEmpty() }, onOpen = { viewing = it }) { pathMenu = null } }
+        viewing?.let { p -> FileViewDialog(p, c.folder.ifEmpty { ui.pane?.folder.orEmpty() }) { viewing = null } }
         linkMenu?.let { u -> if (u.startsWith("code:")) CodeMenu(u.removePrefix("code:")) { linkMenu = null } else LinkMenu(u) { linkMenu = null } }
         ui.sheet?.let { s ->
             // A gallery of the chat's pictures (the owner, 11 Nov): swipe to the next or the one before.
@@ -584,7 +585,7 @@ private fun SleepingChat(ui: ChatUi, actions: ChatActions, peek: Boolean, onPeek
 private fun ChatHeader(ui: ChatUi, actions: ChatActions, secretsSheet: @Composable () -> Unit = {}) {
     val c = ui.chat
     // The project's display name (chat-project-name), the alias on an older server: the letters and the sub line say it.
-    val project = ui.pane?.projectName?.takeIf { it.isNotEmpty() } ?: c.project.ifEmpty { ui.pane?.project.orEmpty() }
+    val project = ui.pane?.projectName?.takeIf { it.isNotEmpty() } ?: c.home.ifEmpty { ui.pane?.project.orEmpty() }
     val head = chatHead(c.state, c.exited, ui.asleep, ui.waking != null, waiting = ui.waitingOn, wakeMode = ui.waking.orEmpty(), why = ParkedCardModel.why(ui.pane?.reason))
     val run = (c.factory ?: ui.pane?.factory)?.runId?.takeIf { it.isNotEmpty() }
     // From 641 the header carries the tools (3.9: Agents, Commands, Secrets, Aa, "…"); on the phone "…" alone, with the agents' mark.
@@ -611,7 +612,7 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions, secretsSheet: @Composab
                         // The live pulse only while it works (rule 2: nothing moves at rest).
                         head.dot?.let { DsStatusDot(it, live = head.live, label = if (head.word.isEmpty()) "Idle" else null) }
                         Text(
-                            chatSubLine(project, ui.runsOn, ui.pulling, head.word), style = DsType.Meta.copy(color = DsColors.T2),
+                            chatSubLine(project, ui.runsOn, ui.pulling, head.word, branch = ui.pane?.worktree?.tag), style = DsType.Meta.copy(color = DsColors.T2),
                             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
                         // "Working 0:42" (D15): the timer only while it works and this header shows; none while it waits.
@@ -785,9 +786,10 @@ internal fun chatHead(
 }
 
 /** The header's second line (the web's #cp-proj): project, the PC ("on Studio PC", "PC offline", "bringing back from"), the state word. */
-internal fun chatSubLine(project: String, pc: ChatPc?, pulling: Boolean, word: String): String {
+internal fun chatSubLine(project: String, pc: ChatPc?, pulling: Boolean, word: String, branch: String? = null): String {
     val onPc = pc?.let { (if (it.pulling || pulling) "bringing back from " else "on ") + it.name.ifEmpty { "a PC" } + if (it.online) "" else " · PC offline" }
-    return listOfNotNull(project.ifEmpty { null }, onPc, word.ifEmpty { null }).joinToString(" · ").ifEmpty { "Idle" }
+    // A worktree's chat: "Project · branch" (F36).
+    return listOfNotNull(project.ifEmpty { null }, branch?.ifEmpty { null }, onPc, word.ifEmpty { null }).joinToString(" · ").ifEmpty { "Idle" }
 }
 
 /**
@@ -825,6 +827,7 @@ internal fun chatMenuRows(
     setTextPx = setTextPx,
     planInfo = chatPlanState(ui)?.takeIf { it == DsPlanStatus.Planning && !pillShown }?.said,
     runsOn = ui.runsOn?.let(::chatRunsOnLine),
+    worktree = ui.pane?.worktree?.tag?.ifEmpty { null }?.let { "Worktree $it" },
     context = ui.chat.context.takeIf { !toolsShown && !ui.asleep },
     agents = ({ a.sheet(ChatSheet.Agents(ChatAgentsList.AGENT)) }).takeIf { !toolsShown },
     agentsCount = ChatAgentsList.shown(ui.chat.agents, ChatAgentsList.AGENT).size,
@@ -1135,7 +1138,9 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
     val paneRow = server?.terminals?.firstOrNull { it.id == chatId }
     // The row as the state has it at this moment, for code that runs later than this composition.
     fun paneRowNow() = api.events.lastState?.terminals?.firstOrNull { it.id == chatId }
-    val project = chat.project.ifEmpty { paneRow?.project.orEmpty() }
+    // Its folder (a worktree's @ alias, F34) for its draft and scheduled messages; its picture is its project's.
+    val project = chat.folder.ifEmpty { paneRow?.folder.orEmpty() }
+    val home = chat.home.ifEmpty { paneRow?.project.orEmpty() }
     // Secrets pre-authorised for this chat: an owner's own chat, on a server that offers it.
     val secretsOk = ChatSecretPreauth.supported(shellData.capabilities) && server?.role != "collaborator" && paneRow?.collaborator == null
     val grants = rememberChatGrants(api, chatId, secretsOk)
@@ -1209,7 +1214,7 @@ private fun ChatRouteAt(chatId: String, carry: ChatCarry, onMoved: (String, Chat
         if (ok) voiceSession.toggle() else voiceSession.note("Voice input needs the microphone. Allow it in the phone's settings to use it.")
     }
     fun micAllowed() = ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    val view = ui.copy(chat = chat, pane = paneRow, inPane = inPane, projectIcon = shellData.projects.firstOrNull { it.alias == project }?.icon, panelDock = true, secretsOk = secretsOk, pullOk = pullOk, titleMine = TitleBy.marked(paneRow), titleOffer = TitleBy.offered(paneRow), secretGrants = ChatSecretPreauth.active(grants, System.currentTimeMillis()).size, recapOk = recapOk, asideOk = asideOk, iconsOk = iconsOk, voice = voiceUi.takeIf { voiceShown }, voiceLevels = voiceSession.levels)
+    val view = ui.copy(chat = chat, pane = paneRow, inPane = inPane, projectIcon = shellData.projects.firstOrNull { it.alias == home }?.icon, panelDock = true, secretsOk = secretsOk, pullOk = pullOk, titleMine = TitleBy.marked(paneRow), titleOffer = TitleBy.offered(paneRow), secretGrants = ChatSecretPreauth.active(grants, System.currentTimeMillis()).size, recapOk = recapOk, asideOk = asideOk, iconsOk = iconsOk, voice = voiceUi.takeIf { voiceShown }, voiceLevels = voiceSession.levels)
     // A new chat (or one back under a new id) with nothing of its own takes the project's draft, unless another open chat has it.
     LaunchedEffect(project) { composer.attach(project, ui.draft)?.let { ui = ui.copy(draft = it) } }
 

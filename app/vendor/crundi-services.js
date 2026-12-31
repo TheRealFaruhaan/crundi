@@ -38,9 +38,14 @@
     if (s.status === 'crashed' || s.status === 'error') return { dot: 'bad', word: 'Failed' };
     return { dot: 'idle', word: 'Stopped' };
   }
-  /** The services a view shows: the open project's, or all of them. */
+  /**
+   * The services a view shows: the open folder's, or all of them. A worktree's service names its project in `alias`
+   * and the worktree beside it (docs/build/next-4.md A): it is the worktree's, shown there, not in the project.
+   */
+  function folderOf(s) { return String((s && s.worktree && s.worktree.alias) || (s && s.alias) || '').toLowerCase(); }
   function shown(list, project, all) {
-    return (list || []).filter(function (s) { return all || !project || s.alias === project; });
+    var k = String(project || '').toLowerCase();
+    return (list || []).filter(function (s) { return all || !project || folderOf(s) === k; });
   }
   function countLine(list) {
     var on = list.filter(function (s) { return s.status === 'running'; }).length;
@@ -218,7 +223,13 @@
     function view() { return shown(st.list, opts.project ? opts.project() : '', st.all); }
 
     /** A project by its name; its alias where this page does not know it. */
-    function projName(alias) { var p = ((opts.projects && opts.projects()) || []).filter(function (x) { return x.alias === alias; })[0]; return (p && p.name) || alias || ''; }
+    // A worktree (its `<project>@<id>` alias, or a service's `worktree` beside its project's alias) by its project's
+    // name and its branch, "Harbour · login-page", never the @ alias (review F54): opts.folderName, given by the page.
+    function projName(alias, wt) {
+      var a = wt && wt.alias ? wt.alias : alias;
+      if (a && String(a).indexOf('@') > 0 && opts.folderName) { var n = opts.folderName(a, wt); if (n) return n; }
+      var p = ((opts.projects && opts.projects()) || []).filter(function (x) { return x.alias === alias; })[0]; return (p && p.name) || alias || '';
+    }
 
     // ── Drawing ──
     function draw() {
@@ -285,7 +296,7 @@
       var name = s.name || s.key;
       if (r.btn.getAttribute('aria-label') !== name + ', ' + stt.word) r.btn.setAttribute('aria-label', name + ', ' + stt.word);
       put(r.p.lead, '<span class="ds-dot ds-dot--' + stt.dot + '" title="' + esc(stt.word) + '"></span>');
-      put(r.p.name, esc(name) + (st.all || !(opts.project && opts.project()) ? '<span class="ds-lrow__note">' + esc(projName(s.alias)) + '</span>' : ''));
+      put(r.p.name, esc(name) + (st.all || !(opts.project && opts.project()) ? '<span class="ds-lrow__note">' + esc(projName(s.alias, s.worktree)) + '</span>' : ''));
       put(r.p.sub, esc(s.command || ''));
       put(r.p.rt, on && (u.cpu != null || u.mem != null) ? '<span class="sv-fig' + ((u.cpu || 0) >= HOT ? ' sv-fig--hot' : '') + '"><span class="ds-mono">' + esc(pct(u.cpu)) + '</span>' + spark(u.cpuH, maxOf(u.cpuH, 100), (u.cpu || 0) >= HOT) + '</span>'
         + '<span class="sv-fig"><span class="ds-mono">' + esc(bytes(u.mem)) + '</span>' + spark(u.memH, maxOf(u.memH, 0) * 1.25, false) + '</span>' : '');
@@ -324,7 +335,7 @@
       // Figures: what it runs, where, and as what.
       var cs = u.containers;
       var figs = [
-        ['Project', projName(s.alias), 0, 1],
+        ['Project', projName(s.alias, s.worktree), 0, 1],
         ['Command', s.command || '', 1],
         ['Folder', s.projectPath || '', 1],
         ['Port', s.tunnelPort ? String(s.tunnelPort) : 'Not set', 0, !s.tunnelPort],

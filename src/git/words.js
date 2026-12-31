@@ -54,6 +54,8 @@ export const OP_WORD = {
  */
 export const ERRORS = {
   'not-a-repo': () => 'Not a git repository',
+  // A worktree whose .git names a repository that is not there any more (card cfe17c00207401d1).
+  'main-gone': () => 'The repository this worktree belongs to is gone',
   'no-commits': () => 'This repository has no commits yet',
   dirty: (x = {}) => (count(x.files) ? `Your changes to ${plural(count(x.files), 'file')} are in the way` : 'Your changes are in the way'),
   conflict: (x = {}) => {
@@ -104,6 +106,23 @@ export const ERRORS = {
   hook: () => 'A hook of this repository stopped it',
   'need-parent': () => 'This is a merge commit. Choose which side to follow',
   stale: () => 'This changed since you were asked. Check it again',
+  // A stash of one part where a file's staged and unstaged changes cannot be parted (card 60a28b402c67eb2b): the
+  // same lines, lines side by side, a binary changed on both sides, a new file edited, a deletion made again (F112).
+  overlap: (x = {}) => {
+    const n = count(x.files);
+    return n === 1 && typeof x.files[0] === 'string' ? `${x.files[0]} has staged and unstaged changes too close together to stash apart`
+      : `${plural(n || 2, 'file')} ${hasHave(n || 2)} staged and unstaged changes too close together to stash apart`;
+  },
+  // A stash of one part made and stored, then the index or the folder could not be written: nothing is lost.
+  'stash-kept': (x = {}) => {
+    const why = { locked: 'another program is using this repository (index.lock)', held: 'a file is open in another program', 'disk-full': 'the disk is full', cancelled: 'it was stopped', timeout: 'git took too long' }[x.cause] || '';
+    // Pop or Apply of a staged part stopped half way (F110): the stash is kept, not dropped.
+    if (x.act === 'apply') {
+      return x.part === 'index' ? `The stash could not be put back${why ? ': ' + why : ''}. Nothing changed, and the stash is still in the list`
+        : `The staged files are back, but not all of the files in the folder could be written${why ? ': ' + why : ''}. The stash is still in the list, so nothing is lost`;
+    }
+    return `The stash was made, but ${x.part === 'index' ? 'the staged files' : 'the files'} could not be put back${why ? ': ' + why : ''}. Nothing is lost: the changes are in the stash and still here too`;
+  },
   cancelled: () => 'Cancelled',
   timeout: () => 'Git took too long and was stopped',
   unsupported: () => 'This needs a newer git on the server',
@@ -276,7 +295,8 @@ export const SAID = {
   'tag-create': ({ name, pushed, remote }) => (pushed ? `Made the tag ${name} and pushed it to ${remote}` : `Made the tag ${name}`),
   'tag-delete': ({ name, remote }) => `Deleted the tag ${name}${remote ? ` here and on ${remote}` : ''}`,
   'tag-push': ({ name, remote }) => `Pushed the tag ${name} to ${remote}`,
-  'stash-save': ({ files = 0 }) => `Stashed ${plural(count(files), 'file')}`,
+  // A part (card 60a28b402c67eb2b): one file by its name, else how many of that part.
+  'stash-save': ({ files = 0, what, name }) => (name ? `Stashed ${name}` : `Stashed ${plural(count(files), what === 'staged' ? 'staged file' : what === 'unstaged' ? 'unstaged file' : 'file')}`),
   'stash-apply': () => 'Applied the stash',
   'stash-pop': () => 'Applied the stash and dropped it',
   'stash-drop': () => 'Dropped the stash',
@@ -403,7 +423,7 @@ export function title(act, facts) {
 
 export const EXAMPLES = {
   errors: {
-    'not-a-repo': {}, 'no-commits': {},
+    'not-a-repo': {}, 'main-gone': {}, 'no-commits': {},
     dirty: { files: ['a.js', 'b.js', 'c.js'] },
     conflict: { files: ['a.js', 'b.js'] },
     'checked-out-elsewhere': { branch: 'fix/login', worktree: '~/wt/fix' },
@@ -424,6 +444,8 @@ export const EXAMPLES = {
     exists: { name: 'feature/x', what: 'branch' },
     'bad-ref': {}, 'bad-path': {}, 'not-found': {}, 'no-identity': {}, hook: {}, 'need-parent': {},
     stale: {}, cancelled: {}, timeout: {}, unsupported: {}, git: {},
+    overlap: { files: ['src/a.js', 'src/b.js'] },
+    'stash-kept': { part: 'index', cause: 'locked' },
     confirm: {}, 'bad-input': {}, 'too-large': {},
   },
   questions: {
@@ -480,6 +502,9 @@ export const EXAMPLES = {
     'tag-delete': { name: 'v1.2' },
     'tag-push': { name: 'v1.2', remote: 'origin' },
     'stash-save': { files: 4 },
+    'stash-save-staged': ['stash-save', { files: 3, what: 'staged' }],
+    'stash-save-unstaged': ['stash-save', { files: 2, what: 'unstaged' }],
+    'stash-save-file': ['stash-save', { files: 1, what: 'staged', name: 'src/login.js' }],
     'stash-apply': {}, 'stash-pop': {}, 'stash-drop': {},
     'stash-branch': { name: 'from-stash' },
     fetch: { remote: 'origin', branches: 2 },

@@ -28,6 +28,8 @@
  * is presentation, not security, and is not counted here at all.
  */
 
+import { readdirSync } from 'fs';
+
 /** Roles, most privileged first. */
 export const ROLE_OWNER = 'owner';
 export const ROLE_COLLABORATOR = 'collaborator';
@@ -327,6 +329,56 @@ const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 const pjoin = (...parts) => parts.join('/').replace(/\/+/g, '/');
 
 /**
+ * What of the common dir her chat must not write (review F5, tried with Claude Code 2.1.345): Claude Code binds a
+ * worktree's whole common dir writable for git and keeps only its hooks, config and a few more read-only, so the
+ * owner's branches, tags, HEAD, index and packed-refs were hers to move. Denied here: every entry beside the way
+ * to what is hers (objects, her record, her branch's ref and reflog), level by level, as they are when the chat
+ * starts. A deny over a folder would make what is hers inside it read-only too, so it is never one
+ * of the folders on her way. Left writable: new entries the owner makes in refs/heads, logs/refs/heads and
+ * refs/heads/collab after her chat started (a branch made later), new names beside hers there, and files git
+ * makes later at the top of the common dir (packed-refs, a tag folder or a stash that did not exist when the chat
+ * started). A packed-refs she writes cannot move a branch that has its own file, which every branch has until git
+ * packs them. With no branch of hers known, nothing in refs/heads is hers: all of it is denied (fail closed).
+ */
+export function ownerGitDenyWrite(commonDir, branch, list = (d) => readdirSync(d)) {
+  if (!commonDir) return [];
+  const out = [];
+  const ls = (d) => { try { return list(d); } catch { return []; } };
+  // At `dir`, deny every entry but `keep`.
+  const level = (dir, keep) => {
+    for (const n of ls(dir)) if (!keep.includes(n)) out.push(pjoin(dir, n));
+  };
+  const parts = String(branch).split('/').filter(Boolean);
+  // Only what exists: a deny on a name that does not is held by a stand-in git cannot read (tried: packed-refs,
+  // "couldn't read … Permission denied", every git command fails).
+  level(commonDir, ['objects', 'refs', 'logs', 'worktrees']);
+  for (const top of ['refs', 'logs/refs']) {
+    const base = pjoin(commonDir, top);
+    level(base, ['heads']);
+    let at = pjoin(base, 'heads');
+    for (let i = 0; i < parts.length; i++) {
+      // The last part is her branch's own file: what is beside it is another branch.
+      level(at, [parts[i]]);
+      at = pjoin(at, parts[i]);
+    }
+    if (!parts.length) level(at, []);
+  }
+  level(pjoin(commonDir, 'logs'), ['refs']);
+  // The other records are read-denied (otherRecords); what is written to their empty stand-ins goes nowhere.
+  return [...new Set(out)];
+}
+
+/** The records in `<commonDir>/worktrees` other than `gitDir` (hers), as paths; none when hers is not one of them. */
+export function otherRecords(commonDir, gitDir, list = (d) => readdirSync(d)) {
+  const at = commonDir ? pjoin(commonDir, 'worktrees') : '';
+  if (!at || !gitDir || !String(gitDir).startsWith(at + '/')) return [];
+  const own = String(gitDir).slice(at.length + 1).replace(/\/+$/, '');
+  let names = [];
+  try { names = list(at); } catch { return []; }
+  return names.filter((n) => n !== own).map((n) => pjoin(at, n));
+}
+
+/**
  * The sandbox block for a collaborator's chat.
  *
  * Writes default to the working directory only. Git in a worktree also writes
@@ -349,6 +401,14 @@ export function collaboratorSandbox({
   const branchDir = branch.includes('/') ? branch.slice(0, branch.lastIndexOf('/')) : '';
   const refDir = commonDir ? pjoin(commonDir, 'refs', 'heads', branchDir) : '';
   const logDir = commonDir ? pjoin(commonDir, 'logs', 'refs', 'heads', branchDir) : '';
+  // The common dir is read whole (git reads its refs, objects, config and packed-refs), but not the records of the
+  // other worktrees in it: their folders and branches are not hers to see (docs/build/next-4.md, Collaborators;
+  // review F5). Each other record is denied by name, as they are when the chat starts, and hers is not: a deny over
+  // the whole worktrees/ folder with hers allowed back leaves hers read-only under Claude Code's write block on git
+  // folders (2.1.345, tried), and git could then not commit. `git worktree list` names the main working copy and
+  // hers only. Left: the records' names in a listing of worktrees/, and a worktree made after the chat started
+  // (it is denied from the chat's next start).
+  const records = otherRecords(commonDir, gitDir);
   return {
     enabled: true,
     // Exit rather than run the shell unsandboxed if the sandbox cannot start.
@@ -360,7 +420,7 @@ export function collaboratorSandbox({
     network: { allowedDomains: uniq([...COLLABORATOR_ALLOWED_DOMAINS, ...(extraDomains || [])]) },
     filesystem: {
       denyRead: uniq([
-        home, projectsDir, worktreesRoot, dataDir,
+        home, projectsDir, worktreesRoot, dataDir, ...records,
         '/root',
         ...(extraDenyRead || []),
       ]),
@@ -371,6 +431,7 @@ export function collaboratorSandbox({
         refDir, logDir,
         cacheDir,
       ]),
+      denyWrite: uniq(ownerGitDenyWrite(commonDir, branch)),
     },
   };
 }

@@ -167,7 +167,7 @@ impl Form {
         let Some(projects) = crundi_shell::try_stores(cx).map(|s| s.projects) else { return };
         if self._projects.is_none() { self._projects = Some(cx.observe(&projects, |f, _, cx| f.follow(cx))); }
         let list: Vec<(String, String)> = projects.read(cx).list.iter().map(|p| (p.alias.clone(), if p.name.is_empty() { p.alias.clone() } else { p.name.clone() })).collect();
-        let open = projects.read(cx).open.clone();
+        let open = projects.read(cx).open_parent().to_string();
         let is = if self.chosen { self.project.clone() } else if open.is_empty() { list.first().map(|p| p.0.clone()).unwrap_or_default() } else { open };
         // (As the shell writes it: a project's name may come in other capitals.)
         let is = list.iter().find(|p| p.0.eq_ignore_ascii_case(&is)).map(|p| p.0.clone()).unwrap_or(is);

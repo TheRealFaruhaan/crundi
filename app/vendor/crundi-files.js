@@ -176,7 +176,14 @@
     return d;
   }
   function nameOf(d) { return base(d.path); }
-  function folderOf(d) { return said1(d.project, parent(d.path)); }
+  // Its folder as said in its header; a worktree's file says the branch first (ctx.mark, review F60 a), so a window
+  // that stays open after a switch of project still says where it is from.
+  // A worktree's mark (its branch) stands for its own folder (review F92): a file at its root says the branch once.
+  function folderOf(d) {
+    var dir = parent(d.path), f = said1(d.project, dir), m = C && C.mark ? C.mark(d.project) || '' : '', r = rootOf(d.project);
+    if (m && r && same(r, dir)) return m;
+    return m ? m + (f ? ' \u00b7 ' + f : '') : f;
+  }
   function editable(d) { return d.kind === 'text' && d.state === 'ok' && !d.ro && !d.notUtf8; }
 
   // What stands in the middle of an empty place: an icon, a title, a line, buttons.

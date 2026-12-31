@@ -303,12 +303,12 @@ internal fun ColumnScope.ChatLog(
                         is ChatRow.One -> {
                             ChatEntryView(r.entry, c.id, ui.open, actions, c.agents, ui.busyEntries, ui.factoryDiffs)
                             // A widget Claude opened inline, or its check's pictures, where the call is (build spec 6, 3.6).
-                            WidgetToolExtra(r.entry, c.project, c.id)
+                            WidgetToolExtra(r.entry, c.home, c.id)
                         }
                         is ChatRow.Batch -> {
                             ToolBatchRow(r, c.id, ui.open, actions, c.agents, ui.busyEntries)
                             // A folded batch still shows the widget it opened inline, under its row.
-                            for (e in r.entries) if (widgetToolExtra(e)?.first == "inline") WidgetToolExtra(e, c.project, c.id)
+                            for (e in r.entries) if (widgetToolExtra(e)?.first == "inline") WidgetToolExtra(e, c.home, c.id)
                         }
                     }
                 }

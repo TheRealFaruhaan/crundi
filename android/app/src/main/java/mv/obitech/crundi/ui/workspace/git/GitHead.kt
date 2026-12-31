@@ -27,12 +27,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import mv.obitech.crundi.api.model.GitError
 import mv.obitech.crundi.api.model.GitOp
+import mv.obitech.crundi.api.model.GitPreview
 import mv.obitech.crundi.api.model.GitRepo
 import mv.obitech.crundi.ui.ds.DsActItem
 import mv.obitech.crundi.ui.ds.DsActionMenu
 import mv.obitech.crundi.ui.ds.DsAlertLine
 import mv.obitech.crundi.ui.ds.DsAlertTone
 import mv.obitech.crundi.ui.ds.DsAskButtons
+import mv.obitech.crundi.ui.ds.DsAskLists
+import mv.obitech.crundi.ui.ds.ask
 import mv.obitech.crundi.ui.ds.DsButton
 import mv.obitech.crundi.ui.ds.DsButtonVariant
 import mv.obitech.crundi.ui.ds.DsCodeBlock
@@ -65,6 +68,26 @@ import mv.obitech.crundi.ui.theme.DsType
 private fun busyWord(act: String) = when (act) { "fetch" -> "Fetching…"; "pull" -> "Pulling…"; "push" -> "Pushing…"; else -> null }
 
 internal const val BUSY_WHY = "Another git operation is running here"
+/** The server's words to a collaborator for an act that is the owner's. */
+internal const val COLLAB_WHY = "Not available to collaborator access"
+
+/**
+ * Why a Stash is off now (STEP 5), or null: the plain Stash's rule, for a part's and a file's too. Another act
+ * running here, a merge (or rebase…) under way, or a collaborator's access.
+ */
+/**
+ * Stash parts are offered here (STEP 5, the web's rule): with `git-stash-parts`, and hidden (not off) for a
+ * collaborator and before the first commit.
+ */
+internal fun gitStashPartsOn(state: GitTabState, repo: GitRepo): Boolean =
+    state.stashParts && state.graphs && !state.collaborator && repo.head?.unborn != true
+
+internal fun gitStashWhy(state: GitTabState, repo: GitRepo): String? = when {
+    state.collaborator -> COLLAB_WHY
+    state.opIn(repo.repo) != null || state.doing[repo.repo] != null -> BUSY_WHY
+    repo.doing != null -> "Finish the ${repo.doing.kind.ifEmpty { "merge" }} first"
+    else -> null
+}
 private const val OLDER_WHY = GIT_NOT_SUPPORTED
 
 @Composable
@@ -84,7 +107,7 @@ internal fun GitHead(state: GitTabState, repo: GitRepo, ui: GitUi, w: GitWhere) 
         ) {
             if (state.repos.size > 1) {
                 Box {
-                    DsPickButton(repo.name.ifEmpty { "Root" }, { picking = true }, Modifier.widthIn(max = DsGitDimens.RepoMax), open = picking, ghost = true, phone = w.phone)
+                    DsPickButton(repo.button, { picking = true }, Modifier.widthIn(max = DsGitDimens.RepoMax), open = picking, ghost = true, phone = w.phone)
                     GitRepoPicker(picking, { picking = false }, state, ui, w)
                 }
                 Text("/", style = DsType.Control.copy(color = DsColors.T3))
@@ -273,7 +296,7 @@ internal fun gitFailureWays(e: GitError, retry: GitRetry?, repo: GitRepo, ui: Gi
         // A checkout asks in a question of its own; any other act stashes, then tries again.
         "dirty" -> if (retry != null) listOf("Stash them, then try again" to { ui.stashThenRetry(r) }) else emptyList()
         // Nothing left of this commit (a cherry-pick or a rebase's step): skip it, or abort.
-        "empty" -> listOfNotNull(("Skip this commit…" to { ui.skipOp(r) }).takeIf { repo.doing?.canSkip == true }, "Abort…" to { ui.abortOp(r) })
+        "empty" -> if (e.act == "stash-save") emptyList() else listOfNotNull(("Skip this commit…" to { ui.skipOp(r) }).takeIf { repo.doing?.canSkip == true }, "Abort…" to { ui.abortOp(r) })
         "no-upstream" -> listOf("Push and track origin/${branch ?: ""}".trimEnd('/') to { ui.retry(r, mapOf("setUpstream" to true)) })
         // The branch follows another name (README contract 2): push to its own name on that remote, and track it.
         "other-name" -> if (e.remote != null && e.branch != null) listOf("Push to ${e.remote}/${e.branch} and track it" to { ui.dismissFailure(r); ui.pushBranch(r, e.branch, setUpstream = true, remote = e.remote) }) else emptyList()
@@ -307,6 +330,8 @@ private fun GitFailure(e: GitError, state: GitTabState, repo: GitRepo, ui: GitUi
             }
             if (w.wide) GitFailureActions(ways, e, details, { details = !details }, { ui.dismissFailure(r) }, false)
         }
+        // A part's stash refused for files whose two parts share lines (STEP 5, `overlap`): which files, as a question lists them.
+        if (e.code == "overlap" && e.files.isNotEmpty()) DsAskLists(GitPreview(files = e.files).ask(), w.phone)
         if (!w.wide) GitFailureActions(ways, e, details, { details = !details }, { ui.dismissFailure(r) }, true)
         // git's own words open in place, under the band (F118, the web's).
         if (details && !e.detail.isNullOrBlank()) DsCodeBlock(e.detail, Modifier.fillMaxWidth())

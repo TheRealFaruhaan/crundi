@@ -361,11 +361,27 @@ export function serviceSandboxArgs({ worktree, cacheDir = '', hide = [], cwd, co
   const gone = [...dirs, ...run, '/tmp', '/dev', '/proc'];
   for (const d of homeBack(env, home, gone, closed)) args.push('--ro-bind', d, d);
   args.push(...resolvBack(gone), ...coverSockets(gone, [own, cache].filter(Boolean)));
+  // Of the repository's records, only theirs (it is read-only here, as `/` is).
+  const gp = worktreeGitPaths(own);
+  if (gp) args.push(...otherRecordsHidden(gp.commonDir, gp.gitDir, { gone }));
   // Their own folders come back, writable, after anything above them was hidden.
   args.push('--bind', own, own);
   if (cache) args.push('--bind', cache, cache);
   args.push('--chdir', at, 'sh', '-c', command);
   return { bin: setpriv, args };
+}
+
+/**
+ * Bubblewrap arguments that empty the common dir's `worktrees/` but for `gitDir`, her own record (F5): the other
+ * worktrees' records name their folders and branches. `gitDir` comes back writable or read-only as asked; the
+ * emptied folder is read-only. Nothing when the common dir is hidden anyway (`gone`), or the record is not in it.
+ */
+function otherRecordsHidden(commonDir, gitDir, { gone = [], write = false } = {}) {
+  if (!commonDir || !gitDir) return [];
+  let records, own;
+  try { records = realpathSync(join(commonDir, 'worktrees')); own = realpathSync(gitDir); } catch { return []; }
+  if (!own.startsWith(records + '/') || inside(records, gone)) return [];
+  return ['--tmpfs', records, '--dir', own, write ? '--bind' : '--ro-bind', own, own, '--remount-ro', records];
 }
 
 // Where the programs are does not change while the server runs, and a sandbox that worked once goes on working:
@@ -410,7 +426,9 @@ export function gitSandboxArgs({ root, gitDir, commonDir, hide = [], cwd, args =
   for (const f of homeBack(env, home, gone, hiddenDirs(hide), { managers: false, git: true })) a.push('--ro-bind', f, f);
   a.push(...coverSockets(gone, [root, commonDir]));
   a.push('--ro-bind', commonDir, commonDir);
-  a.push('--bind', root, root, '--bind', gitDir, gitDir, '--bind', join(commonDir, 'objects'), join(commonDir, 'objects'));
+  const hidden = otherRecordsHidden(commonDir, gitDir, { write: true });
+  a.push(...hidden);
+  a.push('--bind', root, root, ...(hidden.length ? [] : ['--bind', gitDir, gitDir]), '--bind', join(commonDir, 'objects'), join(commonDir, 'objects'));
   for (const d of [join(commonDir, 'refs', 'heads', 'collab'), join(commonDir, 'logs', 'refs', 'heads', 'collab')]) {
     try { mkdirSync(d, { recursive: true }); a.push('--bind', d, d); } catch { /* git will say what it could not write */ }
   }

@@ -46,11 +46,43 @@ From the project's right-click menu and from the worktree row:
 
 Claude makes a worktree only when the person asks for parallel work in one, never on its own for a task. This is the branch rule: no per-task branches unasked. Collaborators do not get these tools. The new root is added to what their sandbox hides (`collab-sandbox.js`, `access-policy.js`), as the other worktree roots are.
 
+## What a collaborator can see and write
+
+A collaborator works in her own worktree of the project. Her chat runs inside Claude Code's sandbox with the settings `access-policy.js` gives it. Her services and the git the server runs for her (the Git tab, the routes) run in bubblewrap (`collab-sandbox.js`). Git needs part of the repository's common `.git` folder for her worktree. She gets that part and no more (review F5, tried with Claude Code 2.1.345: `scripts/test-collab-worktree-sight.mjs`).
+
+**Hidden (no reading):**
+
+- The other projects, and every worktree root: Crundi's, the factory's, the worker PCs', the other collaborators' (`collaboratorHidden`).
+- The other worktrees' records, `<common>/worktrees/<name>`. Her chat has each one denied by name. Her services and her server-run git get an empty folder there, with only her own record put back.
+- So `git worktree list` (with `-C .` or `--no-pager` too) shows her worktree and the main checkout's line (its path, commit and branch), and no other worktree. Her chat's Read tool cannot open another record either.
+
+**Denied (no writing),** in the common folder, everything beside the way to what is hers:
+
+- the owner's `HEAD`, `index`, `config`, hooks and `packed-refs`;
+- the tags;
+- every other branch's ref and reflog, in `refs/heads` and `logs/refs/heads`, level by level along her own branch's name;
+- the top-level reflogs.
+
+She keeps the object store, her own record, and her own branch's ref and reflog. Status, diff, log, commit, branch, fetch, blame and stash work.
+
+Before this, Claude Code made the whole common folder writable for git, so her chat could move the owner's branches with `git update-ref`. This was older than phase 4 and is closed now (`ownerGitDenyWrite`). When her branch is not known, nothing in `refs/heads` is hers: all of it is denied.
+
+**Limits, known and accepted (review F22):**
+
+- **Record names by `ls`:** her chat can list `<common>/worktrees` (only the names, not what is in them). That folder is outside her working folder, so Claude Code asks the owner first. Her services and her server-run git see an empty folder.
+- **Made after her chat started:** the settings are fixed when her chat starts. A worktree or a branch the owner makes later is visible and writable to her until her chat starts again, and `git worktree list` shows it until then. The whole collaborator-sandbox backlog card covers this.
+- **Files git makes later at the top of the common folder:** a `packed-refs` (or a tag folder, or a stash) that did not exist when her chat started is not denied. A `packed-refs` she writes cannot move a branch that has its own ref file, and every branch has one until git packs them.
+- **Stash:** her chat's stash uses the shared `refs/stash`. If the owner has no stash, her entries land in his list; if he has one, hers is refused. The server-run git refuses her stash (`refs/stash` is read-only there).
+
 ## Clients
 
 The web page, the compact chat page, Android and the PC client all get the rail rows and the menu, as with every feature. A client that is newer than the server and finds no worktree endpoint shows nothing extra, and never an error.
 
-## Open questions
+## Settled with the owner (30 Dec)
 
-- Should a worktree's chats also be listed under the project in the Sessions view, or only under the worktree?
-- Should worker PC worktrees show at all, or only on that PC's page?
+He was asked both with a recommendation in the project's chat and answered yes to both.
+
+- **A worktree's chats are listed in both places:** under the worktree, and under the project with the branch name beside them, so no chat is hidden. No client has a view called "Sessions" any more: a project's chats are its workbench panels and, on the phone, the strip of open panels. That is where they are listed.
+- **Worker PC worktrees show in the rail**, folded into one group like the factory's.
+
+How it is built, and the server's shape: `docs/build/next-4.md`.

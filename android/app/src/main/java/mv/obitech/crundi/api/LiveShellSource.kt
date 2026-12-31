@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.Approvals
@@ -70,6 +71,18 @@ class LiveShellSource(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : ShellSource {
     private val chosen = MutableStateFlow(prefs?.getString(key, null))
+    /** The worktree open in the chosen project: (its alias, its project), kept with it. */
+    private val wtKey = "$key.wt"
+    private val chosenWt = MutableStateFlow(prefs?.getString(wtKey, null)?.split('\n')?.takeIf { it.size == 2 }?.let { it[0] to it[1] })
+    /**
+     * Worktree counts the `worktrees` event gave (`count`): the arrow of a project never read too, nothing read.
+     * Each with the [LiveEvents.stateSeq] it came after: the newest of it and the state wins, so a later state
+     * (or a new connection, a sign-out) overtakes it; another server is another source.
+     */
+    private val counts = MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
+    private val picked = combine(chosen, chosenWt, counts, client.events.stateSeq) { p, w, c, seq ->
+        Triple(p, w, c.mapNotNull { (k, v) -> v.first.takeIf { v.second == seq }?.let { k to it } }.toMap())
+    }
 
     /** Who was signed in here last, kept with the project: null when never seen. */
     private val roleKey = "$key.collab"
@@ -78,7 +91,7 @@ class LiveShellSource(
     override fun signedInCollaborator(): Boolean = client.events.lastState?.let { it.role == "collaborator" } ?: (remembered() == true)
 
     private val base = combine(
-        combine(client.events.state, client.events.approvals, client.events.usage, client.status, chosen) { st, ap, us, status, pick -> build(st, ap, us, status, pick) },
+        combine(client.events.state, client.events.approvals, client.events.usage, client.status, picked) { st, ap, us, status, pick -> build(st, ap, us, status, pick.first, pick.second, pick.third) },
         client.events.secretRequests,
     ) { d, secrets -> if (secrets.isEmpty()) d else d.copy(tabBadges = d.tabBadges + ("secrets" to secrets.size)) }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
@@ -179,14 +192,25 @@ class LiveShellSource(
         )
     }
 
-    override fun selectProject(alias: String) {
-        chosen.value = alias
-        prefs?.edit()?.putString(key, alias)?.apply()
+    override fun selectProject(alias: String) = selectWorktree(null, alias)
+
+    override fun selectWorktree(alias: String?, project: String) {
+        chosen.value = project
+        chosenWt.value = alias?.let { it to project }
+        prefs?.edit()?.putString(key, project)?.apply { if (alias == null) remove(wtKey) else putString(wtKey, "$alias\n$project") }?.apply()
     }
 
     override fun refresh() = client.reconnect()
 
-    private fun build(st: ServerState?, ap: Approvals, us: Usage?, status: LiveStatus, pick: String?): ShellData {
+    /**
+     * The `worktrees` event's `count` for [project] (step 3): its arrow drawn from it, nothing read, until a
+     * newer state ([seq], the event's [ServerEvent.seq], is overtaken). Counts of older states are dropped.
+     */
+    fun worktreeCount(project: String, n: Int, seq: Int = client.events.stateSeq.value) {
+        counts.update { m -> m.filterValues { it.second >= seq } + (project to (n to seq)) }
+    }
+
+    private fun build(st: ServerState?, ap: Approvals, us: Usage?, status: LiveStatus, pick: String?, wt: Pair<String, String>? = null, told: Map<String, Int> = emptyMap()): ShellData {
         val projects = st?.projects.orEmpty().map { p ->
             val svcs = st?.servicesOf(p.alias).orEmpty()
             val runs = st?.factoryRuns.orEmpty().filter { it.project.equals(p.alias, true) }
@@ -197,6 +221,7 @@ class LiveShellSource(
                 servicesRunning = svcs.count { it.running }, servicesTotal = svcs.size,
                 iconSource = p.iconSource, iconFoundAt = p.iconFoundAt, registered = p.registered,
                 parkedOnly = mine.isNotEmpty() && mine.all { it.isParked } && svcs.none { it.running },
+                worktrees = if (st?.role == "collaborator") 0 else told[p.alias] ?: p.worktrees,
                 scheduled = st?.scheduled.orEmpty().any { it.equals(p.alias, true) },
                 factory = when {
                     runs.any { needsYou(it.status, it.waitingOn) } -> FactoryMark.Needs
@@ -214,7 +239,8 @@ class LiveShellSource(
         val current = pick?.takeIf { a -> projects.isEmpty() || projects.any { it.alias == a } } ?: projects.firstOrNull()?.alias
         return ShellData(
             serverHost = serverHost, username = username, connection = connectionOf(status),
-            projects = projects, currentProject = current, approvals = ap.count, usage = glanceOnce(us),
+            projects = projects, currentProject = current, currentWorktree = worktreeKept(wt, current, server.second, collab),
+            folderDots = st?.terminals.orEmpty().mapNotNull { it.worktree?.alias }.distinct().associateWith { dotOf(st?.projectState(it)) }.filterValues { it != DotState.Idle }, approvals = ap.count, usage = glanceOnce(us),
             tabBadges = if (waiting > 0) mapOf("factories" to waiting) else emptyMap(),
             serverVersion = server.first, capabilities = server.second, collaborator = collab == true, roleKnown = collab != null, access = st?.collab?.takeIf { st.role == "collaborator" }?.let(::accessOf),
         )
@@ -255,6 +281,13 @@ class LiveShellSource(
         private const val UPDATE_EVERY_MS = 30 * 60_000L
         private const val WEEK_MS = 7 * 24 * 3600_000L
         private const val FIVE_H_MS = 5 * 3600_000L
+
+        /**
+         * The worktree kept open in [current] (F28): only from a server that has worktrees, and for its owner, so an older
+         * server is never sent an @ alias. One that is no longer there closes when its list is read (CrundiApp).
+         */
+        internal fun worktreeKept(wt: Pair<String, String>?, current: String?, caps: Set<String>, collab: Boolean?): String? =
+            wt?.takeIf { it.second == current && collab == false && mv.obitech.crundi.api.model.Worktrees.CAP in caps }?.first
 
         /** A collaborator's access as the web reads it: the invitation that ends soonest counts. */
         fun accessOf(c: CollabInfo): AccessGlance {

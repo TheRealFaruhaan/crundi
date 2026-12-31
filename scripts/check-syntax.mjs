@@ -70,6 +70,7 @@ const files = [
   join(root, 'app', 'vendor', 'crundi-factory-cards.js'),
   join(root, 'app', 'vendor', 'crundi-factory-bench.js'),
   join(root, 'app', 'vendor', 'crundi-git.js'),
+  join(root, 'app', 'vendor', 'crundi-worktrees.js'),
   join(root, 'app', 'vendor', 'crundi-files.js'),
   join(root, 'app', 'vendor', 'crundi-inbox.js'),
   join(root, 'app', 'vendor', 'crundi-secrets.js'),

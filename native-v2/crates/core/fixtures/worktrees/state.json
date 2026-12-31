@@ -1,0 +1,59 @@
+{
+ "projects": [
+  {
+   "alias": "crundi",
+   "name": "crundi",
+   "path": "/home/o/projects/crundi",
+   "worktrees": 8
+  },
+  {
+   "alias": "dhivo",
+   "name": "dhivo",
+   "path": "/home/o/projects/dhivo",
+   "worktrees": 0
+  },
+  {
+   "alias": "sam-cv",
+   "name": "sam-cv",
+   "path": "/home/o/projects/sam-cv"
+  }
+ ],
+ "terminals": [
+  {
+   "id": "c_10",
+   "project": "crundi",
+   "projectName": "crundi",
+   "kind": "ui",
+   "title": "Fix the login page",
+   "status": "running",
+   "agentState": "needs-input",
+   "worktree": {
+    "alias": "crundi@login-page-3fa91c",
+    "id": "login-page",
+    "branch": "login-page"
+   }
+  },
+  {
+   "id": "c_11",
+   "project": "crundi",
+   "projectName": "crundi",
+   "kind": "ui",
+   "title": "Plan phase 5",
+   "status": "running",
+   "agentState": "idle"
+  },
+  {
+   "id": "t_12",
+   "project": "crundi",
+   "projectName": "crundi",
+   "kind": "shell",
+   "title": "bash",
+   "status": "running",
+   "worktree": {
+    "alias": "crundi@upload-77e0a1",
+    "id": "upload",
+    "branch": "fix/upload-size"
+   }
+  }
+ ]
+}

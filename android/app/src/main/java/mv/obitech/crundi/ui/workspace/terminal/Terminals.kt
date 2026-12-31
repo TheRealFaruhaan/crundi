@@ -45,6 +45,7 @@ import mv.obitech.crundi.api.WorkersApi
 import mv.obitech.crundi.api.model.AgentState
 import mv.obitech.crundi.api.model.ChatPc
 import mv.obitech.crundi.api.model.Pane
+import mv.obitech.crundi.api.model.folder
 import mv.obitech.crundi.ui.chats.PcBar
 import mv.obitech.crundi.ui.chats.PcPullFollow
 import mv.obitech.crundi.ui.chats.PcPullRoute
@@ -218,7 +219,7 @@ fun TerminalRoute(id: String) {
     val pullOpen = rememberPcPullOpen()
     val live by remember(api, id) { api.events.state.map { s -> s?.terminals?.firstOrNull { it.id == id } } }.collectAsState(initial = null)
     val status by remember(api) { api.socket.status }.collectAsState(initial = null)
-    val project = live?.project ?: services.shell.state.collectAsStateWithLifecycle().value.currentProject
+    val project = live?.folder ?: services.shell.state.collectAsStateWithLifecycle().value.currentFolder
 
     LaunchedEffect(id) {
         emu.respond = { stream.input(it) }

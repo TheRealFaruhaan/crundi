@@ -166,7 +166,11 @@ internal fun GitDiffScreen(state: GitTabState, ui: GitUi, w: GitWhere, width: Dp
             DsActItem("Blame", "user", why = if (!state.graphs) GIT_NOT_SUPPORTED else if (changed?.status == "untracked") NO_HISTORY_YET else if (data?.status == "deleted") "The file is deleted" else null) { ui.openFileHistory(d.repo, d.file, blame = true) },
         ),
         listOf(DsActItem("Copy the path", "copy") { ui.copy(abs, "Path") }),
-        if (work && owner) listOf(DsActItem("Discard…", "rotate-ccw", danger = true, why = if (busy) BUSY_WHY else null, onClick = discard)) else emptyList(),
+        // STEP 5: this file stashed from the part it is open in, before Discard….
+        listOfNotNull(
+            if (repo != null && (work || index) && changed?.status != "conflicted" && !(work && (data?.submodule == true || changed?.submodule == true))) gitStashFileItem(state, repo, d.file, index, ui) else null,
+            if (work && owner) DsActItem("Discard…", "rotate-ccw", danger = true, why = if (busy) BUSY_WHY else null, onClick = discard) else null,
+        ),
     )
     Column(modifier.fillMaxSize().background(DsGitDimens.DiffBg)) {
         if (w.wide) {

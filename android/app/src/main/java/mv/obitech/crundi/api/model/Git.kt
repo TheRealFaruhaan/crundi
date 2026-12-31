@@ -142,6 +142,11 @@ data class GitRepo(
     /** Its path under the project with "/", "" for the root: what every route takes as `repo`. */
     val repo: String = "",
     val name: String = "",
+    /**
+     * What the repository button says (card cfe17c00): its name, or, when two share it, the shortest end of the path that
+     * tells them apart (`work/api`). The server's, else [gitLabelled] works it out the same way.
+     */
+    val label: String? = null,
     val dir: String = "",
     /** root, nested or submodule */
     val kind: String = "root",
@@ -164,6 +169,27 @@ data class GitRepo(
     val error: String? = null,
 ) {
     val isSubmodule get() = kind == "submodule"
+    /** The repository button's words. */
+    val button get() = label?.ifEmpty { null } ?: name.ifEmpty { "Root" }
+}
+
+/**
+ * The labels an older server does not give, by its rule (docs/build/next-4.md D): a name that no other repository of the
+ * list has needs none; two that share one get the shortest end of their folder's path that no other of that name ends in.
+ */
+fun gitLabelled(repos: List<GitRepo>): List<GitRepo> {
+    fun shown(r: GitRepo) = r.name.ifEmpty { r.repo }
+    fun parts(r: GitRepo) = r.dir.ifEmpty { r.repo }.split('/', '\\').filter { it.isNotEmpty() }
+    fun end(p: List<String>, k: Int) = p.takeLast(k).joinToString("/")
+    val paths = repos.map(::parts)
+    return repos.mapIndexed { i, r ->
+        if (!r.label.isNullOrEmpty()) return@mapIndexed r
+        val others = repos.indices.filter { it != i && shown(repos[it]) == shown(r) }
+        if (others.isEmpty()) return@mapIndexed r
+        val p = paths[i]
+        val k = (1..p.size).firstOrNull { k -> others.all { end(paths[it], k) != end(p, k) } } ?: p.size
+        r.copy(label = end(p, k))
+    }
 }
 
 @Serializable data class GitLinkedTo(val dir: String = "", val branch: String? = null, val short: String? = null) {

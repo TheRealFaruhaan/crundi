@@ -188,6 +188,19 @@ The visible map is only this project's nodes. Unscoped and other-project nodes
 are invisible, so treat "not found" as "not linked here", and say that rather
 than telling the user their note does not exist.
 
+## Worktrees
+
+The owner's chats only. Only when the person asked for parallel work in a worktree.
+
+| Tool | Notes |
+|---|---|
+| `worktree_list` | `project?` — every worktree: alias (`<project>@<id>`), folder, branch, changes, ahead/behind, who made it, gone |
+| `worktree_create` | `branch`, `from?`, `project?` — in `~/crundi-project-worktrees/<project>/<name>`; existing branch checked out, a remote-only one tracked |
+| `worktree_remove` | `path`, `delete_branch?` — refuses (with the reason) what is in use or not its to remove; never forced: with anything to lose it lists it |
+
+A worktree opens in Crundi like a project; Kanban, the mind map, schedules, media,
+widgets and secrets stay the project's.
+
 ## Schedules
 
 `schedule_list`, `schedule_get`, `schedule_add`, `schedule_update`,

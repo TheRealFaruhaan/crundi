@@ -45,6 +45,8 @@ data class ProjectSummary(
     val registered: Boolean = true,
     /** Has only parked chats and nothing live: its rail dot is hollow (Q4). */
     val parkedOnly: Boolean = false,
+    /** Its linked worktrees (capability "worktrees"; 0 from an older server, for a collaborator): over 0, the arrow. */
+    val worktrees: Int = 0,
 ) {
     /** The two letters of the collapsed sidebar's round tile. */
     val initials: String get() = name.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }.let { w ->
@@ -89,6 +91,13 @@ data class ShellData(
     val connection: Connection = Connection.Disconnected,
     val projects: List<ProjectSummary> = emptyList(),
     val currentProject: String? = null,
+    /**
+     * A worktree of [currentProject] is open (its alias, from the server; never taken apart): its own workbench, Files,
+     * Git, services and terminals; the project's tabs stay [currentProject]'s (next-4.md E).
+     */
+    val currentWorktree: String? = null,
+    /** Each worktree's dot from its own chats, by its alias (only those with one): the rows under a project. */
+    val folderDots: Map<String, DotState> = emptyMap(),
     /** Things waiting on the person (permission requests, questions, factory waits): the top bar's counter. */
     val approvals: Int = 0,
     val usage: UsageGlance? = null,
@@ -119,6 +128,10 @@ data class ShellData(
     val access: AccessGlance? = null,
 ) {
     val project: ProjectSummary? get() = projects.firstOrNull { it.alias == currentProject }
+    /** The folder on show: the open worktree's alias, else the project's. Files, Git, Terminals, Services and the workbench read it. */
+    val currentFolder: String? get() = currentWorktree ?: currentProject
+    /** Worktrees are shown at all: the server has them and the owner is signed in. An older server: nothing extra. */
+    val hasWorktrees: Boolean get() = !confined && mv.obitech.crundi.api.model.Worktrees.CAP in capabilities
     /** Offered only what a collaborator is: one is signed in, or who is signed in is not known yet. */
     val confined: Boolean get() = collaborator || !roleKnown
     /**
@@ -138,6 +151,8 @@ interface ShellSource {
     val state: StateFlow<ShellData>
     /** Pick the current project (remembered per server). */
     fun selectProject(alias: String)
+    /** Open a worktree of [project] by its alias (null: the project itself), remembered per server. */
+    fun selectWorktree(alias: String?, project: String) { selectProject(project) }
     /** Fetch again (pull to refresh, coming back to the app). */
     fun refresh() {}
     /** Signed in as a collaborator, as far as is known now (also with no screen watching [state]): Cru is not theirs. */
@@ -148,7 +163,8 @@ interface ShellSource {
 class StaticShellSource(initial: ShellData) : ShellSource {
     private val flow = MutableStateFlow(initial)
     override val state: StateFlow<ShellData> = flow
-    override fun selectProject(alias: String) { flow.value = flow.value.copy(currentProject = alias) }
+    override fun selectProject(alias: String) { flow.value = flow.value.copy(currentProject = alias, currentWorktree = null) }
+    override fun selectWorktree(alias: String?, project: String) { flow.value = flow.value.copy(currentProject = project, currentWorktree = alias) }
 }
 
 /**
@@ -160,6 +176,8 @@ class StaticShellSource(initial: ShellData) : ShellSource {
 interface AppServices {
     val shell: ShellSource
     val api: CrundiClient
+    /** The worktrees under each project (next-4.md); null where there are none (tests, previews). */
+    val worktrees: WorktreesStore? get() = null
 }
 
 val LocalAppServices = staticCompositionLocalOf<AppServices> { error("CrundiTheme content needs LocalAppServices (see AppGraph)") }

@@ -1792,9 +1792,18 @@ if (!headless.isSupported()) {
         ` + setSV({ infoErr: null }) + `
         host.querySelector('.gt-note--bad [data-gt="info-retry"]').click();
         out.gone = !!(await wait(() => !host.querySelector('.gt-note--bad'), 4000));
+        // Another folder's row with a branch of 190 characters: the name gives way, the place stays, nothing scrolls sideways.
+        const wt = host.querySelector('.gt-wt');
+        if (wt) {
+          const w = wt.cloneNode(true); wt.after(w); w.querySelector('.gt-wt__b').textContent = 'very-long-branch-name-'.repeat(9);
+          const p = w.querySelector('.gt-wt__p').getBoundingClientRect(), r0 = w.getBoundingClientRect(), b = w.querySelector('.gt-wt__b');
+          out.wt = { over: w.scrollWidth - w.clientWidth, name: b.scrollWidth > b.clientWidth, place: p.width >= 24 && p.right <= r0.right + 1 };
+          w.remove();
+        }
         return out;`);
       ok(r.rows0 > 0 && r.rows1 === r.rows0 && /Could not refresh the changes: Git took too long/.test(r.line || '') && /took too long/.test(r.line || '') && r.above && !r.spin, label + ': one failed read with older changes held: the error line with Try again above the rows, no spinner (F187)', J(r));
       ok(r.gone, label + ': Try again reads them and the error line goes (F187)', J(r));
+      ok(r.wt && r.wt.over <= 0 && r.wt.name && r.wt.place, label + ': a very long branch open in another folder is shortened, its place stays, and the row scrolls nowhere (owner, 31 Dec)', J(r.wt));
       // F188: a quiet read again of a finished graph draws no "Older commits" row, even when the page redraws meanwhile.
       r = await evalJs(key, tabPre + RESET + `
         await mountTab({});
@@ -2168,14 +2177,189 @@ if (!headless.isSupported()) {
       r = await evalJs(key, tabPre + RESET + idleCheck.replace('return {', 'return { open: 1,'));
       ok(r.changes === 0 && r.anims === 0, label + ': after it all, still: nothing changes and nothing animates', J(r));
     }
+    // Card 60a28b402c67eb2b (G9): stash a part, at 1440 and 390. The headings' Stash buttons, a file's "Stash this file"
+    // (its row's menu and its diff's), the Stashes… choice; only with git-stash-parts, never for a collaborator.
+    for (const [key, w, h, mobile] of [['gt-1440', 1440, 900, false], ['gt-390', 390, 844, true]]) {
+      const label = 'stash parts, ' + w;
+      if (key === 'gt-1440') { const err = await open(key, w, h, mobile); ok(!err, 'the tab at 1440: the page opens', err); if (err) continue; }
+      const STASHED = (said) => ({ ok: true, rev: 'r-st', op: { id: 'op-st-' + said.length, act: 'stash-save', repo: '', state: 'done', said } });
+      const common = `
+        const open = async (el, how) => { if (how === 'ctx') el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 200 })); else el.click(); await wait(() => document.querySelector('.gt-menu:not([hidden])')); await frames(); };
+        const items = () => [...document.querySelectorAll('.gt-menu:not([hidden]) [role^="menuitem"], .gt-menu:not([hidden]) .ds-menu__sep')].map((x) => x.classList.contains('ds-menu__sep') ? '-' : (x.querySelector('.ds-mi__title, .shl-row__title') || x).textContent.trim());
+        const pick = async (re) => { const it = [...document.querySelectorAll('.gt-menu:not([hidden]) [role^="menuitem"]')].find((x) => re.test((x.querySelector('.ds-mi__title, .shl-row__title') || x).textContent.trim())); if (!it) return false; it.click(); await frames(); return true; };
+        const shut = async () => { CrundiDS.closeMenu && CrundiDS.closeMenu(); CrundiDS.closeSheet && CrundiDS.closeSheet(); document.querySelectorAll('.gt-pop, .gt-menu').forEach((n) => n.remove()); await frames(); };
+        const dos = async () => (await (await fetch('/__dos')).json()).filter((d) => d.act === 'stash-save').map((d) => { const o = {}; Object.keys(d).filter((k) => k !== 'act' && k !== 'project').sort().forEach((k) => { o[k] = d[k]; }); return o; });
+        const heads = () => [...host.querySelectorAll('.gt-sect')].filter((s) => s.querySelector('.ds-sect__r [data-repo=""]')).map((s) => ({ t: (s.querySelector('.ds-sect__t') || {}).textContent, b: [...s.querySelectorAll('.ds-sect__r button')].map((b) => b.getAttribute('aria-label')) })).filter((x) => x.t === 'Staged' || x.t === 'Changes');
+        const row = (file, staged) => host.querySelector('.gt-f[data-repo=""][data-file="' + file + '"][data-staged="' + (staged ? 1 : 0) + '"]');
+        // The head's Stashes button; on the phone it is in the head's More menu.
+        const stashes = async () => {
+          const b = host.querySelector('[data-gt="stashes"]');
+          if (b) b.click();
+          else { await open(host.querySelector('[data-gt="more"]')); await pick(/^Stashes/); }
+          return wait(() => document.querySelector('.gt-stashes [data-gt="s-save"]'));
+        };
+        // Choose a repository: wide, its heading opens it; on the phone, the repository picker.
+        const repoTo = async (repo) => {
+          const go = host.querySelector('[data-gt="repo-go"][data-repo="' + repo + '"]');
+          if (go) { go.click(); await frames(); return; }
+          host.querySelector('[data-gt="repo-pick"]').click();
+          const it = await wait(() => [...document.querySelectorAll('.gt-pr')].find((x) => x.textContent.includes(repo.split('/').pop())));
+          if (it) it.click();
+          await frames();
+        };`;
+      // An older server: nothing new is offered (it would stash everything).
+      let r = await evalJs(key, tabPre + RESET + common + `
+        await mountTab({});
+        const out = { heads: heads() };
+        await open(row('src/webapp.js', false), 'ctx'); out.menu = items(); await shut();
+        await stashes(); await frames();
+        out.seg = !!document.querySelector('.gt-stashes [data-gt="s-what"]'); await shut();
+        return out;`);
+      ok(r.heads && r.heads.every((x) => !x.b.some((b) => /^Stash/.test(b))) && !r.menu.includes('Stash this file') && !r.seg, label + ': an older server (no git-stash-parts): no Stash buttons, no "Stash this file", no choice in Stashes…', J(r));
+      // The headings: each its Stash button beside its others; one press stashes that part at once; the toast says how it comes back.
+      r = await evalJs(key, tabPre + RESET + setSV({ doQ: [STASHED('Stashed 3 staged files'), STASHED('Stashed 6 unstaged files')] }) + common + `
+        await mountTab({ caps: ['git-stash-parts'] });
+        TOASTS.length = 0;
+        const out = { heads: heads(), over: over() };
+        const btns = [...host.querySelectorAll('[data-gt="s-stash-staged"], [data-gt="s-stash-changes"]')];
+        out.fit = btns.every((b) => { const r = b.getBoundingClientRect(), s = b.closest('.gt-sect').getBoundingClientRect(); return r.width > 0 && r.right <= s.right + 1 && r.left >= s.left - 1; });
+        out.icon = btns.every((b) => !!b.querySelector('svg'));
+        host.querySelector('[data-gt="s-stash-staged"][data-repo=""]').click();
+        await wait(() => TOASTS.length >= 1, 3000);
+        host.querySelector('[data-gt="s-stash-changes"][data-repo=""]').click();
+        await wait(() => TOASTS.length >= 2, 3000);
+        out.dlg = !!document.querySelector('.ds-dlg:not([hidden])');
+        out.toasts = TOASTS.map((t) => t[0]);
+        out.sent = await dos();
+        return out;`);
+      const hs = r.heads || [];
+      ok(J(hs.map((x) => x.t)) === J(['Staged', 'Changes']) && J((hs[0] || {}).b) === J(['Stash the staged files', 'Unstage all']) && J((hs[1] || {}).b) === J(['Stash these changes', 'Discard all…', 'Stage all']), label + ': Staged has "Stash the staged files" beside Unstage all; Changes has "Stash these changes" beside Discard all… and Stage all', J(r.heads));
+      ok(r.fit && r.icon && !r.over, label + ': the Stash buttons are icons inside their headings, nothing overflows', J(r));
+      ok(J(r.sent) === J([{ what: 'staged' }, { what: 'unstaged' }]) && !r.dlg, label + ': one press stashes that part (what staged, what unstaged, no files), with no question', J(r));
+      ok(J(r.toasts) === J(['Stashed 3 staged files. Stashes… brings them back', 'Stashed 6 unstaged files. Stashes… brings them back']), label + ': the toast says the server\'s words and that Stashes… brings them back', J(r.toasts));
+      await shotOf(key, 'stash-1-list');
+      // With several repositories, each acts on its own.
+      r = await evalJs(key, tabPre + RESET + setSV({ doQ: [STASHED('Stashed tools/x.js')] }) + common + `
+        await repoTo('tools/helper');
+        const b = await wait(() => host.querySelector('[data-gt="s-stash-changes"][data-repo="tools/helper"]'), 4000);
+        if (b) b.click();
+        await new Promise((r) => setTimeout(r, 300));
+        const out = { b: !!b, sent: await dos() };
+        return out;`);
+      ok(r.b && J(r.sent) === J([{ repo: 'tools/helper', what: 'unstaged' }]), label + ': with several repositories, a heading\'s Stash acts on its own', J(r));
+      // A file's menu: "Stash this file" in its own part, before Discard…; not for a submodule's own changes.
+      r = await evalJs(key, tabPre + RESET + setSV({ doQ: [STASHED('Stashed src/webapp.js'), STASHED('Stashed src/git/run.js')] }) + common + `
+        await mountTab({ caps: ['git-stash-parts'] });
+        const out = {};
+        await open(row('src/webapp.js', false), 'ctx'); out.unstaged = items();
+        await pick(/^Stash this file$/);
+        await new Promise((r) => setTimeout(r, 300));
+        await shut();
+        await open(row('src/git/run.js', true), 'ctx'); out.staged = items();
+        // For the picture: the new item in view (the phone's sheet is taller than the screen).
+        const last = [...document.querySelectorAll('.gt-menu:not([hidden]) [role^="menuitem"]')].pop();
+        if (last) { last.scrollIntoView({ block: 'end' }); await frames(); }
+        return out;`);
+      const un = r.unstaged || [], sg = r.staged || [];
+      // The phone's sheet draws no rules: there the order is checked alone.
+      const rule = (list, i) => mobile || list[i] === '-';
+      ok(un.indexOf('Stash this file') > 0 && un[un.indexOf('Stash this file') + 1] === 'Discard…' && rule(un, un.indexOf('Stash this file') - 1) && un[un.indexOf('Stash this file') - 1 - (mobile ? 0 : 1)] === 'Copy the path', label + ': a file in Changes: "Stash this file" after Copy the path and a rule, just before Discard…', J(un));
+      ok(sg[sg.length - 1] === 'Stash this file' && rule(sg, sg.length - 2) && !sg.includes('Discard…'), label + ': a staged file: "Stash this file" last, after a rule (no Discard… there)', J(sg));
+      await shotOf(key, 'stash-2-menu');
+      r = await evalJs(key, tabPre + common + `
+        await pick(/^Stash this file$/);
+        await new Promise((r) => setTimeout(r, 300));
+        await shut();
+        const out = { sent: await dos() };
+        await open(host.querySelector('.gt-f[data-repo=""][data-file="libs/shared"]'), 'ctx'); out.sub = items(); await shut();
+        return out;`);
+      ok(J(r.sent) === J([{ files: ['src/webapp.js'], what: 'unstaged' }, { files: ['src/git/run.js'], what: 'staged' }]), label + ': "Stash this file" stashes that file\'s own part only', J(r));
+      ok(r.sub && r.sub.length && !r.sub.includes('Stash this file'), label + ': a submodule\'s own changes are not offered', J(r.sub));
+      // The open diff's menu has it too; wide, where the head shows that menu's items as buttons, it is one of them.
+      r = await evalJs(key, tabPre + RESET + setSV({ doQ: [STASHED('Stashed src/webapp.js'), STASHED('Stashed src/webapp.js')] }) + common + `
+        await mountTab({ caps: ['git-stash-parts'] });
+        row('src/webapp.js', false).click();
+        const shown = (b) => b.getBoundingClientRect().width > 0;
+        await wait(() => host.querySelector('.gt-dh, .gt-top [data-gt="d-more"]'), 4000); await frames();
+        const out = {};
+        const btn = [...host.querySelectorAll('[data-gt="d-stash"]')].find(shown);
+        out.btn = btn ? btn.getAttribute('aria-label') : null;
+        if (btn) { btn.click(); await new Promise((r) => setTimeout(r, 300)); out.byBtn = await dos(); }
+        // A narrow diff (its pane under 800): the More menu.
+        const pane = [...host.querySelectorAll('.gt-dh')].find(shown) || host;
+        if (!${mobile}) { pane.style.maxWidth = '600px'; await frames(); await frames(); }
+        const more = await wait(() => [...host.querySelectorAll('[data-gt="d-more"]')].find(shown), 3000);
+        out.btnNarrow = !![...host.querySelectorAll('[data-gt="d-stash"]')].find(shown);
+        if (more) { await open(more); out.menu = items(); await pick(/^Stash this file$/); await new Promise((r) => setTimeout(r, 300)); out.byMenu = await dos(); }
+        await shut();
+        pane.style.maxWidth = '';
+        if (${mobile}) { window.M.back(); await frames(); }
+        return out;`);
+      const dm = r.menu || [], ONE = J([{ files: ['src/webapp.js'], what: 'unstaged' }]);
+      ok(dm.indexOf('Stash this file') > 0 && dm[dm.indexOf('Stash this file') + 1] === 'Discard…' && J(r.byMenu) === ONE && !r.btnNarrow, label + ': the open diff\'s More menu: "Stash this file" before Discard…, and it stashes that file', J(r));
+      if (!mobile) ok(r.btn === 'Stash this file' && J(r.byBtn) === ONE, label + ': a wide diff\'s head: "Stash this file" as its button, as history, blame and the file are', J(r));
+      // Stashes…: both parts there: Everything | Staged | Not staged over the name, Everything first; the untracked tick only with Everything.
+      r = await evalJs(key, tabPre + RESET + setSV({ doQ: [STASHED('Stashed 3 staged files')] }) + common + `
+        await mountTab({ caps: ['git-stash-parts'] });
+        TOASTS.length = 0;
+        await stashes();
+        await wait(() => document.querySelector('.gt-stashes [data-gt="s-what"]')); await frames();
+        const P = document.querySelector('.gt-stashes');
+        const seg = () => [...P.querySelectorAll('[data-gt="s-what"]')].map((b) => [b.firstChild.textContent, b.getAttribute('aria-checked')]);
+        const tick = () => { const u = P.querySelector('.gt-pop__un'); return !!u && !u.hidden && u.getBoundingClientRect().height > 0; };
+        return { seg0: seg(), tick0: tick(), above: P.querySelector('[data-gt="s-what"]').getBoundingClientRect().bottom <= P.querySelector('[data-gt="s-msg"]').getBoundingClientRect().top, over: P.scrollWidth > P.clientWidth + 1 };`);
+      ok(J((r.seg0 || []).map((x) => x[0])) === J(['Everything', 'Staged', 'Not staged']) && r.seg0[0][1] === 'true' && r.above && !r.over, label + ': Stashes… with both parts: Everything | Staged | Not staged over the name, Everything chosen', J(r));
+      await shotOf(key, 'stash-3-pop');
+      const tick0 = r.tick0;
+      r = await evalJs(key, tabPre + `
+        const P = document.querySelector('.gt-stashes');
+        const b = P.querySelector('[data-gt="s-what"][data-v="staged"]'); b.focus(); b.click(); await frames();
+        const u = P.querySelector('.gt-pop__un');
+        return { seg1: [...P.querySelectorAll('[data-gt="s-what"]')].map((b) => b.getAttribute('aria-checked')), tick1: !!u && !u.hidden && u.getBoundingClientRect().height > 0 };`);
+      ok(tick0 && !r.tick1 && J(r.seg1) === J(['false', 'true', 'false']), label + ': the untracked tick only with Everything', J(r));
+      await shotOf(key, 'stash-4-pop-staged');
+      r = await evalJs(key, tabPre + common + `
+        const P = document.querySelector('.gt-stashes');
+        const m = P.querySelector('[data-gt="s-msg"]'); m.value = 'Half done'; m.dispatchEvent(new Event('input', { bubbles: true }));
+        P.querySelector('[data-gt="s-save"]').click();
+        await wait(() => TOASTS.length >= 1, 3000);
+        const out = { sent: await dos(), toasts: TOASTS.map((t) => t[0]) };
+        await stashes(); await frames();
+        document.querySelector('.gt-stashes [data-gt="s-save"]').click();
+        await new Promise((r) => setTimeout(r, 300));
+        out.all = await dos();
+        await shut();
+        return out;`);
+      ok(J(r.sent) === J([{ message: 'Half done', what: 'staged' }]) && J(r.toasts) === J(['Stashed 3 staged files. Stashes… brings them back']), label + ': Stashes… with Staged chosen stashes that part, with its name', J(r));
+      ok(J(r.all) === J([{ untracked: true }]), label + ': Everything stays as it was: everything, with the untracked tick', J(r.all));
+      // Off while a merge is under way, as the plain stash; a collaborator has none of it.
+      r = await evalJs(key, tabPre + RESET + setSV({ doing: true }) + common + `
+        await mountTab({ caps: ['git-stash-parts'] });
+        await wait(() => /Merging feature/.test(txt('.gt-bands') || ''));
+        const b = host.querySelector('[data-gt="s-stash-changes"][data-repo=""]');
+        const out = { off: !!b && b.disabled, why: b && b.title };
+        await open(row('src/webapp.js', false), 'ctx');
+        const it = [...document.querySelectorAll('.gt-menu:not([hidden]) [role^="menuitem"]')].find((x) => /Stash this file/.test(x.textContent));
+        out.menuOff = !!it && it.getAttribute('aria-disabled') === 'true';
+        await shut();
+        ` + setSV({ doing: false }) + `
+        await mountTab({ caps: ['git-stash-parts'], role: 'collaborator' });
+        out.collab = host.querySelectorAll('[data-gt="s-stash-staged"], [data-gt="s-stash-changes"]').length;
+        await open(row('src/webapp.js', false), 'ctx'); out.collabMenu = items(); await shut();
+        return out;`);
+      ok(r.off && /Finish the merge/.test(r.why || '') && r.menuOff, label + ': during a merge the Stash buttons and the menu item are off and say why', J(r));
+      ok(r.collab === 0 && !(r.collabMenu || []).includes('Stash this file'), label + ': a collaborator: no Stash buttons, no "Stash this file"', J(r));
+      r = await evalJs(key, tabPre + RESET + `await mountTab({ caps: ['git-stash-parts'] });` + idleCheck);
+      ok(r.changes === 0 && r.anims === 0, label + ': still: nothing changes and nothing animates', J(r));
+    }
     // No console errors from the two scripts.
-    for (const key of ['gd-1280', 'gd-700', 'gd-390', 'gd-1280-panel', 'gt-1920', 'gt-700', 'gt-390', 'gt-420']) {
+    for (const key of ['gd-1280', 'gd-700', 'gd-390', 'gd-1280-panel', 'gt-1440', 'gt-1920', 'gt-700', 'gt-390', 'gt-420']) {
       const c = await H({ type: 'browserConsole', key });
       const errs = (c.logs || []).filter((l) => /error/i.test(l.type || l.level || '') || /Uncaught|TypeError|ReferenceError/.test(l.text || '')).map((l) => l.text || J(l)).filter((t) => /crundi-(diff|git)|CrundiDiff|CrundiGit/.test(t));
       ok(errs.length === 0, key + ': no errors from the scripts', errs.join('\n'));
     }
   } finally {
-    for (const key of ['gd-1280', 'gd-700', 'gd-390', 'gd-1280-panel', 'gt-1920', 'gt-700', 'gt-390', 'gt-420']) await H({ type: 'browserClose', key }).catch(() => {});
+    for (const key of ['gd-1280', 'gd-700', 'gd-390', 'gd-1280-panel', 'gt-1280', 'gt-1440', 'gt-1920', 'gt-700', 'gt-390', 'gt-420']) await H({ type: 'browserClose', key }).catch(() => {});
     await headless.shutdown().catch(() => {});
     server.close();
   }

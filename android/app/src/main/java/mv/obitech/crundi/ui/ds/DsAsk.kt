@@ -77,6 +77,12 @@ data class DsAskSpec(
     val changed: Boolean = false,
     /** The button that keeps things as they are ("Stay" when leaving a page: ruling 28). */
     val cancel: String = "Cancel",
+    /** Rows of words under the body (what stands in the way of a Remove: "Terminal Shell"), the web's ds-lose__n. */
+    val things: List<String> = emptyList(),
+    /** What each of [things] holds, quiet at its row's end (Clean up's "3 commits", F85); none: words alone. */
+    val thingEnds: List<String> = emptyList(),
+    /** Nothing to do but read it: [cancel] alone, no action (a refusal, something gone meanwhile). */
+    val closeOnly: Boolean = false,
 ) {
     /** The files shown and the count of the rest ("and 12 more"; 0 for none). */
     val shownFiles get() = files.take(DsGitDimens.AskListMax)
@@ -141,7 +147,12 @@ fun DsAskBody(
         DsAskLists(spec, phone)
         if (spec.note.isNotEmpty()) Text(spec.note, style = DsType.Desc)
         extra?.invoke()
-        DsAskButtons(spec.confirm, onOk, onCancel, danger = spec.danger, busy = busy, icon = icon, cancelFocus = cancel, phone = phone, alt = alt, onAlt = onAlt, cancel = spec.cancel)
+        // Close alone has the focus (F102): Enter only closes.
+        if (spec.closeOnly) DsFoot(phone) { m ->
+            LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
+            DsButton(spec.cancel, onCancel, m.focusRequester(cancel))
+        }
+        else DsAskButtons(spec.confirm, onOk, onCancel, danger = spec.danger, busy = busy, icon = icon, cancelFocus = cancel, phone = phone, alt = alt, onAlt = onAlt, cancel = spec.cancel)
     }
 }
 
@@ -225,6 +236,14 @@ internal fun askShares(need: List<Int>, room: Int): List<Int> {
 fun DsAskLists(spec: DsAskSpec, phone: Boolean = dsPhone()) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DsDimens.S3)) {
         if (spec.body.isNotEmpty()) Text(spec.body, style = DsType.Desc)
+        if (spec.things.isNotEmpty()) AskList((spec.things.size - DsGitDimens.AskListMax).coerceAtLeast(0)) {
+            spec.things.take(DsGitDimens.AskListMax).forEachIndexed { i, t ->
+                AskRow(phone) {
+                    Text(t, style = DsType.Control, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    spec.thingEnds.getOrNull(i)?.takeIf { it.isNotEmpty() }?.let { Text(it, style = DsType.Meta, maxLines = 1, softWrap = false) }
+                }
+            }
+        }
         if (spec.shownCommits.isNotEmpty()) AskList(spec.restCommits) {
             for (c in spec.shownCommits) AskRow(phone) {
                 Text(c.short, style = DsGitDimens.AskRowMono.copy(color = DsColors.T2), maxLines = 1, softWrap = false)

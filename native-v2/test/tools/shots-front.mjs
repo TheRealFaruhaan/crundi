@@ -168,6 +168,8 @@ export function front({ port, target, session = {}, file = '' }) {
     }
     if (SAID[path] && !scene.down) { req.resume(); return req.method === 'GET' ? asJson(res, SAID[path]) : asJson(res, { ok: false, error: 'Not from a picture' }, 403); }
     if (req.method === 'POST' && scene.posts && scene.posts[path]) { req.resume(); return asJson(res, scene.posts[path]); }
+    // A route the stub does not have, answered by the scene itself (fn(url, time of the scene)).
+    if (req.method === 'GET' && scene.fixed && scene.fixed[path]) { req.resume(); return asJson(res, scene.fixed[path](url, at)); }
 
     const change = req.method === 'GET' && scene.answers ? scene.answers[path] : null;
     let to = req.url;

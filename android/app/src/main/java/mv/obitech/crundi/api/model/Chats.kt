@@ -236,6 +236,8 @@ data class Pane(
     val project: String = "",
     /** The project's display name (capability "chat-project-name"); an older server leaves it out and the alias stands in. */
     val projectName: String = "",
+    /** A chat or terminal of a worktree (capability "worktrees"): its folder's alias, id and branch. [project] stays the project's. */
+    val worktree: PaneWorktree? = null,
     val title: String = "",
     val longTitle: String = "",
     /**
@@ -679,7 +681,10 @@ data class ChatState(
     val id: String,
     /** False until the first ui-history arrives. */
     val loaded: Boolean = false,
+    /** As the snapshot says it: the project, or (a worktree's chat on some servers) the worktree's @ alias. */
     val project: String = "",
+    /** A worktree's chat: its alias (the snapshot's `worktree.alias`); "" else. */
+    val worktree: String = "",
     val title: String = "",
     /** running or exited */
     val status: String = "",
@@ -751,6 +756,10 @@ data class ChatState(
     /** Its icon ("chat-icons"). */
     val icon: ChatIcon? = null,
 ) {
+    /** Its folder (F34): the worktree's alias, else the project as said. Files, drafts and scheduled messages are its. */
+    val folder: String get() = worktree.ifEmpty { project }
+    /** Its project (F34), never an @ alias: its picture and name, and widgets, are the project's. */
+    val home: String get() = project.substringBefore('@')
     val busy get() = state == AgentState.Working || pendingInjections.isNotEmpty()
     /** The PC this chat runs on, when it runs on one. */
     val runsOn: ChatPc? get() = chatPcOf(where, pc)

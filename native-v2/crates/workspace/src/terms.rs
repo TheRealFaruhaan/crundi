@@ -1251,7 +1251,8 @@ pub fn ensure(id: &str, window: &mut Window, cx: &mut App) -> TermParts {
     if let Some(p) = find(cx, id) { return p; }
     let project = {
         let p = crundi_shell::stores(cx).projects.read(cx);
-        p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).and_then(|t| t.get("project").and_then(|x| x.as_str())).map(String::from).unwrap_or_else(|| p.open.clone())
+        // Its folder: a worktree's alias, else its project (the Director's shapes, 30 Dec).
+        p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).map(|t| crundi_core::worktrees::folder(t).to_string()).filter(|x| !x.is_empty()).unwrap_or_else(|| p.open.clone())
     };
     // Its size: its own, else the default, pinned to it now (the web's cellFont on first mount).
     let (font, own) = fonts::of(id);
@@ -1286,7 +1287,8 @@ pub fn release(project: &str, cx: &mut App) {
 /// kind "terminal").
 fn listed(stores: &crundi_shell::Stores, cx: &App) -> Vec<Value> {
     let p = stores.projects.read(cx);
-    p.terminals.iter().filter(|t| t.get("kind").and_then(|k| k.as_str()) == Some("terminal") && t.get("project").and_then(|x| x.as_str()) == Some(p.open.as_str())).cloned().collect()
+    // A worktree's terminals only in that worktree's workbench (next-4.md E).
+    p.terminals.iter().filter(|t| t.get("kind").and_then(|k| k.as_str()) == Some("terminal") && crundi_core::worktrees::listed_in(t, &p.open, p.open_parent(), false)).cloned().collect()
 }
 
 /// A pane each, as the chats; panes of ones gone close, and their

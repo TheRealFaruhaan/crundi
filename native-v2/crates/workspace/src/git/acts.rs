@@ -49,6 +49,9 @@ pub enum Do {
     Push(Push),
     PushTo,
     StashApply(String), StashPop(String), StashDrop(String), StashBranch(String),
+    /// Stash a part (`git-stash-parts`): the staged files or the changes (untracked ones with them); `files`, only
+    /// these of it (empty: all of that part).
+    StashPart { staged: bool, files: Vec<String> },
     Refresh,
     Remotes, Tags,
     Copy { text: String, said: &'static str },
@@ -89,6 +92,8 @@ pub struct Now {
     /// The screen is 900 wide or more.
     pub wide: bool,
     pub has: Has,
+    /// The server stashes a part (`git-stash-parts`): the headings' Stash, a file's "Stash this file", the choice.
+    pub parts: bool,
     /// The commits chosen for one cherry-pick.
     pub picks: Vec<Rc<GraphRow>>,
 }
@@ -105,8 +110,16 @@ impl Now {
             older: s.older(),
             busy: s.running(repo).is_some(),
             collab: s.collab,
+            // Not for a collaborator, nor before the first commit (the web's rule): hidden there, not off.
+            parts: s.caps.is_some_and(|c| c.stash_parts) && !s.collab && !s.repo(repo).is_some_and(|r| r.head.unborn),
             ..Default::default()
         }
+    }
+
+    /// Why a part cannot be stashed now: where the plain Stash is off (something under way, an act running, an
+    /// older server), checkout's reason; None: it can.
+    pub fn stash_off(&self) -> Option<String> {
+        self.off(What::Checkout)
     }
 
     /// The branch checked out, "" for none.

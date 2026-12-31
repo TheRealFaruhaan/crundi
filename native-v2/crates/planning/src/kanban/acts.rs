@@ -241,7 +241,7 @@ fn brainstorm(st: &Entity<KStore>, task_id: &str, cx: &mut App) {
                 let with_subs = match n { 0 => String::new(), 1 => " with 1 subtask".into(), n => format!(" with {n} subtasks") };
                 util::toast(cx, &format!("Added to the Mind map{with_subs}"), w::Toast::Success);
                 // (The Mind map tab is the open project's.)
-                if crundi_shell::project(cx) == st.read(cx).project { util::show_tab(cx, "mindmap"); }
+                if crundi_shell::home(cx) == st.read(cx).project { util::show_tab(cx, "mindmap"); }
             }
             r => say(&r, cx),
         }

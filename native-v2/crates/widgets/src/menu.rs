@@ -227,6 +227,9 @@ pub struct MenuOpts {
     pub opener: Option<SharedString>,
     /// Told when the menu closes, picked or not.
     pub closed: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    /// A right-click on a row: the menu closes, then this is told the row's id and where (a worktree's own menu from the
+    /// 56 rail's list).
+    pub secondary: Option<Rc<dyn Fn(&str, Point<Pixels>, &mut Window, &mut App)>>,
     /// Its rows, worked out again on `menu_refresh` and after a pick that
     /// keeps it open: the menu follows what it shows (a model's `meta`).
     pub model: Option<Model>,
@@ -261,9 +264,19 @@ pub(crate) struct Open {
     /// measured as they are drawn, nothing drawn again for them).
     pub(crate) card_at: Rc<std::cell::Cell<Bounds<Pixels>>>,
     pub(crate) rows_at: Rc<std::cell::RefCell<Vec<(String, Bounds<Pixels>)>>>,
+    /// Where the card was drawn when its rows were first opened in place: it keeps that corner from then on.
+    pub(crate) held: Option<Bounds<Pixels>>,
 }
 
+/// A menu that keeps its place scrolls inside when it no longer fits; only where that leaves less than this does it move.
+const STAY_MIN: Pixels = px(240.);
+
 impl Open {
+    /// Rows opened or closed in place: the card's corner stays where it is (the web's stayPut; owner, 31 Dec).
+    fn hold(&mut self) {
+        let b = self.scroll.bounds();
+        if self.held.is_none() && !self.is_side && b.size.height > px(0.) { self.held = Some(b); }
+    }
     pub(crate) fn new(rows: Vec<MenuRow>, place: Placement, opts: MenuOpts, then: Picked) -> Self {
         let first = rows.iter().position(|r| r.reachable());
         let on = rows.iter().position(|r| r.reachable() && r.on);
@@ -271,7 +284,7 @@ impl Open {
         let hi = if opts.select { on.or(first) } else if opts.keyboard { first } else { None };
         let ring = opts.keyboard;
         Open { top: rows.clone(), rows, place, opts, hi, ring, typed: String::new(), typed_at: None, then, scroll: ScrollHandle::new(), sub: None,
-            side: None, is_side: false, from: None, card_at: Rc::default(), rows_at: Rc::default() }
+            side: None, is_side: false, from: None, card_at: Rc::default(), rows_at: Rc::default(), held: None }
     }
     /// Open row `id`'s `sub` rows beside the card, top to top with the row
     /// (on the first item, ringed, when opened by a key).
@@ -291,6 +304,7 @@ impl Open {
     /// ↓ then lands on the way back).
     pub(crate) fn open_sub(&mut self, id: &str) -> bool {
         let Some(rows) = sub_rows(&self.top, id) else { return false };
+        self.hold();
         self.hi = if self.ring { rows.iter().position(|r| r.id == BACK) } else { None };
         self.rows = rows;
         self.sub = Some(id.to_string());
@@ -299,6 +313,7 @@ impl Open {
     /// Back to the menu's own rows, on the row that opened them.
     pub(crate) fn back(&mut self) -> bool {
         let Some(id) = self.sub.take() else { return false };
+        self.hold();
         self.rows = self.top.clone();
         self.hi = self.rows.iter().position(|r| r.id == id);
         true
@@ -398,13 +413,23 @@ pub(crate) fn draw(m: &Open, vp: Size<Pixels>, on_out: impl Fn(&MouseDownEvent, 
 fn card(m: &Open, vp: Size<Pixels>, other: Option<Rc<std::cell::Cell<Bounds<Pixels>>>>, on_out: Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>) -> AnyElement {
     let rows = body_at(&m.rows, m.ticks(), m.hi, m.ring, true, m.is_side, Some(&m.rows_at), None);
     let max_h = if m.opts.select { T::MENU_MAX_H.min(vp.height - T::S_4) } else { vp.height - T::S_4 };
+    // Rows opened in place: its corner stays (the bottom one of a card that opened upwards), the rest scrolls inside.
+    let up = m.held.is_some_and(|b| match m.place {
+        Placement::Below(t) | Placement::BelowEnd(t) => b.bottom() <= t.origin.y + px(1.),
+        Placement::Above(t) | Placement::AboveEnd(t) => b.top() < t.origin.y,
+        _ => false,
+    });
+    let max_h = match m.held {
+        Some(b) => max_h.min((if up { b.bottom() - T::S_2 } else { vp.height - T::S_2 - b.top() }).max(STAY_MIN)),
+        None => max_h,
+    };
     let min_w = match (m.opts.select, m.place) {
         (true, Placement::Below(b)) => px(160.).max(b.size.width),
         (true, _) => px(160.),
         _ => T::MENU_W,
     };
     // (A submenu's card and rows have ids of their own: drawn beside the menu's, the same ids would be one element twice.)
-    let card = div().id(if m.is_side { "ask-menu-side" } else { "ask-menu-card" }).occlude().min_w(min_w).max_w(vp.width - T::S_4).max_h(max_h)
+    let card = div().id(if m.is_side { "ask-menu-side" } else { "ask-menu-card" }).occlude().min_w(min_w).max_w(T::MENU_MAX_W.max(min_w).min(vp.width - T::S_4)).max_h(max_h)
         .flex().flex_col().p(px(6.)).overflow_y_scroll().track_scroll(&m.scroll)
         .bg(T::bg2()).border_1().border_color(T::line_2()).rounded(T::R_CARD).shadow(T::shadow_float())
         .on_mouse_down_out(move |e, w, cx| if !other.as_ref().is_some_and(|o| o.get().contains(&e.position)) { on_out(e, w, cx) })
@@ -416,7 +441,13 @@ fn card(m: &Open, vp: Size<Pixels>, other: Option<Rc<std::cell::Cell<Bounds<Pixe
     // upwards or to the left, as the web's menus do; then kept 8 inside.
     use gpui::Anchor as A;
     let at = anchored().snap_to_window_with_margin(T::S_2);
+    let end = matches!(m.place, Placement::BelowEnd(_) | Placement::AboveEnd(_));
     let at = match m.place {
+        _ if m.held.is_some() => {
+            let b = m.held.unwrap_or_default();
+            at.anchor(match (up, end) { (true, true) => A::BottomRight, (true, false) => A::BottomLeft, (false, true) => A::TopRight, (false, false) => A::TopLeft })
+                .position(point(if end { b.right() } else { b.left() }, if up { b.bottom() } else { b.top() }))
+        }
         Placement::Below(b) => at.anchor(A::TopLeft).attach(b, A::BottomLeft).offset(point(px(0.), T::S_1)),
         Placement::BelowEnd(b) => at.anchor(A::TopRight).attach(b, A::BottomRight).offset(point(px(0.), T::S_1)),
         Placement::Beside(b) => at.anchor(A::TopLeft).attach(b, A::TopRight).offset(point(T::S_1, -(px(6.) + px(1.)))),
@@ -443,7 +474,7 @@ fn body_at(list: &[MenuRow], ticks: bool, hi: Option<usize>, ring: bool, live: b
     for (i, r) in list.iter().enumerate() {
         if r.sep && i > 0 { rows.push(div().flex_none().h(px(1.)).my(T::S_1).bg(T::line()).into_any_element()); }
         rows.push(match r.kind {
-            RowKind::Title => div().pt(px(6.)).px(T::S_2).pb(T::S_05).text_size(T::TX).line_height(relative(1.5)).font_weight(T::W_500).text_color(T::t1()).child(r.label.clone()).into_any_element(),
+            RowKind::Title => div().pt(px(6.)).px(T::S_2).pb(T::S_05).text_size(T::TX).line_height(relative(1.5)).font_weight(T::W_500).text_color(T::t1()).min_w_0().truncate().child(r.label.clone()).into_any_element(),
             RowKind::Desc => div().px(T::S_2).pb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(r.label.clone()).into_any_element(),
             RowKind::Note => div().pt(px(6.)).px(T::S_2).pb(T::S_1).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2())
                 .map(|d| match &r.words { Some(w) => d.child(w.el(None)), None => d.child(r.label.clone()) }).into_any_element(),
@@ -508,7 +539,7 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool, si
         .when_some(r.ico.map(|i| crate::ico(i, px(16.))).or_else(|| r.icon.clone().map(|i| crate::icon(i, px(16.)))), |d, ic| d.child(div().flex_none().mt(T::S_05).text_color(icon_fg).child(ic)))
         .when_some(r.pic.clone(), |d, p| d.child(div().flex_none().mt(T::S_05).child(crate::project_pic(p.letters, p.image, crate::Pic::S16))))
         .child(div().flex_1().min_w_0().flex().flex_col()
-            .child(div().font_weight(T::W_500).child(r.label.clone()))
+            .child(div().font_weight(T::W_500).min_w_0().truncate().child(r.label.clone()))
             .when(!r.desc.is_empty(), |d| d.child(div().mt(T::S_05).text_size(T::TX_META).line_height(relative(1.45)).text_color(if off { T::t3() } else { T::t2() }).child(r.desc.clone()))))
         .when(!r.value.is_empty() || !r.kids.is_empty(), |d| d.child(div().flex_none().ml_auto().h(px(19.5)).flex().items_center().gap(T::S_1)
             .text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child(r.value.clone())
@@ -520,6 +551,7 @@ fn item(i: usize, r: &MenuRow, ticks: bool, hi: bool, ring: bool, live: bool, si
         .when(live && pick.is_none(), |d| d.on_hover(move |over, _, cx| if *over { crate::ask::menu_hover(i, side, cx); }))
         // A plain closure: menu_pick updates the layer, so a listener on it
         // would lease it twice (F227).
+        .when(live && pick.is_none(), |d| { let id = id.clone(); d.on_mouse_down(MouseButton::Right, move |e, w, cx| if crate::ask::menu_secondary(&id, e.position, w, cx) { cx.stop_propagation(); }) })
         .when(live && !off, |d| d.on_click(move |_, w, cx| match &pick { Some(p) => p(&id, w, cx), None => { crate::ask::menu_pick(&id, w, cx); } }))
 }
 

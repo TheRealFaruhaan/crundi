@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { config } from './config.js';
+import { baseAlias } from './project-store.js';
 import { getBoard } from './kanban-store.js';
 
 const FILE = () => join(config.dataDir, 'mindmap.json');
@@ -99,7 +100,7 @@ function effectiveProject(store, node) {
   }
   return null;
 }
-function scopeOf(project) { return project ? String(project).toLowerCase() : null; }
+function scopeOf(project) { return project ? baseAlias(project) : null; }
 
 /**
  * Which project a node belongs to, by id.
@@ -271,7 +272,7 @@ export function getChildren(nodeId = null, project = null) {
  * kanban-store) to avoid a circular import.
  */
 export function getNodesForTask(project, taskId) {
-  const p = String(project || '').toLowerCase();
+  const p = baseAlias(project);
   const tid = String(taskId);
   return load().nodes
     .filter(n => n.linkedTask && n.linkedTask.project === p && n.linkedTask.taskId === tid)
@@ -297,7 +298,7 @@ function normalizeLink(linkedTask, project, taskId, todoId) {
     ? linkedTask
     : (project && taskId ? { project, taskId, todoId } : null);
   if (!lt) return null;
-  const out = { project: String(lt.project).toLowerCase(), taskId: String(lt.taskId) };
+  const out = { project: baseAlias(lt.project), taskId: String(lt.taskId) };
   if (lt.todoId) out.todoId = String(lt.todoId);
   return out;
 }

@@ -90,11 +90,18 @@ struct Pending {
 }
 
 impl Pending {
+    /// The keys start on Cancel or on Close alone (Form::focus_cancel, Form::close).
+    fn on_cancel(&self) -> bool { self.buttons.is_none() && (self.x.focus_cancel || self.x.close) }
+    /// A message box whose Enter is its Cancel (a listed question that loses something, Clean up): Cancel's ring
+    /// shows while its card has the keys.
+    fn cancel_is_enter(&self) -> bool { self.buttons.as_ref().is_some_and(|b| b.default_id == b.cancel_id) }
     /// Its answer waits on a submit (a form, a listed question): one over it stacks.
     fn is_form(&self) -> bool { self.x.submit.is_some() }
     /// What has the keys when it is open: a prompt's box, a form's first
     /// field, a message box's card, a question's Cancel.
     fn first_keys(&self, cx: &App) -> FocusHandle {
+        // Cancel first (Remove), or Close alone: Enter never does anything by accident (F102).
+        if self.on_cancel() { return self.no.clone(); }
         if let Some(i) = self.input.as_ref() { return i.read(cx).focus_handle(cx); }
         if let Some(f) = self.x.fields.first() { return field_keys(f, cx); }
         if self.buttons.is_some() { self.focus.clone() } else { self.no.clone() }
@@ -118,12 +125,23 @@ struct Extra {
     busy: bool,
     submit: Option<crate::form::Submit>,
     width: Option<Pixels>,
+    /// One Close button and no action (Form::close).
+    close: bool,
+    /// The keys start on Cancel (Form::focus_cancel).
+    focus_cancel: bool,
 }
 
 /// A message box's own buttons (Electron's dialog.showMessageBox): their
 /// labels in the given order, the one Enter presses, the one Esc presses.
 #[derive(Clone)]
-struct Buttons { labels: Vec<SharedString>, default_id: usize, cancel_id: usize, danger_id: Option<usize> }
+struct Buttons {
+    labels: Vec<SharedString>,
+    default_id: usize,
+    cancel_id: usize,
+    danger_id: Option<usize>,
+    /// The one drawn as the action (the default's; none where Enter is Cancel, as a question that loses something).
+    primary: Option<usize>,
+}
 pub struct AskLayer {
     pending: Option<Pending>,
     menu: Option<crate::menu::Open>,
@@ -251,12 +269,26 @@ pub fn ask_buttons(window: &mut Window, cx: &mut App, title: &str, message: &str
 /// `ask_buttons` with one of them in red (the web's `{ danger: true }` button: Discard).
 #[allow(clippy::too_many_arguments)]
 pub fn ask_buttons_danger(window: &mut Window, cx: &mut App, title: &str, message: &str, labels: &[&str], default_id: usize, cancel_id: usize, danger_id: Option<usize>, then: impl Fn(usize, &mut Window, &mut App) + 'static) {
-    let b = Buttons { labels: labels.iter().map(|l| SharedString::from(l.to_string())).collect(), default_id, cancel_id, danger_id };
+    let b = Buttons { labels: labels.iter().map(|l| SharedString::from(l.to_string())).collect(), default_id, cancel_id, danger_id, primary: Some(default_id) };
     let a = Ask { title: title.to_string().into(), message: message.to_string().into(), ..Default::default() };
     open(window, cx, a, Some(b), Rc::new(move |r: Option<String>, w: &mut Window, cx: &mut App| {
         let i = match r { None => cancel_id, Some(s) if s.is_empty() => default_id, Some(s) => s.parse().unwrap_or(cancel_id) };
         then(i, w, cx)
     }));
+}
+
+/// A question with a list under its words and its own buttons (the web's DS.ask with `alt`: Cancel, the other answer,
+/// the action): `then(i)` with the button pressed. Enter and Esc are Cancel (`cancel_id`), as on the web, where such a
+/// question opens on Cancel; `danger_id` is red. Clean up of several worktrees that hold commits (F85).
+#[allow(clippy::too_many_arguments)]
+pub fn ask_listed(window: &mut Window, cx: &mut App, title: &str, message: &str, lose: Vec<crate::form::Lose>, labels: &[&str], cancel_id: usize, danger_id: Option<usize>, then: impl Fn(usize, &mut Window, &mut App) + 'static) {
+    let b = Buttons { labels: labels.iter().map(|l| SharedString::from(l.to_string())).collect(), default_id: cancel_id, cancel_id, danger_id, primary: None };
+    let a = Ask { title: title.to_string().into(), message: message.to_string().into(), ..Default::default() };
+    let x = Extra { lose, ..Default::default() };
+    open_with(window, cx, a, Some(b), Rc::new(move |r: Option<String>, w: &mut Window, cx: &mut App| {
+        let i = match r { None => cancel_id, Some(s) if s.is_empty() => cancel_id, Some(s) => s.parse().unwrap_or(cancel_id) };
+        then(i, w, cx)
+    }), x);
 }
 
 /// The driver's press on a message box's button, by its label (false: no
@@ -275,7 +307,7 @@ static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 fn open(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, then: Then) { open_with(window, cx, a, buttons, then, Extra::default()); }
 
-fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, then: Then, mut x: Extra) {
+fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>, then: Then, mut x: Extra) -> u64 {
     if a.shared && x.width.is_none() { x.width = Some(T::FORM_W); }
     let l = layer_w(window, cx);
     // Over a form it stacks (the keys there kept); anything else it replaces.
@@ -287,6 +319,7 @@ fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>
     // The one it replaces hears "cancelled", once the layer is let go.
     if let Some(o) = old { window.defer(cx, move |w, cx| (o.then)(None, w, cx)); }
     x.n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let n = x.n;
     let input = a.prompt.clone().map(|v| {
         let ph = a.placeholder.clone();
         cx.new(|cx| { let mut s = InputState::new(window, cx).placeholder(ph); s.set_value(v, window, cx); s })
@@ -294,12 +327,15 @@ fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>
     // While the PC lock or the kid screen is on the focus stays there (F228; the web drops every
     // key outside the lock, src/webapp-html.js:6533): the dialog takes it when the lock goes.
     // A form starts in its first field, a prompt in its box (selected), a question on Cancel.
-    let p = Pending { a, input, then, buttons, x, foc: 0, ring: false, focus: cx.focus_handle(), no: cx.focus_handle().tab_stop(true), yes: cx.focus_handle().tab_stop(true), scroll: ScrollHandle::new(), keys: None };
+    let mut p = Pending { a, input, then, buttons, x, foc: 0, ring: false, focus: cx.focus_handle(), no: cx.focus_handle().tab_stop(true), yes: cx.focus_handle().tab_stop(true), scroll: ScrollHandle::new(), keys: None };
     if !crate::overlay::keys_held() {
-        let first = p.input.clone().or_else(|| p.x.fields.first().filter(|f| f.0.typed()).map(|f| f.1.clone()));
+        let first = p.input.clone().or_else(|| p.x.fields.first().filter(|f| f.0.typed()).map(|f| f.1.clone())).filter(|_| !p.on_cancel());
+        // On Cancel or Close: its ring shown from the start (the web's focused Cancel).
+        if p.on_cancel() || p.cancel_is_enter() { p.ring = true; }
         if let Some(i) = first { i.update(cx, |s, cx| { s.focus(window, cx); s.select_all(window, cx); }); } else { p.first_keys(cx).focus(window, cx); }
     }
     l.update(cx, |l, cx| { l.pending = Some(p); cx.notify(); });
+    n
 }
 
 /// Ask a question or fill a form (form.rs): `submit(values, reply)` on the
@@ -307,10 +343,29 @@ fn open_with(window: &mut Window, cx: &mut App, a: Ask, buttons: Option<Buttons>
 /// refused (the reason, and it stays) or stale (the question again). Cancel,
 /// Esc or the scrim: `gone(false)`; nothing closes it while busy.
 pub fn form(window: &mut Window, cx: &mut App, f: crate::form::Form, submit: impl Fn(Vec<(String, String)>, crate::form::FormReply, &mut Window, &mut App) + 'static, gone: impl Fn(bool, &mut Window, &mut App) + 'static) {
+    form_held(window, cx, f, submit, gone);
+}
+
+/// `form`, held: what it gives back says something new in it later (F76).
+pub fn form_held(window: &mut Window, cx: &mut App, f: crate::form::Form, submit: impl Fn(Vec<(String, String)>, crate::form::FormReply, &mut Window, &mut App) + 'static, gone: impl Fn(bool, &mut Window, &mut App) + 'static) -> crate::form::FormRef {
     let has_fields = !f.fields.is_empty();
     let ok = if !f.ok.is_empty() { f.ok.clone() } else if has_fields { "Save".into() } else { "OK".into() };
     let a = Ask { title: f.title.clone(), ok, ok_icon: f.ok_icon, ok_ico: f.ok_ico, danger: f.danger, ..Default::default() };
-    let fields = f.fields.iter().map(|ff| {
+    let fields = make_fields(&f.fields, window, cx);
+    let width = Some(if f.wide { T::FORM_W_WIDE } else if has_fields { T::FORM_W } else { T::ASK_W });
+    let x = Extra { cancel: f.cancel.clone(), intro: f.intro.clone(), lose: f.lose.clone(), more: f.more, fields, submit: Some(Rc::new(submit)), width, close: f.close, focus_cancel: f.focus_cancel, ..Default::default() };
+    crate::form::FormRef(open_with(window, cx, a, None, Rc::new(move |r, w, cx| gone(r.is_some(), w, cx)), x))
+}
+
+/// Form `n` is open (on top or under one), and whether its action is under way.
+pub(crate) fn form_open(n: u64, cx: &App) -> Option<bool> {
+    crate::win::slots::<AskLayer>(cx).into_iter().filter_map(|s| crate::win::get::<AskLayer>(s, cx))
+        .find_map(|l| l.read(cx).pending.iter().chain(l.read(cx).under.iter()).find(|p| p.x.n == n).map(|p| p.x.busy))
+}
+
+/// A form's fields, each with its box (and a text area's own), and the keys it takes.
+fn make_fields(fields: &[crate::form::FormField], window: &mut Window, cx: &mut App) -> Vec<Field> {
+    fields.iter().map(|ff| {
         let (v, ph) = (ff.value.clone(), ff.placeholder.clone());
         let kind = ff.kind.clone();
         let st = cx.new(|cx| {
@@ -331,10 +386,7 @@ pub fn form(window: &mut Window, cx: &mut App, f: crate::form::Form, submit: imp
             _ => vec![],
         };
         (ff.clone(), st, None, keys, area)
-    }).collect();
-    let width = Some(if f.wide { T::FORM_W_WIDE } else if has_fields { T::FORM_W } else { T::ASK_W });
-    let x = Extra { cancel: f.cancel.clone(), intro: f.intro.clone(), lose: f.lose.clone(), more: f.more, fields, submit: Some(Rc::new(submit)), width, ..Default::default() };
-    open_with(window, cx, a, None, Rc::new(move |r, w, cx| gone(r.is_some(), w, cx)), x);
+    }).collect()
 }
 
 /// Leaving something changed and not saved: one question everywhere
@@ -422,6 +474,29 @@ pub(crate) fn form_stale(n: u64, title: SharedString, intro: SharedString, cx: &
     });
 }
 
+pub(crate) fn form_now(n: u64, now: crate::form::Form, alert: Option<SharedString>, window: &mut Window, cx: &mut App) {
+    // Its fields as it asks now: a tick and its words set again, one gone when it no longer applies.
+    let fields = make_fields(&now.fields, window, cx);
+    form_layer(n, cx).update(cx, |l, cx| {
+        let Some(p) = l.by_n(n) else { return };
+        p.x.busy = false;
+        // A title of its own (F89: gone, Close alone, "Remove X" without the question mark); none: the same.
+        if !now.title.is_empty() { p.a.title = now.title; }
+        p.x.intro = now.intro;
+        p.x.lose = now.lose;
+        p.x.more = now.more;
+        p.x.fields = fields;
+        if !now.ok.is_empty() { p.a.ok = now.ok; }
+        (p.a.ok_icon, p.a.ok_ico, p.a.danger) = (now.ok_icon, now.ok_ico, now.danger);
+        let was = p.on_cancel();
+        (p.x.close, p.x.cancel, p.x.focus_cancel) = (now.close, now.cancel, now.focus_cancel);
+        p.x.alert = alert;
+        // Now Close alone (gone meanwhile) or Cancel first: the keys go there, its ring shown.
+        if p.on_cancel() && !was { p.ring = true; p.foc = 0; let no = p.no.clone(); window.defer(cx, move |w, cx| no.focus(w, cx)); }
+        cx.notify();
+    });
+}
+
 /// The lock's start: the open dialog lets go of the keys (F228).
 pub fn ask_release_focus(window: &mut Window, cx: &mut App) {
     let Some(h) = crate::win::get::<AskLayer>(crate::win::slot(window, cx), cx) else { return };
@@ -451,8 +526,10 @@ pub fn ask_confirm(window: &mut Window, cx: &mut App, a: Ask, then: impl Fn(bool
 /// busy nothing closes it.
 pub fn ask_answer(ok: bool, value: Option<String>, window: &mut Window, cx: &mut App) -> bool {
     let l = layer_w(window, cx);
-    let (open, busy, submit) = match l.read(cx).pending.as_ref() { Some(p) => (true, p.x.busy, p.x.submit.clone()), None => (false, false, None) };
+    let (open, busy, submit, close) = match l.read(cx).pending.as_ref() { Some(p) => (true, p.x.busy, p.x.submit.clone(), p.x.close), None => (false, false, None, false) };
     if !open { return false; }
+    // Close alone: Enter closes it, as Esc does; there is nothing to send.
+    let ok = ok && !close;
     if busy { return true; }
     if let (true, Some(submit)) = (ok, submit) {
         let got = l.update(cx, |l, cx| {
@@ -518,11 +595,12 @@ pub fn ask_props(cx: &App) -> Value {
     let a = &p.a;
     let mut v = json!({ "title": a.title.to_string(), "message": a.message.to_string(), "ok": if a.ok.is_empty() { "OK".to_string() } else { a.ok.to_string() }, "okIcon": a.ok_icon.is_some(),
         "danger": a.danger, "prompt": a.prompt.is_some(), "value": p.input.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default(),
-        "cancel": if p.x.cancel.is_empty() { "Cancel".to_string() } else { p.x.cancel.to_string() },
-        "focus": if p.foc == 0 { "cancel" } else { "ok" }, "busy": p.x.busy, "alert": p.x.alert.as_ref().map(|s| s.to_string()),
+        "cancel": if p.x.cancel.is_empty() { if p.x.close { "Close".to_string() } else { "Cancel".to_string() } } else { p.x.cancel.to_string() }, "close": p.x.close,
+        "focus": if p.foc == 0 { "cancel" } else { "ok" }, "ring": p.ring, "busy": p.x.busy, "alert": p.x.alert.as_ref().map(|s| s.to_string()),
         "intro": p.x.intro.to_string(), "form": p.x.submit.is_some(),
         "under": h.read(cx).under.iter().map(|u| u.a.title.to_string()).collect::<Vec<_>>(),
-        "fields": p.x.fields.iter().map(|f| json!({ "name": f.0.name, "value": val(f, cx).to_string(), "error": standing(f, cx).map(|s| s.to_string()),
+        "fields": p.x.fields.iter().map(|f| json!({ "name": f.0.name, "label": f.0.label.to_string(), "value": val(f, cx).to_string(), "error": standing(f, cx).map(|s| s.to_string()),
+            "desc": match &f.0.live { Some(l) => (l.0)(&val(f, cx)).to_string(), None => f.0.desc.to_string() }, "descMono": f.0.mono && f.0.live.is_some(), "picks": f.0.picks.iter().map(|p| p.to_string()).collect::<Vec<_>>(),
             "kind": match &f.0.kind { FieldKind::Text => "text", FieldKind::Secret => "secret", FieldKind::Pin => "pin", FieldKind::Check => "check", FieldKind::Radio(_) => "radio", FieldKind::Select(_) => "select", FieldKind::Area(_) => "area" },
             "options": match &f.0.kind { FieldKind::Radio(o) => o.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), FieldKind::Select(o) => o.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), _ => vec![] } })).collect::<Vec<_>>(),
         "lose": p.x.lose.iter().map(|r| json!({ "mark": r.mark.to_string(), "name": r.name.to_string() })).collect::<Vec<_>>() });
@@ -595,11 +673,49 @@ pub fn menu_opener(cx: &App) -> Option<SharedString> {
     here(cx).and_then(|h| h.read(cx).menu.as_ref().and_then(|m| m.opts.opener.clone()))
 }
 
+/// The openers of the menus open now, in every window.
+pub fn menu_openers(cx: &App) -> Vec<SharedString> {
+    crate::win::slots::<AskLayer>(cx).into_iter().filter_map(|s| crate::win::get::<AskLayer>(s, cx)).filter_map(|l| l.read(cx).menu.as_ref().and_then(|m| m.opts.opener.clone())).collect()
+}
+
+/// Draw the menu `opener` opened again from its model, in whichever window it is (what it shows was read again).
+pub fn menu_refresh_of(opener: &str, cx: &mut App) {
+    for s in crate::win::slots::<AskLayer>(cx) {
+        let Some(l) = crate::win::get::<AskLayer>(s, cx) else { continue };
+        let Some(f) = l.read(cx).menu.as_ref().filter(|m| m.opts.opener.as_deref() == Some(opener)).and_then(|m| m.opts.model.clone()) else { continue };
+        let rows = f(cx);
+        l.update(cx, |l, cx| if let Some(m) = l.menu.as_mut() { m.set_top(rows); cx.notify(); });
+    }
+}
+
+/// Close the menu `opener` opened, in whichever window it is, nothing picked (what it was for went: F71). True when
+/// one closed.
+pub fn menu_close_of(opener: &str, cx: &mut App) -> bool {
+    for s in crate::win::slots::<AskLayer>(cx) {
+        let Some(l) = crate::win::get::<AskLayer>(s, cx) else { continue };
+        if l.read(cx).menu.as_ref().and_then(|m| m.opts.opener.as_deref()) != Some(opener) { continue; }
+        let m = l.update(cx, |l, cx| { cx.notify(); l.menu.take() });
+        let w = crate::win::window_of(s, cx);
+        if let (Some(c), Some(w)) = (m.and_then(|m| m.opts.closed), w) { cx.defer(move |cx| { let _ = w.update(cx, |_, w, cx| c(w, cx)); }); }
+        return true;
+    }
+    false
+}
+
 /// Close the open menu, nothing picked.
 pub fn menu_close(window: &mut Window, cx: &mut App) {
     let l = layer_w(window, cx);
     let Some(m) = l.update(cx, |l, cx| { let m = l.menu.take(); if let Some(m) = &m { cx.notify(); l.shut = m.opts.opener.clone().map(|o| (o, std::time::Instant::now())); } m }) else { return };
     if let Some(c) = m.opts.closed { window.defer(cx, move |w, cx| c(w, cx)); }
+}
+
+/// A right-click on the open menu's row `id`: the menu closes and its `secondary` is told (false: it has none).
+pub fn menu_secondary(id: &str, at: Point<Pixels>, window: &mut Window, cx: &mut App) -> bool {
+    let l = layer_w(window, cx);
+    let Some(f) = l.read(cx).menu.as_ref().and_then(|m| m.opts.secondary.clone()) else { return false };
+    menu_close(window, cx);
+    f(id, at, window, cx);
+    true
 }
 
 /// The pointer over item `i` (of the submenu: `side`): the keys go on from there (no ring).
@@ -670,8 +786,9 @@ pub fn menu_props(cx: &App) -> Value {
             "switch": i.switch, "keep": i.keep, "more": !i.kids.is_empty(), "beside": i.beside })).collect();
     let side = m.side.as_ref().map(|s| json!({ "items": s.rows.iter().filter(|r| r.kind == crate::menu::RowKind::Item).map(|i| json!({ "id": i.id, "label": i.label.to_string(), "enabled": !i.off, "on": i.on })).collect::<Vec<_>>(),
         "hi": s.hi.and_then(|h| s.rows.get(h)).map(|r| r.id.clone()), "ring": s.ring }));
-    json!({ "x": f32::from(at.x), "y": f32::from(at.y), "items": items, "hi": m.hi.and_then(|h| m.rows.get(h)).map(|r| r.id.clone()), "ring": m.ring, "sub": m.sub, "side": side,
-        "title": m.rows.iter().find(|r| r.kind == crate::menu::RowKind::Title).map(|r| r.label.to_string()) })
+    json!({ "x": f32::from(at.x), "y": f32::from(at.y), "w": f32::from(m.card_at.get().size.width), "items": items, "hi": m.hi.and_then(|h| m.rows.get(h)).map(|r| r.id.clone()), "ring": m.ring, "sub": m.sub, "side": side,
+        "title": m.rows.iter().find(|r| r.kind == crate::menu::RowKind::Title).map(|r| r.label.to_string()),
+        "line": m.rows.iter().find(|r| r.kind == crate::menu::RowKind::Desc).map(|r| r.label.to_string()) })
 }
 
 /// One open dialog's card (`top`: the one that hears the keys and the pointer).
@@ -680,7 +797,7 @@ fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
     let x = &p.x;
     let busy = x.busy;
     let ok_label = if p.a.ok.is_empty() { SharedString::from("OK") } else { p.a.ok.clone() };
-    let cancel_label = if x.cancel.is_empty() { SharedString::from("Cancel") } else { x.cancel.clone() };
+    let cancel_label = if !x.cancel.is_empty() { x.cancel.clone() } else if x.close { SharedString::from("Close") } else { SharedString::from("Cancel") };
     let kind = if p.a.danger { crate::Kind::Danger } else { crate::Kind::Primary };
     // The ring on the foot button the keys are on (only after a key: the
     // kit's own ring off, as the web's :focus-visible).
@@ -699,10 +816,13 @@ fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
     for (i, fld) in x.fields.iter().enumerate() {
         let (f, st) = (&fld.0, &fld.1);
         let err = standing(fld, cx);
+        // A line made from the words typed (FormField::live) stands in for the fixed one.
+        let desc: SharedString = match &f.live { Some(l) => (l.0)(&val(fld, cx)), None => f.desc.clone() };
         let label = |d: Div| d.when(!f.label.is_empty(), |d| d.child(div().mb(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::t2()).child(f.label.clone())));
         let under = |d: Div| match err.clone() {
             Some(e) => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.5)).text_color(T::bad()).child(e)),
-            None if !f.desc.is_empty() => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).child(f.desc.clone())),
+            // The live line of a mono field is a folder: in mono too, as the web's `.shl-wt-new__at`.
+            None if !desc.is_empty() => d.child(div().mt(T::S_2).text_size(T::TX_META).line_height(relative(1.45)).text_color(T::t3()).when(f.mono && f.live.is_some(), |d| d.font_family(T::MONO_DS)).child(desc.clone())),
             None => d,
         };
         let el = match &f.kind {
@@ -763,18 +883,30 @@ fn draw(p: &Pending, top: bool, window: &Window, cx: &App) -> AnyElement {
             },
             FieldKind::Secret | FieldKind::Pin => under(label(div().flex().flex_col())
                 .child(crate::secret_field(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))),
-            FieldKind::Text => under(label(div().flex().flex_col())
-                .child(input(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))),
+            FieldKind::Text => {
+                // Its picks under its line, 4 apart (the web's `.shl-wt-new__chips`): a press puts the words in it.
+                let picks = (!f.picks.is_empty()).then(|| div().flex().flex_wrap().gap(T::S_1).mt(T::S_1).children(f.picks.iter().enumerate().map(|(k, b)| {
+                    let (b2, st2) = (b.to_string(), st.clone());
+                    crate::tip::tip(crate::form::chip(("ask-pick", i * 64 + k), b.clone(), f.mono), format!("Use {b}"))
+                        .on_click(move |_, w, cx| { set_field(i, b2.clone(), w, cx); st2.update(cx, |s, cx| s.focus(w, cx)); })
+                })));
+                under(label(div().flex().flex_col())
+                    .child(input(st).when(f.mono, |i| i.font_family(T::MONO_DS)).when(err.is_some(), |i| i.border_color(T::bad())))).children(picks)
+            }
         };
         body = body.child(el);
     }
     let foot = match &p.buttons {
+        // Nothing to do but read it: Close alone.
+        None if x.close => div().flex().justify_end().items_center().pt(T::S_3).px(T::S_3).child(cancel).into_any_element(),
         None => div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
             .child(cancel).child(ok_btn).into_any_element(),
         Some(b) => div().flex().flex_wrap().justify_end().items_center().gap(T::S_2).pt(T::S_3).px(T::S_3)
             .children(b.labels.iter().enumerate().rev().map(|(i, label)| {
                 let l = label.to_string();
-                let el = if i == b.default_id { primary(("ask-btn", i), label.clone()) } else if b.danger_id == Some(i) { crate::danger(("ask-btn", i), label.clone()) } else { button(("ask-btn", i), label.clone()) };
+                let el = if b.primary == Some(i) && b.danger_id != Some(i) { primary(("ask-btn", i), label.clone()) } else if b.danger_id == Some(i) { crate::danger(("ask-btn", i), label.clone()) } else { button(("ask-btn", i), label.clone()) };
+                // Enter presses Cancel here: its ring says so while the card has the keys (F102, the web's focused Cancel).
+                let el = el.when(i == b.cancel_id && p.cancel_is_enter() && p.ring && p.focus.is_focused(window), |e| e.shadow(crate::looks::ring(T::bg2())));
                 el.on_click(move |_, w, cx| { ask_pick(&l, w, cx); })
             }))
             .into_any_element(),
@@ -876,6 +1008,200 @@ mod tests {
         vcx.update(|_, cx| { let r = got.borrow()[0].1; r.refused("late", None, cx); assert!(ask_props(cx).is_null()); });
     }
 
+    /// A right-click on a row: the menu closes and the row's own menu is told (the 56 rail's worktrees).
+    #[gpui::test]
+    fn a_right_click_on_a_menus_row(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let told: Rc<RefCell<Vec<String>>> = Rc::default();
+        let t = told.clone();
+        vcx.update(|window, cx| {
+            let rows = vec![crate::menu::MenuRow::item("wt:trees@a-1", "a"), crate::menu::MenuRow::item("wt:trees@b-2", "b")];
+            let opts = crate::menu::MenuOpts { secondary: Some(Rc::new(move |id, _, _, _| t.borrow_mut().push(id.to_string()))), ..Default::default() };
+            crate::ask::open_menu(cx, crate::menu::Placement::At(point(px(10.), px(10.))), rows, opts, |_, _, _| {});
+            assert!(!crate::ask::menu_props(cx).is_null());
+            assert!(crate::ask::menu_secondary("wt:trees@b-2", point(px(20.), px(30.)), window, cx));
+            assert!(crate::ask::menu_props(cx).is_null(), "the menu closed");
+            // None open (or none asked for): nothing told.
+            assert!(!crate::ask::menu_secondary("wt:trees@a-1", point(px(0.), px(0.)), window, cx));
+        });
+        vcx.run_until_parked();
+        assert_eq!(*told.borrow(), ["wt:trees@b-2"]);
+    }
+
+    /// F73: a very long name makes no menu wider than 360: it is cut at its end.
+    #[gpui::test]
+    fn a_menu_is_never_wider_than_360(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let long = "very-long-branch-name-".repeat(12);
+        vcx.update(|_, cx| {
+            let rows = vec![crate::menu::MenuRow::title(long.clone()), crate::menu::MenuRow::item("open", long.clone()), crate::menu::MenuRow::item("files", "Open in Files")];
+            crate::ask::open_menu(cx, crate::menu::Placement::At(point(px(10.), px(10.))), rows, crate::menu::MenuOpts::default(), |_, _, _| {});
+        });
+        vcx.run_until_parked();
+        let w = vcx.update(|_, cx| crate::ask::menu_props(cx)["w"].as_f64().unwrap_or(0.));
+        assert!(w > 200. && w <= 360., "the card is {w} wide");
+    }
+
+    /// The owner's try (31 Dec): a group opened in place near the window's foot slid the whole menu up. It keeps its corner,
+    /// its rows scroll inside, and it moves up only where less than 240 of it would show.
+    #[gpui::test]
+    fn a_group_opened_in_place_keeps_the_menus_place(cx: &mut gpui::TestAppContext) {
+        use crate::menu::{MenuOpts, MenuRow, Placement};
+        let vcx = setup(cx);
+        vcx.simulate_resize(gpui::size(px(800.), px(800.)));
+        let card = |vcx: &mut gpui::VisualTestContext| { vcx.run_until_parked(); vcx.update(|window, cx| { window.draw(cx).clear(cx); super::here(cx).unwrap().read(cx).menu.as_ref().unwrap().scroll.bounds() }) };
+        let open = |y: f32, vcx: &mut gpui::VisualTestContext| {
+            vcx.update(|_, cx| {
+                let kids: Vec<MenuRow> = (0..30).map(|i| MenuRow::item(format!("k{i}"), format!("Run {i}"))).collect();
+                let rows = vec![MenuRow::title("Trees"), MenuRow::item("a", "login-page"), MenuRow::item("g", "Factory runs").more(kids)];
+                crate::ask::open_menu(cx, Placement::At(point(px(60.), px(y))), rows, MenuOpts { keyboard: true, ..Default::default() }, |_, _, _| {});
+            });
+        };
+        open(300., vcx);
+        let was = card(vcx);
+        vcx.simulate_keystrokes("down");
+        vcx.simulate_keystrokes("enter");
+        let now = card(vcx);
+        assert!(now.size.height > was.size.height, "the group's rows show: {was:?} {now:?}");
+        assert_eq!(now.origin, was.origin, "it keeps its corner");
+        assert!(now.bottom() <= px(792.5), "inside the window: {now:?}");
+        vcx.simulate_keystrokes("left");
+        assert_eq!(card(vcx).origin, was.origin, "and back");
+        vcx.simulate_keystrokes("escape");
+        open(660., vcx);
+        card(vcx);
+        vcx.simulate_keystrokes("down");
+        vcx.simulate_keystrokes("enter");
+        let low = card(vcx);
+        assert!(low.size.height >= px(239.) && low.size.height <= px(241.) && low.bottom() <= px(792.5), "no room under it: 240 of it shows: {low:?}");
+    }
+
+    /// F76: a held form says something new from outside its action (what it was for went), and is known closed after.
+    #[gpui::test]
+    fn a_held_form_is_told_from_outside(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let held = vcx.update(|window, cx| {
+            let f = crate::form::Form { title: "Remove spike?".into(), intro: "The folder is deleted.".into(), ok: "Remove".into(), danger: true,
+                fields: vec![crate::form::FormField::check("branch", "Also delete the branch", false)], ..Default::default() };
+            crate::ask::form_held(window, cx, f, |_, _, _, _| {}, |_, _, _| {})
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            assert_eq!(held.open(cx), Some(false), "open, nothing under way");
+            held.now(crate::form::Form { title: "Remove spike".into(), intro: "spike is no longer there: it was removed meanwhile.".into(), close: true, ..Default::default() }, None, window, cx);
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let p = ask_props(cx);
+            assert_eq!((p["title"].as_str(), p["close"].as_bool(), p["cancel"].as_str(), p["fields"].as_array().map(Vec::len)), (Some("Remove spike"), Some(true), Some("Close"), Some(0)));
+            assert!(p["intro"].as_str().unwrap().contains("no longer there"));
+            assert!(ask_answer(true, None, window, cx), "Enter closes it");
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| assert_eq!(held.open(cx), None, "closed"));
+    }
+
+    /// F85: a listed question with three answers: its rows with what each holds, the red one, Enter and Esc are Cancel,
+    /// and a press on the other answer gives its index.
+    #[gpui::test]
+    fn a_listed_question_with_its_own_buttons(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let got = Rc::new(std::cell::Cell::new(9usize));
+        let open = |vcx: &mut gpui::VisualTestContext, got: Rc<std::cell::Cell<usize>>| vcx.update(|window, cx| {
+            let rows = vec![crate::form::Lose::held("fix-x", "2 commits"), crate::form::Lose::held("spike", "1 commit")];
+            crate::ask::ask_listed(window, cx, "Clean up 3 worktrees?", "Their folders are gone.", rows, &["Clean up and lose them", "Keep those", "Cancel"], 2, Some(0), move |i, _, _| got.set(i));
+        });
+        open(vcx, got.clone());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let p = ask_props(cx);
+            assert_eq!(p["buttons"], serde_json::json!(["Clean up and lose them", "Keep those", "Cancel"]));
+            assert_eq!((p["red"].as_str(), p["cancel"].as_str()), (Some("Clean up and lose them"), Some("Cancel")));
+            assert_eq!(p["lose"], serde_json::json!([{ "mark": "2 commits", "name": "fix-x" }, { "mark": "1 commit", "name": "spike" }]));
+            assert!(ask_answer(true, None, window, cx), "Enter");
+        });
+        vcx.run_until_parked();
+        assert_eq!(got.get(), 2, "Enter is Cancel: nothing is lost by a key");
+        open(vcx, got.clone());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| assert!(crate::ask::ask_pick("Keep those", window, cx)));
+        vcx.run_until_parked();
+        assert_eq!(got.get(), 1);
+    }
+
+    /// F71: the menu of what went closes by its opener, told closed; another's stays.
+    #[gpui::test]
+    fn a_menu_closes_by_its_opener(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let shut = Rc::new(std::cell::Cell::new(0));
+        let s2 = shut.clone();
+        vcx.update(|_, cx| {
+            let opts = crate::menu::MenuOpts { opener: Some("wt-menu:a".into()), closed: Some(Rc::new(move |_, _| s2.set(s2.get() + 1))), ..Default::default() };
+            crate::ask::open_menu(cx, crate::menu::Placement::At(point(px(10.), px(10.))), vec![crate::menu::MenuRow::item("open", "Open")], opts, |_, _, _| {});
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            assert_eq!(crate::ask::menu_openers(cx), [gpui::SharedString::from("wt-menu:a")]);
+            assert!(!crate::ask::menu_close_of("wt-menu:b", cx), "another's menu stays");
+            assert!(crate::ask::menu_close_of("wt-menu:a", cx));
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| assert!(crate::ask::menu_openers(cx).is_empty() && crate::ask::menu_props(cx).is_null(), "closed"));
+        assert_eq!(shut.get(), 1, "told closed");
+    }
+
+    /// Stale with what it would do now (Remove's plan again): the new list and action under the same title.
+    #[gpui::test]
+    fn a_stale_form_shows_what_it_would_do_now(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let got: Rc<RefCell<Vec<crate::form::FormReply>>> = Rc::default();
+        let g1 = got.clone();
+        vcx.update(|window, cx| {
+            let f = crate::form::Form { title: "Remove env-work?".into(), intro: "The folder is deleted.".into(), ok: "Remove".into(), danger: true,
+                fields: vec![crate::form::FormField::check("branch", "Also delete the branch", true)], ..Default::default() };
+            form(window, cx, f, move |_, r, _, _| g1.borrow_mut().push(r), |_, _, _| {});
+            assert!(ask_answer(true, None, window, cx));
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let now = crate::form::Form { title: "never shown".into(), intro: "Its changes are lost.".into(), ok: "Remove and lose them".into(), danger: true,
+                lose: vec![crate::form::Lose::file("U", "late.txt", 0, 0)], more: 2,
+                fields: vec![crate::form::FormField::check("branch", "Also delete the branch: 1 commit not merged", false)], ..Default::default() };
+            got.borrow()[0].stale_as(now, window, cx);
+            let p = ask_props(cx);
+            assert_eq!((p["title"].as_str(), p["intro"].as_str(), p["ok"].as_str(), p["alert"].as_str()), (Some("Remove env-work?"), Some("Its changes are lost."), Some("Remove and lose them"), Some(crate::form::STALE)));
+            assert_eq!(p["lose"], serde_json::json!([{ "mark": "U", "name": "late.txt" }]));
+            assert_eq!((p["busy"].as_bool(), p["fields"][0]["name"].as_str(), p["fields"][0]["value"].as_str()), (Some(false), Some("branch"), Some("false")), "the tick as it is now, the action free again");
+            assert_eq!((p["fields"].as_array().map(Vec::len), p["fields"][0]["label"].as_str()), (Some(1), Some("Also delete the branch: 1 commit not merged")));
+        });
+    }
+
+    /// A form that has nothing more to do (a Remove whose worktree went, a refusal): one Close, no action; Enter closes
+    /// it and sends nothing.
+    #[gpui::test]
+    fn a_form_now_with_close_alone(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let got: Rc<RefCell<Vec<crate::form::FormReply>>> = Rc::default();
+        let g1 = got.clone();
+        vcx.update(|window, cx| {
+            let f = crate::form::Form { title: "Remove spike?".into(), intro: "The folder is deleted.".into(), ok: "Remove".into(), danger: true,
+                fields: vec![crate::form::FormField::check("branch", "Also delete the branch", true)], ..Default::default() };
+            form(window, cx, f, move |_, r, _, _| g1.borrow_mut().push(r), |_, _, _| {});
+            assert!(ask_answer(true, None, window, cx));
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let now = crate::form::Form { intro: "spike is no longer there: it was removed meanwhile.".into(), close: true, ..Default::default() };
+            got.borrow()[0].now(now, None, window, cx);
+            let p = ask_props(cx);
+            assert_eq!((p["title"].as_str(), p["close"].as_bool(), p["cancel"].as_str(), p["fields"].as_array().map(Vec::len), p["alert"].as_str()), (Some("Remove spike?"), Some(true), Some("Close"), Some(0), None));
+            assert!(ask_answer(true, None, window, cx));
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| assert!(ask_props(cx).is_null(), "Enter closed it"));
+        assert_eq!(got.borrow().len(), 1, "nothing sent the second time");
+    }
+
     /// DS › Form: a refusal under its field holds the action (the button off,
     /// Enter does nothing) while the box holds the words refused.
     #[gpui::test]
@@ -948,6 +1274,59 @@ mod tests {
         fill(1, vcx);
         vcx.simulate_keystrokes("escape");
         assert_eq!(title(vcx).as_deref(), Some("Leave this page?"));
+    }
+
+    /// F102: Remove opens with the keys on Cancel (its ring shown), never on its tick; one with Close alone on Close; a
+    /// listed question whose Enter is Cancel (Clean up) shows Cancel's ring; and a picks field fills from its chips.
+    #[gpui::test]
+    fn remove_and_close_start_on_cancel(cx: &mut gpui::TestAppContext) {
+        let vcx = setup(cx);
+        let gone: Rc<RefCell<Vec<bool>>> = Rc::default();
+        let g = gone.clone();
+        vcx.update(|window, cx| {
+            let f = crate::form::Form { title: "Remove a-b?".into(), fields: vec![crate::form::FormField::check("branch", "Also delete the branch", true)], ok: "Remove".into(), danger: true, focus_cancel: true, ..Default::default() };
+            form(window, cx, f, |_, _, _, _| {}, move |done, _, _| g.borrow_mut().push(done));
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let l = layer(cx);
+            let (no, tick) = { let p = l.read(cx).pending.as_ref().unwrap(); (p.no.clone(), p.x.fields[0].3[0].clone()) };
+            assert!(no.is_focused(window) && !tick.is_focused(window));
+            assert_eq!((ask_props(cx)["focus"].as_str(), ask_props(cx)["ring"].as_bool()), (Some("cancel"), Some(true)));
+            assert_eq!(foot_key("enter", window, cx), Some(false), "Enter is Cancel");
+        });
+        vcx.update(|window, cx| { ask_answer(false, None, window, cx); });
+        vcx.run_until_parked();
+        // Close alone.
+        vcx.update(|window, cx| form(window, cx, crate::form::Form { title: "Remove x".into(), intro: "It runs.".into(), close: true, ..Default::default() }, |_, _, _, _| {}, |_, _, _| {}));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let no = layer(cx).read(cx).pending.as_ref().unwrap().no.clone();
+            assert!(no.is_focused(window));
+            assert_eq!((ask_props(cx)["cancel"].as_str(), ask_props(cx)["ring"].as_bool()), (Some("Close"), Some(true)));
+            ask_answer(false, None, window, cx);
+        });
+        vcx.run_until_parked();
+        // Clean up: Enter is its Cancel, the ring on it from the start.
+        vcx.update(|window, cx| crate::ask_listed(window, cx, "Clean up?", "Two go.", vec![], &["Clean up and lose them", "Only the safe ones", "Cancel"], 2, Some(0), |_, _, _| {}));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let l = layer(cx);
+            let (on, def) = { let p = l.read(cx).pending.as_ref().unwrap(); (p.cancel_is_enter() && p.ring && p.focus.is_focused(window), p.buttons.as_ref().map(|b| b.default_id)) };
+            assert!(on);
+            assert_eq!(def, Some(2), "Enter on the card presses its default: Cancel");
+            assert_eq!(foot_key("enter", window, cx), Some(true));
+        });
+        vcx.update(|window, cx| { ask_answer(false, None, window, cx); });
+        vcx.run_until_parked();
+        // Picks: listed, and a press on one fills the field.
+        vcx.update(|window, cx| form(window, cx, crate::form::Form { title: "New worktree".into(), fields: vec![crate::form::FormField::new("branch", "Branch", "").picks(["gone-folder", "spike"]).mono()], ..Default::default() }, |_, _, _, _| {}, |_, _, _| {}));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            assert_eq!(ask_props(cx)["fields"][0]["picks"], serde_json::json!(["gone-folder", "spike"]));
+            crate::ask::set_field(0, "spike".into(), window, cx);
+            assert_eq!(ask_props(cx)["fields"][0]["value"], "spike");
+        });
     }
 
     #[gpui::test]

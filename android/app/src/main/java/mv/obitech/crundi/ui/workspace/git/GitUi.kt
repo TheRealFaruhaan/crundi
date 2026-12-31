@@ -66,7 +66,10 @@ interface GitUi {
     fun loadStashes(repo: String) {}
     fun checkout(repo: String, ref: String? = null, hash: String? = null, changes: String? = null) {}
     fun createBranch(repo: String, name: String, at: String? = null, checkout: Boolean = true) {}
-    fun stashSave(repo: String, message: String, untracked: Boolean) {}
+    /** [what]: null for everything (as before), "staged" or "unstaged" for one part (`git-stash-parts`). */
+    fun stashSave(repo: String, message: String, untracked: Boolean, what: String? = null) {}
+    /** One part stashed at one press (STEP 5): the staged changes or the others, or only [files] of that part. */
+    fun stashPart(repo: String, staged: Boolean, files: List<String>? = null) {}
     fun stash(repo: String, what: String, hash: String) {}
     fun stashBranch(repo: String, hash: String, name: String) {}
 
@@ -181,7 +184,8 @@ class StoreGitUi(private val s: GitTabStore, private val outside: GitOutside) : 
     override fun loadStashes(repo: String) = outside.launch { s.loadStashes(repo) }
     override fun checkout(repo: String, ref: String?, hash: String?, changes: String?) = s.checkout(repo, ref, hash, changes)
     override fun createBranch(repo: String, name: String, at: String?, checkout: Boolean) = s.createBranch(repo, name, at, checkout)
-    override fun stashSave(repo: String, message: String, untracked: Boolean) = s.stashSave(repo, message, untracked)
+    override fun stashSave(repo: String, message: String, untracked: Boolean, what: String?) = s.stashSave(repo, message, untracked, what)
+    override fun stashPart(repo: String, staged: Boolean, files: List<String>?) = s.stashPart(repo, staged, files)
     override fun stash(repo: String, what: String, hash: String) = s.stash(repo, what, hash)
     override fun stashBranch(repo: String, hash: String, name: String) = s.stashBranch(repo, hash, name)
     override fun merge(repo: String, ref: String, into: String?) = s.mergeForm(repo, ref, into)

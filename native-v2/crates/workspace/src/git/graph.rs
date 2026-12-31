@@ -691,18 +691,16 @@ impl Lay<'_> {
         let mut x = b.origin.x + edge + S::MARK_PX;
         let icon = |me: &mut Self, i: Ico, x: Pixels, c: Hsla| me.l.icons.push((i.path(), Bounds { origin: point(x, mid - S::MARK_IC / 2.), size: size(S::MARK_IC, S::MARK_IC) }, c));
         if r.kind != MarkKind::Head { icon(self, mark_icon(r), x, if cur { ink } else { T::t3() }); x += S::MARK_IC + T::S_1; }
-        // The parts after its name keep their room; the name is cut.
+        // The parts after its name keep their room (their icons, and the worktree's folder name); the name is cut.
+        // A folder's long name gives way too (owner, 31 Dec: a PC chat's "5eed0001-7ee5-…" left the mark blank):
+        // a short name stays whole, two long ones have half the room each.
         let part = T::S_1 + px(1.) + edge + S::MARK_PX + S::MARK_IC;
-        let after = r.remote.as_ref().map_or(px(0.), |_| part) + tree.as_ref().map_or(px(0.), |t| part + T::S_1 + t.w);
-        let room = (end - x - after).max(px(0.));
+        let after = r.remote.as_ref().map_or(px(0.), |_| part) + tree.as_ref().map_or(px(0.), |_| part + T::S_1);
+        let avail = (end - x - after).max(px(0.));
+        let tw = tree.as_ref().map_or(px(0.), |t| t.w);
+        let room = (avail - tw).max(name.w.min(avail / 2.)).max(px(0.));
         let cut = name.w > room;
-        let name = if cut {
-            // (Letters of one width: how many of them go in beside the "…" is counted. GPUI's own cut leaves one out.)
-            let all = if r.kind == MarkKind::Head { "HEAD" } else { &r.name };
-            let n = ((room / name.w) * all.chars().count() as f32) as usize;
-            let some: String = all.chars().take(n.saturating_sub(1)).chain(['…']).collect();
-            Rc::new(Txt::shape_in(T::MONO_DS, &some, T::TX_SMALL, T::W_500, ink, 1., None, None, self.window, self.cx))
-        } else { name };
+        let name = if cut { self.cut(if r.kind == MarkKind::Head { "HEAD" } else { &r.name }, name.w, room, ink) } else { name };
         if room > px(0.) { let wd = if cut { room } else { name.w }; self.put(name, x, mid); x += wd; }
         for (i, t) in [(Ico::Cloud, r.remote.as_ref().map(|_| None)), (Ico::Layers, tree.map(Some))] {
             let Some(t) = t else { continue };
@@ -712,8 +710,23 @@ impl Lay<'_> {
             x += edge + S::MARK_PX;
             icon(self, i, x, T::t3());
             x += S::MARK_IC;
-            if let Some(t) = t { x += T::S_1; let room = end - x; if t.w <= room { let w = t.w; self.put(t, x, mid); x += w; } }
+            if let Some(t) = t {
+                x += T::S_1;
+                let room = end - x;
+                let t = if t.w <= room { t } else if room > px(0.) { self.cut(r.worktree.as_ref().map_or("", |w| w.name.as_str()), t.w, room, T::t3()) } else { continue };
+                let w = t.w.min(room);
+                self.put(t, x, mid);
+                x += w;
+            }
         }
+    }
+
+    /// `all` (of one width a letter, `full` wide) cut to `room` with its "…": how many letters go in beside it is
+    /// counted (GPUI's own cut leaves one out).
+    fn cut(&mut self, all: &str, full: Pixels, room: Pixels, ink: Hsla) -> Rc<Txt> {
+        let n = ((room / full) * all.chars().count() as f32) as usize;
+        let some: String = all.chars().take(n.saturating_sub(1)).chain(['…']).collect();
+        Rc::new(Txt::shape_in(T::MONO_DS, &some, T::TX_SMALL, T::W_500, ink, 1., None, None, self.window, self.cx))
     }
 }
 
@@ -893,13 +906,38 @@ pub mod tests {
         assert!(v.read_with(cx, |v, _| v.picks.is_empty()));
     }
 
+    /// The owner's try (31 Dec): a branch checked out in a worktree whose folder has a long name (a PC's chat,
+    /// "5eed0001-7ee5-…") drew a blank mark: the folder's whole name was kept room for, so the branch had none,
+    /// and then the folder's name did not fit either. Both names share the mark now, each cut with "…".
+    #[gpui::test]
+    fn a_long_worktree_name_leaves_the_mark_readable(cx: &mut TestAppContext) {
+        let tree = "5eed0001-7ee5-4c0d-9a11-000000000001";
+        let rows = json!([{ "hash": "h1", "short": "h1", "subject": "Brought back from Trees PC", "author": "Ada", "date": "2026-01-01T09:00:00Z", "parents": [], "lane": 0, "color": 0, "width": 1, "segs": [],
+            "refs": [{ "name": "pc/trees-pc/5eed0001", "kind": "branch", "worktree": { "dir": format!("/srv/data/workers/worktrees/trees/{tree}"), "name": tree } }] }]);
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
+        let store = cx.update(|cx| cx.new(|_| filled(rows, |r| r["counts"]["files"] = json!(0))));
+        let (v, cx) = cx.add_window_view(|window, cx| GraphView::new(store, "", true, window, cx));
+        cx.simulate_resize(size(px(700.), px(400.)));
+        cx.run_until_parked();
+        let (mark, texts) = v.read_with(cx, |v, _| {
+            let l = v.laid.borrow().rows["h1"].clone();
+            let texts: Vec<(String, Bounds<Pixels>)> = l.words.ops.iter().filter_map(|o| match o { w::paint::Op::Text { t, b } => Some((t.lines.iter().map(|l| l.text.to_string()).collect::<String>(), *b)), _ => None }).collect();
+            (l.marks[0].0, texts)
+        });
+        let inside = |b: &Bounds<Pixels>| b.left() >= mark.left() && b.right() <= mark.right() + px(1.);
+        let name = texts.iter().find(|(t, _)| t.starts_with("pc/")).unwrap_or_else(|| panic!("the branch's name is drawn in its mark {mark:?}: {texts:?}"));
+        let folder = texts.iter().find(|(t, _)| t.starts_with("5eed")).unwrap_or_else(|| panic!("the folder's name is drawn in its mark {mark:?}: {texts:?}"));
+        assert!(name.0.chars().count() >= 4 && folder.0.chars().count() >= 4, "some letters of each: {name:?} {folder:?}");
+        assert!(inside(&name.1) && inside(&folder.1) && folder.1.left() > name.1.right(), "both in the mark, the name first: {mark:?} {name:?} {folder:?}");
+    }
+
     /// The filter pressed before the branches were read: its list opens once they are, with them in it.
     #[gpui::test]
     fn the_filter_waits_for_the_branches(cx: &mut TestAppContext) {
         use super::super::store::{wired, Caps};
         wired::start();
         cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
-        let caps = Caps { repos: true, graph: true, commit_act: true };
+        let caps = Caps { repos: true, graph: true, commit_act: true, stash_parts: true };
         let store = cx.update(|cx| cx.new(|_| { let mut s = filled(json!([]), |_| {}); s.forget_refs_for_tests(); s.caps = Some(caps); s }));
         let s2 = store.clone();
         let (v, cx) = cx.add_window_view(|window, cx| GraphView::new(s2, "", true, window, cx));

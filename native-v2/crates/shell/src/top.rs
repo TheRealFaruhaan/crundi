@@ -182,23 +182,40 @@ fn end_flash(turn: u64, cx: &mut App) {
 /// `crundi / Project ▾` (the switcher), the jump search, the spare room
 /// (the Shell's: it drags the window) and a panel's chips at the right (the
 /// "chips" top item). It measures itself for the fold by fit (TopFit).
-pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>), chips: Entity<TopChips>, chips_w: Option<Pixels>, menu_open: bool, anchor: Option<w::Anchor>, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
+pub struct TopBar { stores: Stores, shown: (String, Option<Arc<Image>>, String), wt_asked: Option<String>, chips: Entity<TopChips>, chips_w: Option<Pixels>, menu_open: bool, anchor: Option<w::Anchor>, flash: Option<String>, parts: Rc<Cell<Parts>>, told: Rc<Cell<Option<(f32, f32)>>>, _subs: Vec<Subscription> }
 
 impl TopBar {
     pub(crate) fn new(stores: Stores, cx: &mut Context<Self>) -> Self {
-        let of = |p: &crate::Projects| (p.open_name(), p.icon_of(&p.open));
-        // Only the open project's name and icon redraw it (not every state event).
-        let mut subs = vec![cx.observe(&stores.projects, move |this: &mut Self, p, cx| {
-            let n = of(p.read(cx));
-            let same = n.0 == this.shown.0 && match (&n.1, &this.shown.1) { (Some(a), Some(b)) => Arc::ptr_eq(a, b), (None, None) => true, _ => false };
+        // The open project's name and icon, and an open worktree's branch (next-4.md E: `crundi / <branch>` with
+        // the project's picture).
+        fn of(s: &Stores, cx: &mut App) -> (String, Option<Arc<Image>>, String) {
+            let wt = crate::worktrees::store(cx);
+            let p = s.projects.read(cx);
+            let branch = if p.open_is_worktree() { wt.read(cx).branch_of(&p.open) } else { String::new() };
+            (p.open_name(), p.icon_of(&p.open), branch)
+        }
+        // Only those redraw it (not every state event).
+        let changed = |this: &mut Self, cx: &mut Context<Self>| {
+            // A worktree open: its project's list is on screen here (its branch), so it is read.
+            let p = this.stores.projects.read(cx);
+            let want = (p.open_is_worktree() && crate::worktrees::on(cx)).then(|| p.open_parent().to_string());
+            if want != this.wt_asked {
+                if let Some(old) = this.wt_asked.take() { crate::worktrees::show(&old, false, cx); }
+                if let Some(new) = &want { crate::worktrees::show(new, true, cx); }
+                this.wt_asked = want;
+            }
+            let n = of(&this.stores, cx);
+            let same = n.0 == this.shown.0 && n.2 == this.shown.2 && match (&n.1, &this.shown.1) { (Some(a), Some(b)) => Arc::ptr_eq(a, b), (None, None) => true, _ => false };
             if !same { this.shown = n; cx.notify(); }
-        })];
+        };
+        let wt = crate::worktrees::store(cx);
+        let mut subs = vec![cx.observe(&stores.projects, move |this: &mut Self, _, cx| changed(this, cx)), cx.observe(&wt, move |this: &mut Self, _, cx| changed(this, cx))];
         let fl = name_flash(cx);
         subs.push(cx.observe(&fl, |this: &mut Self, f, cx| { let l = f.read(cx).line.clone(); if l != this.flash { this.flash = l; cx.notify(); } }));
         let bar = cx.entity().downgrade();
         let chips = cx.new(|cx| TopChips::new(bar, cx));
-        let shown = of(stores.projects.read(cx));
-        TopBar { stores, shown, chips, chips_w: None, menu_open: false, anchor: None, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
+        let shown = of(&stores, cx);
+        TopBar { stores, shown, wt_asked: None, chips, chips_w: None, menu_open: false, anchor: None, flash: None, parts: Rc::default(), told: Rc::default(), _subs: subs }
     }
 
     /// A press on `Project ▾`, where it was last laid out (the driver).
@@ -224,8 +241,11 @@ impl TopBar {
 impl Render for TopBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crundi_core::driver::rendered("top-bar");
-        let (name, picon) = self.shown.clone();
+        let (name, picon, branch) = self.shown.clone();
         let name_raw = name.clone();
+        // A worktree open: `Project / branch` (the branch in mono, t2); short of room the project's name goes first,
+        // its picture stays, the branch is cut last (next-4.md E, as the web's).
+        let wt = !branch.is_empty() && self.flash.is_none();
         let wide = window.viewport_size().width >= SEARCH_FROM;
         self.parts.set(Parts::default());
         let parts = self.parts.clone();
@@ -233,6 +253,8 @@ impl Render for TopBar {
         self.anchor = Some(anchor.clone());
         let a2 = anchor.clone();
         let shown_name: SharedString = match &self.flash { Some(l) => l.clone(), None if name.is_empty() => "No project".to_string(), None => name }.into();
+        // (The branch gives way far slower than the project's name: it is cut last.)
+        const WT_BRANCH_SHRINK: f32 = 0.02;
         // crundi / Project ▾ (.shl-where, flex 0 1 auto: it gives way down to 152, the name cut with its ellipsis).
         let place = div().relative().flex().flex_shrink(1.).items_center().gap(T::S_15).min_w(WHERE_MIN).overflow_hidden()
             .child(w::brand_word())
@@ -241,15 +263,22 @@ impl Render for TopBar {
                 .text_size(T::TX).font_weight(T::W_500).text_color(T::t1())
                 .when(self.menu_open, |d| d.bg(T::bg3())).when(!self.menu_open, |d| d.hover(|s| s.bg(T::bg2())))
                 .when(!name_raw.is_empty(), |d| d.child(w::project_pic(w::letters(&name_raw), picon.map(|i| ImageSource::from(i)), w::Pic::S16)))
-                .child(div().id("current-project").relative().min_w(NAME_MIN).truncate()
+                .when(!wt, |d| d.child(div().id("current-project").relative().min_w(NAME_MIN).truncate()
                     .when(self.flash.is_some(), |d| d.text_color(T::t2()).font_weight(FontWeight::NORMAL))
-                    .child(shown_name.clone()).child(w::find::mark(shown_name))
-                    .child(probe(&parts, |p, b| p.name = Some(b))))
+                    .child(shown_name.clone()).child(w::find::mark(shown_name.clone()))
+                    .child(probe(&parts, |p, b| p.name = Some(b)))))
+                .when(wt, |d| d
+                    .child(div().flex().items_center().gap(T::S_15).min_w_0().flex_shrink(1.).overflow_hidden()
+                        .child(div().id("current-project").relative().min_w_0().truncate().child(shown_name.clone()).child(w::find::mark(shown_name.clone())))
+                        .child(div().flex_none().text_color(T::t3()).child("/")))
+                    .child(div().id("current-branch").relative().min_w_0().flex_shrink(WT_BRANCH_SHRINK).truncate().font_family(T::MONO_DS).text_color(T::t2())
+                        .child(SharedString::from(branch.clone())).child(w::find::mark(SharedString::from(branch.clone())))
+                        .child(probe(&parts, |p, b| p.name = Some(b)))))
                 .child(div().flex_none().text_color(T::t3()).child(w::icon(IconName::ChevronDown, T::IC)))
                 .child(anchor.measure())
                 .child(w::find::label_mark("Switch project"))
                 // (No tip over its own open menu.)
-                .when(!self.menu_open, |d| d.tooltip(w::tooltip(if self.flash.is_some() { "New message: open the Inbox" } else { "Switch project" })))
+                .when(!self.menu_open, |d| d.tooltip(w::tooltip(if self.flash.is_some() { "New message: open the Inbox".to_string() } else if !branch.is_empty() { format!("{name_raw}'s worktree {branch}: switch project") } else { "Switch project".to_string() })))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| this.switcher(a2.bounds(), cx))))
             .child(probe(&parts, |p, b| p.place = Some(b)));

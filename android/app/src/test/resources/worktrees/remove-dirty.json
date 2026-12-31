@@ -1,0 +1,53 @@
+{
+ "ok": true,
+ "can": true,
+ "changes": [
+  {
+   "file": "",
+   "status": "in-progress",
+   "doing": "rebase"
+  },
+  {
+   "file": "src/login.js",
+   "status": "modified"
+  },
+  {
+   "file": "notes.txt",
+   "status": "untracked"
+  },
+  {
+   "file": "assets/",
+   "status": "untracked",
+   "files": 42
+  },
+  {
+   "file": "vendor/lib/",
+   "status": "untracked",
+   "repo": true,
+   "files": 310
+  }
+ ],
+ "moreChanges": 0,
+ "ignored": [
+  ".env"
+ ],
+ "loose": [],
+ "closed": 2,
+ "services": [
+  "login-dev"
+ ],
+ "branch": "login-page",
+ "merged": false,
+ "into": "dev",
+ "unmerged": 3,
+ "token": "t-1",
+ "skipped": [
+  {
+   "file": "node_modules/",
+   "bytes": 125829120
+  }
+ ],
+ "moreIgnored": 0,
+ "moreLoose": 0,
+ "alias": "crundi@upload-77e0a1"
+}

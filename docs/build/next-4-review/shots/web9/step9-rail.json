@@ -1,0 +1,142 @@
+{
+ "F100: loaded with an own worktree open: the rows open, its row is-on and in view": {
+  "ok": true,
+  "info": {
+   "arrow": "true",
+   "on": {
+    "alias": "trees@spike-e2ab8c",
+    "grp": null,
+    "open": null,
+    "on": true,
+    "text": "spike",
+    "icon": "<line x1=\"6\" y1=\"3\" x2=\"6\" y2=\"15\"></line><circle cx=\"18\" cy",
+    "sub": false,
+    "seen": true
+   },
+   "project": "Worktrees try",
+   "wt": "/ spike"
+  }
+ },
+ "F99: the web rail order (all groups open)": {
+  "note": [
+   "trees@a-b-2-e7dd09",
+   "trees@a-b-dbad54",
+   "trees@review-c1c5ad",
+   "trees@review-b26e3b",
+   "trees@clash-2cafaf",
+   "trees@emoji-48200b",
+   "trees@with-env-f9d522",
+   "trees@detached-0837db",
+   "trees@feat-plus-comma-eq-bang-hash-at-x-bbc42a",
+   "trees@fix-behind-92875d",
+   "trees@fix-o-neil-quote-4abcc0",
+   "trees@gone-nudge2-41262-b56d4b",
+   "trees@gone-nudge2-49865-4dbeea",
+   "trees@locked-982838",
+   "trees@login-page-d1a133",
+   "trees@own-project-1f38d2",
+   "trees@rv8-sheet-nudge-23803-009ddc",
+   "trees@spike-e2ab8c",
+   "trees@long-a1dca1",
+   "trees@with-link-44111a",
+   "trees@worktree-c23427",
+   "trees@worktree-3-aaf02e",
+   "trees@worktree-2-e41dac",
+   "[factory]",
+   "  trees@main-1fce95",
+   "  trees@web-wsweb1-54b983",
+   "  trees@main1-b67f34",
+   "[collaborator]",
+   "  trees@trees--old-0a0b0c-d7a54a",
+   "  trees@trees--lena-5b9d51-f7a0ea",
+   "  trees@trees--omar-5e55cc-33df4d",
+   "[worker]",
+   "  trees@5eed0002-7ee5-4c0d-9a11-000000000002-8365d4",
+   "  trees@5eed0001-7ee5-4c0d-9a11-000000000001-98c24c",
+   "trees@rv8sh-23803-b-6eb89d",
+   "trees@rv8sh-23803-a-9bc2a9"
+  ]
+ },
+ "F98: every worktree row (in a group too) has the branch icon; each group heading its own, not the branch": {
+  "ok": true,
+  "info": {
+   "groups": [
+    "factory",
+    "collaborator",
+    "worker"
+   ],
+   "subs": 8
+  }
+ },
+ "F100: the project closed after load stays closed when a worktrees event comes": {
+  "ok": true,
+  "info": {
+   "before": "false",
+   "after": "false",
+   "made": true,
+   "stored": "{}",
+   "asked": [
+    "/api/worktrees?project=trees",
+    "/api/worktrees?project=trees&since=5311d3.93&worktree=trees%40rv9-event-31597-7ab890"
+   ]
+  }
+ },
+ "…opened again by hand: the new worktree is in the rows": {
+  "ok": true,
+  "info": 29
+ },
+ "F100: loaded with a grouped worktree open: its group open, its row is-on and in view": {
+  "ok": true,
+  "info": {
+   "arrow": "true",
+   "group": {
+    "alias": null,
+    "grp": "collaborator",
+    "open": "true",
+    "on": false,
+    "text": "Collaborators",
+    "icon": "<path d=\"M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2\"></path><",
+    "sub": false,
+    "seen": true
+   },
+   "on": {
+    "alias": "trees@trees--lena-5b9d51-f7a0ea",
+    "grp": null,
+    "open": null,
+    "on": true,
+    "text": "Lena",
+    "icon": "<line x1=\"6\" y1=\"3\" x2=\"6\" y2=\"15\"></line><circle cx=\"18\" cy",
+    "sub": true,
+    "seen": true
+   }
+  }
+ },
+ "F100: its group closed by hand stays closed when a worktrees event comes": {
+  "ok": true,
+  "info": {
+   "group": "false",
+   "newRow": true
+  }
+ },
+ "F100: loaded with a gone worktree: its project opens and says so, no row marked": {
+  "ok": true,
+  "info": {
+   "project": "Worktrees try",
+   "wt": "",
+   "said": [
+    "That worktree is gone: here is Worktrees try"
+   ],
+   "arrow": "false",
+   "on": null
+  }
+ },
+ "F100: the phone's project sheet: the open worktree's row marked and in view": {
+  "ok": true,
+  "info": {
+   "sheet": true,
+   "on": "trees@spike-e2ab8c",
+   "seen": true,
+   "rows": 28
+  }
+ }
+}

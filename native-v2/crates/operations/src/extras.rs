@@ -344,10 +344,16 @@ fn appr_act(id: &str, act: &str, cx: &mut App) {
             with(cx, |st| st.appr_open = false);
             // The chat is usually in another project: open that first. The
             // live chat's own project wins over the one on the card.
+            // A worktree's chat opens where it is listed (worktrees::chat_home): what is open when that shows it, else
+            // its project, never the folder's @ alias read as a project (F34).
             let sid = s(&it, "sessionId");
-            let live = crate::compat::session::get(cx).terminals.iter().find(|t| s(t, "id") == sid).map(|t| s(t, "project")).unwrap_or_default();
-            let proj = if live.is_empty() { s(&it, "project") } else { live };
-            if !proj.is_empty() && proj.to_lowercase() != crundi_shell::project(cx).to_lowercase() { crate::compat::session::select_project(cx, &proj); }
+            let (open, home) = (crundi_shell::project(cx), crundi_shell::home(cx));
+            let live = crate::compat::session::get(cx).terminals.iter().find(|t| s(t, "id") == sid).cloned();
+            let proj = match live {
+                Some(t) => crundi_core::worktrees::chat_home(&t, &open, &home),
+                None => { let p = s(&it, "project"); let p = p.split_once('@').map_or(p.as_str(), |(b, _)| b).to_string(); (!p.is_empty() && !p.eq_ignore_ascii_case(&open)).then_some(p) }
+            };
+            if let Some(proj) = proj { crate::compat::session::select_project(cx, &proj); }
             show_tab("workbench", cx);
         }
         "secrets" => { with(cx, |st| st.appr_open = false); show_tab("secrets", cx); }

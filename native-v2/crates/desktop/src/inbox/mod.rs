@@ -19,7 +19,7 @@ mod text;
 mod thread;
 mod threads;
 
-pub use store::{delete_item, delete_thread, events, load, mark_all, mark_read, open_chat, open_page, open_thread, props, signed_out, with};
+pub use store::{delete_item, delete_thread, events, load, mark_all, mark_read, open_chat, open_page, open_thread, props, to_chat, signed_out, with};
 
 use crundi_theme::T;
 use crundi_widgets as w;

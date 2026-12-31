@@ -30,9 +30,13 @@ fn row(id: &str, title: &str, icon: Option<IconName>) -> Row { Row { id: id.into
 
 /// A project's own rows (shlProjectRows): Open from the rail; the owner's Icon…
 /// (unavailable until the server has said it can) and, in multi mode, Remove project….
-pub fn project_rows(from_rail: bool, collab: bool, multi: bool, icon: Option<bool>) -> Vec<Row> {
+pub fn project_rows(from_rail: bool, collab: bool, multi: bool, icon: Option<bool>) -> Vec<Row> { project_rows_wt(from_rail, collab, multi, icon, false) }
+
+/// The same, with New worktree… where the server has worktrees (next-4.md E).
+pub fn project_rows_wt(from_rail: bool, collab: bool, multi: bool, icon: Option<bool>, worktrees: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     if from_rail { rows.push(row("open", "Open", Some(IconName::Folder))); }
+    if worktrees && !collab { rows.push(row("new-worktree", "New worktree\u{2026}", Some(IconName::GitBranch))); }
     if !collab {
         // Unavailable says why: the server said it can't, or it has not said yet (the web's reason).
         let why = match icon { Some(true) => "", Some(false) => "This server does not support your own icons", None => "Checking what this server supports\u{2026}" };
@@ -44,10 +48,12 @@ pub fn project_rows(from_rail: bool, collab: bool, multi: bool, icon: Option<boo
 
 /// The switcher's rows (shlSwitcher): every project, the open one lit; the
 /// open project's own rows; Add project (the owner's).
-pub fn switcher_rows(projects: &[(String, String)], open: &str, collab: bool, multi: bool, icon: Option<bool>) -> Vec<Row> {
+pub fn switcher_rows(projects: &[(String, String)], open: &str, collab: bool, multi: bool, icon: Option<bool>) -> Vec<Row> { switcher_rows_wt(projects, open, collab, multi, icon, false) }
+
+pub fn switcher_rows_wt(projects: &[(String, String)], open: &str, collab: bool, multi: bool, icon: Option<bool>, worktrees: bool) -> Vec<Row> {
     let mut rows: Vec<Row> = projects.iter().map(|(a, n)| Row { ticked: a == open, ..row(&format!("pick:{a}"), if n.is_empty() { a } else { n }, None) }).collect();
     if !open.is_empty() {
-        let own = project_rows(false, collab, multi, icon);
+        let own = project_rows_wt(false, collab, multi, icon, worktrees);
         for (i, mut r) in own.into_iter().enumerate() { r.sep = i == 0; rows.push(r); }
     }
     if !collab { rows.push(Row { sep: true, ..row("add", "Add project", Some(IconName::Plus)) }); }
@@ -76,6 +82,7 @@ fn act(stores: &Stores, alias: &str, id: &str, window: &mut Window, cx: &mut App
     match id {
         "open" => { let a = alias.to_string(); stores.projects.update(cx, |p, cx| p.pick(&a, cx)); stores.nav.update(cx, |n, cx| if n.tab == "inbox" { n.show_tab("workbench", cx); }); }
         "icon" => crate::icon_dlg::open(alias, window, cx),
+        "new-worktree" => crate::wt_menu::new_worktree(alias, window, cx),
         "remove" => remove(stores, alias, window, cx),
         "add" => { registry::run_action(stores, "add-project", window, cx); }
         p if p.starts_with("pick:") => { let a = p[5..].to_string(); stores.projects.update(cx, |p, cx| p.pick(&a, cx)); stores.nav.update(cx, |n, cx| if n.tab == "inbox" { n.show_tab("workbench", cx); }); }
@@ -88,7 +95,7 @@ pub fn open_for(stores: &Stores, alias: &str, place: w::Placement, cx: &mut App)
     let p = stores.projects.read(cx);
     let Some(pr) = p.list.iter().find(|x| x.alias == alias) else { return };
     let (title, line) = (pr.name.clone(), crundi_core::project::line(&pr.name, &pr.facts, false));
-    let rows = project_rows(true, p.collaborator(), p.mode != "single", can_icon(cx));
+    let rows = project_rows_wt(true, p.collaborator(), p.mode != "single", can_icon(cx), crate::worktrees::on(cx));
     let (s, a) = (stores.clone(), alias.to_string());
     w::open_menu(cx, place, menu_rows(&title, &line, &rows), w::MenuOpts::default(), move |id, window, cx| act(&s, &a, &id, window, cx));
 }
@@ -97,9 +104,10 @@ pub fn open_for(stores: &Stores, alias: &str, place: w::Placement, cx: &mut App)
 pub fn open_switcher(stores: &Stores, place: w::Placement, closed: Option<std::rc::Rc<dyn Fn(&mut Window, &mut App)>>, cx: &mut App) {
     let p = stores.projects.read(cx);
     let list: Vec<(String, String)> = p.list.iter().map(|x| (x.alias.clone(), x.name.clone())).collect();
-    let open = p.open.clone();
+    // A worktree open: its project is the one lit, and the one its rows act on.
+    let open = p.open_parent().to_string();
     let (title, line) = p.list.iter().find(|x| x.alias == open).map(|x| (x.name.clone(), crundi_core::project::line(&x.name, &x.facts, false))).unwrap_or_else(|| ("Projects".into(), String::new()));
-    let rows = switcher_rows(&list, &open, p.collaborator(), p.mode != "single", can_icon(cx));
+    let rows = switcher_rows_wt(&list, &open, p.collaborator(), p.mode != "single", can_icon(cx), crate::worktrees::on(cx));
     // Each project with its picture at 16 and its dot at the end (shlSwitcher's iconHtml, valueHtml).
     let mut items = menu_rows(&title, &line, &rows);
     for m in items.iter_mut() {
@@ -147,6 +155,10 @@ mod tests {
         assert!(r[1].disabled && r[2].danger && r[1].title == "Icon\u{2026}");
         assert!(!project_rows(true, false, false, Some(true))[1].disabled);
         assert_eq!(ids(&project_rows(true, false, false, Some(true))), ["open", "icon"]);
+        // With worktrees: New worktree… after Open (the owner's only).
+        assert_eq!(ids(&super::project_rows_wt(true, false, false, Some(true), true)), ["open", "new-worktree", "icon"]);
+        assert_eq!(ids(&super::project_rows_wt(true, true, false, Some(true), true)), ["open"]);
+        assert_eq!(ids(&super::switcher_rows_wt(&[("a".into(), "A".into())], "a", false, false, Some(true), true)), ["pick:a", "new-worktree", "icon", "add"]);
         // A collaborator: Open alone.
         assert_eq!(ids(&project_rows(true, true, true, Some(true))), ["open"]);
         // The switcher: the projects (the open one lit), its own rows, Add project.

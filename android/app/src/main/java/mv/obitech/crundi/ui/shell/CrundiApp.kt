@@ -54,6 +54,7 @@ import mv.obitech.crundi.ui.chats.ApprovalsDropdownRoute
 import mv.obitech.crundi.ui.chats.chatsGraph
 import mv.obitech.crundi.api.errorText
 import mv.obitech.crundi.ui.inbox.inboxGraph
+import mv.obitech.crundi.ui.nav.DeepLinks
 import mv.obitech.crundi.ui.nav.LocalNavigator
 import mv.obitech.crundi.ui.nav.Navigator
 import mv.obitech.crundi.ui.nav.Routes
@@ -125,18 +126,27 @@ fun CrundiApp(
     var reorderReset by remember { mutableIntStateOf(0) }
     var jumpOpen by remember { mutableStateOf(jumpOpenAtStart) }
     var iconFor by remember { mutableStateOf<String?>(null) }
+    // A worktree's dialogs (next-4.md E): New worktree… of a project, Remove… of a worktree.
+    var wtDialog by remember { mutableStateOf<WorktreeAct?>(null) }
+    // A new pane asked in a worktree: added once its workbench is the one on show.
+    // A worktree's New chat / New terminal: its alias, and whether a chat; started once its folder is on show.
+    var paneIn by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val scope = rememberCoroutineScope()
     // The widget lists, one per project on screen, shared by every frame that reads one (and the workbench).
     val widgetLists = remember(services.api) { mv.obitech.crundi.ui.panels.WidgetListStore(services.api, scope) }
-    val wb = rememberWorkbench(services.api, data.currentProject, LocalWorkbenchStore.current, host, widgetLists)
+    // The folder on show (an open worktree's own workbench), its project's widgets and its worktrees' chats (next-4.md E).
+    val wb = rememberWorkbench(services.api, data.currentFolder, LocalWorkbenchStore.current, host, widgetLists, home = data.currentProject)
+    // The app back in front: the worktrees on screen are asked again, quietly (next-4.md B); never on a timer.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { services.worktrees?.back() }
     LaunchedEffect(openRoute) {
         // A notification's link: a tab change where it is a tab's, the Inbox's own way, else over what is shown (F26).
         if (openRoute != null) { navigator.open(openRoute); onOpened() }
     }
     // Another project: the project tabs drop what they kept of the old one (its open file, F34).
-    var shownProject by remember { mutableStateOf(data.currentProject) }
-    LaunchedEffect(data.currentProject) {
-        if (data.currentProject != shownProject) { val from = shownProject; shownProject = data.currentProject; navigator.projectChanged(from) }
+    // (A worktree opened or left counts: Files and Git are the folder's.)
+    var shownProject by remember { mutableStateOf(data.currentFolder) }
+    LaunchedEffect(data.currentFolder) {
+        if (data.currentFolder != shownProject) { val from = shownProject; shownProject = data.currentFolder; navigator.projectChanged(from) }
     }
     // A page a link opened is kept from the project change that comes with it only while it is on top (F46).
     LaunchedEffect(entry?.id) { navigator.stackChanged() }
@@ -158,6 +168,15 @@ fun CrundiApp(
 
     val atRoot = route == null || Routes.isAreaRoot(route)
     val ctx = LocalContext.current
+    // Clean up (F85): git forgets the project's gone worktrees, and [force] too (the ones agreed to); said as the web's.
+    val cleanUp = { project: String, force: List<String> ->
+        scope.launch {
+            runCatching { services.api.worktrees.prune(project, force = force) }
+                .onSuccess { r -> services.worktrees?.changed(project); Toast.makeText(ctx.applicationContext, r.words.first, Toast.LENGTH_LONG).show() }
+                .onFailure { Toast.makeText(ctx.applicationContext, errorText(it), Toast.LENGTH_LONG).show() }
+        }
+        Unit
+    }
     // Cru in the app on a tablet (O2, CruHost): one screen, moved between the floating and docked frames. A phone
     // opens the full-screen VoiceActivity, as before.
     val cru = rememberCruHost(open = cruOpenAtStart, dock = cruDockAtStart)
@@ -201,7 +220,7 @@ fun CrundiApp(
     ) {
     // One lambda for as long as the app is up: a new one would draw everything under it again.
     val openApprovals = remember { { approvalsOpen = true } }
-    CompositionLocalProvider(LocalAppServices provides services, LocalHost provides host, LocalNavigator provides navigator, LocalWorkbench provides wb, LocalWhatsNew provides tour, LocalOpenApprovals provides openApprovals, LocalProjectNames provides remember(data.projects) { data.projects.names() }, mv.obitech.crundi.ui.panels.LocalWidgetLists provides widgetLists) {
+    CompositionLocalProvider(LocalWorktrees provides services.worktrees, LocalAppServices provides services, LocalHost provides host, LocalNavigator provides navigator, LocalWorkbench provides wb, LocalWhatsNew provides tour, LocalOpenApprovals provides openApprovals, LocalProjectNames provides remember(data.projects) { data.projects.names() }, mv.obitech.crundi.ui.panels.LocalWidgetLists provides widgetLists) {
         ShellScaffold(
             data = data,
             current = Routes.areaOf(route),
@@ -249,6 +268,34 @@ fun CrundiApp(
                 onAdd = { navigator.area(Area.Workbench); wb.add(it) },
                 onFit = wb::fit,
                 onPreset = { navigator.area(Area.Workbench); wb.preset(it) },
+                onWorktree = { a ->
+                    // Checked against its project's list at the pick (F71): one that went meanwhile (a menu or a row
+                    // drawn before) is said, nothing opens, and the one open here leaves for its project.
+                    val pick = { alias: String, project: String ->
+                        val l = services.worktrees?.view?.value?.lists?.get(project)
+                        val ok = mv.obitech.crundi.api.model.worktreeUsable(l, alias)
+                        if (ok) services.shell.selectWorktree(alias, project) else {
+                            val n = l?.worktrees?.firstOrNull { it.alias == alias }?.name
+                            if (data.currentWorktree == alias) services.shell.selectProject(project)
+                            Toast.makeText(ctx.applicationContext, "${n?.let { "The worktree $it" } ?: "This worktree"} is no longer there", Toast.LENGTH_LONG).show()
+                        }
+                        ok
+                    }
+                    when (a) {
+                        is WorktreeAct.Open -> if (pick(a.alias, a.project)) navigator.area(Area.Workbench)
+                        is WorktreeAct.NewPane -> if (pick(a.alias, a.project)) { paneIn = a.alias to a.chat; navigator.area(Area.Workbench) }
+                        is WorktreeAct.Files -> if (pick(a.alias, a.project)) navigator.area(Area.Files)
+                        // With uncommitted changes it asks first: the merge brings only its commits.
+                        is WorktreeAct.MergeBack -> if (a.note != null) wtDialog = a else { services.shell.selectProject(a.project); mv.obitech.crundi.ui.workspace.git.GitCompareOpen.open(a.project, a.into, a.branch); navigator.area(Area.Git) }
+                        is WorktreeAct.OpenRun -> navigator.to(mv.obitech.crundi.ui.planning.FactoryRoutes.run(a.id))
+                        is WorktreeAct.New, is WorktreeAct.Remove -> wtDialog = a
+                        // The project's Clean up (F85): asked first only when some alone hold commits, all in one question.
+                        is WorktreeAct.Prune -> {
+                            val c = mv.obitech.crundi.api.model.WorktreeCleanUp.of(services.worktrees?.view?.value?.lists?.get(a.project)?.worktrees.orEmpty())
+                            if (c.holding.isNotEmpty()) wtDialog = a.copy(ask = c) else cleanUp(a.project, emptyList())
+                        }
+                    }
+                },
             ),
             notices = {
                 // Kid mode on (on the PC): the parent's card, on the front pages (capability "voice-kid").
@@ -283,6 +330,61 @@ fun CrundiApp(
         if (usageOpen) UsageSheetRoute(onDismiss = { usageOpen = false })
         // The jump list (3.9).
         if (jumpOpen) ShellJumpRoute(data, openTab, onDismiss = { jumpOpen = false })
+        // The worktree open here was removed elsewhere: its project opens, and it says so (next-4.md E). Its list is
+        // read while one is open (the top bar shows it); a list not read says nothing.
+        val wtLists = services.worktrees?.view?.collectAsStateWithLifecycle()?.value?.lists
+        var openName by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(wtLists, data.currentWorktree, data.currentProject) {
+            val open = data.currentWorktree ?: return@LaunchedEffect
+            val p = data.currentProject ?: return@LaunchedEffect
+            val l = wtLists?.get(p) ?: return@LaunchedEffect
+            l.worktrees.firstOrNull { it.alias == open }?.let { openName = it.name }
+            if (mv.obitech.crundi.api.model.worktreeOpenGone(l, open)) {
+                services.shell.selectProject(p)
+                val what = openName?.let { "The worktree $it" } ?: "The worktree open here"
+                Toast.makeText(ctx.applicationContext, "$what is no longer there: ${data.projects.firstOrNull { it.alias == p }?.name ?: p} is open", Toast.LENGTH_LONG).show()
+            }
+        }
+        // A chat opened from a link (Open in Crundi, a notification) in a worktree: that worktree opens (F36).
+        val linked by DeepLinks.linkedChat.collectAsStateWithLifecycle()
+        LaunchedEffect(linked) {
+            val id = linked ?: return@LaunchedEffect
+            if (!data.hasWorktrees) { DeepLinks.linkedChat.value = null; return@LaunchedEffect }
+            val t = services.api.events.state.first { st -> st != null && st.terminals.any { it.id == id } }?.terminals?.firstOrNull { it.id == id }
+            mv.obitech.crundi.api.model.worktreeOfLinkedChat(t, services.shell.state.value.currentFolder)?.let { (a, p) -> services.shell.selectWorktree(a, p) }
+            DeepLinks.linkedChat.value = null
+        }
+        LaunchedEffect(data.currentFolder, paneIn) {
+            val (alias, chat) = paneIn ?: return@LaunchedEffect
+            if (alias == data.currentFolder) { paneIn = null; wb.startNew(if (chat) mv.obitech.crundi.ui.workbench.LaunchMode.Chat else mv.obitech.crundi.ui.workbench.LaunchMode.Shell, ask = false) }
+        }
+        // New worktree…, Remove… and a Clean up that would lose commits (next-4.md E).
+        when (val a = wtDialog) {
+            is WorktreeAct.New -> NewWorktreeDialog(a.project, worktreesView().lists[a.project], services.api.worktrees, onMade = { t ->
+                wtDialog = null
+                services.worktrees?.changed(a.project)
+                Toast.makeText(ctx.applicationContext, "Worktree made in ${t.place}", Toast.LENGTH_LONG).show()
+            }, onDismiss = { wtDialog = null }, git = services.api.git)
+            is WorktreeAct.Remove -> RemoveWorktreeDialog(a.project, a.alias, worktreesView().find(a.alias)?.name, services.api.worktrees, services.worktrees, onDone = { n, branch ->
+                wtDialog = null
+                // The one open here: its project opens, and it says so (F28).
+                val wasOpen = data.currentWorktree == a.alias
+                if (wasOpen) services.shell.selectProject(a.project)
+                Toast.makeText(ctx.applicationContext, mv.obitech.crundi.api.model.worktreeRemovedWords(n, branch, if (wasOpen) data.projects.firstOrNull { it.alias == a.project }?.name ?: a.project else null), Toast.LENGTH_LONG).show()
+            }, onDismiss = { wtDialog = null })
+            is WorktreeAct.Prune -> a.ask?.let { c ->
+                // Forced, only the ones the person was shown and agreed to (step 3, F58); Keep those, none.
+                mv.obitech.crundi.ui.ds.DsAsk(worktreeCleanUpSpec(c), onOk = { wtDialog = null; cleanUp(a.project, c.force) }, onCancel = { wtDialog = null },
+                    alt = worktreeCleanUpAlt(c), onAlt = { wtDialog = null; cleanUp(a.project, emptyList()) })
+            }
+            is WorktreeAct.MergeBack -> mv.obitech.crundi.ui.ds.DsAsk(mv.obitech.crundi.ui.ds.DsAskSpec(title = "Merge ${a.name} back?", body = a.note.orEmpty(), confirm = "Merge its commits"), onOk = {
+                wtDialog = null
+                services.shell.selectProject(a.project)
+                mv.obitech.crundi.ui.workspace.git.GitCompareOpen.open(a.project, a.into, a.branch)
+                navigator.area(Area.Git)
+            }, onCancel = { wtDialog = null })
+            else -> {}
+        }
         // Icon… from a project's menu (3.10).
         iconFor?.let { alias ->
             data.projects.firstOrNull { it.alias == alias }?.let { p ->

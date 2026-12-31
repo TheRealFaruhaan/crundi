@@ -40,7 +40,7 @@ pub fn panel_head(id: impl Into<ElementId>, icon: IconName, title: impl Into<Sha
         id: id.into(), icon, title: title.into(), mark: false, kind: None, state: None, tools: Vec::new(), width: None,
         full: false, armed: false, pinned: false, title_focus: None, title_ring: false, on_title: None, on_more: None, on_pin: None,
         on_full: None, on_close: None, on_icon_down: None, more_open: false, more_at: None,
-        title_el: None, fold: None, since: None, live: false, icon_tip: None, icon_el: None, chip: None, state_tip: None, close_tip: None,
+        title_el: None, fold: None, since: None, live: false, icon_tip: None, icon_el: None, chip: None, tag: None, state_tip: None, close_tip: None,
         window: None,
     }
 }
@@ -76,6 +76,8 @@ pub struct PanelHead {
     icon_tip: Option<SharedString>,
     icon_el: Option<AnyElement>,
     chip: Option<AnyElement>,
+    /// A tag beside the title that stays at every width, cut before the title is (a worktree's branch).
+    tag: Option<AnyElement>,
     state_tip: Option<SharedString>,
     close_tip: Option<SharedString>,
     /// In a window of its own: minimise's and maximise's presses.
@@ -87,6 +89,8 @@ impl PanelHead {
     pub fn icon_el(mut self, e: impl IntoElement) -> Self { self.icon_el = Some(e.into_any_element()); self }
     /// After the kind's word (a chat's PC chip); it folds with the kind.
     pub fn chip(mut self, e: impl IntoElement) -> Self { self.chip = Some(e.into_any_element()); self }
+    /// A tag beside the title kept at every width (it shrinks and cuts its words; the kind and chips fold first).
+    pub fn tag(mut self, e: impl IntoElement) -> Self { self.tag = Some(e.into_any_element()); self }
     /// The state's tooltip (what a chat waits on, in the server's words).
     pub fn state_tip(mut self, t: impl Into<SharedString>) -> Self { self.state_tip = Some(t.into()); self }
     /// Close's tooltip when it is not "Close" (a parked pane's "Close this pane for good").
@@ -206,6 +210,7 @@ impl RenderOnce for PanelHead {
             .map(|d| match title_el { Some(e) => d.child(e), None => d.child(title) })
             .when(self.mark, |d| d.child(div().id(sub(&id, "mark")).flex().flex_none().text_color(T::t3()).child(crate::icon(IconName::Pencil, T::PH_MARK)).tooltip(crate::tooltip("You named this. Claude will not rename it."))))
             .when_some(self.kind.filter(|_| !kind_gone), |d, k| d.child(div().flex_none().text_size(T::TX_META).text_color(T::t3()).whitespace_nowrap().child(k)))
+            .when_some(self.tag, |d, t| d.child(t))
             .when_some(self.chip.filter(|_| !kind_gone), |d, c| d.child(c))
             // The state: its dot, its word (it folds first), the time it has
             // worked (it stays when the word folds), what it waits on as its tooltip.

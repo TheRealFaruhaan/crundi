@@ -285,6 +285,9 @@ impl Launcher {
     }
 
     /// What a press on `kind` launches here.
+    /// The project (folder) its panel belongs to.
+    pub fn project(&self) -> &str { &self.project }
+
     pub fn launch_of(&self, kind: LaunchKind, cx: &App) -> Launch {
         Launch { id: crate::PanelId { project: self.project.clone(), key: self.key.clone() }, kind, place: self.place_now(cx), session: LaunchSession::New }
     }
@@ -299,6 +302,12 @@ impl Launcher {
             Some(choose) => choose(&project, false, false, cx, go),
             None => go("new", String::new(), cx),
         }
+    }
+
+    /// A new conversation at once, nothing asked (a worktree's New chat).
+    pub fn chat_new(&mut self, cx: &mut Context<Self>) {
+        if self.busy != 0 || self.project.is_empty() { return; }
+        self.create("new", "", cx);
     }
 
     /// POST /api/ui-sessions/create; the chat takes this pane's place.

@@ -446,8 +446,8 @@ impl Changes {
         (b.size.height > px(0.)).then(|| [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from))
     }
     /// For the driver: the menu of a file's row.
-    pub fn menu_of(&mut self, file: &str, cx: &mut Context<Self>) {
-        let Some(i) = self.rows.iter().position(|r| matches!(r, Row::File { f, .. } if f.file.file == file && !f.file.staged)) else { return };
+    pub fn menu_of(&mut self, file: &str, staged: bool, cx: &mut Context<Self>) {
+        let Some(i) = self.rows.iter().position(|r| matches!(r, Row::File { f, .. } if f.file.file == file && f.file.staged == staged)) else { return };
         let at = self.list.bounds_for_item(i).unwrap_or_default();
         self.menu(i, w::Placement::At(at.center()), false, cx)
     }
@@ -460,6 +460,8 @@ impl Changes {
         now.has = self.has;
         now.wide = self.wide;
         let l = self.with_picks(&repo, part, &f.file.file);
+        // A submodule's own changes are not stashed apart (the web's rule).
+        if f.submodule && !f.file.staged { now.parts = false; }
         let items = if l.len() > 1 { menus::files(&l, part == Part::Staged) } else { menus::file(&f.file, &now) };
         let me = cx.weak_entity();
         let place_of = match &place { w::Placement::At(p) => Bounds { origin: *p, size: Default::default() }, w::Placement::BelowEnd(b) => *b, _ => Default::default() };
@@ -513,11 +515,20 @@ impl Changes {
         let me = cx.weak_entity();
         let s = w::sect(id(part.name()), part.name()).n(if n > 0 { n.to_string() } else { String::new() }).folds(open, move |window, cx| { let _ = me.update(cx, |c, cx| c.toggle(what.clone(), !open, window, cx)); });
         let r = repo.to_string();
-        let r2 = r.clone();
+        let (r2, r3) = (r.clone(), r.clone());
+        // Stash the part (`git-stash-parts`): at once, no question; off with the reason where the plain Stash is.
+        let now = Now::of(self.store.read(cx), repo);
+        let staged = part == Part::Staged;
+        let stash = now.parts.then(|| {
+            let off = now.stash_off();
+            let b = w::disabled(w::row_icon_button(id(if staged { "stash-staged" } else { "stash-changes" }), IconName::Archive, if staged { "Stash the staged files" } else { "Stash these changes" }), off.is_some())
+                .on_click(cx.listener(move |c, _, window, cx| c.act(&r3, Do::StashPart { staged, files: vec![] }, Default::default(), window, cx)));
+            match off.filter(|o| !o.is_empty()) { Some(o) => b.tooltip(o), None => b }
+        });
         let s = match part {
             Part::Conflicts => s,
-            Part::Staged => s.right(div().pr(T::S_1).child(w::row_icon_button(id("unstage-all"), IconName::Minus, "Unstage all").on_click(cx.listener(move |c, _, _, cx| c.stage_all(&r, false, cx))))),
-            Part::Changes => s.right(div().pr(T::S_1).flex().gap(T::S_05).child(w::row_icon_button(id("discard-all"), IconName::RotateCcw, "Discard all…").on_click(cx.listener(move |c, _, window, cx| c.discard_all(&r, window, cx))))
+            Part::Staged => s.right(div().pr(T::S_1).flex().gap(T::S_05).children(stash).child(w::row_icon_button(id("unstage-all"), IconName::Minus, "Unstage all").on_click(cx.listener(move |c, _, _, cx| c.stage_all(&r, false, cx))))),
+            Part::Changes => s.right(div().pr(T::S_1).flex().gap(T::S_05).children(stash).child(w::row_icon_button(id("discard-all"), IconName::RotateCcw, "Discard all…").on_click(cx.listener(move |c, _, window, cx| c.discard_all(&r, window, cx))))
                 .child(w::row_icon_button(id("stage-all"), IconName::Plus, "Stage all").on_click(cx.listener(move |c, _, _, cx| c.stage_all(&r2, true, cx))))),
         };
         // (`.gt-sect`: no space under it.)
@@ -596,8 +607,9 @@ impl Changes {
             }
             Row::Worktree { of, branch, place, dir } => line(div()).child(w::tip(div().id(SharedString::from(format!("wt-{dir}"))).flex().items_center().gap(T::S_2).h(S::FILE).mb(T::S_2).px(T::S_2).text_size(T::TX_META).text_color(T::t2())
                 .child(div().flex_none().mx(px(1.)).text_color(T::t3()).child(w::ico(Ico::Layers, S::LETTER_IC)))
-                .child(div().flex_none().text_color(T::t1()).font_weight(T::W_500).child(branch.clone())).child(div().flex_none().text_color(T::t3()).child("is open in"))
-                .child(div().min_w_0().truncate().font_family(T::MONO_DS).text_color(T::t3()).child(place.clone())), format!("A linked worktree of {of}, at {dir}"))).into_any_element(),
+                // (`.gt-wt__b`: a long name gives way at 55 % and ends in "…", the place keeps the rest and loses its start; the row is never wider than the list: owner, 31 Dec.)
+                .child(div().flex_none().max_w(relative(0.55)).truncate().text_color(T::t1()).font_weight(T::W_500).child(branch.clone())).child(div().flex_none().child("is open in"))
+                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis_start().font_family(T::MONO_DS).text_color(T::t3()).child(place.clone())), format!("A linked worktree of {of}, at {dir}"))).into_any_element(),
             Row::Box(repo) => div().w_full().px(T::S_2).border_b_1().border_color(T::line()).children(self.boxes.get(repo).cloned()).into_any_element(),
             Row::End => div().h(T::S_3).into_any_element(),
         }
@@ -650,8 +662,13 @@ impl Render for Changes {
 }
 
 #[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../testkit/src/overlap.rs"]
+mod overlap;
+
+#[cfg(test)]
 mod tests {
-    use super::{super::store::{tests::filled, wired, Caps}, *};
+    use super::{super::store::{tests::filled, wired, Caps}, overlap, *};
     use core::prelude::v1::test;
 
     fn info() -> Value {
@@ -697,6 +714,37 @@ mod tests {
         assert_eq!((w("/srv/code/app-fix"), w("/home/ann/fix"), w("/srv/code/a/b")), ("../app-fix".into(), "~/fix".into(), "/srv/code/a/b".into()));
     }
 
+    /// The owner's try (31 Dec): a branch of 198 letters open in another folder took the whole row and pushed
+    /// "is open in" and the place out of it. As on the web: the name takes at most 55 % and ends in "…",
+    /// "is open in" stays whole, the place keeps the rest (its start cut), and nothing goes past the row.
+    #[gpui::test]
+    fn a_long_branch_open_elsewhere_gives_way(cx: &mut TestAppContext) {
+        wired::start();
+        cx.update(|cx| { gpui_component::init(cx); crundi_theme::init(cx); w::init(cx); crundi_shell::init(cx); });
+        let long = "very-long-branch-name-".repeat(9);
+        let l2 = long.clone();
+        let store = cx.update(|cx| cx.new(|_| {
+            let mut s = filled(json!([]), |r| r["worktrees"] = json!([{ "dir": "/home/me/demo-fix", "short": "../demo-fix", "name": "demo-fix", "branch": l2, "current": false }]));
+            s.set_info_for_tests("", json!({ "files": [] }));
+            s
+        }));
+        let s2 = store.clone();
+        let at: Rc<dyn Fn(&str) -> At> = Rc::new(move |r| At { store: s2.clone(), repo: r.into(), place: Default::default(), under: None, pass: Rc::new(|_, _, _| {}), failed: None, shows: Rc::new(|_| true) });
+        let (_v, cx) = cx.add_window_view(|window, cx| Changes::new(store, "", at, Has::default(), window, cx));
+        let wide = px(360.);
+        cx.simulate_resize(size(wide, px(700.)));
+        let all = overlap::texts(cx);
+        let b = all.iter().find(|t| t.text == long).unwrap_or_else(|| panic!("the branch is drawn: {:?}", all.iter().map(|t| &t.text).collect::<Vec<_>>()));
+        let (is, p) = (overlap::find(&all, "is open in"), overlap::find(&all, "demo-fix"));
+        assert!(b.drawn.ends_with('…') && b.drawn.chars().count() < long.chars().count(), "the name is cut: {:?}", b.drawn);
+        assert!(b.at.size.width <= wide * 0.55, "the name takes at most 55 %: {:?}", b.at);
+        assert_eq!(is.drawn, "is open in", "the words stay whole");
+        assert!(is.at.left() >= b.at.right() && p.at.left() >= is.at.right(), "name, words, place, in that order: {:?} {:?} {:?}", b.at, is.at, p.at);
+        assert!(p.at.right() <= wide && p.at.size.width >= px(24.), "the place keeps the rest, inside the row: {:?}", p.at);
+        assert!(overlap::crossing(&all).is_empty(), "nothing drawn over another: {:?}", overlap::crossing(&all));
+        wired::stop();
+    }
+
     #[gpui::test]
     fn several_files_by_the_keys(cx: &mut TestAppContext) {
         wired::start();
@@ -721,7 +769,7 @@ mod tests {
         // All of Changes: one act; the file in conflict is not among them.
         cx.update(|_, cx| v.update(cx, |v, cx| v.stage_all("", true, cx)));
         cx.run_until_parked();
-        let sent = cx.update(|_, cx| wired::answer("stage", Caps { repos: true, graph: true, commit_act: true }, Some(Ok(json!({ "ok": true }))), cx));
+        let sent = cx.update(|_, cx| wired::answer("stage", Caps { repos: true, graph: true, commit_act: true, stash_parts: true }, Some(Ok(json!({ "ok": true }))), cx));
         assert_eq!(sent["files"], json!(["src/a.js", "b.js", "c.js"]));
         wired::stop();
     }

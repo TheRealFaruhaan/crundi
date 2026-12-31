@@ -189,6 +189,8 @@ fun chatMenu(
     planInfo: String? = null,
     /** The PC it runs on and its branch, an info line (D23): "Runs on Studio PC · branch crundi/chat-1a2b". */
     runsOn: String? = null,
+    /** A worktree's chat: its branch, an info line (F36): "Worktree login-page". */
+    worktree: String? = null,
     /** The Context row (O4), on the phone: the chat's context, null when not known. */
     context: mv.obitech.crundi.api.model.ChatContext? = null,
     /** Agents and Background commands (3.7.2): what opens each list, its count and its dot. */
@@ -217,6 +219,7 @@ fun chatMenu(
     // Secrets, Text size), then Q11's (Rename, Let Claude name it, Open as a bubble, Bring changes back), then the rest, Close last.
     // Information first (Runs on, Planning), then build spec 3's 3.8 order.
     runsOn?.let { add(ChatMenuRow(it, "", info = true) {}) }
+    worktree?.let { add(ChatMenuRow(it, "", info = true) {}) }
     planInfo?.let { add(ChatMenuRow(it, "", info = true) {}) }
     context?.takeIf { it.tokens > 0 }?.let { add(ChatMenuRow("Context", "layers", meter = it) {}) }
     val dotOf = { running: Boolean -> if (running) mv.obitech.crundi.ui.ds.DsDotKind.Ok else null }

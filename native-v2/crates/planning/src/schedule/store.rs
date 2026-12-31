@@ -59,7 +59,7 @@ pub fn get(cx: &App) -> Option<Entity<Sched>> { cx.try_global::<Handle>().map(|h
 pub fn ensure(cx: &mut App) -> Entity<Sched> {
     if let Some(e) = get(cx) { return e; }
     let kept = Kept::new(cx);
-    let (project, projects) = (crundi_shell::project(cx), all_projects(cx));
+    let (project, projects) = (crundi_shell::home(cx), all_projects(cx));
     let store = crundi_shell::stores(cx).projects;
     let e = cx.new(|cx| Sched {
         project, projects, all: false, rows: None, services: None, err: None, slow: false, asked: 0, turning: HashMap::new(), page: None, opener: None, opened: 0,

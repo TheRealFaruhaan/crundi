@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { config } from './config.js';
+import { baseAlias } from './project-store.js';
 
 const FILE = () => join(config.dataDir, 'kanban.json');
 
@@ -52,7 +53,7 @@ function emptyBoard() {
 
 /** Get (and lazily create) the board object for an alias from a loaded map. */
 function boardOf(map, alias) {
-  const key = String(alias || '').toLowerCase();
+  const key = baseAlias(alias);
   if (!key) return null;
   if (!map[key]) map[key] = emptyBoard();
   return map[key];
@@ -79,7 +80,7 @@ function findTask(board, taskId) {
  */
 export function getBoard(alias, { includeDeleted = false } = {}) {
   const map = loadAll();
-  const board = map[String(alias || '').toLowerCase()] || emptyBoard();
+  const board = map[baseAlias(alias)] || emptyBoard();
   const tasks = board.tasks.map(t => ({
     ...t,
     todos: includeDeleted ? t.todos : t.todos.filter(td => !td.deleted),
@@ -98,7 +99,7 @@ export function getBoard(alias, { includeDeleted = false } = {}) {
  */
 export function getTask(alias, taskId, { includeDeleted = false } = {}) {
   const map = loadAll();
-  const board = map[String(alias || '').toLowerCase()];
+  const board = map[baseAlias(alias)];
   const task = board && board.tasks.find(t => t.id === taskId);
   if (!task) return { ok: false, error: 'Task not found' };
   return { ok: true, task: { ...task, todos: includeDeleted ? task.todos : task.todos.filter(td => !td.deleted) } };
@@ -112,7 +113,7 @@ export function getTask(alias, taskId, { includeDeleted = false } = {}) {
 export function getColumn(alias, status, { includeDeleted = false } = {}) {
   const s = normalizeStatus(status);
   const map = loadAll();
-  const board = map[String(alias || '').toLowerCase()];
+  const board = map[baseAlias(alias)];
   const tasks = board ? board.tasks.filter(t => t.status === s && (includeDeleted || !t.deleted)) : [];
   return {
     ok: true,
@@ -126,7 +127,7 @@ export function getColumn(alias, status, { includeDeleted = false } = {}) {
 
 export function getHistory(alias) {
   const map = loadAll();
-  const board = map[String(alias || '').toLowerCase()] || emptyBoard();
+  const board = map[baseAlias(alias)] || emptyBoard();
   return board.history;
 }
 
@@ -137,7 +138,7 @@ export function getHistory(alias) {
 const statusListeners = new Set();
 export function onStatusChange(fn) { statusListeners.add(fn); return () => statusListeners.delete(fn); }
 function entered(alias, task) {
-  for (const fn of statusListeners) { try { fn(String(alias || '').toLowerCase(), JSON.parse(JSON.stringify(task)), task.status); } catch { /* a listener's problem */ } }
+  for (const fn of statusListeners) { try { fn(baseAlias(alias), JSON.parse(JSON.stringify(task)), task.status); } catch { /* a listener's problem */ } }
 }
 
 /** What kanban_add_task takes (alias and sessionId are added by Crundi). */

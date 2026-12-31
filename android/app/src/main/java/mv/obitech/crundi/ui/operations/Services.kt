@@ -134,7 +134,7 @@ data class ServicesState(
     /** Why Subdomain cannot be chosen, when it cannot (the server's setup words). */
     val subdomainWhy: String? = null,
 ) {
-    val shown: List<Service> get() = services.valueOrNull.orEmpty().filter { allProjects || project == null || it.alias.equals(project, true) }
+    val shown: List<Service> get() = services.valueOrNull.orEmpty().filter { allProjects || project == null || it.folder.equals(project, true) }
     fun forwardOf(s: Service): Forward? = if (s.tunnelPort > 0) forwards.firstOrNull { it.port == s.tunnelPort } else null
     fun canEdit(s: Service) = !collaborator || s.mine
     /** Forwards on ports no shown service has, for this project or none. */
@@ -371,7 +371,8 @@ fun ServicesRoute() {
             stats = stats,
             forwards = fwd.value.valueOrNull?.forwards.orEmpty(),
             domain = domain,
-            project = shell.currentProject,
+            // A worktree's own services (next-4.md E): the folder on show.
+            project = shell.currentFolder,
             allProjects = all,
             collaborator = live?.role == "collaborator",
             logs = logs.toMap(),
@@ -384,8 +385,8 @@ fun ServicesRoute() {
         events = ServicesEvents(
             onAllProjects = { all = it },
             onRegister = { s ->
-                val r = api.services.register(s.copy(alias = shell.currentProject))
-                actions.note = Actions.Note(if (r.pendingApproval) SENT_SERVICE else "Registered ${s.name}", false, waits = if (r.pendingApproval) Awaited.Registered(s.name, shell.currentProject) else null)
+                val r = api.services.register(s.copy(alias = shell.currentFolder))
+                actions.note = Actions.Note(if (r.pendingApproval) SENT_SERVICE else "Registered ${s.name}", false, waits = if (r.pendingApproval) Awaited.Registered(s.name, shell.currentFolder) else null)
                 reload()
             },
             onStart = { s -> actions.run(s.key, after = reload) { actions.startService(api, s, "Started", api.services::start) } },

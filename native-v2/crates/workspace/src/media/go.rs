@@ -13,20 +13,20 @@ pub fn go(it: &Value, cx: &mut App) {
     if l.gone { return toast(cx, "The original was deleted".into(), w::Toast::Error); }
     let p = s(it, "project");
     let stores = crundi_shell::stores(cx);
-    if !p.is_empty() && p != crundi_shell::project(cx) {
+    if !p.is_empty() && p != crundi_shell::home(cx) {
         if !stores.projects.read(cx).paths().iter().any(|(a, _)| *a == p) { return toast(cx, "Source project not available".into(), w::Toast::Error); }
         stores.projects.update(cx, |x, cx| x.pick(&p, cx));
     }
     stores.nav.update(cx, |n, cx| n.show_tab(if l.idea() { "mindmap" } else { "kanban" }, cx));
     let id = s(&it["link"], if l.idea() { "nodeId" } else { "taskId" });
     let idea = l.idea();
-    let project = crundi_shell::project(cx);
+    let project = crundi_shell::home(cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         for _ in 0..TRIES {
             cx.background_executor().timer(EVERY).await;
             let done = cx.update(|cx| {
                 // Another project or tab was opened meanwhile: nothing more is done there.
-                if crundi_shell::project(cx) != project || crundi_shell::stores(cx).nav.read(cx).tab != if idea { "mindmap" } else { "kanban" } { return true; }
+                if crundi_shell::home(cx) != project || crundi_shell::stores(cx).nav.read(cx).tab != if idea { "mindmap" } else { "kanban" } { return true; }
                 show(&id, idea, cx)
             });
             if done { return; }

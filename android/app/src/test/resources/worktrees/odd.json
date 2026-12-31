@@ -1,0 +1,107 @@
+{
+ "ok": true,
+ "rev": "w-9",
+ "project": "demo",
+ "repo": true,
+ "branch": null,
+ "root": "~/crundi-project-worktrees/demo",
+ "gone": 0,
+ "worktrees": [
+  {
+   "alias": "demo@try-3f9a2c-5e5e5e",
+   "id": "try-3f9a2c",
+   "name": "3f9a2c1",
+   "dir": "/tmp/try",
+   "short": "/tmp/try",
+   "branch": null,
+   "head": "3f9a2c1d0e9b",
+   "detached": true,
+   "kind": "hand",
+   "owner": {
+    "label": null
+   },
+   "state": "ok",
+   "changes": null,
+   "ahead": 0,
+   "behind": 0,
+   "against": null,
+   "locked": true,
+   "lockReason": "on a USB disk",
+   "doing": "merge",
+   "project": null,
+   "error": null
+  },
+  {
+   "alias": "demo@api-a1a1a1",
+   "id": "api",
+   "name": "api-v2",
+   "dir": "/home/o/projects/api",
+   "short": "~/projects/api",
+   "branch": "api-v2",
+   "head": "0000aaaa1111",
+   "detached": false,
+   "kind": "hand",
+   "owner": {
+    "label": null
+   },
+   "state": "ok",
+   "changes": 0,
+   "ahead": 0,
+   "behind": 0,
+   "against": "main",
+   "locked": false,
+   "lockReason": null,
+   "doing": null,
+   "project": "api",
+   "error": null
+  },
+  {
+   "alias": "demo@broken-b2b2b2",
+   "id": "broken",
+   "name": "broken",
+   "dir": "/home/o/w/broken",
+   "short": "~/w/broken",
+   "branch": "broken",
+   "head": "",
+   "detached": false,
+   "kind": "hand",
+   "owner": {
+    "label": null
+   },
+   "state": "ok",
+   "changes": null,
+   "ahead": 0,
+   "behind": 0,
+   "against": null,
+   "locked": false,
+   "lockReason": null,
+   "doing": null,
+   "project": null,
+   "error": "fatal: bad object HEAD"
+  },
+  {
+   "alias": "demo@-n-code-1a2b3c-ffee00",
+   "id": "Ünïcode-1a2b3c",
+   "name": "fix/ünï code",
+   "dir": "/home/o/crundi-project-worktrees/demo/fix-n-code",
+   "short": "~/crundi-project-worktrees/demo/fix-n-code",
+   "branch": "fix/ünï code",
+   "head": "abcdabcdabcd",
+   "detached": false,
+   "kind": "crundi",
+   "owner": {
+    "label": null
+   },
+   "state": "ok",
+   "changes": 12,
+   "ahead": 4,
+   "behind": 1,
+   "against": "origin/fix/ünï code",
+   "locked": false,
+   "lockReason": null,
+   "doing": null,
+   "project": null,
+   "error": null
+  }
+ ]
+}

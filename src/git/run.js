@@ -19,7 +19,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { realpathSync, statSync, lstatSync, existsSync, rmSync } from 'node:fs';
+import { realpathSync, statSync, lstatSync, existsSync, rmSync, readFileSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { resolve, isAbsolute, sep, join, dirname, relative } from 'node:path';
 
@@ -413,9 +413,17 @@ function killTree(child) {
   try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch {} }
 }
 
-/** git's first sentence, without "fatal:" or "error:", for a message when nothing else fits. */
-function firstLine(stderr) {
-  const l = String(stderr || '').split(/\r?\n/).map((s) => s.trim()).find((s) => s && !/^hint:/.test(s));
+/**
+ * The line of git's stderr that says what went wrong, without "fatal:" or "error:", for a GitError's message
+ * when nothing else fits.
+ * git often writes what it was doing before the reason ("Preparing worktree
+ * (new branch 'x')", "Author identity unknown", "To <url>"), so the first
+ * fatal: or error: line wins; only when there is none, the first line that is
+ * not a hint (as before).
+ */
+export function firstLine(stderr) {
+  const lines = String(stderr || '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !/^hint:/i.test(s));
+  const l = lines.find((s) => /^(fatal|error):/i.test(s)) || lines[0];
   return l ? l.replace(/^(fatal|error|warning):\s*/i, '').replace(/^./, (c) => c.toUpperCase()) : '';
 }
 
@@ -473,7 +481,11 @@ export async function repoPaths(dir) {
     r = await git(dir, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir', '--is-bare-repository'], { timeout: 15000 });
   } catch (e) {
     if (e.code === 'git' && !existsSync(dir)) throw new GitError('not-a-repo', 'That folder does not exist.', e.detail);
-    if (e.code === 'not-a-repo' || e.code === 'git') throw new GitError('not-a-repo', '', e.detail);
+    if (e.code === 'not-a-repo' || e.code === 'git') {
+      const gone = mainGone(dir);
+      if (gone) throw new GitError('main-gone', '', e.detail, { path: gone });
+      throw new GitError('not-a-repo', '', e.detail);
+    }
     throw e;
   }
   const lines = r.stdout.split(/\r?\n/);
@@ -494,6 +506,37 @@ export async function repoPaths(dir) {
   };
   pathsCache.set(dir, { at: Date.now(), value });
   return value;
+}
+
+/**
+ * A worktree whose main repository is gone: the nearest `.git` at or above `dir` is a file naming a git dir that is
+ * not there. → the gone repository's folder (`<repo>` of `<repo>/.git/worktrees/<name>`, else the git dir named),
+ * or null. No git: git itself only says "not a git repository".
+ */
+export function mainGone(dir) {
+  let at = resolve(dir);
+  for (let i = 0; i < 64; i++) {
+    const g = join(at, '.git');
+    let st = null;
+    try { st = lstatSync(g); } catch { st = null; }
+    if (st) {
+      if (!st.isFile()) return null;
+      let text = '';
+      try { text = readFileSync(g, 'utf8'); } catch { return null; }
+      const m = text.match(/^gitdir:\s*(.+?)\s*$/m);
+      if (!m) return null;
+      const gitDir = isAbsolute(m[1]) ? resolve(m[1]) : resolve(at, m[1]);
+      if (existsSync(gitDir)) return null;
+      const w = gitDir.split(/[\\/]/);
+      const k = w.lastIndexOf('worktrees');
+      if (k >= 2 && w[k - 1] === '.git') return w.slice(0, k - 1).join(sep) || sep;
+      return gitDir;
+    }
+    const up = dirname(at);
+    if (up === at) return null;
+    at = up;
+  }
+  return null;
 }
 
 /** The working copy's top folder (all paths the engine gives and takes are relative to it). */

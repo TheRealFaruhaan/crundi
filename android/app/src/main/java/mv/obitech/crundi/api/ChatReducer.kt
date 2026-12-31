@@ -42,7 +42,7 @@ object ChatReducer {
         val agents = LinkedHashMap<String, ChatAgent>()
         (session["agents"] as? JsonArray)?.forEach { el -> (el as? JsonObject)?.let { ChatAgent.from(it) }?.let { agents[it.toolUseId] = it } }
         return ChatState(
-            id = id, loaded = true, project = s("project"), title = s("title"), status = s("status"),
+            id = id, loaded = true, project = s("project"), worktree = ((session["worktree"] as? JsonObject)?.get("alias") as? JsonPrimitive)?.contentOrNull.orEmpty(), title = s("title"), status = s("status"),
             state = if (s("status") == "exited") AgentState.Exited else AgentState.of(s("state").ifEmpty { "idle" }),
             sessionId = s("sessionId"), model = s("model"), permissionMode = s("permissionMode"),
             skipPermissions = (session["skipPermissions"] as? JsonPrimitive)?.booleanOrNull ?: false,

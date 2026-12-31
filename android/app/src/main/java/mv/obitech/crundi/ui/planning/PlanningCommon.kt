@@ -195,6 +195,17 @@ fun currentProject(): String? {
     return data.currentProject
 }
 
+/**
+ * The folder on show, live: the open worktree's alias, else the current project's (next-4.md E). Files, Git,
+ * Terminals, Services and the workbench read this; the project's own areas read [currentProject].
+ */
+@Composable
+fun currentFolder(): String? {
+    val shell = LocalAppServices.current.shell
+    val data by shell.state.collectAsStateWithLifecycle()
+    return data.currentFolder
+}
+
 /** An area that shows one project's things: asks for a project when none is picked. */
 @Composable
 fun WithProject(area: Area, content: @Composable (String) -> Unit) {

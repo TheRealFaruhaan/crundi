@@ -1,0 +1,179 @@
+{
+ "390: both headings have their Stash, first in the row": {
+  "ok": true,
+  "info": [
+   {
+    "gt": "s-stash-staged",
+    "title": "Stash the staged files",
+    "off": false,
+    "row": [
+     "Stash the staged files",
+     "Unstage all"
+    ]
+   },
+   {
+    "gt": "s-stash-changes",
+    "title": "Stash these changes",
+    "off": false,
+    "row": [
+     "Stash these changes",
+     "Discard all…",
+     "Stage all"
+    ]
+   }
+  ]
+ },
+ "390: a changed file's menu: Stash this file just before Discard…": {
+  "ok": true,
+  "info": [
+   "Open the diff",
+   "Open the file",
+   "Show in Files",
+   "Stage",
+   "File history",
+   "Blame",
+   "Copy the path",
+   "Stash this file",
+   "Discard…"
+  ]
+ },
+ "390: a staged file's menu: Stash this file, no Discard…": {
+  "ok": true,
+  "info": [
+   "Open the diff",
+   "Open the file",
+   "Show in Files",
+   "Unstage",
+   "File history",
+   "Blame",
+   "Copy the path",
+   "Stash this file"
+  ]
+ },
+ "390: Stash the staged files: said once, with how it comes back": {
+  "ok": true,
+  "info": [
+   "Stashed rv9/w.txt. Stashes… brings them back"
+  ]
+ },
+ "390: …the staged part only went (w.txt keeps line 25, x.txt and new.txt stay)": {
+  "ok": true,
+  "info": " M rv9/w.txt\n M rv9/x.txt\n?? rv9/new.txt"
+ },
+ "390: Stash this file: \"Stashed rv9/x.txt. Stashes… brings them back\", once; x.txt clean": {
+  "ok": true,
+  "info": {
+   "said": [
+    "Stashed rv9/x.txt. Stashes… brings them back"
+   ],
+   "status": " M rv9/w.txt\n?? rv9/new.txt"
+  }
+ },
+ "390: what was sent: what staged alone, then what unstaged with the file": {
+  "ok": true,
+  "info": [
+   "POST /api/git/do {\"project\":\"trees-quiet\",\"act\":\"stash-save\",\"what\":\"staged\"}",
+   "POST /api/git/do {\"project\":\"trees-quiet\",\"act\":\"stash-save\",\"what\":\"unstaged\",\"files\":[\"rv9/x.txt\"]}"
+  ]
+ },
+ "390: the list shows both parts again (8 s poll)": {
+  "ok": true
+ },
+ "390: Stashes…: the choice Everything | Staged | Not staged with counts, Everything chosen, the untracked tick shown": {
+  "ok": true,
+  "info": {
+   "parts": [
+    "Everything3",
+    "Staged1",
+    "Not staged3"
+   ],
+   "chosen": "Everything3",
+   "untracked": true,
+   "name": true
+  }
+ },
+ "390: Stashes…: from the choice to the name field": {
+  "note": "4 px"
+ },
+ "390: Staged chosen: the untracked tick goes": {
+  "ok": true
+ },
+ "390: Stashes… Staged with a name: stashed by that name, staged only, said once": {
+  "ok": true,
+  "info": {
+   "said": [
+    "Stashed rv9/w.txt. Stashes… brings them back"
+   ],
+   "top": "72aecb91be6c8d77bed7e01711ad12f5cb3a3849 On dev: rv9 named 390",
+   "status": " M rv9/w.txt\n M rv9/x.txt\n?? rv9/new.txt"
+  }
+ },
+ "390: overlap: the server's words, nothing touched, no Try again": {
+  "ok": true,
+  "info": {
+   "words": "rv9/x.txt has staged and unstaged changes on the same lines: they cannot be stashed apart",
+   "tryAgain": false,
+   "said": []
+  }
+ },
+ "390: index.lock held: stash-kept in the server's words, the stash there, no Try again": {
+  "ok": true,
+  "info": {
+   "words": "The stash was made, but the files could not be put back: another program is using this repository (index.lock). Nothing is lost: the changes are in the stash and still here too",
+   "tryAgain": false,
+   "said": []
+  }
+ },
+ "390: a merge under way: the Stash buttons off, with the reason as their title": {
+  "ok": true,
+  "info": [
+   {
+    "gt": "s-stash-staged",
+    "title": "Finish the merge first",
+    "off": true,
+    "row": [
+     "Finish the merge first",
+     "Unstage all"
+    ]
+   },
+   {
+    "gt": "s-stash-changes",
+    "title": "Finish the merge first",
+    "off": true,
+    "row": [
+     "Finish the merge first",
+     "Discard all…",
+     "Stage all"
+    ]
+   }
+  ]
+ },
+ "old server: no Stash on the headings, no choice, no Stash this file in a file's menu": {
+  "ok": true,
+  "info": {
+   "heads": [],
+   "any": 0,
+   "first": null,
+   "menu": null
+  }
+ },
+ "still 60 s on the Git tab": {
+  "note": {
+   "req": [
+    "GET /api/git/repos?project=trees-quiet&since=69cc017689675b87",
+    "GET /api/status",
+    "GET /api/git/repos?project=trees-quiet&since=69cc017689675b87",
+    "GET /api/git/repos?project=trees-quiet&since=69cc017689675b87",
+    "GET /api/status",
+    "GET /api/git/repos?project=trees-quiet&since=69cc017689675b87",
+    "GET /api/git/repos?project=trees-quiet&since=69cc017689675b87",
+    "GET /api/status",
+    "GET /api/git/repos?project=trees-quiet&since=69cc017689675b87",
+    "GET /api/status",
+    "GET /api/git/repos?project=trees-quiet&since=69cc017689675b87",
+    "GET /api/git/repos?project=trees-quiet&since=69cc017689675b87"
+   ],
+   "raf": 1
+  }
+ }
+}

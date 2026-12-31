@@ -128,20 +128,32 @@ pub fn run_then(at: &At, act: &'static str, args: Value, then: Option<Then>, cx:
                 let done: Done = Rc::new(move |at, r, cx| settle(at, act, r, Some(redo.clone()), then.clone(), cx));
                 ask_first(&me, act, body, &f.answer["preview"], f.code == "stale", vec![], plain(), done, cx)
             }
-            r => settle(&me, act, r, Some(redo), then, cx),
+            // A part stashed: where it waits is said with it, in the answer's words or its operation's at the end.
+            r => settle_as(&me, act, r, Some(redo), then, act == "stash-save" && body.get("what").is_some(), cx),
         }
     });
 }
+/// What stashes a part (`git-stash-parts`): `what`, and `files` when only some; no message (the server names it), never
+/// `untracked` (the changes take theirs with them).
+pub fn stash_part(staged: bool, files: &[String]) -> Value {
+    let mut b = json!({ "what": if staged { "staged" } else { "unstaged" } });
+    if !files.is_empty() { b["files"] = json!(files); }
+    b
+}
+/// A part's stash said: the server's words, and where they wait.
+pub fn stash_said(said: &str) -> String { format!("{}. Stashes… brings them back", said.trim_end_matches('.')) }
 fn asks(f: &Fail) -> bool { matches!(f.code.as_str(), "confirm" | "stale") && f.answer["preview"].is_object() }
 fn plain() -> Draw { Rc::new(|_, p| asked(p)) }
 /// The server's words for what was done.
 fn said_of(v: &Value) -> Option<String> { [&v["said"], &v["op"]["said"]].into_iter().filter_map(Value::as_str).find(|s| !s.is_empty()).map(str::to_string) }
 
 /// How it went: its words, its operation followed to its end, its failure and the way on.
-pub fn settle(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Option<Redo>, then: Option<Then>, cx: &mut App) {
+pub fn settle(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Option<Redo>, then: Option<Then>, cx: &mut App) { settle_as(at, act, r, redo, then, false, cx) }
+/// `parted`: a part was stashed, and "Stashes… brings them back" goes with its words.
+fn settle_as(at: &At, act: &'static str, r: Result<Value, Fail>, redo: Option<Redo>, then: Option<Then>, parted: bool, cx: &mut App) {
     let end = move |at: &At, r: Result<Value, Fail>, cx: &mut App| {
         match &r {
-            Ok(v) => if let Some(s) = said_of(v) { let s = at.says(s, cx); crate::toast(cx, s, w::Toast::Success); },
+            Ok(v) => if let Some(s) = said_of(v) { let s = at.says(if parted { stash_said(&s) } else { s }, cx); crate::toast(cx, s, w::Toast::Success); },
             Err(f) => failed(at, act, f, redo.clone(), cx),
         }
         if let Some(t) = &then { t(&r, cx); }
@@ -398,6 +410,7 @@ pub fn go(d: Do, at: &At, window: &mut Window, cx: &mut App) {
                 run_then(at, "stash-branch", json!({ "hash": h, "name": v.get("name") }), Some(Rc::new(move |r, cx| { gone(r, cx); if r.is_ok() { me.pass(Says::Changes, cx) } })), cx)
             }, cx);
         }
+        Do::StashPart { staged, files } => run(at, "stash-save", stash_part(staged, &files), cx),
         Do::Discard(files) => {
             let me = at.clone();
             GitStore::known(&at.store, cx, move |ok, cx| if ok && me.store.read(cx).older() { discard_older(&me, files, cx) } else if ok { run(&me, "discard", json!({ "files": files }), cx) })
@@ -782,12 +795,13 @@ fn commits(v: &Value, more: usize) -> Option<Say> {
     let t = |c: &Value, k: &str| c[k].as_str().unwrap_or("").to_string();
     Some(Say::Commits(l.iter().map(|c| Commit { short: if t(c, "short").is_empty() { t(c, "hash").chars().take(7).collect() } else { t(c, "short") }.into(), subject: t(c, "subject").into(), when: super::acts::day(&t(c, "date")).into() }).collect(), more))
 }
-fn files(v: &Value, more: usize) -> Option<Say> {
-    let l = v.as_array().filter(|l| !l.is_empty())?;
-    Some(Say::Lose(l.iter().map(|f| {
+fn files(v: &Value, more: usize) -> Option<Say> { Some(Say::Lose(file_rows(v), more)).filter(|_| v.as_array().is_some_and(|l| !l.is_empty())) }
+/// A refusal's or a question's files as rows (names alone, or `{ file, status, add, del }`).
+pub fn file_rows(v: &Value) -> Vec<w::Lose> {
+    v.as_array().into_iter().flatten().map(|f| {
         let mark = match f["status"].as_str().unwrap_or("") { "modified" => "M", "added" => "A", "deleted" => "D", "untracked" => "U", "renamed" => "R", "conflicted" => "!", _ => "" };
         w::Lose::file(mark, f["file"].as_str().or(f.as_str()).unwrap_or("").to_string(), num(&f["add"]) as u32, num(&f["del"]) as u32)
-    }).collect(), more))
+    }).collect()
 }
 
 /// Why git takes no branch or tag of this name ("" when it does, or when there is none yet).
@@ -1312,7 +1326,7 @@ mod tests {
 
     // ── with a server that the test answers for ──
 
-    const ALL: Caps = Caps { repos: true, graph: true, commit_act: true };
+    const ALL: Caps = Caps { repos: true, graph: true, commit_act: true, stash_parts: true };
     /// The window, with "demo" open and its server in the test's hands; what is said to the screen it was asked from.
     fn served<'a>(cx: &'a mut TestAppContext) -> (At, Rc<RefCell<Vec<String>>>, &'a mut VisualTestContext) {
         wired::start();
@@ -1623,6 +1637,66 @@ mod tests {
         act(Do::PushTo, &at, cx);
         answer("/refs", json!({ "ok": false, "code": "git", "error": "No" }), cx);
         assert_eq!((got.borrow().len(), got.borrow()[1].ways.len()), (2, 0));
+    }
+
+    /// A part stashed: the bodies sent, the server's words and where they come back; overlap's files; empty's words.
+    #[gpui::test]
+    fn a_part_stashed(cx: &mut TestAppContext) {
+        let (at, _, cx) = served(cx);
+        act(Do::StashPart { staged: true, files: vec![] }, &at, cx);
+        assert_eq!(wired::waiting(), ["/api/git/do stash-save"]);
+        let sent = answer("/do", json!({ "ok": true, "said": "Stashed 3 staged files" }), cx);
+        // `what` alone: no files (all of that part), no `untracked`, no message (the server names it).
+        let args = |mut v: Value| { for k in ["project", "repo", "act"] { v.as_object_mut().unwrap().remove(k); } v };
+        assert_eq!((sent["act"].as_str(), args(sent.clone())), (Some("stash-save"), json!({ "what": "staged" })), "{sent}");
+        assert_eq!(toast(cx), "Stashed 3 staged files. Stashes… brings them back");
+        act(Do::StashPart { staged: false, files: vec!["src/login.js".into()] }, &at, cx);
+        let sent = answer("/do", json!({ "ok": true, "said": "Stashed src/login.js" }), cx);
+        assert_eq!(args(sent.clone()), json!({ "what": "unstaged", "files": ["src/login.js"] }), "{sent}");
+        assert_eq!(toast(cx), "Stashed src/login.js. Stashes… brings them back");
+        // The server's words at the end of its operation, as the live server says them.
+        act(Do::StashPart { staged: true, files: vec![] }, &at, cx);
+        answer("/do", json!({ "ok": true, "op": { "id": "g9", "act": "stash-save", "state": "running" } }), cx);
+        cx.update(|_, cx| GitStore::run(&at.store, cx, |s| s.track(super::super::store::Op::read(&json!({ "id": "g9", "act": "stash-save", "state": "done", "said": "Stashed 1 staged file" }), ""))));
+        assert_eq!(toast(cx), "Stashed 1 staged file. Stashes… brings them back");
+        // A plain stash, as before: the server's words alone.
+        { let at = at.clone(); cx.update(|_, cx| run(&at, "stash-save", json!({ "message": "wip", "untracked": true }), cx)); }
+        answer("/do", json!({ "ok": true, "said": "Stashed 2 files" }), cx);
+        assert_eq!(toast(cx), "Stashed 2 files");
+        // Overlap: the server's words and the files, nothing else to do about it.
+        act(Do::StashPart { staged: true, files: vec!["src/a.js".into(), "b.txt".into()] }, &at, cx);
+        answer("/do", json!({ "ok": false, "code": "overlap", "error": "The staged and unstaged changes of these files are on the same lines", "files": ["src/a.js", "b.txt"] }), cx);
+        let q = sheet(cx);
+        assert_eq!(q["title"], "The staged and unstaged changes of these files are on the same lines");
+        assert_eq!(q["says"][0]["rows"], json!([" src/a.js", " b.txt"]));
+        assert_eq!(q["ok"], "");
+        cx.update(|window, cx| w::close_dialog(window, cx));
+        cx.run_until_parked();
+        // Where the Git tab shows it (its band): the same words, the files with them, no way on.
+        let got: Rc<RefCell<Vec<Failure>>> = Rc::default();
+        let g = got.clone();
+        let shown = At { failed: Some(Rc::new(move |f, _| g.borrow_mut().push(f))), ..at.clone() };
+        act(Do::StashPart { staged: false, files: vec![] }, &shown, cx);
+        answer("/do", json!({ "ok": false, "code": "overlap", "error": "2 files have staged and unstaged changes on the same lines: they cannot be stashed apart", "files": ["src/a.js", "b.txt"] }), cx);
+        let f = got.borrow()[0].clone();
+        assert_eq!((f.fail.error.as_str(), f.ways.len()), ("2 files have staged and unstaged changes on the same lines: they cannot be stashed apart", 0));
+        assert_eq!(file_rows(&f.fail.answer["files"]).iter().map(|l| l.name.to_string()).collect::<Vec<_>>(), ["src/a.js", "b.txt"]);
+        // Stash-kept: the part is put away but the rest could not be put back; its words, no Try again (it would stash again).
+        act(Do::StashPart { staged: true, files: vec![] }, &shown, cx);
+        answer("/do", json!({ "ok": false, "code": "stash-kept", "error": "The staged files are in a stash; putting the rest back failed", "hash": "abc" }), cx);
+        let f = got.borrow()[1].clone();
+        assert_eq!((f.fail.error.as_str(), f.ways.len()), ("The staged files are in a stash; putting the rest back failed", 0));
+        // Empty: its words in a toast.
+        act(Do::StashPart { staged: false, files: vec![] }, &at, cx);
+        answer("/do", json!({ "ok": false, "code": "empty", "error": "Nothing to stash" }), cx);
+        assert_eq!(toast(cx), "Nothing to stash");
+    }
+
+    #[test]
+    fn a_part_and_its_words() {
+        assert_eq!(stash_part(true, &[]), json!({ "what": "staged" }));
+        assert_eq!(stash_part(false, &["a".into()]), json!({ "what": "unstaged", "files": ["a"] }));
+        assert_eq!(stash_said("Stashed src/login.js."), "Stashed src/login.js. Stashes… brings them back");
     }
 
     #[test]

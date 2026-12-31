@@ -36,7 +36,8 @@ impl Svc {
         Svc {
             name: if name.is_empty() { key.clone() } else { name },
             key,
-            alias: s(v, "alias"),
+            // A worktree's service keeps its project's alias with the worktree beside it: listed in that folder.
+            alias: v.get("worktree").and_then(|w| w.get("alias")).and_then(|a| a.as_str()).filter(|a| !a.is_empty()).map(String::from).unwrap_or_else(|| s(v, "alias")),
             command: s(v, "command"),
             folder: s(v, "projectPath"),
             status: s(v, "status"),

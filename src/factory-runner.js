@@ -57,6 +57,7 @@ import { checkCr, crMarkdown, crBrief, crText, normalizeTemplate } from './facto
 import { requestContext } from './factory-triggers.js';
 import { createSecretVault, decide as decideSecret } from './factory-secrets.js';
 import { chatToken } from './chat-token.js';
+import { baseAlias } from './project-store.js';
 
 /** Runs in these states hold their project: no second run can start. */
 export const UNFINISHED = UNFINISHED_SET;
@@ -571,7 +572,8 @@ export function createFactoryRunner({
    * listed with its attachments (a trigger's copy of the call that started it).
    */
   async function startRun({ project, factoryId, task, cr, files = [], mergeMode, ignoreMissingSkills = false, trigger = null, secretPins = null } = {}) {
-    const key = String(project || '').toLowerCase();
+    // Factories are the project's: a run asked for in a worktree runs in its project (next-4.md A).
+    const key = baseAlias(project);
     const proj = getProject(key);
     if (!proj) return { ok: false, error: `Project "${project}" not found.` };
     const existing = activeRunFor(key);

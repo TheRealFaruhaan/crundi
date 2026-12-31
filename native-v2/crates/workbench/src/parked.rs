@@ -249,7 +249,8 @@ pub fn sync(stores: &Stores, cx: &mut App) {
     let (parked, live) = {
         let p = stores.projects.read(cx);
         if p.open.is_empty() { return; }
-        let here = |t: &&Value| t.get("project").and_then(|x| x.as_str()) == Some(p.open.as_str());
+        // Its own: a worktree's in the worktree, never in its project (a terminal shows in its folder alone).
+        let here = |t: &&Value| crundi_core::worktrees::listed_in(t, &p.open, p.open_parent(), false);
         let parked: Vec<String> = p.terminals.iter().filter(here).filter(|t| is_term(t)).map(|t| s(t, "id")).collect();
         let live: Vec<String> = p.terminals.iter().filter(here).filter(|t| s(t, "kind") == "terminal").map(|t| s(t, "id")).collect();
         (parked, live)

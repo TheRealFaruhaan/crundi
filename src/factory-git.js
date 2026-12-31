@@ -23,9 +23,10 @@
  */
 
 import { execFile } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, symlinkSync, lstatSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, symlinkSync, lstatSync, rmSync, realpathSync } from 'fs';
 import { join, resolve, sep } from 'path';
 import { homedir } from 'os';
+import { recordNames, readRecord } from './worktree-records.js';
 
 export const worktreesRoot = () => process.env.FACTORY_WORKTREES_DIR || join(homedir(), 'crundi-factory-worktrees');
 
@@ -209,8 +210,32 @@ export async function removeWorktree({ repo, path, branch, deleteBranch = true }
     if (!r.ok) return { ok: false, error: `Could not remove the worktree: ${r.error}` };
   }
   if (deleteBranch && branch && branch.startsWith('factory/')) await git(['branch', '-D', branch], repo);
-  await git(['worktree', 'prune'], repo);
+  await pruneOwn(repo);
   return { ok: true };
+}
+
+/**
+ * Forget the records of this repository whose folder is gone and was in the factory's own root, never another's:
+ * a whole-repository `git worktree prune` also forgot the person's worktrees on a drive that was not mounted, a
+ * collaborator's, a PC's (docs/build/next-4.md, changed after the plan's review, 6). A locked record stays, as
+ * git keeps it. → the record names forgotten.
+ */
+export async function pruneOwn(repo, root = worktreesRoot()) {
+  if (!repo || !existsSync(repo)) return [];
+  const c = await git(['rev-parse', '--git-common-dir'], repo);
+  if (!c.ok || !c.stdout.trim()) return [];
+  const common = resolve(repo, c.stdout.trim());
+  let rootReal = resolve(root);
+  try { rootReal = realpathSync(root); } catch { /* not there: its records' folders are gone too */ }
+  const inRoot = (d) => isWithin(rootReal, d) || isWithin(resolve(root), d);
+  const out = [];
+  for (const n of recordNames(common)) {
+    const r = readRecord(common, n);
+    if (r.exists || r.locked || !r.dir || !inRoot(r.dir) || resolve(r.dir) === rootReal) continue;
+    try { rmSync(join(common, 'worktrees', n), { recursive: true, force: true }); out.push(n); } catch { /* left for next time */ }
+  }
+  try { if (existsSync(join(common, 'worktrees')) && readdirSync(join(common, 'worktrees')).length === 0) rmSync(join(common, 'worktrees'), { recursive: true, force: true }); } catch { /* fine */ }
+  return out;
 }
 
 /** Short status and diff stat of a worktree against a base commit, for prompts. */

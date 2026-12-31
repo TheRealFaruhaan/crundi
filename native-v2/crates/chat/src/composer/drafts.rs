@@ -53,12 +53,12 @@ fn with<R>(cx: &mut App, f: impl FnOnce(&mut Saved) -> R) -> R {
     })
 }
 
-/// A chat's project (the event stream's list, else the open project).
+/// A chat's folder (the event stream's list: a worktree's alias, else its project), else the open project.
 pub(crate) fn alias_of(cx: &App, chat: &str) -> String {
     let s = crundi_shell::stores(cx);
     let p = s.projects.read(cx);
     p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(chat))
-        .and_then(|t| t.get("project").and_then(|p| p.as_str()).map(String::from))
+        .map(crundi_core::worktrees::folder).filter(|x| !x.is_empty()).map(String::from)
         .unwrap_or_else(|| p.open.clone())
 }
 

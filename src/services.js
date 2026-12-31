@@ -7,10 +7,11 @@
  */
 
 import { spawn, exec } from 'child_process';
-import { readdirSync as readProcDir, readFileSync as readProcFile, mkdirSync as mkdirSyncFs } from 'fs';
+import { readdirSync as readProcDir, readFileSync as readProcFile, mkdirSync as mkdirSyncFs, statSync } from 'fs';
 import { resolve as resolvePath, sep as pathSep, join as joinPath } from 'path';
 import { config as crundiConfig } from './config.js';
-import { liveByIdentity, worktreesRoot, cacheRoot, cacheDirOf } from './collaborators.js';
+import { liveByIdentity, cacheRoot, cacheDirOf } from './collaborators.js';
+import { collaboratorHidden } from './worktree-roots.js';
 import { sandboxStatus, serviceSandboxArgs } from './collab-sandbox.js';
 
 /**
@@ -148,6 +149,8 @@ function collaboratorServiceLaunch(reg) {
   if (process.platform !== 'linux') return { ok: false, error: 'Services created by collaborators need the Linux sandbox.' };
   const st = sandboxStatus();
   if (!st.ok) return { ok: false, error: `The collaborator sandbox is not ready: ${(st.problems || []).join('; ') || 'unknown problem'}` };
+  // Never a worktree's alias (next-4.md, changed after the plan's review, 7): a collaborator's are the project's.
+  if (String(reg.alias || '').includes('@')) return { ok: false, error: 'The collaborator who created this service no longer has access to this project, so it cannot run.' };
   const cwd = resolvePath(reg.cwd);
   const inv = liveByIdentity(reg.createdBy).find(c => c.project === reg.alias
     && (cwd === resolvePath(c.worktreePath) || cwd.startsWith(resolvePath(c.worktreePath) + pathSep)));
@@ -155,7 +158,8 @@ function collaboratorServiceLaunch(reg) {
   const cacheDir = cacheDirOf(inv.id);
   try { mkdirSyncFs(cacheDir, { recursive: true }); } catch { /* the sandbox will say */ }
   // The server's home is hidden whole by the sandbox itself; these may be elsewhere.
-  const hide = [crundiConfig.projectsDir, worktreesRoot(), cacheRoot(), crundiConfig.dataDir];
+  // One list (worktree-roots.js): every worktree root, Crundi's own and the factory's too.
+  const hide = collaboratorHidden({ projectsDir: crundiConfig.projectsDir, dataDir: crundiConfig.dataDir, cacheRoot: cacheRoot() });
   const launch = serviceSandboxArgs({ worktree: resolvePath(inv.worktreePath), cacheDir, hide, cwd, command: reg.command });
   if (!launch) return { ok: false, error: 'bubblewrap or setpriv is missing, or the folder of this service is gone' };
   const env = scrubbedEnv();
@@ -190,6 +194,16 @@ function scrubbedEnv() {
   return e;
 }
 
+/** Why a service cannot run in this folder, or '' when it can. */
+function folderProblem(cwd) {
+  const dir = String(cwd || '').trim();
+  if (!dir) return 'it has no working folder.';
+  let st;
+  try { st = statSync(dir); } catch { return `its folder ${dir} is gone.`; }
+  if (!st.isDirectory()) return `${dir} is not a folder.`;
+  return '';
+}
+
 /**
  * Start a registered service by key.
  * @param {string} key — the registry key, e.g. "myproj:web"
@@ -202,6 +216,11 @@ export function startService(key) {
   if (existing && existing.status === 'running') {
     return { ok: false, error: `${reg.name} is already running` };
   }
+  // Its folder gone (a removed worktree, a moved project): say so now. Spawned
+  // there, the start answered ok and the service only "crashed" a moment later
+  // with a spawn error in its log (F9).
+  const gone = folderProblem(reg.cwd);
+  if (gone) return { ok: false, error: `${reg.name} cannot start: ${gone}` };
   // Marked stopped but still alive (a stop that never took): clear it first,
   // or the new one fights the old one for its port.
   if (existing && process.platform !== 'win32' && procAlive(existing)) killTree(existing.proc.pid);

@@ -46,7 +46,8 @@
      "current": false
     }
    ],
-   "op": null
+   "op": null,
+   "label": "demo"
   },
   {
    "repo": "libs/shared",
@@ -79,7 +80,8 @@
    "stashes": 0,
    "doing": null,
    "worktrees": [],
-   "op": null
+   "op": null,
+   "label": "shared"
   },
   {
    "repo": "tools/helper",
@@ -109,7 +111,8 @@
    "stashes": 0,
    "doing": null,
    "worktrees": [],
-   "op": null
+   "op": null,
+   "label": "helper"
   }
  ]
 }

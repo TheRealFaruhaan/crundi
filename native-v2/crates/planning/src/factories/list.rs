@@ -390,7 +390,7 @@ pub(super) fn on_act(a: &str, x: &str, y: &str, cx: &mut App) -> bool {
         "runs-of" => with(cx, |s| s.tab.run_factory = x.into()),
         "run-filter" => with(cx, |s| s.tab.run_filter = x.into()),
         // A trigger from the list: its own project's, or a new one for the project on show.
-        "list-trigger" => { let p = { let l = store::handles(cx).lists.read(cx); l.triggers.iter().flat_map(|t| t.iter()).find(|t| s(t, "id") == x).map(|t| s(t, "project")) }; let p = p.unwrap_or_else(|| crundi_shell::project(cx)); triggers::open(&p, x, cx); }
+        "list-trigger" => { let p = { let l = store::handles(cx).lists.read(cx); l.triggers.iter().flat_map(|t| t.iter()).find(|t| s(t, "id") == x).map(|t| s(t, "project")) }; let p = p.unwrap_or_else(|| crundi_shell::home(cx)); triggers::open(&p, x, cx); }
         _ => return false,
     }
     true

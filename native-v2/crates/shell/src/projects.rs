@@ -9,6 +9,11 @@ use gpui::*;
 use serde_json::Value;
 use std::{collections::HashMap, sync::Arc};
 
+/// A state as the rail's dot names it.
+fn dot_word(st: St) -> &'static str {
+    match st { St::Input => "needs-input", St::Working => "working", St::Waiting => "waiting", St::Running => "running", St::Parked => "parked", St::None => "" }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
     pub alias: String,
@@ -32,6 +37,8 @@ pub struct Project {
     pub sched: bool,
     /// A factory running in it: (its name, it needs you, its status).
     pub factory: Option<(String, bool, String)>,
+    /// Its linked worktrees (the state's `worktrees`; 0 from an older server): over 0, the rail's arrow.
+    pub worktrees: usize,
 }
 
 impl Project {
@@ -65,7 +72,10 @@ pub struct ProjectPicked(pub String);
 #[derive(Default)]
 pub struct Projects {
     pub list: Vec<Project>,
+    /// The folder on show: a project's alias, or a worktree's (from the server, never taken apart).
     pub open: String,
+    /// The project `open` belongs to: itself, or a worktree's project.
+    home: String,
     /// The event stream's last terminals.
     pub terminals: Vec<Value>,
     raw: Vec<Value>,
@@ -85,10 +95,20 @@ pub struct Projects {
 impl EventEmitter<ProjectPicked> for Projects {}
 
 impl Projects {
-    /// The open project's name ("" for none).
+    /// The open project's name ("" for none); a worktree's is its project's (next-4.md E: the top bar reads
+    /// `crundi / <branch>`).
     pub fn open_name(&self) -> String {
-        self.list.iter().find(|p| p.alias == self.open).map(|p| p.name.clone()).unwrap_or_default()
+        let alias = self.open_parent();
+        self.list.iter().find(|p| p.alias == alias).map(|p| p.name.clone()).unwrap_or_default()
     }
+
+    /// The project the open folder belongs to: the open alias, or a worktree's project.
+    pub fn open_parent(&self) -> &str { if self.home.is_empty() { &self.open } else { &self.home } }
+    /// A worktree is open.
+    pub fn open_is_worktree(&self) -> bool { !self.home.is_empty() && self.home != self.open }
+
+    /// A worktree's dot (its folder's chats), as a project's: "needs-input", "working", … or "".
+    pub fn folder_dot(&self, alias: &str) -> &'static str { dot_word(project::facts(alias, &self.terminals, &[], false, None).st) }
 
     /// The event stream's last services and active factory runs (every project's).
     pub fn services(&self) -> &[Value] { &self.services }
@@ -109,6 +129,8 @@ impl Projects {
 
     /// The picture of a project's icon, if it has arrived.
     pub fn icon_of(&self, alias: &str) -> Option<Arc<Image>> {
+        // A worktree shows its project's picture (the open one's project is known).
+        let alias = if alias == self.open { self.open_parent() } else { alias };
         let p = self.list.iter().find(|p| p.alias == alias)?;
         self.icons.get(&p.icon).cloned().flatten()
     }
@@ -124,10 +146,11 @@ impl Projects {
             let sched = self.scheduled.iter().any(|x| *x == low);
             let run = self.factory_runs.iter().find(|r| of(r, "project").to_lowercase() == low).map(|r| (of(r, "factoryName"), of(r, "status"), factory_needs_you(r)));
             let facts = project::facts(&alias, &self.terminals, &self.services, sched, run.as_ref().map(|(n, s, y)| (n.as_str(), s.as_str(), *y)));
-            let dot = match facts.st { St::Input => "needs-input", St::Working => "working", St::Waiting => "waiting", St::Running => "running", St::Parked => "parked", St::None => "" };
+            let dot = dot_word(facts.st);
             let heart = (facts.svcs > 0).then_some((facts.svc_run, facts.svcs));
             let factory = run.map(|(n, s, y)| (n, y, s));
-            Project { alias, name, icon, icon_source, icon_found_at, facts, dot, heart, sched, factory }
+            let worktrees = crundi_core::worktrees::count(p);
+            Project { alias, name, icon, icon_source, icon_found_at, facts, dot, heart, sched, factory, worktrees }
         }).collect()
     }
 
@@ -140,6 +163,17 @@ impl Projects {
             if v.is_empty() { o.remove(k); } else { o.insert(k.into(), Value::String(v.into())); }
         }
         self.rederive(cx);
+    }
+
+    /// A project's count of worktrees from the `worktrees` event (`count`), its arrow drawn from it with nothing read
+    /// (step 3, F60 d). False when it was that already.
+    pub fn set_worktree_count(&mut self, alias: &str, n: usize, cx: &mut Context<Self>) -> bool {
+        let Some(p) = self.raw.iter_mut().find(|p| p.get("alias").and_then(|a| a.as_str()) == Some(alias)) else { return false };
+        if crundi_core::worktrees::count(p) == n { return false; }
+        let Some(o) = p.as_object_mut() else { return false };
+        o.insert("worktrees".into(), Value::from(n));
+        self.rederive(cx);
+        true
     }
 
     /// The projects list (GET /api/projects, or the state event's).
@@ -180,10 +214,18 @@ impl Projects {
     }
 
     /// Open a project (the sidebar, the driver); the areas hear it.
-    pub fn pick(&mut self, alias: &str, cx: &mut Context<Self>) {
-        if self.open == alias { return; }
+    pub fn pick(&mut self, alias: &str, cx: &mut Context<Self>) { self.pick_in(alias, alias, cx) }
+
+    /// Open a worktree of project `home` (its alias from the server): its own workbench, Files, Git, services and
+    /// terminals; the project's tabs stay the project's (next-4.md E).
+    pub fn pick_worktree(&mut self, alias: &str, home: &str, cx: &mut Context<Self>) { self.pick_in(alias, home, cx) }
+
+    fn pick_in(&mut self, alias: &str, home: &str, cx: &mut Context<Self>) {
+        if self.open == alias && self.open_parent() == home { return; }
         self.open = alias.to_string();
-        store::update(|s| s.project = alias.to_string());
+        self.home = home.to_string();
+        let keep = if alias == home { String::new() } else { home.to_string() };
+        store::update(|s| { s.project = alias.to_string(); s.project_home = keep; });
         cx.emit(ProjectPicked(alias.to_string()));
         cx.notify();
     }

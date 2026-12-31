@@ -41,7 +41,7 @@ pub fn init(cx: &mut App) {
             notes::on_batch(stores, batch, cx);
             factories::on_batch(stores, batch, cx);
         })
-        .on_project(|stores, alias, cx| { kanban::on_project(stores, alias, cx); mindmap::on_project(stores, alias, cx); schedule::on_project(stores, alias, cx); notes::on_project(stores, alias, cx); factories::on_project(stores, alias, cx); })
+        .on_project(|stores, alias, cx| { let home = crundi_shell::home(cx); let alias = if home.is_empty() { alias } else { home.as_str() }; kanban::on_project(stores, alias, cx); mindmap::on_project(stores, alias, cx); schedule::on_project(stores, alias, cx); notes::on_project(stores, alias, cx); factories::on_project(stores, alias, cx); })
         .on_signed_in(|stores, cx| { watch_tab(stores, cx); kanban::on_signed_in(stores, cx); mindmap::on_signed_in(stores, cx); schedule::on_signed_in(stores, cx); notes::on_signed_in(stores, cx); factories::on_signed_in(stores, cx); })
         .on_signed_out(|stores, cx| { kanban::on_signed_out(stores, cx); mindmap::on_signed_out(stores, cx); schedule::on_signed_out(stores, cx); notes::on_signed_out(stores, cx); factories::on_signed_out(stores, cx); })
         // The empty pane's chips (the workbench runs "wb-chip:<kind>").
@@ -49,6 +49,8 @@ pub fn init(cx: &mut App) {
         .action("wb-chip:mindmap", |_, _, cx| place(cx, "panel:mindmap"))
         .action("wb-chip:notes", |_, _, cx| notes::add_pane(cx))
         .action("wb-chip:factory", |_, _, cx| place(cx, "panel:factory"))
+        // A factory run's worktree: Open the run (crundi_shell::wt_menu).
+        .action("worktree-open-run", |_, _, cx| if let Some(id) = cx.try_global::<crundi_shell::wt_menu::OpenRun>().map(|r| r.0.clone()) { factories::open_run(&id, cx); })
         .test_ui(|stores, name, args, window, cx| test_ui(stores, name, args, window, cx))
         // Under "planningArea", the names native-gpui's suites read; the
         // window-wide prompt and menu too (the driver's state has "dialog").

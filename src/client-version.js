@@ -658,6 +658,20 @@ export const CAPABILITIES = Object.freeze([
   // the old one is removed first and made again when the new one is refused or
   // waits for the owner.
   'forward-replace',
+  // Phase 4 (docs/build/next-4.md B, C): worktrees under each project. Each
+  // project in /api/projects and /api/state carries worktrees (how many, for
+  // the rail's arrow; the owner's only), a worktree's chat, terminal or
+  // service keeps project (alias for a service) its project's own and carries
+  // worktree { alias `<project>@<id>`, id, branch } beside it, and
+  // GET /api/worktrees, GET /api/worktrees/remove, POST /api/worktrees/do and
+  // the `worktrees` event are there. Without it a client asks nothing and
+  // shows nothing extra.
+  'worktrees',
+  // Card 60a28b402c67eb2b: the stash-save act takes what: 'staged' | 'unstaged' (the Changes section: unstaged
+  // changes and untracked files) and files: [paths], stashing only that part and leaving the other exactly as
+  // it is (docs/build/redesign-7b-engine.md). An older server ignores what and files and stashes everything,
+  // so a client offers the parts only with this.
+  'git-stash-parts',
   // (widgets-native comes after widget-meta: NATIVE_CAPABILITY below, named only while native widgets are on.)
 ]);
 

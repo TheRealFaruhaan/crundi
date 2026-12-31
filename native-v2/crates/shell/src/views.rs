@@ -149,7 +149,11 @@ impl Shell {
             window.focus(&to, cx);
         }));
         // Somebody is there: the window's focus (presence.rs).
-        subs.push(cx.observe_window_activation(window, |_, window, cx| crate::presence::set_focused(window.is_window_active(), cx)));
+        subs.push(cx.observe_window_activation(window, |_, window, cx| {
+            crate::presence::set_focused(window.is_window_active(), cx);
+            // The window back: the worktrees on screen are asked again, quietly (next-4.md B).
+            if window.is_window_active() { crate::worktrees::back(cx); }
+        }));
         crate::presence::set_focused(window.is_window_active(), cx);
         cx.set_global(ShellHandle(cx.entity().downgrade()));
         Shell { stores, top, side, bar, sign_in, widths, tabs: HashMap::new(), missing: HashMap::new(), drawer: None, dragging: false, cru_col, cru_drag: None, cru_split_focus: cx.focus_handle().tab_index(0).tab_stop(true), drag_from: (px(0.), px(0.)), press: BarPress::default(), overlays: cx.try_global::<crate::Overlays>().map(|o| o.0.clone()).unwrap_or_default(), top_overlays: cx.try_global::<crate::TopOverlays>().map(|o| o.0.clone()).unwrap_or_default(), notices: crate::notices::layer(cx), jump: cx.new(|cx| crate::jump::JumpView::new(stores2.clone(), cx)), root_focus: cx.focus_handle(), ptt_held: false, seen_focus: None, lay, _subs: subs }

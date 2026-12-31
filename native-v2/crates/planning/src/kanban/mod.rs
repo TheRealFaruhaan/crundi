@@ -230,7 +230,7 @@ pub(crate) fn store_of(project: &str, cx: &mut App) -> Entity<KStore> {
 fn all(cx: &mut App) -> Vec<Entity<KStore>> { let g = boards(cx); g.all.retain(|e| e.upgrade().is_some()); g.all.iter().filter_map(|e| e.upgrade()).collect() }
 
 /// The open project's store (the hooks and the driver only).
-fn store(cx: &mut App) -> Entity<KStore> { let p = crundi_shell::project(cx); store_of(&p, cx) }
+fn store(cx: &mut App) -> Entity<KStore> { let p = crundi_shell::home(cx); store_of(&p, cx) }
 /// The open project's board, where it was drawn last.
 pub(crate) fn here(cx: &mut App) -> Here { let st = store(cx); let k = st.read(cx); Here { drag: k.drag.clone(), boxes: k.boxes.clone(), st: st.clone() } }
 pub(crate) fn with<R>(st: &Entity<KStore>, cx: &mut App, f: impl FnOnce(&mut KStore) -> R) -> R { st.update(cx, |k, _| f(k)) }
@@ -280,7 +280,7 @@ pub fn tab(stores: &Stores, _: &mut Window, cx: &mut App) -> AnyView {
 /// the workbench, or a panel of a project open in a window of its own.
 fn seen(project: &str, cx: &mut App) -> bool {
     if project.is_empty() { return false; }
-    if crundi_shell::project(cx) != project { return crundi_shell::keep::open(cx).iter().any(|p| p == project); }
+    if crundi_shell::home(cx) != project { return crundi_shell::keep::open(cx).iter().any(|p| p == project); }
     let tab = util::current_tab(cx);
     tab == "kanban" || (tab == "workbench" && util::pane_shown(cx, "panel:kanban"))
 }
@@ -318,7 +318,7 @@ pub fn on_project(_: &Stores, alias: &str, cx: &mut App) {
     load(cx);
 }
 
-pub fn on_signed_in(stores: &Stores, cx: &mut App) { let p = crundi_shell::project(cx); on_project(stores, &p, cx); }
+pub fn on_signed_in(stores: &Stores, cx: &mut App) { let p = crundi_shell::home(cx); on_project(stores, &p, cx); }
 
 pub fn on_signed_out(_: &Stores, cx: &mut App) {
     for st in all(cx) {

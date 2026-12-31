@@ -51,6 +51,8 @@ class CrundiClient(val transport: Transport, scope: CoroutineScope = CoroutineSc
     val terminals = TerminalsApi(rpc)
     val files = FilesApi(rpc)
     val git = GitApi(rpc)
+    /** Worktrees under each project (capability "worktrees", owner only). */
+    val worktrees = WorktreesApi(rpc)
     val media = MediaApi(rpc)
     val kanban = KanbanApi(rpc)
     /** [NotesApi.clientId] names this app in `notes` events, so a screen can skip its own saves. */

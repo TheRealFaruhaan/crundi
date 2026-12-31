@@ -37,7 +37,10 @@ import * as claudeUpdate from './claude-update.js';
 import { registerService, listRegisteredForProject, updateRegistered, getRegistered, checkRegistration, listAllRegistered } from './service-registry.js';
 import { startTunnel, startNamedTunnel, stopTunnel, getTunnelInfo, getAllTunnelInfo, waitForTunnel } from './tunnel.js';
 import * as browserMod from './browser.js';
-import { listProjects, getProject as getProjectUnscoped, registerProject, removeProject, getProjectMode, importFromOldData, importServicesFromOldData, setProjectOrder, setProjectSystemPrompt } from './project-store.js';
+import { listProjects, getProject as getProjectUnscoped, registerProject, removeProject, getProjectMode, importFromOldData, importServicesFromOldData, setProjectOrder, setProjectSystemPrompt, baseAlias, isWorktreeAlias, splitWorktreeAlias, projectWorktreeCount, newAliasProblem, seenAtProject, folderWords } from './project-store.js';
+import { createWorktrees, wtFailure, runHolds, aliasCache, withoutToken } from './worktrees.js';
+import { collaboratorHidden } from './worktree-roots.js';
+import { processesIn } from './proc-cwd.js';
 import { globalPrompt, clampLayer, MAX_LAYER } from './system-prompt.js';
 import { claimedSessionIds } from './claude-sessions.js';
 import * as kanban from './kanban-store.js';
@@ -1125,12 +1128,12 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // (waitingOn, 'chat-waiting-on'), then the details; the inbox keeps the title and the details.
       let w = null, t = null;
       try { t = chat && chat.id && claudeUi ? claudeUi.list().find((x) => x.id === chat.id) : null; w = t && t.waitingOn && t.waitingOn.kind === 'homepool' && t.waitingOn.words ? t.waitingOn : null; } catch { /* no chat: the alert as it was */ }
-      const head = w ? `⏳ ${t.title || 'Claude'}${t.project ? ` (${t.project})` : ''}: ${w.words}` : '';
+      const head = w ? `⏳ ${t.title || 'Claude'}${t.project ? ` (${folderWords(t.project)})` : ''}: ${w.words}` : '';
       return ownerMsg.tell({ kind: 'alert', title, text: body, chat: chat && chat.id ? chat : null, ...(head ? { channelText: head + '\n' + body } : {}), meta: { url: '/#homepool', ...(w ? { waitingOn: w } : {}) } });
     },
     chatInfo: (id) => {
       const t = claudeUi ? claudeUi.list().find((x) => x.id === id) : null;
-      return t ? { title: t.longTitle || t.title || '', project: t.project || '' } : null;
+      return t ? { title: t.longTitle || t.title || '', ...chatProject(t.project) } : null;
     },
   });
   // A homepool request from a chat is a card in that chat (capability
@@ -1484,10 +1487,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // Per project, and by what the person is DOING, not only by a focused
     // window (see projectSeenAt). A page that predates this reports neither a
     // project nor activity, and counts for every project, as before.
-    awayFor: (ms, project) => {
-      const seen = Math.max(projectSeenAt.get(String(project || '').toLowerCase()) || 0, legacySeenAt, panesBootAt);
-      return Date.now() - seen >= ms;
-    },
+    // A worktree's chat shows in its project's workbench too (next-4.md E): being at the project counts for it.
+    awayFor: (ms, project) => Date.now() - Math.max(seenAtProject(projectSeenAt, project), legacySeenAt, panesBootAt) >= ms,
     terminalState: (id) => agentStates.get(id) || 'idle',
     onChange: () => broadcastState(),
     // Declared further down; only called from the tick, long after.
@@ -1781,7 +1782,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       prevServiceStatus.set(s.key, s.status);
       if (prev === undefined || prev === s.status) continue; // baseline / no change
       const name = s.name || s.key;
-      const proj = s.alias ? ` (${s.alias})` : '';
+      const proj = s.alias ? ` (${folderWords(s.alias)})` : '';
       if (s.status === 'running' && prev !== 'running') {
         notifyEvent('serviceUp', `▶️ Service "${name}"${proj} started.`);
       } else if (prev === 'running' && s.status !== 'running') {
@@ -1901,9 +1902,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     try { if (lookOnceForProjectIcons(list, iconLookOpts)) broadcastState(); } catch { /* the letters are drawn */ }
     return list;
   }
+  // A worktree's chat wears its project's colour and picture (docs/build/next-4.md A).
+  const markAlias = (p) => (p && isWorktreeAlias(p) ? baseAlias(p) : p || '');
   function markOf(project, title) {
-    const mark = chatMark(project || '', title);
-    const icon = iconUrlOf(project);
+    const mark = chatMark(markAlias(project), title);
+    const icon = iconUrlOf(markAlias(project));
     return icon ? { ...mark, icon } : mark;
   }
 
@@ -1936,7 +1939,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   // ('chat-waiting-on'; the card's line ends with them).
   function liveChatOf(t) {
     return {
-      id: t.id, title: t.longTitle || t.title || 'Chat', project: t.project || '', mark: markOf(t.project || '', t.title),
+      id: t.id, title: t.longTitle || t.title || 'Chat', ...chatProject(t.project), mark: markOf(t.project || '', t.title),
       ...(t.icon ? { icon: t.icon } : {}),
       ...(t.waitingOn && t.waitingOn.words ? { waitingOn: t.waitingOn } : {}),
     };
@@ -2004,6 +2007,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // 'idle' report (hooks fire from independent processes) cannot fire twice.
     if (cur === 'idle' && pv === 'working' && term.project) {
       chatSchedule.onTurnEnd(term.project, term.id);
+      if (term.kind !== 'ui' && isWorktreeAlias(term.project)) worktrees.changed(baseAlias(term.project), String(term.project).toLowerCase());
     }
     // A scheduled job reports through its own runner (scheduled-chat.js), which
     // already sends Claude's last reply when the run ends. Pinging here too sent
@@ -2014,7 +2018,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // IS needed for arrives as its own message (collabPermission).
     if (cur !== pv && (cur === 'idle' || cur === 'needs-input') && !term.background && !term.collaborator) {
       const name = term.title || 'Claude';
-      const proj = term.project ? ` (${term.project})` : '';
+      const proj = term.project ? ` (${folderWords(term.project)})` : '';
       // Which chat this is about, for a channel that can do something with
       // it: the phone app files the notification under that chat's bubble and
       // opens /chat/<id> from it. Only chats have that page; a terminal does not.
@@ -2167,7 +2171,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (!term || term.collaborator || term.background) return;
     mobilePush.send('', {
       tag: 'suggestion', silent: true, suggestion: String(text || ''), url: `/chat/${sid}`,
-      chat: { id: sid, title: term.longTitle || term.title || 'Chat', project: term.project || '', mark: markOf(term.project || '', term.title) },
+      chat: { id: sid, title: term.longTitle || term.title || 'Chat', ...chatProject(term.project), mark: markOf(term.project || '', term.title) },
     }).catch(() => { /* not worth a log line */ });
   });
 
@@ -2268,7 +2272,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // Delivered unconditionally rather than through notifyEvent: this is a
     // person sitting blocked, not an event about the machine, and "away" is
     // exactly when it matters most.
-    const asks = `${rec.name} asks: ${rec.title}${rec.project ? ` (${rec.project})` : ''}`;
+    const asks = `${rec.name} asks: ${rec.title}${rec.project ? ` (${folderWords(rec.project)})` : ''}`;
     ownerMsg.post({ kind: 'question', text: asks, channelText: asks, project: rec.project || '', meta: { tag: 'collabRequest' } });
   });
 
@@ -2344,9 +2348,132 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
   }
 
   /** What git, run for a collaborator, does not see (the server's home is hidden whole): collab-sandbox.js gitSandboxArgs. */
-  const hideFromCollaborators = () => [config.projectsDir, collaborators.worktreesRoot(), config.dataDir];
-  // Every /api/git/* route; `git` and `git-op` go to the owner's pages only (spec 3.7).
-  const gitRoutes = createGitRoutes({ json, readBody, broadcastOwner: broadcastOwnerSSE, isConfined, dataDir: config.dataDir, hideFromCollaborators });
+  // One list (worktree-roots.js): the projects, every worktree root (Crundi's own too), the caches, the data.
+  const hideFromCollaborators = () => collaboratorHidden({ projectsDir: config.projectsDir, dataDir: config.dataDir, cacheRoot: collaborators.cacheRoot() });
+  // Every /api/git/* route; `git` and `git-op` go to the owner's pages only (spec 3.7). A worktree's `git` event
+  // also tells its project's rows (next-4.md B).
+  // A git op in a worktree tells that one (server review F50); one on the project itself that moved a branch or a
+  // remote (a merge, commit, pull, fetch, switch) tells all its worktrees, whose ahead and behind it changes (F49).
+  // The refs are compared, so staging a file in the project asks nobody to read anything.
+  const projectRefs = new Map(); // project alias → its branches' and remotes' tips, as last seen
+  const refsOf = (dir) => runGit(dir, ['for-each-ref', '--format=%(HEAD) %(refname) %(objectname)', 'refs/heads', 'refs/remotes'], { ok: [0, 128], timeout: 20000 }).then((r) => createHash('sha1').update(r.stdout).digest('hex'), () => null);
+  const gitBroadcast = (event, data) => {
+    broadcastOwnerSSE(event, data);
+    if (event !== 'git' || !data) return;
+    try {
+      if (isWorktreeAlias(data.project)) { worktrees.changed(baseAlias(data.project), String(data.project).toLowerCase()); return; }
+      if (data.repo) return;
+      const k = String(data.project || '').toLowerCase();
+      const p = getProjectUnscoped(k);
+      if (!p || p.parent || !projectWorktreeCount(p)) return;
+      refsOf(p.path).then((sig) => {
+        const was = projectRefs.get(k);
+        if (sig) projectRefs.set(k, sig);
+        if (!sig || was !== sig) worktrees.changed(k);
+      }).catch(() => {});
+    } catch { /* not up yet */ }
+  };
+  const gitRoutes = createGitRoutes({ json, readBody, broadcastOwner: gitBroadcast, isConfined, dataDir: config.dataDir, hideFromCollaborators });
+
+  // ─── Worktrees under each project (docs/worktrees.md, docs/build/next-4.md B, C) ───
+  /** Is `p` the folder `dir` or inside it? */
+  const within = (dir, p) => { if (!dir || !p) return false; const a = resolve(dir), b = resolve(String(p)); const x = process.platform === 'win32' ? [a.toLowerCase(), b.toLowerCase()] : [a, b]; return x[1] === x[0] || x[1].startsWith(x[0] + sep); };
+  // The runs, read once for a list of many rows (a second), not once per row.
+  let runsSeen = { at: 0, byId: new Map() };
+  const runById = (id) => {
+    if (Date.now() - runsSeen.at > 1000) {
+      let all = [];
+      try { all = factoryRunner ? factoryRunner.listRuns() : []; } catch { all = []; }
+      runsSeen = { at: Date.now(), byId: new Map(all.map((r) => [r.id, r])) };
+    }
+    return runsSeen.byId.get(id) || null;
+  };
+  const worktrees = createWorktrees({
+    getProject: (a) => getProjectUnscoped(a),
+    listProjects: () => listProjects(),
+    dataDir: config.dataDir,
+    owners: {
+      factoryRun: (id) => {
+        const r = runById(id);
+        // Its own until the run has an outcome (merged, kept or discarded): a stopped or failed run still holds
+        // work its owner has not decided on (changed after the plan's review, 4). An unknown run holds nothing.
+        if (!r) return null;
+        return { name: r.factoryName || r.id, title: (r.cr && r.cr.title) || r.task || '', short: r.short || '', status: r.status, running: runHolds(r) };
+      },
+      collaborator: (dir) => {
+        const c = collaborators.worktreeOwner ? collaborators.worktreeOwner(dir) : null;
+        return c ? { name: c.name, live: c.live } : null;
+      },
+      workerChat: (dir) => {
+        const all = workers && workers.chats && workers.chats.all ? workers.chats.all() : [];
+        const c = all.find((x) => x && x.worktree && within(x.worktree, dir) && within(dir, x.worktree));
+        if (!c) return null;
+        const title = c.title || (claudeUi && claudeUi.meta && claudeUi.meta(c.chat) ? claudeUi.meta(c.chat).title : '') || '';
+        return { pc: c.worker || 'PC', title, chat: c.chat, exists: true };
+      },
+    },
+    // What runs in it: a chat, terminal or service by its alias, or by a folder inside it.
+    busyIn: (alias, dir) => {
+      const out = [];
+      for (const s of (claudeUi ? claudeUi.list() : [])) {
+        const m = claudeUi.meta ? claudeUi.meta(s.id) : null;
+        if (s.project === alias || (m && within(dir, m.cwd))) out.push({ kind: 'chat', id: s.id, title: s.title || '' });
+      }
+      // A terminal runs in its project's folder: by its alias.
+      for (const t of (claudeTerminals ? claudeTerminals.list() : [])) {
+        if (t.status === 'running' && t.project === alias && !out.some((o) => o.id === t.id)) out.push({ kind: 'terminal', id: t.id, title: t.title || '' });
+      }
+      for (const v of getAllServiceStatus()) {
+        if (v.status !== 'running') continue;
+        if (v.alias === alias || within(dir, v.projectPath)) out.push({ kind: 'service', id: v.key, title: v.name || v.key });
+      }
+      // Nothing by its alias: a program of this server standing in its folder all the same, such as a terminal of
+      // the project cd'd into it (server review F7). Linux only, from /proc; elsewhere by alias alone.
+      if (!out.length) for (const p of processesIn(dir)) out.push({ kind: 'process', id: String(p.pid), title: `${p.comm} (pid ${p.pid})` });
+      return out;
+    },
+    // Its parked panes and stopped services: listed in the preview, and gone with it.
+    leftovers: (alias, dir, { drop }) => {
+      const closed = panes.listParked().filter((r) => r.project === alias).map((r) => r.id);
+      const svc = getAllServiceStatus().filter((v) => v.alias === alias && v.status !== 'running');
+      if (drop) {
+        for (const id of closed) { try { panes.forget(id); } catch { /* gone */ } }
+        for (const v of svc) { try { deleteService(v.key); } catch { /* gone */ } }
+        if (closed.length || svc.length) broadcastState();
+      }
+      return { closed, services: svc.map((v) => v.name || v.key) };
+    },
+    broadcast: (event, data) => { if (event === 'worktrees') wtFields.forget(); broadcastOwnerSSE(event, data); },
+  });
+  /**
+   * Where a chat, terminal or service of a worktree is told (changed after the plan's review, 2): `project` is the
+   * project's own alias, so an older client lists it under the project, and `worktree: { alias, id, branch }` says
+   * which worktree (alias `<project>@<id>`, what a request that opens or makes something there sends).
+   * → { parent, worktree } or null for anything else. No git: the record is read (project-store getProject).
+   */
+  // Read once a few seconds by alias, and forgotten on every worktrees change (server review F11: /api/state).
+  const wtFields = aliasCache((key) => readWorktreeField(key));
+  function worktreeField(alias) {
+    if (!alias || !String(alias).includes('@')) return null;
+    return wtFields.get(alias);
+  }
+  function readWorktreeField(key) {
+    if (!splitWorktreeAlias(key)) return null;
+    const p = getProjectUnscoped(key);
+    if (p && p.parent) return { parent: p.parent, worktree: { alias: key, id: p.worktree.id, branch: p.worktree.branch } };
+    if (!isWorktreeAlias(key)) return null;
+    return { parent: baseAlias(key), worktree: { alias: key, id: splitWorktreeAlias(key).id, branch: null } };
+  }
+  /** A chat's `project` fields as clients are told them: { project } or { project: <parent>, worktree }. */
+  function chatProject(alias) {
+    const w = worktreeField(alias);
+    return w ? { project: w.parent, worktree: w.worktree } : { project: alias || '' };
+  }
+  const withWorktree = (t) => { const w = t ? worktreeField(t.project) : null; return w ? { ...t, project: w.parent, worktree: w.worktree } : t; };
+  /** A service of a worktree: `alias` the project's, `worktree` beside it; its key keeps the worktree's alias. */
+  const serviceWithWorktree = (v) => { const w = v ? worktreeField(v.alias) : null; return w ? { ...v, alias: w.parent, worktree: w.worktree } : v; };
+  /** A project as the owner's clients get it: with `worktrees`, the arrow's count (no git). */
+  const ownerProjectRow = (p) => ({ ...projectForClient(p, config.dataDir), worktrees: projectWorktreeCount(p) });
   // Collaborators' worktrees are theirs to fill, nested repositories and their configs included: git, for
   // anyone, never goes into one inside them (F183), so nothing written there runs as this server's user.
   try { confineGit(collaborators.worktreesRoot()); } catch { /* no collaborators set up */ }
@@ -2385,7 +2512,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       projects,
       // Their projects' services, with "mine" in place of who created each.
       services: (state.services || [])
-        .filter(x => mine.has(String(x.alias || '').toLowerCase()))
+        // A worktree's service names its project in `alias` now: never a collaborator's (theirs are not worktree aliases).
+        .filter(x => !x.worktree && mine.has(String(x.alias || '').toLowerCase()))
         .map(({ createdBy, createdByName, byCollaborator, ...x }) => ({ ...x, mine: !!createdBy && createdBy === principal.collabKey })),
       // Chats belonging to them. Terminal cells are refused at the route level
       // anyway, but a collaborator must not even see that others are running.
@@ -2393,7 +2521,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // owner's chats on a shared project, and any other collaborator's.
       terminals: (state.terminals || []).filter(t =>
         t.kind === 'ui' && mine.has(String(t.project || '').toLowerCase())
-        && !!t.collaborator && t.collaborator.key === principal.collabKey),
+        && !!t.collaborator && t.collaborator.key === principal.collabKey
+        // A worktree's chat names its project now; never a collaborator's (theirs are not worktree aliases).
+        && !t.worktree),
       scheduled: [],
       // Factories are the owner's.
       factoryRuns: [],
@@ -2449,7 +2579,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     // every state push replaced the page's list with one that had no icons,
     // and the sidebar went back to letters on a desktop, where it redraws
     // from these pushes. The icon's file path stays here.
-    const projects = lookOnceForIcons(listProjects()).map(p => projectForClient(p, config.dataDir));
+    const projects = lookOnceForIcons(listProjects()).map(ownerProjectRow);
     const services = getAllServiceStatus().map(s => ({
       key: s.key, name: s.name, alias: s.alias, command: s.command,
       projectPath: s.projectPath, status: s.status, pid: s.pid,
@@ -2463,7 +2593,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // push replaced the list with one that had none, and a collaborator's
       // buttons flickered on and off.
       createdBy: (() => { try { return (getRegistered(s.key) || {}).createdBy || ''; } catch { return ''; } })(),
-    })).map(x => ({ ...x, byCollaborator: !!x.createdBy, createdByName: collaborators.nameOfIdentity(x.createdBy) }));
+    })).map(x => ({ ...x, byCollaborator: !!x.createdBy, createdByName: collaborators.nameOfIdentity(x.createdBy) })).map(serviceWithWorktree);
     const liveTerms = claudeTerminals ? claudeTerminals.list() : [];
     // Chat sessions carry their own kind/agentState (derived from the message
     // stream), so they need no hook-state bookkeeping — only inclusion.
@@ -2486,7 +2616,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       ...uiSessions,
       // Parked panes keep their id, so the layout keeps their slot (and their icon).
       ...panes.listParked().map((p) => { const i = chatIconStore(config.dataDir).get(p.id); return i ? { ...p, icon: i } : p; }),
-    ];
+    ].map(withWorktree);
     // Project aliases that have at least one enabled schedule (for the sidebar
     // "upcoming schedule" clock indicator).
     const scheduled = [...new Set(schedule.listSchedules().filter(s => s.enabled).map(s => String(s.project || '').toLowerCase()))];
@@ -2590,6 +2720,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     if (r && r.ok) { broadcastState(); retitleLiveCards(); }
   }
   if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id) => { maybeRetitle(id).catch(() => {}); });
+  // A chat in a worktree ending its turn may have changed its files: its project's rows are read again where shown.
+  if (claudeUi && claudeUi.onTurnEnd) claudeUi.onTurnEnd((id) => { const m = claudeUi.meta(id); if (m && isWorktreeAlias(m.alias)) worktrees.changed(baseAlias(m.alias), String(m.alias).toLowerCase()); });
   // A chat's /autocompact saved a model's window in Claude Code's settings: Settings › Chats and the
   // parked cards follow (capability 'claude-autocompact-settings').
   if (claudeUi && claudeUi.onAutocompact) claudeUi.onAutocompact(() => {
@@ -2923,7 +3055,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           id: p.requestId, source: 'chat', sessionId: sess.id,
           title: p.displayName || p.toolName || 'Permission',
           detail: p.description || p.title || '',
-          project: sess.project || '', createdAt: p.at || 0,
+          ...chatProject(sess.project), createdAt: p.at || 0,
           isQuestion: p.kind === 'question',
         });
       }
@@ -3034,7 +3166,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // where the request is waiting with its PIN box.
       const asking = sessionId && claudeUi ? claudeUi.list().find((x) => x.id === sessionId) : null;
       const about = asking && !asking.collaborator
-        ? { url: `/chat/${asking.id}`, chat: { id: asking.id, title: asking.longTitle || asking.title || 'Chat', project: asking.project || '', mark: markOf(asking.project || '', asking.title) } }
+        ? { url: `/chat/${asking.id}`, chat: { id: asking.id, title: asking.longTitle || asking.title || 'Chat', ...chatProject(asking.project), mark: markOf(asking.project || '', asking.title) } }
         : {};
       notifyEvent('secretRequest', `${what}\n\nApprove it in Crundi — the prompt appears in the chat itself, or under Secrets.`, about);
     });
@@ -3122,8 +3254,39 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     return new Promise((resolve) => {
       let body = '';
       req.on('data', (c) => { body += c; });
-      req.on('end', () => resolve(body));
+      req.on('end', () => {
+        // A collaborator's body names a project as the query does (changed after the plan's review, 7): one they
+        // were not given is refused here, the same 403 as the query's, and the handler never goes on (this
+        // promise is left unsettled; nothing holds it once the answer is sent).
+        if (req.confinedTo && bodyDenied(body, req.confinedTo)) { try { json(req.confinedRes, { ok: false, error: 'Unknown project' }, 403); } catch { /* gone */ } return; }
+        resolve(req.projectLevel ? projectLevelBody(body) : body);
+      });
     });
+  }
+
+  /** Does this JSON body's `project` or `alias` (strings, not empty) name a project outside `allowed`? */
+  function bodyDenied(raw, allowed) {
+    let o;
+    try { o = JSON.parse(raw); } catch { return false; }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+    return ['project', 'alias'].some((k) => typeof o[k] === 'string' && o[k] !== '' && !allowed.includes(o[k].toLowerCase()));
+  }
+
+  /**
+   * The routes of what belongs to a project rather than its folder (Kanban, the mind map, notes, media, schedules,
+   * widgets, factories, secrets, homepool grants, the icon, the order, the system prompt): a worktree's alias in
+   * `project` or `alias` is its project's there (docs/build/next-4.md A), so what they answer and the events they
+   * send name the project. The stores map it too, so none ever holds a worktree's alias. The owner's only, after a
+   * collaborator's alias was refused (aliasDenied): never before.
+   */
+  const PROJECT_LEVEL_ROUTE = /^\/api\/(kanban|mindmap|notes|media\/|schedules|widgets|factories|factory-|secrets|homepool|forwards|project-icon|projects\/(reorder|system-prompt))/;
+  function projectLevelBody(raw) {
+    let o;
+    try { o = JSON.parse(raw); } catch { return raw; }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return raw;
+    let moved = false;
+    for (const k of ['project', 'alias']) if (typeof o[k] === 'string' && isWorktreeAlias(o[k])) { o[k] = baseAlias(o[k]); moved = true; }
+    return moved ? JSON.stringify(o) : raw;
   }
 
   function json(res, data, status = 200) {
@@ -5423,6 +5586,16 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const v = url.searchParams.get(k);
         if (v && aliasDenied(v)) return json(res, { ok: false, error: 'Unknown project' }, 403);
       }
+      // And the body's, once it is read (readBody).
+      req.confinedTo = principal.projects.map((x) => String(x).toLowerCase());
+      req.confinedRes = res;
+    } else if (PROJECT_LEVEL_ROUTE.test(path)) {
+      // The owner, on a route of what belongs to the project: a worktree's alias is its project's (projectLevelBody).
+      req.projectLevel = true;
+      for (const k of ['project', 'alias']) {
+        const v = url.searchParams.get(k);
+        if (v && isWorktreeAlias(v)) url.searchParams.set(k, baseAlias(v));
+      }
     }
 
     const getProject = (alias) => {
@@ -5543,7 +5716,34 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           .map(p => ({ ...p, path: principal.roots[String(p.alias || '').toLowerCase()] || p.path }));
         return json(res, { projects: lookOnceForIcons(mine).map(p => projectForClient(p, config.dataDir, { confined: true })) });
       }
-      return json(res, { projects: lookOnceForIcons(listProjects()).map(p => projectForClient(p, config.dataDir)) });
+      return json(res, { projects: lookOnceForIcons(listProjects()).map(ownerProjectRow) });
+    }
+
+    // ─── Worktrees (owner only; not in COLLABORATOR_ROUTES) ───
+    if (path === '/api/worktrees' && req.method === 'GET') {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Not available to collaborator access.' }, 403);
+      try { return json(res, await worktrees.list(url.searchParams.get('project') || '', { since: url.searchParams.get('since') || '', worktree: url.searchParams.get('worktree') || '' })); }
+      catch (e) { const f = wtFailure(e); return json(res, f.body, f.status); }
+    }
+    if (path === '/api/worktrees/remove' && req.method === 'GET') {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Not available to collaborator access.' }, 403);
+      try { return json(res, await worktrees.previewRemove(url.searchParams.get('alias') || '')); }
+      catch (e) { const f = wtFailure(e); return json(res, f.body, f.status); }
+    }
+    if (path === '/api/worktrees/do' && req.method === 'POST') {
+      if (isConfined(principal)) return json(res, { ok: false, error: 'Not available to collaborator access.' }, 403);
+      let b;
+      try { b = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, { ok: false, error: 'That request is not complete', code: 'bad-input' }, 400); }
+      try {
+        if (b.act === 'create') return json(res, await worktrees.create({ project: b.project, branch: b.branch, from: b.from }));
+        if (b.act === 'remove') {
+          const r = await worktrees.remove({ alias: b.alias, force: b.force === true, token: String(b.token || ''), deleteBranch: b.deleteBranch === true ? true : b.deleteBranch === 'unmerged' ? 'unmerged' : false });
+          return json(res, r);
+        }
+        // force: true (every one), or the aliases the person agreed to (server review F58); anything else is no force.
+        if (b.act === 'prune') return json(res, await worktrees.prune({ project: b.project, force: b.force === true ? true : Array.isArray(b.force) ? b.force.filter((x) => typeof x === 'string').slice(0, 1000) : false }));
+        return json(res, { ok: false, error: 'act is create, remove or prune', code: 'bad-input' }, 400);
+      } catch (e) { const f = wtFailure(e); return json(res, f.body, f.status); }
     }
 
     // The project's icon: your own (uploaded, kept in the data folder), else
@@ -5581,6 +5781,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         create = true;
       }
 
+      // Refused before a folder of that name is made (F6).
+      const atProblem = alias ? newAliasProblem(String(alias)) : '';
+      if (atProblem) return json(res, { ok: false, error: atProblem }, 400);
       if (!alias || !projectPath) return json(res, { ok: false, error: 'alias and path required' }, 400);
       const result = registerProject(alias.toLowerCase(), projectPath, name, { create: !!create });
       broadcastState();
@@ -6947,7 +7150,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     }
 
     if (path === '/api/terminals' && req.method === 'GET') {
-      return json(res, { terminals: claudeTerminals ? claudeTerminals.list() : [] });
+      return json(res, { terminals: (claudeTerminals ? claudeTerminals.list() : []).map(withWorktree) });
     }
 
     // Create a new terminal for a project (multiple per project allowed).
@@ -6967,7 +7170,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       // (Not one on a PC: its conversation is the PC's, not this server's.)
       if (result?.ok && !body.shell && !(body.where && body.where !== 'server') && claudeUi?.clearHistory) claudeUi.clearHistory(body.project);
       broadcastState();
-      return json(res, result);
+      // In a worktree: project the project's, worktree beside it, as the lists have it (server review F12).
+      return json(res, result?.ok ? withWorktree(result) : result);
     }
 
     // Reorder a project's terminals: body { project, order: [id, …] }.
@@ -6989,7 +7193,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
     const paneGet = path.match(/^\/api\/panes\/([0-9a-f]{16})$/);
     if (paneGet && req.method === 'GET') {
       if (isConfined(principal)) return json(res, { ok: false, error: 'Not available' }, 403);
-      const row = panes.has(paneGet[1]) ? panes.listParked().find((p) => p.id === paneGet[1]) : null;
+      const row0 = panes.has(paneGet[1]) ? panes.listParked().find((p) => p.id === paneGet[1]) : null;
+      const row = withWorktree(row0);
       if (!row) return json(res, { ok: false, error: 'This pane is not parked' }, 404);
       const i = chatIconStore(config.dataDir).get(row.id);
       // The project's display name, as /api/ui-sessions gives it (capability 'chat-project-name'): the compact page
@@ -7127,7 +7332,9 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         if (!names.has(k)) { let n = ''; try { const p = getProject(k); n = p ? String(p.name || '') : ''; } catch { n = ''; } names.set(k, n); }
         return names.get(k);
       };
-      return json(res, { sessions: (claudeUi ? claudeUi.list() : []).map((s) => {
+      // A worktree's chat: its project's name and colour (markOf), and `worktree` (next-4.md B).
+      return json(res, { sessions: (claudeUi ? claudeUi.list() : []).map((s0) => {
+        const s = withWorktree(s0);
         const projectName = nameOf(s.project);
         return projectName ? { ...s, mark: markOf(s.project, s.title), projectName } : { ...s, mark: markOf(s.project, s.title) };
       }) });
@@ -7249,7 +7456,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       const result = await claudeUi.create(body.project, body);
       lookForIcon(body.project);
       broadcastState();
-      return json(res, result);
+      return json(res, result?.ok ? withWorktree(result) : result);
     }
 
     if (path === '/api/ui-sessions/reorder' && req.method === 'POST') {
@@ -7274,7 +7481,8 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (req.method === 'POST' && (action === 'send' || action === 'respond' || action === 'aside')) kidUsedBy(req);
 
       if (action === 'history' && req.method === 'GET') {
-        const h = claudeUi.history(sid);
+        // A worktree's chat: project the parent's, worktree beside it, as in every other list (server review F34).
+        const h = withWorktree(claudeUi.history(sid));
         return h ? json(res, { ok: true, session: h }) : json(res, { ok: false, error: 'No such session' }, 404);
       }
       if (req.method !== 'POST') return json(res, { ok: false, error: 'Method not allowed' }, 405);
@@ -7397,7 +7605,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         tunnelEnabled: !!s.tunnelEnabled,
         tunnelStatus: s.tunnel?.status || null,
         tunnelUrl: s.tunnel?.url || null,
-      }));
+      })).map(serviceWithWorktree);
       // Who registered each one. Collaborators get only "is it mine" — never
       // anyone's identity; the owner gets whether a collaborator created it, and their name.
       const createdByOf = (k) => { try { return (getRegistered(k) || {}).createdBy || ''; } catch { return ''; } };
@@ -7405,7 +7613,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
       if (isConfined(principal)) {
         return json(res, {
           services: all
-            .filter(x => principal.projects.includes(String(x.alias || '').toLowerCase()))
+            .filter(x => !x.worktree && principal.projects.includes(String(x.alias || '').toLowerCase()))
             .map(x => ({ ...x, mine: !!createdByOf(x.key) && createdByOf(x.key) === principal.collabKey })),
         });
       }
@@ -9254,7 +9462,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             collabKey: mcpCollabKey,
             name: inv.name,
             project: inv.project,
-            title: `Run a service in ${inv.project}: ${a.name}`,
+            title: `Run a service in ${folderWords(inv.project)}: ${a.name}`,
             detail: `${reservedPortNote(a.command)}command: ${a.command}\ncwd: ${want}`,
             payload: { alias: inv.project, name: a.name, command: a.command, cwd: want, stopCommand: a.stopCommand || '', sessionId: askingChat },
           });
@@ -9303,6 +9511,38 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
             message: 'Sent to the owner to review. If they run it, the output arrives in this chat as a new message starting with "[Crundi]". Tell the user it is waiting on the owner.',
           });
         }
+      }
+
+      // ─── A chat in a worktree (docs/build/next-4.md A) ───
+      // Its alias is `<project>@<id>`. What belongs to the project (Kanban, the mind map, schedules, media,
+      // widgets, secrets, factories, forwards) is asked under the project's alias; what belongs to the folder
+      // (a service's folder, secret_run's, the project skills, the browser drawer's tabs, the worktree tools)
+      // keeps it. The owner's only: a collaborator's alias was checked above and is never a worktree's.
+      if (!mcpCollabKey) {
+        const folderTool = ['register_service', 'secret_run', 'skill_list', 'skill_get', 'skill_install', 'skill_delete'].includes(body.tool)
+          || String(body.tool).startsWith('browser_') || String(body.tool).startsWith('worktree_');
+        if (!folderTool) {
+          if (a.alias && isWorktreeAlias(a.alias)) a.alias = baseAlias(a.alias);
+          if (a.project && typeof a.project === 'string' && isWorktreeAlias(a.project)) a.project = baseAlias(a.project);
+        }
+      }
+
+      // ─── worktree_list / worktree_create / worktree_remove (docs/worktrees.md) ───
+      // The owner's chats only: not in COLLABORATOR_MCP_TOOLS, so a collaborator's key was refused above.
+      if (body.tool === 'worktree_list' || body.tool === 'worktree_create' || body.tool === 'worktree_remove') {
+        if (mcpCollabKey) return json(res, { ok: false, error: `"${body.tool}" is not available on this project.` }, 403);
+        const chatAlias = String(a.chatAlias || a.alias || '').toLowerCase();
+        try {
+          if (body.tool === 'worktree_list') return json(res, await worktrees.list(String(a.project || chatAlias)));
+          if (body.tool === 'worktree_create') return json(res, await worktrees.create({ project: String(a.project || chatAlias), branch: a.branch, from: a.from }));
+          const sess = a.sessionId && claudeUi && claudeUi.meta ? claudeUi.meta(String(a.sessionId)) : null;
+          const base = (sess && sess.cwd) || (getProjectUnscoped(chatAlias) || {}).path || '';
+          const target = a.path ? worktrees.byPath(base ? resolve(base, String(a.path)) : String(a.path)) : null;
+          if (!target) return json(res, { ok: false, code: 'not-found', error: 'No worktree of a project here has that folder. worktree_list gives their folders.' });
+          if (sess && within(target.dir, sess.cwd)) return json(res, { ok: false, code: 'own', error: 'A chat cannot remove the worktree it runs in' });
+          // Never forced, and never an unmerged branch: with anything to lose it refuses and lists it.
+          return json(res, await worktrees.remove({ alias: target.alias, force: false, deleteBranch: a.delete_branch === true, from: chatAlias }));
+        } catch (e) { return json(res, withoutToken(wtFailure(e).body)); } // no token to a chat (server review F15)
       }
 
       // ─── show_image / show_video / show_audio / show_file: drawn in the chat ───
@@ -9754,7 +9994,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const sid = String(a.sessionId || '');
         const term = sid && claudeUi ? claudeUi.list().find((x) => x.id === sid) : null;
         const chat = term && !term.collaborator
-          ? { id: sid, title: term.longTitle || term.title || 'Chat', project: term.project || '', mark: markOf(term.project || '', term.title) }
+          ? { id: sid, title: term.longTitle || term.title || 'Chat', ...chatProject(term.project), mark: markOf(term.project || '', term.title) }
           : null;
         try {
           const r = await alerter.alert({ title: a.title, body: a.body, level: a.level }, chat ? { chat } : {});
@@ -9784,7 +10024,7 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         const sid = String(a.sessionId || '');
         const term = sid && claudeUi ? claudeUi.list().find((x) => x.id === sid) : null;
         const chat = term && !term.collaborator
-          ? { id: sid, title: term.longTitle || term.title || 'Chat', project: term.project || '', mark: markOf(term.project || '', term.title) }
+          ? { id: sid, title: term.longTitle || term.title || 'Chat', ...chatProject(term.project), mark: markOf(term.project || '', term.title) }
           : null;
         try {
           if (body.tool === 'send_message_to_user') return json(res, await ownerMsg.sendMessage(a, { chat }));
@@ -9823,11 +10063,13 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
         return json(res, { ok: true, logs: getServiceLogs(body.args?.key, body.args?.lines || 50) });
       }
       if (body.tool === 'register_service') {
+        const svcAlias = body.args?.alias || 'default';
         const r = registerService({
-          alias: body.args?.alias || 'default',
+          alias: svcAlias,
           name: body.args?.name,
           command: body.args?.command,
-          cwd: body.args?.cwd,
+          // As POST /api/services: no cwd means the project's folder (F13).
+          cwd: body.args?.cwd || getProject(svcAlias)?.path || '',
           stopCommand: body.args?.stopCommand,
         });
         return json(res, r);
@@ -10240,10 +10482,11 @@ export function createWebApp({ config, claudeTerminals, claudeUi, bot, mcpDispat
           // A collaborator's own view of their chat: Bypass checks is there,
           // greyed with why (O7); only the owner can switch it on (403).
           const forViewer = (o) => (confined && o && o.bypass && o.bypass.ok ? { ...o, bypass: { ok: false, why: 'Only the owner can turn this on' } } : o);
-          const h = forViewer(claudeUi.history(sid));
+          // The snapshot of a worktree's chat: project the parent's, worktree { alias, id, branch } beside it (F34).
+          const h = forViewer(withWorktree(claudeUi.history(sid)));
           if (h) ws.send(JSON.stringify({ type: 'ui-history', id: sid, session: h }));
           const handler = (ev) => {
-            if (ev && ev.type === 'history' && ev.session) ev = { ...ev, session: forViewer(ev.session) };
+            if (ev && ev.type === 'history' && ev.session) ev = { ...ev, session: forViewer(withWorktree(ev.session)) };
             else ev = forViewer(ev);
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ui-event', id: sid, event: ev }));
           };

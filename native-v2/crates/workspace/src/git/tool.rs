@@ -743,7 +743,7 @@ mod tests {
         cx.run_until_parked();
         (t, said, cx)
     }
-    fn answer(what: &str, r: Value, cx: &mut VisualTestContext) { cx.run_until_parked(); cx.update(|_, cx| wired::answer(what, Caps { repos: true, graph: true, commit_act: true }, Some(Ok(r)), cx)); cx.run_until_parked(); }
+    fn answer(what: &str, r: Value, cx: &mut VisualTestContext) { cx.run_until_parked(); cx.update(|_, cx| wired::answer(what, Caps { repos: true, graph: true, commit_act: true, stash_parts: true }, Some(Ok(r)), cx)); cx.run_until_parked(); }
     fn props(t: &Entity<ToolView>, cx: &mut VisualTestContext) -> Value { cx.run_until_parked(); t.read_with(cx, |t, cx| t.props(cx)) }
 
     /// Wide, the first file's diff is beside the list; a late answer of an end that was changed is dropped; the ends swap.

@@ -222,6 +222,8 @@ impl T {
     // ─── Floating layers and the page frame ───
     /// A menu: at least this wide; a select's list at most this high.
     pub const MENU_W: Pixels = px(240.);
+    /// …and at most this wide (the web's .shl-menu): a longer name is cut at its end (F73).
+    pub const MENU_MAX_W: Pixels = px(360.);
     pub const MENU_MAX_H: Pixels = px(320.);
     /// A question dialog, a form dialog, a wide one.
     pub const ASK_W: Pixels = px(440.);
@@ -497,9 +499,14 @@ impl T {
     /// The rail with its names (.shl-rail--wide): 240; under 1024 it lies
     /// over the workbench. Its marks (.shl-mk): icons 13, 6 apart.
     pub const SHL_RAIL_WIDE: Pixels = px(240.);
+    /// Worktrees (next-4.md E): a branch beside a chat's title in its project's workbench, at most this wide (as
+    /// the PC chip beside it).
+    pub const WT_TAG_MAX: Pixels = px(170.);
     pub const RAIL_OVER_BELOW: Pixels = px(1024.);
     pub const IC_MK: Pixels = px(13.);
     pub const MK_GAP: Pixels = px(6.);
+    /// The least a project's name keeps in its row: its marks give way before it is cut (next-4.md E).
+    pub const ROW_NAME_KEEP: Pixels = px(64.);
     /// The tab strip (.shl-tabs): 12 in; the group's word 12 in after its edge, 6 before the tabs.
     pub const SHL_TABS_PAD: Pixels = Self::S_3;
     pub const TAB_IC: Pixels = px(15.);

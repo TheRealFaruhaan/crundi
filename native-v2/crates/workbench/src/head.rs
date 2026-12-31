@@ -151,6 +151,12 @@ fn icon_by_key(key: &str) -> IconName {
 
 /// The kind's word: the kind's own, else "Chat" ("Chat, Aisha" for a
 /// collaborator's; "Director" for a factory's), "Terminal", "Widget".
+/// A chat of a worktree shown in its project's workbench (not the worktree's own): the branch beside its title.
+pub(crate) fn branch_beside(t: &serde_json::Value, open: &str) -> Option<SharedString> {
+    let of = crundi_core::worktrees::Of::read(t)?;
+    (of.alias != open).then(|| SharedString::from(of.tag().to_string()))
+}
+
 pub(crate) fn kind_word(key: &str, own: Option<&str>, tags: &[extra::HeadTag]) -> Option<String> {
     if let Some(k) = own { return Some(k.to_string()); }
     if tags.iter().any(|t| t.look == HeadTagLook::Factory) { return Some("Director".into()); }
@@ -355,15 +361,20 @@ impl PaneHead {
     }
 
     fn extra(&self, cx: &App) -> HeadExtra {
-        match self.kind.as_ref().and_then(|k| k.extra.clone()) {
+        let listed = |cx: &App| {
+            let id = self.key.strip_prefix("live:")?;
+            let p = self.projects.read(cx);
+            p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)).cloned()
+        };
+        let mut e = match self.kind.as_ref().and_then(|k| k.extra.clone()) {
             Some(f) => f(&self.key, cx),
-            None if self.key.starts_with("live:") => {
-                let id = &self.key["live:".len()..];
-                let p = self.projects.read(cx);
-                HeadExtra::chat_from(p.terminals.iter().find(|t| t.get("id").and_then(|i| i.as_str()) == Some(id)), "")
-            }
+            None if self.key.starts_with("live:") => HeadExtra::chat_from(listed(cx).as_ref(), ""),
             None => HeadExtra::default(),
-        }
+        };
+        // A worktree's chat in its project's workbench: its branch beside the title, whichever kind gave the rest
+        // (the chat area's own extra too).
+        if e.branch.is_none() { e.branch = listed(cx).and_then(|t| branch_beside(&t, &self.projects.read(cx).open)); }
+        e
     }
 
     /// The title as last drawn (the driver's "heads").
@@ -426,6 +437,7 @@ impl PaneHead {
             // (The server lost, in a window of its own: the word drawn, S7.)
             "state": if self.win.as_ref().is_some_and(|w| !w.online && self.windowed()) { Some("Reconnecting") } else if self.chat { Some(if fo.word { "" } else { word }) } else { None },
             "tags": e.tags.iter().filter(|t| plan_of(t).is_some()).map(|t| t.text.to_string()).collect::<Vec<_>>(),
+            "branch": e.branch.as_ref().map(|b| b.to_string()),
             "secrets": e.secrets, "secretsOpen": cx.try_global::<Spots>().and_then(|sp| sp.0.get(&self.key)).is_some_and(|s| s.open.get()), "buttons": self.buttons(&e).iter().map(|b| b.action).collect::<Vec<_>>(),
             "kindIcon": self.kind.as_ref().and_then(|k| k.icon).is_some(),
             "size": self.zoom && e.parked.is_none(), "folds": { "kind": fo.kind, "word": fo.word, "size": fo.size, "controls": fo.controls, "secrets": fo.secrets, "tools": fo.tools },
@@ -699,6 +711,15 @@ impl Render for PaneHead {
         // The project's name where the kind stands, in a window of its own.
         match &win { Some(w) => { head = head.kind(w.project.clone()); } None => if let Some(k) = self.kind_of(&e) { head = head.kind(k); } }
         if e.parked.is_some() { head = head.close_tip("Close this pane for good"); }
+        let mut chips: Vec<AnyElement> = vec![];
+        // A worktree's chat in its project's list: its branch (next-4.md E), at every width (it is cut, never folded:
+        // which worktree it is matters more than the kind's word).
+        if let Some(b) = e.branch.clone() {
+            head = head.tag(div().id(SharedString::from(format!("{id}-branch"))).flex().flex_initial().min_w_0().items_center().gap(T::S_1).max_w(T::WT_TAG_MAX).overflow_hidden()
+                .text_size(T::TX_META).font_family(T::MONO_DS).whitespace_nowrap().text_color(T::t3())
+                .child(w::ico(crundi_theme::Ico::GitBranch, T::IC_CHEV).flex_none()).child(div().min_w_0().truncate().child(b.clone())).child(w::find::mark(b.clone()))
+                .tooltip(w::tooltip(SharedString::from(format!("In the worktree {b}")))));
+        }
         // The PC it runs on: its chip opens Bring changes back.
         if let Some(pc) = e.pc.clone() {
             let chip = div().id(SharedString::from(format!("{id}-pc"))).flex().flex_none().items_center().gap(T::S_1).max_w(px(170.)).overflow_hidden().rounded(T::R_CTL)
@@ -708,8 +729,9 @@ impl Render for PaneHead {
                 .tooltip(w::tooltip(pc.tip.clone()))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, window, cx| this.run("chat-pc", window, cx)));
-            head = head.chip(chip);
+            chips.push(chip.into_any_element());
         }
+        if !chips.is_empty() { head = head.chip(div().flex().flex_none().items_center().gap(T::S_2).min_w_0().children(chips)); }
         // The pencil after a title the person gave (or just gave here).
         if self.renaming.is_none() && (self.renamed.is_some() || named_by_person(self.projects.read(cx), &self.key)) { head = head.mark(true); }
         if let Some((_, why)) = e.parked.as_ref() {

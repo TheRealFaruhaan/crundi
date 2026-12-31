@@ -41,7 +41,7 @@ fn open<'a>(cx: &'a mut TestAppContext, f: &testkit::Fake) -> &'a mut VisualTest
 fn named(cx: &mut VisualTestContext, on: bool) {
     cx.update(|_, cx| {
         crundi_shell::stores(cx).projects.update(cx, |p, _| p.list = if on { vec![crundi_shell::projects::Project {
-            alias: "demo".into(), name: "Demo app".into(), icon: String::new(), icon_source: String::new(), icon_found_at: String::new(), facts: Default::default(), dot: "", heart: None, sched: false, factory: None,
+            alias: "demo".into(), name: "Demo app".into(), icon: String::new(), icon_source: String::new(), icon_found_at: String::new(), facts: Default::default(), dot: "", heart: None, sched: false, factory: None, worktrees: 0,
         }] } else { vec![] });
         store::sync(cx);
     });

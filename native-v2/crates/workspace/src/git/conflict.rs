@@ -514,7 +514,7 @@ mod tests {
         cx.run_until_parked();
         let t = |k: &str| r[k].as_str().unwrap_or("").to_string();
         let r = if r["ok"] == true { Ok(r) } else { Err(Fail { code: t("code"), error: t("error"), ..Default::default() }) };
-        let sent = cx.update(|_, cx| wired::answer(what, Caps { repos: true, graph: true, commit_act: true }, Some(r), cx));
+        let sent = cx.update(|_, cx| wired::answer(what, Caps { repos: true, graph: true, commit_act: true, stash_parts: true }, Some(r), cx));
         cx.run_until_parked();
         sent
     }

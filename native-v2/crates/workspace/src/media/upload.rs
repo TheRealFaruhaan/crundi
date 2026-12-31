@@ -157,7 +157,7 @@ impl MediaView {
         // the list shows every project, or when the upload goes to a project
         // other than the open one.)
         if self.target.is_some() { return String::new(); }
-        let here = to.project == crundi_shell::project(cx);
+        let here = to.project == crundi_shell::home(cx);
         if here && !self.all() { return String::new(); }
         if to.project.is_empty() { return ", in no project".into(); }
         let st = crundi_shell::stores(cx);

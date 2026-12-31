@@ -98,7 +98,11 @@ pixels**; the tour scales it to fit a desktop window or a phone.
 - Use the app's colours, never fixed ones for surfaces and text:
   `--bg-primary`, `--bg-secondary`, `--bg-card`, `--border`, `--text-primary`,
   `--text-secondary`, `--text-muted`, `--accent`, `--accent-hover`,
-  `--accent-dim`, `--green`, `--yellow`, `--yellow-dim`, `--mono`.
+  `--accent-dim`, `--green`, `--yellow`, `--yellow-dim`, `--mono`. A new step is
+  better drawn in the design system's own tokens, as the page around it:
+  `--bg0` to `--bg3`, `--line`, `--line-2`, `--t1` to `--t3`, `--ok`, `--warn`,
+  `--bad`, `--accent`, and `--sans` (Geist; "Geist Mono" before `--mono`). The
+  page and the PC client's frame both have them (`src/whatsnew.js` `DS_TOKENS`).
 - Show the thing happening, not a screenshot of it: the idea being typed, the
   file being dragged, the pane growing. No text that needs reading inside the
   animation beyond a label or two.

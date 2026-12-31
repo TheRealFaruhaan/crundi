@@ -105,6 +105,7 @@ function collaboratorEnv(collaborator) {
 import { config } from './config.js';
 import { noteRateLimitEvent } from './usage.js';
 import { getProject } from './project-store.js';
+import { collaboratorHidden } from './worktree-roots.js';
 import { hasExistingConversation, writeMcpConfig, skipPermissionsBlocker } from './claude-terminals.js';
 import { systemPromptArgs, collaboratorPromptLayer } from './system-prompt.js';
 import { attributionFor, attributionArgs } from './attribution.js';
@@ -1980,6 +1981,9 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
     const key = String(alias || '').toLowerCase();
     const project = getProject(key);
     if (!project) return { ok: false, error: `Project "${alias}" not found` };
+    // A worktree's alias is never a collaborator's (next-4.md, changed after the plan's review, 7): theirs is the
+    // worktree their access made, under the project's alias. This getProject answers any alias.
+    if (collaborator && (project.parent || key.includes('@'))) return { ok: false, error: `Project "${alias}" not found` };
     // Where the CLI actually runs. Everything below keys off this rather than
     // project.path: Claude stores transcripts per working directory, so a
     // session started elsewhere must look for its history there too, and the
@@ -2108,12 +2112,13 @@ export function createClaudeUiSessions({ apiUrl: initApiUrl, apiKey: initApiKey,
         branch: collaborator.branch || '',
         cacheDir: collaborator.cacheDir || '',
         worktreesRoot: collaborator.worktreesRoot || '',
-        extraDenyRead: collaborator.cacheRoot ? [collaborator.cacheRoot] : [],
+        // Every other worktree root (Crundi's own, the factory's, the PCs'), by one list (worktree-roots.js).
+        extraDenyRead: collaboratorHidden({ dataDir: config.dataDir, cacheRoot: collaborator.cacheRoot || '' }).filter((d) => d !== config.dataDir),
         extraDomains: collaborator.allowedDomains || [],
         projectsDir: config.projectsDir || '',
         dataDir: config.dataDir || '',
         home: homedir(),
-        homeRead: chatHomeRead({ closed: [config.projectsDir, config.dataDir, collaborator.worktreesRoot, collaborator.cacheRoot].filter(Boolean) }),
+        homeRead: chatHomeRead({ closed: collaboratorHidden({ projectsDir: config.projectsDir, dataDir: config.dataDir, cacheRoot: collaborator.cacheRoot || '' }) }),
       }),
       }));
       // --strict-mcp-config means "ONLY servers named by --mcp-config". It was

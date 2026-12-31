@@ -83,8 +83,11 @@ fun DsTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     interactionSource: MutableInteractionSource? = null,
+    /** Its words in mono (a branch, a path: the web's form field `mono`). */
+    mono: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val words = if (mono) DsType.Control.copy(fontFamily = DsType.Mono) else DsType.Control
     val src = dsSource(interactionSource)
     val focused by src.collectIsFocusedAsState()
     val able = dsEnabled(enabled)
@@ -93,7 +96,7 @@ fun DsTextField(
         onValueChange = onValueChange,
         enabled = able,
         singleLine = true,
-        textStyle = DsType.Control,
+        textStyle = words,
         cursorBrush = SolidColor(DsColors.T1),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
@@ -116,7 +119,7 @@ fun DsTextField(
             ) {
                 if (leadingIcon != null) DsIcon(leadingIcon, size = DsDimens.FieldIcon, tint = DsColors.T3)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(placeholder, style = DsType.Control.copy(color = DsColors.T3), maxLines = 1)
+                    if (value.isEmpty()) Text(placeholder, style = words.copy(color = DsColors.T3), maxLines = 1)
                     inner()
                 }
                 // A disabled field's tool is disabled with it, and the box has faded once: the tool does not fade again.
@@ -314,10 +317,19 @@ fun DsFieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(text, style = DsType.Meta.copy(color = DsColors.T2, fontSize = DsPlanningDimens.FieldLabel), modifier = modifier.padding(bottom = DsPlanningDimens.FieldLabelGap))
 }
 
-/** A field's note (the web's ds-field__note): 12 in --t3, at the field's end ("of 1M", "optional"). */
+/**
+ * A field's note (the web's ds-field__note): 12 in --t3, at the field's end ("of 1M", "optional"). With [under], a
+ * line of its own under a field (the web's .ds-dlg__d, and .ds-dlg__err when [bad]): 8 below the field, clear of its
+ * focus ring, and 4 above what follows, so it never sits on the next field's label or the foot's buttons; it wraps.
+ */
 @Composable
-fun DsFieldNote(text: String, modifier: Modifier = Modifier, bad: Boolean = false) {
-    Text(text, style = DsType.Meta.copy(fontSize = DsPlanningDimens.FieldNote).let { if (bad) it.copy(color = DsColors.Bad) else it }, maxLines = 1, softWrap = false, modifier = modifier)
+fun DsFieldNote(text: String, modifier: Modifier = Modifier, bad: Boolean = false, mono: Boolean = false, under: Boolean = false) {
+    val style = DsType.Meta.copy(fontSize = DsPlanningDimens.FieldNote).let { if (bad) it.copy(color = DsColors.Bad) else it }
+    val m = if (under) modifier.padding(top = DsDimens.S2, bottom = DsDimens.S1) else modifier
+    // A folder (New worktree's line, the web's .shl-wt-new__at): in mono, wrapping where it must rather than cut.
+    if (mono) Text(text, style = style.copy(fontFamily = DsType.Mono), modifier = m)
+    else if (under) Text(text, style = style, modifier = m)
+    else Text(text, style = style, maxLines = 1, softWrap = false, modifier = m)
 }
 
 /**

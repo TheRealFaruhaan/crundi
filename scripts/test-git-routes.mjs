@@ -15,7 +15,7 @@
  *
  * Run: node scripts/test-git-routes.mjs
  */
-import { mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
@@ -263,6 +263,50 @@ try {
   ok(r.d.ok && r.d.add === 1, 'diff of stash:<hash>, an untracked file in it', r.d);
   r = await get('/api/git/show', { project: 'multi', hash: st0.hash, parts: '1' });
   ok(r.d.ok && r.d.commit.files.some((f) => f.file === 'src/app.js'), 'show of a stash\'s hash');
+
+  // Card 60a28b402c67eb2b: one part (capability git-stash-parts). The folder is clean here (all stashed above).
+  {
+    const { serverCapabilities } = await import('../src/client-version.js');
+    ok(serverCapabilities().includes('git-stash-parts'), 'the handshake names git-stash-parts');
+    const before = (await get('/api/git/stash', { project: 'multi' })).d.stashes.length;
+    sb.write(multi, 'src/app.js', 'one\ntwo\nthree\nfour\n'); sb.write(multi, 'clash.txt', 'base\nstaged\n'); sb.sh(multi, 'add', 'src/app.js', 'clash.txt');
+    sb.write(multi, 'README.md', '# Multi, changed\n'); sb.write(multi, 'part-new.txt', 'n\n');
+    r = await doAct('multi', { act: 'stash-save', what: 'staged' });
+    const st = sb.sh(multi, 'status', '--porcelain').split('\n').filter(Boolean).sort();
+    ok(r.status === 200 && r.d.ok && r.d.op.said === 'Stashed 2 staged files' && JSON.stringify(st) === JSON.stringify([' M README.md', '?? part-new.txt']), 'stash-save what staged: the staged files only, "Stashed 2 staged files"', { said: r.d.op?.said, st });
+    r = await get('/api/git/stash', { project: 'multi' });
+    ok(r.d.stashes.length === before + 1 && r.d.stashes[0].message === 'Staged changes' && r.d.stashes[0].files === 2, 'named "Staged changes" by itself, with its 2 files', r.d.stashes[0]);
+    r = await doAct('multi', { act: 'stash-save', what: 'unstaged', files: ['README.md'] });
+    ok(r.d.ok && r.d.op.said === 'Stashed README.md' && sb.sh(multi, 'status', '--porcelain').trim() === '?? part-new.txt', 'one file: "Stashed README.md", the untracked one left', r.d.op);
+    ok((await get('/api/git/stash', { project: 'multi' })).d.stashes[0].message === 'README.md', 'a stash of one file is named by it');
+    r = await doAct('multi', { act: 'stash-save', what: 'unstaged', message: 'Scratch' });
+    ok(r.d.ok && r.d.op.said === 'Stashed part-new.txt' && sb.sh(multi, 'status', '--porcelain').trim() === '' && (await get('/api/git/stash', { project: 'multi' })).d.stashes[0].message === 'Scratch', 'unstaged: the untracked file too; a message given names it', r.d.op);
+    r = await doAct('multi', { act: 'stash-save', what: 'staged' });
+    ok(r.status === 400 && r.d.ok === false && r.d.code === 'empty', 'nothing staged: 400 empty', { status: r.status, d: r.d });
+    sb.write(multi, 'clash.txt', 'base\nSTAGED\n'); sb.sh(multi, 'add', 'clash.txt'); sb.write(multi, 'clash.txt', 'base\nFOLDER\n');
+    r = await doAct('multi', { act: 'stash-save', what: 'unstaged' });
+    ok(r.status === 409 && r.d.code === 'overlap' && JSON.stringify(r.d.files) === JSON.stringify(['clash.txt']) && /^clash\.txt has staged and unstaged changes too close together to stash apart$/.test(r.d.error), 'the same lines on both sides: 409 overlap with the file', { status: r.status, d: r.d });
+    r = await doAct('multi', { act: 'stash-save', what: 'unstaged', files: ['README.md'] });
+    ok(r.status === 409 && r.d.code === 'stale' && JSON.stringify(r.d.files) === JSON.stringify(['README.md']), 'a file no longer in that part: 409 stale', { status: r.status, d: r.d });
+    r = await doAct('multi', { act: 'stash-save', what: 'everything' });
+    ok(r.status === 400 && r.d.code === 'bad-input', 'what other than staged or unstaged: 400', { status: r.status, d: r.d });
+    r = await doAct('multi', { act: 'stash-save', what: 'staged', files: 'clash.txt' });
+    ok(r.status === 400 && r.d.code === 'bad-input', 'files not a list: 400', { status: r.status, d: r.d });
+    // As it was for what follows: the clash undone, these stashes dropped.
+    sb.sh(multi, 'reset', '-q', '--hard');
+    for (let i = 0; i < 3; i++) sb.sh(multi, 'stash', 'drop', '-q');
+    // An index.lock another program holds: the stash is made, the files cannot be put back (stash-kept). Its words say
+    // why and which part, and the answer names the stash (the engine's part, cause and hash reach them).
+    sb.write(multi, 'README.md', '# Multi, locked\n');
+    writeFileSync(join(multi, '.git', 'index.lock'), '');
+    r = await doAct('multi', { act: 'stash-save', what: 'unstaged' });
+    rmSync(join(multi, '.git', 'index.lock'), { force: true });
+    const keptHash = sb.sh(multi, 'rev-parse', 'stash@{0}').trim();
+    ok(r.d.ok === false && r.d.code === 'stash-kept' && r.d.error === 'The stash was made, but the files could not be put back: another program is using this repository (index.lock). Nothing is lost: the changes are in the stash and still here too'
+      && r.d.part === 'folder' && r.d.cause === 'locked' && r.d.stash === keptHash, 'index.lock held: stash-kept says why, its part and the stash', { status: r.status, d: r.d, keptHash });
+    sb.sh(multi, 'reset', '-q', '--hard'); sb.sh(multi, 'stash', 'drop', '-q');
+    ok((await get('/api/git/stash', { project: 'multi' })).d.stashes.length === before, '(the stashes made here dropped again)');
+  }
 
   r = await get('/api/git/compare', { project: 'multi', from: 'main', to: 'feature/x' });
   ok(r.d.ok && r.d.aheadCount === 2 && r.d.ahead.length === 2 && r.d.ahead[0].parents && r.d.behindCount >= 1 && r.d.filesCount === 1 && r.d.files[0].file === 'src/x.js' && /^[0-9a-f]{7}$/.test(r.d.base), 'compare: ahead in to, behind, files from the base', r.d);

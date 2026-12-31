@@ -48,6 +48,18 @@ pub struct FormField {
     /// Its words in mono (a path, an alias: the web's `mono`).
     pub mono: bool,
     pub kind: FieldKind,
+    /// The line under it made from what is typed, drawn again as it changes (New worktree's folder); in place of `desc`.
+    pub live: Option<LiveDesc>,
+    /// Words to choose from under it, as chips: a press puts them in the field (New worktree's free branches, the web's
+    /// `.shl-wt-new__chips`). A text field's only.
+    pub picks: Vec<SharedString>,
+}
+
+/// A field's line from its words (`FormField::live`).
+#[derive(Clone)]
+pub struct LiveDesc(pub Rc<dyn Fn(&str) -> SharedString>);
+impl std::fmt::Debug for LiveDesc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("LiveDesc") }
 }
 
 /// What a field is (the web's form `kind`).
@@ -75,7 +87,11 @@ impl FormField {
     }
     pub fn placeholder(mut self, p: impl Into<SharedString>) -> Self { self.placeholder = p.into(); self }
     pub fn desc(mut self, d: impl Into<SharedString>) -> Self { self.desc = d.into(); self }
+    /// Its line made from what is typed, as it is typed.
+    pub fn live(mut self, f: impl Fn(&str) -> SharedString + 'static) -> Self { self.live = Some(LiveDesc(Rc::new(f))); self }
     pub fn required(mut self) -> Self { self.required = true; self }
+    /// Chips under it that fill it.
+    pub fn picks(mut self, p: impl IntoIterator<Item = impl Into<SharedString>>) -> Self { self.picks = p.into_iter().map(Into::into).collect(); self }
     pub fn mono(mut self) -> Self { self.mono = true; self }
     /// Hidden words with the eye.
     pub fn secret(mut self) -> Self { self.kind = FieldKind::Secret; self }
@@ -105,6 +121,16 @@ impl FormField {
     pub fn typed(&self) -> bool { matches!(self.kind, FieldKind::Text | FieldKind::Secret | FieldKind::Pin) }
 }
 
+/// DS › Chip (`.ds-chip`): 32 high, 12 across inside, radius of a control, no fill; its words `t2`, `t1` under the
+/// pointer, `bg3` while pressed. `mono`: 12 mono, as New worktree's branch picks (`.shl-wt-new__chip`).
+pub fn chip(id: impl Into<ElementId>, words: impl Into<SharedString>, mono: bool) -> Stateful<Div> {
+    let words: SharedString = words.into();
+    div().id(id).flex().flex_none().items_center().h(T::H_CTL).px(T::S_3).rounded(T::R_CTL).cursor_pointer().whitespace_nowrap()
+        .text_color(T::t2()).map(|d| if mono { d.font_family(T::MONO_DS).text_size(T::TX_META) } else { d.text_size(T::TX) })
+        .hover(|d| d.text_color(T::t1())).active(|d| d.bg(T::bg3()))
+        .child(words.clone()).child(crate::find::mark(words))
+}
+
 /// A PIN takes digits only.
 pub fn pin_ok(s: &str) -> bool { s.chars().all(|c| c.is_ascii_digit()) }
 
@@ -118,10 +144,16 @@ pub struct Lose {
     pub add: u32,
     pub del: u32,
     pub commit: bool,
+    /// Words, not a path: what stands in the way of a Remove ("Terminal Shell"), in the dialog's own letters.
+    pub words: bool,
 }
 
 impl Lose {
-    pub fn file(mark: &str, path: impl Into<SharedString>, add: u32, del: u32) -> Self { Lose { mark: mark.to_string().into(), name: path.into(), add, del, commit: false } }
+    pub fn file(mark: &str, path: impl Into<SharedString>, add: u32, del: u32) -> Self { Lose { mark: mark.to_string().into(), name: path.into(), add, del, ..Default::default() } }
+    /// A row of words (`.ds-lose__n` without `ds-mono`): "Chat Fix the login page".
+    pub fn words(w: impl Into<SharedString>) -> Self { Lose { name: w.into(), words: true, ..Default::default() } }
+    /// A row of words and, at its end in `t3`, what it holds (Clean up's "fix-x · 3 commits", F85).
+    pub fn held(w: impl Into<SharedString>, end: impl Into<SharedString>) -> Self { Lose { name: w.into(), mark: end.into(), words: true, ..Default::default() } }
     pub fn commit(hash: &str, subject: impl Into<SharedString>) -> Self { Lose { mark: hash.chars().take(7).collect::<String>().into(), name: subject.into(), commit: true, ..Default::default() } }
 }
 
@@ -146,6 +178,11 @@ pub struct Form {
     pub cancel: SharedString,
     /// 680 wide.
     pub wide: bool,
+    /// Nothing to do but read it (a refused Remove, one that went meanwhile): one Close button, no action. It opens
+    /// with the keys on Close.
+    pub close: bool,
+    /// It opens with the keys on Cancel, its ring shown, so Enter never does it by accident (Remove, as the web, F102).
+    pub focus_cancel: bool,
 }
 
 /// What the form's answer gives back, now or when its work is done.
@@ -159,6 +196,23 @@ impl FormReply {
     pub fn refused(self, reason: impl Into<SharedString>, field: Option<&str>, cx: &mut App) { crate::ask::form_refused(self.n, reason.into(), field.map(str::to_string), cx); }
     /// It changed since the person was asked: the question again, its new words.
     pub fn stale(self, title: impl Into<SharedString>, intro: impl Into<SharedString>, cx: &mut App) { crate::ask::form_stale(self.n, title.into(), intro.into(), cx); }
+    /// It changed since the person was asked: the question again as `now` asks it (its intro, list and action),
+    /// and its fields (a tick and its words as they are now), under the same title, the alert above.
+    pub fn stale_as(self, mut now: Form, window: &mut Window, cx: &mut App) { now.title = SharedString::default(); crate::ask::form_now(self.n, now, Some(STALE.into()), window, cx); }
+    /// What it says now: its intro, list, fields and buttons as `now` has them, `alert` above (a Remove whose worktree
+    /// went meanwhile: what happened, and Close); its title too when `now` has one, else the same.
+    pub fn now(self, now: Form, alert: Option<SharedString>, window: &mut Window, cx: &mut App) { crate::ask::form_now(self.n, now, alert, window, cx); }
+}
+
+/// An open form, held to say something new in it from outside its action (what it was for went meanwhile, F76).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormRef(pub(crate) u64);
+
+impl FormRef {
+    /// Still open: Some(whether its action is under way); None once it closed.
+    pub fn open(&self, cx: &App) -> Option<bool> { crate::ask::form_open(self.0, cx) }
+    /// What it says now (as `FormReply::now`).
+    pub fn now(&self, now: Form, alert: Option<SharedString>, window: &mut Window, cx: &mut App) { crate::ask::form_now(self.0, now, alert, window, cx); }
 }
 
 pub(crate) type Submit = Rc<dyn Fn(Vec<(String, String)>, FormReply, &mut Window, &mut App)>;
@@ -188,7 +242,10 @@ pub fn lose_list(rows: &[Lose], more: usize) -> Div {
             let mark = r.mark.clone();
             let tone = match mark.as_ref() { "A" | "U" => T::ok(), "D" => T::bad(), "!" => T::warn(), _ => T::t2() };
             div().flex().items_center().gap(T::S_2).min_h(T::H_SM).px(T::S_3).text_size(T::TX).line_height(relative(1.5)).text_color(T::t1())
-                .map(|d| if r.commit {
+                .map(|d| if r.words {
+                    d.child(div().flex_1().min_w_0().truncate().child(r.name.clone()))
+                        .when(!mark.is_empty(), |d| d.child(div().flex_none().text_size(T::TX_META).text_color(T::t3()).child(mark.clone())))
+                } else if r.commit {
                     d.child(div().flex_none().font_family(T::MONO_DS).text_size(T::TX_META).text_color(T::t2()).child(mark))
                         .child(div().flex_1().min_w_0().truncate().child(r.name.clone()))
                 } else {

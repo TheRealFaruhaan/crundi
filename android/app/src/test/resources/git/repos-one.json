@@ -31,7 +31,8 @@
    "stashes": 0,
    "doing": null,
    "worktrees": [],
-   "op": null
+   "op": null,
+   "label": "solo"
   }
  ]
 }

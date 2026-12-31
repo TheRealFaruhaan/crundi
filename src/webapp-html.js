@@ -541,7 +541,7 @@ ${TABS_CSS}
       <button type="button" class="shl-mark logo" id="shl-mark" data-action="voice-open" title="Talk to Cru" aria-label="Talk to Cru"><span class="shl-mark__in">${headSvg('tb')}</span><span class="shl-mark__un" aria-hidden="true"></span></button>
       <div class="shl-where">
         <span class="shl-word" id="shl-word">crundi</span><span class="shl-slash" aria-hidden="true">/</span>
-        <button type="button" class="shl-proj" id="shl-proj" data-action="shl-proj" aria-haspopup="menu" aria-expanded="false" title="Switch project"><span class="ds-pic ds-pic--16" id="shl-proj-pic" aria-hidden="true"></span><span class="shl-proj__n" id="current-project">No project</span><i data-ic="chevron-down"></i></button>
+        <button type="button" class="shl-proj" id="shl-proj" data-action="shl-proj" aria-haspopup="menu" aria-expanded="false" title="Switch project"><span class="ds-pic ds-pic--16" id="shl-proj-pic" aria-hidden="true"></span><span class="shl-proj__n" id="current-project">No project</span><span class="shl-proj__wt" id="current-worktree" hidden></span><i data-ic="chevron-down"></i></button>
       </div>
       <button type="button" class="shl-search" id="shl-search" data-action="jump-open" title="Jump to a panel, card or chat" aria-label="Jump to a panel, card or chat"><i data-ic="search"></i><span class="shl-search__t">Jump to a panel, card or chat</span><kbd class="ds-kbd" id="shl-search-k">Ctrl K</kbd></button>
       <span class="shl-fill" aria-hidden="true"></span>
@@ -743,6 +743,7 @@ ${TABS_CSS}
   <script src="/vendor/crundi-factory-bench.js?v=${vendorTag('crundi-factory-bench.js')}"><\/script>
   <script src="/vendor/crundi-diff.js?v=${vendorTag('crundi-diff.js')}"><\/script>
   <script src="/vendor/crundi-git.js?v=${vendorTag('crundi-git.js')}"><\/script>
+  <script src="/vendor/crundi-worktrees.js?v=${vendorTag('crundi-worktrees.js')}"><\/script>
   <script src="/vendor/crundi-files.js?v=${vendorTag('crundi-files.js')}"><\/script>
   <script src="/vendor/crundi-inbox.js?v=${vendorTag('crundi-inbox.js')}"><\/script>
   <script src="/vendor/crundi-secrets.js?v=${vendorTag('crundi-secrets.js')}"><\/script>
@@ -2019,9 +2020,9 @@ ${TABS_CSS}
     const crundiPageId = 'pg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     /** What the page shows, for Cru's "looking at": project, tab, and the focused chat. */
     function cruUiWhere() {
-      const p = currentProject ? projects.find(x => x.alias === currentProject) : null;
+      const p = currentProject ? projOf(currentProject) : null;
       const bits = [];
-      bits.push(p ? 'project ' + (p.name || p.alias) : 'no project open');
+      bits.push(p ? 'project ' + (p.name || p.alias) + (isWtAlias(currentProject) ? ', its worktree ' + currentProject + ' (branch ' + wtBranchOf(currentProject) + ')' : '') : 'no project open');
       bits.push(currentTab + ' tab');
       if (currentTab === 'workbench' && focusedTermId) {
         const t = terminals.find(x => x.id === focusedTermId);
@@ -2124,12 +2125,17 @@ ${TABS_CSS}
         const lb = document.getElementById('media-lightbox');
         if (lb && lb.classList.contains('visible')) closeMediaLightbox();
         if ($('#media-modal') && $('#media-modal').classList.contains('visible')) closeMediaModal();
-        if (d.chat) { const ct = terminals.find(t => t.id === d.chat); if (ct) wbPlaceAim(ct.project, ct.id); }
-        if (d.project && d.project !== currentProject) {
-          if (!projects.find(p => p.alias === d.project)) return ack({ ok: false, error: 'That project is not on this page' });
-          await selectProject(d.project);
-        }
         const tab = d.tab || '';
+        // A chat of a worktree: its folder (or its project, where it shows too); the project's things stay where a
+        // worktree of it is open.
+        const ct = d.chat ? terminals.find(t => t.id === d.chat) : null;
+        const goTo = ct ? chatHome(ct) : d.project;
+        if (ct) wbPlaceAim(goTo, ct.id);
+        if (goTo && !wtAt(goTo, !!(ct || d.file || WT_FOLDER_TABS.indexOf(tab) >= 0))) {
+          if (!projOf(goTo)) return ack({ ok: false, error: 'That project is not on this page' });
+          if (isWtAlias(goTo)) { if (!await goFolder(goTo)) return ack({ ok: false, error: 'That worktree is gone; its project is open' }); }
+          else await selectProject(goTo);
+        }
         if (tab) {
           if (!currentProject && GLOBAL_TABS.indexOf(tab) < 0 && tab !== 'inbox') return ack({ ok: false, error: 'No project is open on the page: say which project' });
           const btn = document.querySelector('.tab-btn[data-tab="' + tab + '"]');
@@ -2161,7 +2167,7 @@ ${TABS_CSS}
         if (d.file) {
           if (!currentProject) return ack({ ok: false, error: 'No project is open on the page' });
           // The window says what went wrong; Cru is told too, so it can look the path up (search_files) and try again.
-          if (!await CrundiFiles.open(currentProject, d.file)) return ack({ ok: false, error: 'Could not open ' + d.file + ' in ' + currentProject + ': give its path from the project folder (search_files finds it)' });
+          if (!await CrundiFiles.open(currentProject, d.file)) return ack({ ok: false, error: 'Could not open ' + d.file + ' in ' + folderLabel(currentProject) + ': give its path from the project folder (search_files finds it)' });
         }
         if (d.highlight) {
           const el = await cruWaitFor(() => cruFindText(d.highlight), 2500);
@@ -2747,7 +2753,21 @@ ${TABS_CSS}
     }
     let shlFlashing = false;
     function paintProjectIcon() {
-      const p = projects.find(x => x.alias === currentProject);
+      // A worktree open: its project's picture and name, then "/ branch" (cut first when the bar is short).
+      const p = projOf(currentProject);
+      const wb = p && isWtAlias(currentProject) ? wtBranchOf(currentProject) : '';
+      const wtEl = document.getElementById('current-worktree');
+      if (wtEl) {
+        // The slash is its own span: on a phone, short of room, the name and the slash go and the branch is cut last.
+        const wtText = wb && !shlFlashing ? '/ ' + wb : '';
+        if (wtEl.textContent !== wtText) wtEl.innerHTML = wtText ? '<span class="shl-proj__sl">/ </span>' + escHtml(wb) : '';
+        if (wtEl.hidden !== !wtText) wtEl.hidden = !wtText;
+        const pb = document.getElementById('shl-proj');
+        if (pb && pb.classList.contains('has-wt') !== !!wtText) pb.classList.toggle('has-wt', !!wtText);
+        // On a phone the word crundi and its slash go too (the robot stays), so the branch has their room.
+        const where = pb && pb.parentElement;
+        if (where && where.classList.contains('has-wt') !== !!wtText) where.classList.toggle('has-wt', !!wtText);
+      }
       const pic = document.getElementById('shl-proj-pic');
       if (pic) {
         const html = p ? shlPicHtml(p, 16) : '';
@@ -2762,7 +2782,7 @@ ${TABS_CSS}
       if (name && !shlFlashing && name.textContent !== want) name.textContent = want;
       const btn = document.getElementById('shl-proj');
       // Written only when it changes (rule 2, F219), and not over the flash's own title.
-      const tip = p ? (p.name || p.alias) + ': switch project' : 'Choose a project';
+      const tip = p ? (p.name || p.alias) + (wb ? ' / ' + wb : '') + ': switch project' : 'Choose a project';
       if (btn && !shlFlashing && btn.title !== tip) btn.title = tip;
     }
     // A new message in the inbox shows its first line in place of the project's name for 3.5 s, once (Q9a).
@@ -2776,8 +2796,10 @@ ${TABS_CSS}
       shlFlashing = true;
       name.textContent = line;
       name.classList.add('is-flash');
+      const wtEl = document.getElementById('current-worktree');
+      if (wtEl) wtEl.hidden = true;
       const btn = document.getElementById('shl-proj');
-      if (btn) btn.title = 'New message: open the Inbox';
+      if (btn) { btn.title = 'New message: open the Inbox'; btn.classList.remove('has-wt'); }
       shlFlashTimer = setTimeout(shlFlashEnd, 3500);
     }
     function shlFlashEnd() {
@@ -2960,7 +2982,7 @@ ${TABS_CSS}
       const has = async (alias) => {
         try { const r = await apiFetch('/api/widgets?project=' + encodeURIComponent(alias)); const d = await r.json(); return !!(d && d.ok && (d.widgets || []).some(w => w.id === id)); } catch { return false; }
       };
-      const order = [currentProject].concat(projects.map(p => p.alias).filter(a => a && a !== currentProject)).filter(Boolean);
+      const order = [curBase()].concat(projects.map(p => p.alias).filter(a => a && a !== curBase())).filter(Boolean);
       for (const alias of order) if (await has(alias)) return alias;
       return '';
     }
@@ -2968,7 +2990,7 @@ ${TABS_CSS}
       if (!link || userRole === 'collaborator') return;
       // A link without a project (the compact chat page sends only the id): the project that has it, this one first.
       if (!link.project) link.project = await widgetHome(link.id);
-      if (link.project && link.project !== currentProject && projects.some(p => p.alias === link.project)) await selectProject(link.project);
+      if (link.project && !wtAt(link.project, false) && projects.some(p => p.alias === link.project)) await selectProject(link.project);
       if (!widgetsOn()) return;
       await window.CrundiWidgets.refresh();
       window.CrundiWidgets.selectInTab(link.id);
@@ -3146,12 +3168,31 @@ ${TABS_CSS}
       if (f.fr) parts.push('Factory ' + (f.fr.factoryName || '') + ': ' + (f.frNeeds ? 'needs you' : (f.fr.status || 'running')));
       return parts.join(' \\u00b7 ');
     }
+    // data-g: the order the marks give way in when the name is short of room (shlMarksFit): the schedule first,
+    // then the services, then a factory that does not need you; one that needs you stays (the shared look).
     function shlMarksHtml(f) {
       let h = '';
-      if (f.sched) h += '<span class="shl-mk" title="Has scheduled tasks">' + ic('clock') + '</span>';
-      if (f.fr) h += '<span class="shl-mk' + (f.frNeeds ? ' shl-mk--warn' : '') + '" title="Factory ' + escHtml(f.fr.factoryName || '') + ': ' + escHtml(f.frNeeds ? 'needs you' : (f.fr.status || 'running')) + '">' + ic('factory') + '</span>';
-      if (f.svcs) h += '<span class="shl-mk shl-mk--svc' + (f.svcRun ? ' shl-mk--ok' : '') + '" title="' + (f.svcRun ? f.svcRun + ' of ' + f.svcs + ' services running' : f.svcs + ' services, all stopped') + '">' + ic('heartbeat') + '<span class="ds-mono">' + f.svcRun + '/' + f.svcs + '</span></span>';
+      if (f.sched) h += '<span class="shl-mk" data-g="1" title="Has scheduled tasks">' + ic('clock') + '</span>';
+      if (f.fr) h += '<span class="shl-mk' + (f.frNeeds ? ' shl-mk--warn' : '') + '"' + (f.frNeeds ? '' : ' data-g="3"') + ' title="Factory ' + escHtml(f.fr.factoryName || '') + ': ' + escHtml(f.frNeeds ? 'needs you' : (f.fr.status || 'running')) + '">' + ic('factory') + '</span>';
+      if (f.svcs) h += '<span class="shl-mk shl-mk--svc' + (f.svcRun ? ' shl-mk--ok' : '') + '" data-g="2" title="' + (f.svcRun ? f.svcRun + ' of ' + f.svcs + ' services running' : f.svcs + ' services, all stopped') + '">' + ic('heartbeat') + '<span class="ds-mono">' + f.svcRun + '/' + f.svcs + '</span></span>';
       return h;
+    }
+    // A project's row keeps at least 64 px for its name: its marks go first, in their data-g order. The arrow and the
+    // dot never go. Once per draw, and only rows that have marks are measured.
+    function shlMarksFit(root) {
+      if (!root) return;
+      root.querySelectorAll('.shl-rail__marks').forEach((m) => {
+        if (!m.firstElementChild) return;
+        m.querySelectorAll('.shl-mk.is-gv').forEach(x => x.classList.remove('is-gv'));
+        const row = m.parentElement;
+        const name = row && row.querySelector('.shl-rail__name, .shl-row__title');
+        if (!name || !name.getClientRects().length) return;
+        const room = () => (name.closest('.shl-row__t') || name).getBoundingClientRect().width;
+        for (const g of ['1', '2', '3']) {
+          if (room() >= 64 || name.scrollWidth <= name.clientWidth) break;
+          m.querySelectorAll('.shl-mk[data-g="' + g + '"]').forEach(x => x.classList.add('is-gv'));
+        }
+      });
     }
 
     function renderProjects() {
@@ -3161,15 +3202,19 @@ ${TABS_CSS}
       // Rebuilt only when what it shows changed: a state push that changes nothing here leaves the DOM alone.
       const rows = projects.map((p) => {
         const f = shlProjectFacts(p);
-        return { p, f, sig: [p.alias, p.name, p.icon, projIconSrc(p.icon), currentProject === p.alias, f.st, f.svcs, f.svcRun, f.sched, f.fr ? f.fr.factoryName + f.fr.status : '', f.frNeeds].join('|') };
+        return { p, f, sig: [p.alias, p.name, p.icon, projIconSrc(p.icon), lc(curBase()) === lc(p.alias), f.st, f.svcs, f.svcRun, f.sched, f.fr ? f.fr.factoryName + f.fr.status : '', f.frNeeds, p.worktrees, wtSig(p)].join('|') };
       });
       const wide = !!($('#sidebar') && $('#sidebar').classList.contains('shl-rail--wide'));
+      // An open arrow's rows are asked when they come on screen (once: a failure waits for the next open or event).
+      if (wide && wtStore()) for (const { p } of rows) if (wtHas(p) && wtIsOpen(p.alias) && !wtStore().get(p.alias) && !wtStore().error(p.alias)) wtWant(p.alias);
       const sig = (wide ? 'w' : 'r') + rows.map(r => r.sig).join('\\u0001');
       if (list.__sig === sig) { shlPhoneProjectsRefresh(); return; }
       list.__sig = sig;
+      const back = focusKeep(list);
       list.innerHTML = '';
       for (const { p, f } of rows) {
-        const on = currentProject === p.alias;
+        // A worktree open: its project's square is the one lit, the worktree's row too.
+        const on = lc(curBase()) === lc(p.alias);
         const item = document.createElement('button');
         item.type = 'button';
         // The rail draws a square (ds-rail__it, picture 36); the wide list a row (ds-row, picture 24).
@@ -3182,8 +3227,11 @@ ${TABS_CSS}
         const st = dot ? '<span class="ds-dot ds-dot--rail ds-rail__st ' + dot + '" aria-hidden="true"></span>' : '';
         item.innerHTML = (wide ? '<span class="shl-rail__pw">' + shlPicHtml(p, 24) + st + '</span>' : shlPicHtml(p, 36) + st)
           + '<span class="shl-rail__name">' + escHtml(p.name || p.alias) + '</span>'
-          + '<span class="shl-rail__marks">' + shlMarksHtml(f) + '</span>';
-        item.addEventListener('click', () => {
+          + '<span class="shl-rail__marks">' + shlMarksHtml(f) + '</span>'
+          // The arrow's room in the row; the arrow itself is a button of its own over it, next to the row (no button
+          // in a button, review F55).
+          + (wide && wtHas(p) ? '<span class="shl-wt-arrow-room" aria-hidden="true"></span>' : '');
+        item.addEventListener('click', (e) => {
           // Ignore the click that trails a drag-reorder.
           if (Date.now() - _projDragEndAt < 300) return;
           selectProject(p.alias);
@@ -3197,8 +3245,36 @@ ${TABS_CSS}
           shlProjectMenu(item, p.alias, true);
         });
         list.appendChild(item);
+        if (wide && wtHas(p)) list.insertAdjacentHTML('beforeend', wtArrowHtml(p));
+        // Its worktrees: in the 240 list the rows under it when its arrow is open; in the 56 rail a small arrow under
+        // the square that opens them as a menu beside the rail. A server without them: nothing here.
+        if (wtHas(p)) {
+          if (wide) { if (wtIsOpen(p.alias)) list.insertAdjacentHTML('beforeend', wtBlockHtml(p.alias, false)); }
+          else list.insertAdjacentHTML('beforeend', '<button type="button" class="shl-wt-rarrow" data-action="shl-wt-menu" data-wtp="' + escHtml(p.alias) + '" data-worktree-menu="' + escHtml(p.alias) + '" aria-haspopup="menu" title="Its worktrees (' + p.worktrees + ')" aria-label="The worktrees of ' + escHtml(p.name || p.alias) + ' (' + p.worktrees + ')">' + ic('chevron-right') + '</button>');
+        }
       }
+      if (wide) { wtFit(list); shlMarksFit(list); }
+      back();
       shlPhoneProjectsRefresh();
+    }
+    // Focus in a list that is drawn again stays on the same item (review F91): the arrow, the project, a worktree's
+    // row, a group, whichever had it, found again by what it is about, and nothing scrolled. Only focus that was in
+    // the list and fell to the page when it was drawn again: never taken from anything else (an input, a dialog, a menu).
+    function focusSig(n) {
+      const d = (n && n.dataset) || {};
+      const k = [d.worktreeRow ? '' : d.action, d.project, d.alias, d.wtp, d.kind, d.worktreeToggle, d.worktreeRow, d.worktreeGroup, d.worktreeMenu].map(x => x || '').join('|');
+      return k.replace(/[|]/g, '') ? n.tagName + '|' + k : '';
+    }
+    function focusKeep(box) {
+      const a = document.activeElement;
+      const k = box && a && a !== box && box.contains(a) ? focusSig(a) : '';
+      return () => {
+        if (!k || !box.isConnected) return;
+        const now = document.activeElement;
+        if (now && now !== document.body && now !== document.documentElement) return;
+        const n = [...box.querySelectorAll('[data-project], [data-wtp], [data-alias], [data-worktree-toggle], [data-worktree-menu]')].find(x => focusSig(x) === k);
+        if (n) try { n.focus({ preventScroll: true }); } catch { /* gone */ }
+      };
     }
 
     // The project menu (from a rail square, right-click or long-press; and from Project ▾, which also lists
@@ -3227,6 +3303,12 @@ ${TABS_CSS}
       const rows = [];
       if (fromRail) rows.push({ icon: 'folder', title: 'Open', act: 'shl-proj-open', data: { project: alias } });
       if (userRole !== 'collaborator') {
+        // Worktrees (next-4.md E): only on a server that has them, for the owner. After Open, as the PC client and Android (F117).
+        if (wtCapable(p)) {
+          rows.push({ icon: 'git-branch', title: 'New worktree\\u2026', act: 'shl-wt-new', data: { wtp: alias } });
+          const body = wtStore() && wtStore().get(alias);
+          if (body && body.gone) rows.push({ icon: 'trash', title: 'Clean up ' + body.gone + ' gone', tip: 'Forget the worktrees whose folders are gone', act: 'shl-wt-clean', data: { wtp: alias } });
+        }
         // Unavailable while the server's list is not known yet, saying so, then offered or not (F182, as Android).
         const known = !!shlCapsNow, can = known && shlCapsNow.indexOf('project-icon-own') >= 0;
         if (!known) shlCaps.ready();
@@ -3241,6 +3323,10 @@ ${TABS_CSS}
       // Open at once: Icon… says 'Checking…' until the server's list comes, then its row is drawn again (F289).
       shlOpenRows(trigger, 'shl-proj-menu', { title: p.name || p.alias, desc: shlProjectLine(p, f, false), rows: shlProjectRows(alias, fromRail), align: 'start', side: fromRail ? 'right' : '',
         rebuild: () => ({ title: p.name || p.alias, desc: shlProjectLine(p, shlProjectFacts(p), false), rows: shlProjectRows(alias, fromRail), align: 'start', side: fromRail ? 'right' : '' }) });
+      // Clean up is offered when something is gone (review F60 b): its list is read when this page has none, and the
+      // menu drawn again in place when it comes.
+      const s = wtStore();
+      if (s && wtHas(p) && !s.get(alias)) s.load(alias).then(() => { const m = document.getElementById('shl-proj-menu'); if (m && !m.hidden && m.__shlRebuild) m.__shlRebuild(); });
     }
     // Project ▾: on the desktop the switcher menu; on the phone the project sheet (3.4).
     function shlSwitcher(trigger) {
@@ -3250,16 +3336,34 @@ ${TABS_CSS}
         const rows = projects.map((p) => {
           const f = shlProjectFacts(p);
           const dot = shlDotCls(f.st);
-          return { iconHtml: shlPicHtml(p, 16), title: p.name || p.alias, tip: p.name || p.alias, radio: currentProject === p.alias, act: 'shl-proj-open', data: { project: p.alias },
+          return { iconHtml: shlPicHtml(p, 16), title: p.name || p.alias, tip: p.name || p.alias, radio: lc(currentProject) === lc(p.alias), act: 'shl-proj-open', data: { project: p.alias },
             valueHtml: dot ? '<span class="ds-mi__value"><span class="ds-dot ' + dot + '"></span></span>' : '' };
         });
-        const own = currentProject ? shlProjectRows(currentProject, false) : [];
+        // The open project's worktrees, under a group (the list in the rail's order): one opens like a project.
+        const base = curBase();
+        const bp = projOf(base);
+        const wg = wtHas(bp) && wtStore() ? window.CrundiWorktrees.words.groups(wtStore().rows(base)) : null;
+        const W = wg ? window.CrundiWorktrees.words : null;
+        const wl = wg ? wg.own.concat(...wg.groups.map(x => x.rows)) : [];
+        if (wl.length) {
+          rows.push({ group: 'Worktrees of ' + (bp.name || bp.alias) });
+          for (const r of wl.slice(0, 12)) {
+            const st = wtFolderSt(r.alias), line = W.line(r);
+            // Every worktree row carries the branch icon; a group's icon is its heading's only (F98).
+            rows.push({ icon: 'git-branch', title: W.label(r), tip: W.tipFull(r), radio: lc(currentProject) === lc(r.alias), act: 'shl-wt-open', data: { alias: r.alias },
+              valueHtml: '<span class="ds-mi__value">' + (st ? '<span class="ds-dot ' + shlDotCls(st) + '"></span> ' : '') + (line ? '<span class="ds-mono">' + escHtml(line) + '</span>' : '') + '</span>' });
+          }
+          if (wl.length > 12) rows.push({ icon: 'more', title: 'All ' + wl.length + ' worktrees', act: 'shl-wt-menu', data: { wtp: base } });
+        }
+        const own = base ? shlProjectRows(base, false) : [];
         if (own.length) rows.push({ sep: true }, ...own);
         // Adding a project is the owner's (the server refuses a collaborator).
         if (userRole !== 'collaborator') rows.push({ sep: true }, { icon: 'plus', title: 'Add project', act: 'add-project' });
-        const p = projects.find(x => x.alias === currentProject);
-        return { title: p ? p.name || p.alias : 'Projects', desc: p ? shlProjectLine(p, shlProjectFacts(p), false) : '', rows, label: 'Switch project' };
+        const p = projOf(currentProject);
+        const wb = isWtAlias(currentProject) ? wtBranchOf(currentProject) : '';
+        return { title: p ? (p.name || p.alias) + (wb ? ' / ' + wb : '') : 'Projects', desc: p ? shlProjectLine(p, shlProjectFacts(p), false) : '', rows, label: 'Switch project' };
       };
+      if (curBase()) wtWant(curBase());
       shlOpenRows(trigger, 'shl-switch-menu', Object.assign(build(), { rebuild: build }));
     }
     function shlRemoveProject(alias) {
@@ -3279,7 +3383,7 @@ ${TABS_CSS}
     // menu; then Add project and, in the app, App settings.
     function shlPhoneProjectRow(p, f) {
       const dot = shlDotCls(f.st);
-      const on = currentProject === p.alias;
+      const on = lc(curBase()) === lc(p.alias);
       return '<div class="shl-prow' + (on ? ' is-on' : '') + '" data-project="' + escHtml(p.alias) + '">'
         + '<button type="button" class="ds-sheet__row shl-prow__go" data-action="shl-proj-open" data-project="' + escHtml(p.alias) + '" title="' + escHtml(shlProjectLine(p, f, true)) + '"' + (on ? ' aria-current="true"' : '') + '>'
         + shlPicHtml(p, 24)
@@ -3288,8 +3392,10 @@ ${TABS_CSS}
         + '<span class="shl-rail__marks">' + shlMarksHtml(f) + '</span>'
         + (on ? '<span class="ds-sheet__value">' + ic('check') + '</span>' : '')
         + '</button>'
+        + (wtHas(p) ? '<button type="button" class="ds-ib ds-ib--row shl-prow__wt" data-action="shl-wt-toggle" data-keep="1" data-wtp="' + escHtml(p.alias) + '" data-worktree-toggle="' + escHtml(p.alias) + '" aria-expanded="' + (wtIsOpen(p.alias) ? 'true' : 'false') + '" title="Its worktrees (' + p.worktrees + ')" aria-label="The worktrees of ' + escHtml(p.name || p.alias) + ' (' + p.worktrees + ')">' + ic(wtIsOpen(p.alias) ? 'chevron-down' : 'chevron-right') + '</button>' : '')
         + '<button type="button" class="ds-ib ds-ib--row shl-prow__grip" title="Drag to reorder" aria-label="Drag to reorder">' + ic('menu') + '</button>'
-        + '</div>';
+        + '</div>'
+        + (wtHas(p) && wtIsOpen(p.alias) ? wtBlockHtml(p.alias, true) : '');
     }
     function shlPhoneProjectsHtml() {
       let h = projects.map(p => shlPhoneProjectRow(p, shlProjectFacts(p))).join('');
@@ -3299,11 +3405,15 @@ ${TABS_CSS}
       return h;
     }
     function shlPhoneProjects() {
+      for (const p of projects) if (wtHas(p) && wtIsOpen(p.alias) && wtStore() && !wtStore().get(p.alias)) wtWant(p.alias);
       const sh = shlSheet('shl-projects', 'Projects');
       const body = sh.querySelector('.shl-sheet__body');
       body.innerHTML = shlPhoneProjectsHtml();
       shlWireProjectRows(body);
       CrundiDS.openSheet(sh);
+      wtFit(body); shlMarksFit(body);
+      // The open worktree's row in view, as in the rail (F100).
+      requestAnimationFrame(() => wtRevealRow(body));
     }
     function shlPhoneProjectsRefresh() {
       const sh = document.getElementById('shl-projects');
@@ -3312,8 +3422,11 @@ ${TABS_CSS}
       const html = shlPhoneProjectsHtml();
       if (body.__html === html) return;
       body.__html = html;
+      const back = focusKeep(body);
       body.innerHTML = html;
       shlWireProjectRows(body);
+      wtFit(body); shlMarksFit(body);
+      back();
     }
     function shlWireProjectRows(body) {
       body.querySelectorAll('.shl-prow').forEach((row) => {
@@ -3335,6 +3448,503 @@ ${TABS_CSS}
         go.addEventListener('contextmenu', (e) => { e.preventDefault(); });
       });
     }
+
+    // ─── Worktrees under each project (app/vendor/crundi-worktrees.js, docs/build/next-4.md E) ───
+    // A worktree opens like a project: currentProject is then its alias, <project>@<id>, the folder's for everything
+    // the folder owns (the workbench and its layout, Files, Git, services, terminals). What belongs to the project
+    // (Kanban, the mind map, notes, media, schedules, secrets, widgets, factories, settings) takes curBase(). Chats
+    // and terminals name their project in t.project and their worktree in t.worktree (changed after the plan's
+    // review, 2): their folder is tFolder(t). The rows are asked only when they come on screen; nothing on a timer.
+    let wtStoreV = null;
+    function wtStore() {
+      if (!wtStoreV && window.CrundiWorktrees) {
+        wtStoreV = window.CrundiWorktrees.store({
+          apiFetch,
+          // Asked only of a server that has them: its projects carry a count, or it says so.
+          caps: () => (userRole !== 'collaborator' && (projects.some(p => typeof p.worktrees === 'number') || (shlCapsNow || []).indexOf('worktrees') >= 0)) ? ['worktrees'] : [],
+          changed: (p) => wtChanged(p),
+          shown: (p) => wtShown(p),
+        });
+      }
+      return wtStoreV;
+    }
+    /** Does this project have worktrees to show (the server's count, no git)? Owner only; a server without them never. */
+    function wtHas(p) { return !!p && userRole !== 'collaborator' && typeof p.worktrees === 'number' && p.worktrees > 0 && !!window.CrundiWorktrees; }
+    function wtCapable(p) { return !!p && userRole !== 'collaborator' && typeof p.worktrees === 'number' && !!window.CrundiWorktrees; }
+    const lc = (s) => String(s || '').toLowerCase();
+    /** The project an alias belongs to: itself, or for <project>@<id> the project. */
+    function baseOf(alias) {
+      const a = String(alias || '');
+      if (!a || projects.some(p => lc(p.alias) === lc(a))) return a;
+      const i = a.lastIndexOf('@');
+      if (i > 0) { const p = projects.find(x => lc(x.alias) === lc(a.slice(0, i))); if (p) return p.alias; }
+      return a;
+    }
+    function isWtAlias(a) { return !!a && lc(baseOf(a)) !== lc(a); }
+    function curBase() { return currentProject ? baseOf(currentProject) : currentProject; }
+    function projOf(alias) { const b = lc(baseOf(alias)); return projects.find(x => lc(x.alias) === b) || null; }
+    /** A chat's or terminal's folder: its worktree's alias, or its project's. */
+    /** A folder as people read it: a project's name, or a worktree's "Project · branch" (never its @ alias). */
+    function folderLabel(alias, wt) {
+      if (!alias) return '';
+      if (!isWtAlias(alias)) { const p = projOf(alias); return p ? (p.name || p.alias) : alias; }
+      const b = baseOf(alias); const p = projOf(b);
+      const br = (wt && wt.branch) || wtBranchOf(alias) || (wt && wt.id) || String(alias).slice(String(alias).lastIndexOf('@') + 1);
+      return (p ? (p.name || p.alias) : b) + ' \u00b7 ' + br;
+    }
+    function tFolder(t) { return String((t && t.worktree && t.worktree.alias) || (t && t.project) || ''); }
+    function wtRow(alias) { const s = wtStore(); return s ? s.row(alias) : null; }
+    /** In a project's workbench, a worktree's chat says its branch beside its title (in the worktree's own, the top bar does). */
+    function wtTagBranch(t) {
+      if (!t || !t.worktree || isWtAlias(currentProject)) return '';
+      return t.worktree.branch || wtBranchOf(t.worktree.alias) || t.worktree.id || '';
+    }
+    function wtTagHtml(t) {
+      const b = wtTagBranch(t);
+      return b ? '<span class="shl-wt-tag" data-b="' + escHtml(b) + '" title="' + escHtml('In the worktree ' + b + ' of ' + folderLabel(baseOf(t.worktree.alias))) + '">' + ic('git-branch') + '<span>' + escHtml(b) + '</span></span>' : '';
+    }
+    /** A header kept across a switch between a project and its worktree: its branch tag comes or goes (only when it changes). */
+    function wtTagSync(head, t) {
+      const b = wtTagBranch(t);
+      const el = head.querySelector(':scope > .shl-wt-tag');
+      if ((el ? el.dataset.b : '') === b) return;
+      if (el) el.remove();
+      const at = head.querySelector(':scope > .ds-ph__mark') || head.querySelector(':scope > .ds-ph__title');
+      if (b && at) at.insertAdjacentHTML('afterend', wtTagHtml(t));
+    }
+    /** A folder's path on the server: a worktree's from its row (the list), a project's its own. */
+    function folderRoot(alias) { const w = isWtAlias(alias) ? wtRow(alias) : null; return w ? w.dir || '' : ((projects || []).find(p => p.alias === alias) || {}).path || ''; }
+    // The tabs whose content is the folder's (a worktree's own); the others are the project's.
+    const WT_FOLDER_TABS = ['workbench', 'git', 'files', 'services', 'browsers'];
+    /** A chat (not a terminal): a worktree's shows in its project's workbench too. */
+    function wtIsChat(t) { return !!t && (t.kind === 'ui' || (t.kind === 'parked' && t.paneKind === 'ui')); }
+    /**
+     * Where a chat is opened from elsewhere (a link, a notification, the inbox, Cru): where the page is when it shows
+     * there (a worktree's chat shows in its project's workbench too), else its own folder: a link to a worktree's chat
+     * opens the worktree.
+     */
+    function chatHome(t) {
+      const f = tFolder(t);
+      if (!t || !t.worktree) return f;
+      return wtInView(t) ? currentProject : f;
+    }
+    /** Is the page where alias is? The alias itself; or, for what is the project's (not folderLevel), a worktree of it open. */
+    function wtAt(alias, folderLevel) {
+      if (!alias) return true;
+      if (lc(alias) === lc(currentProject)) return true;
+      return !folderLevel && !isWtAlias(alias) && lc(alias) === lc(curBase());
+    }
+    /** Does a chat or terminal show in the workbench open now? */
+    function wtInView(t) {
+      if (!currentProject || !t) return false;
+      const k = lc(currentProject);
+      if (isWtAlias(currentProject)) return lc(tFolder(t)) === k;
+      return lc(t.project) === k && (!t.worktree || wtIsChat(t));
+    }
+    /** A worktree's branch (or short commit), from its row, a chat of it, or its alias. */
+    function wtBranchOf(alias) {
+      const r = wtRow(alias);
+      if (r) return r.branch || r.name;
+      const t = terminals.find(x => x.worktree && lc(x.worktree.alias) === lc(alias));
+      if (t) return t.worktree.branch || t.worktree.id || '';
+      const id = String(alias || '').slice(String(alias || '').lastIndexOf('@') + 1);
+      return id.replace(/-[0-9a-f]{6}$/, '');
+    }
+    /** The worktree field a chat made here carries until the server's list comes (as the server gives it). */
+    function wtFieldOf(alias) { return isWtAlias(alias) ? { alias: lc(alias), id: String(alias).slice(String(alias).lastIndexOf('@') + 1), branch: wtBranchOf(alias) || null } : null; }
+    /** The status of the chats in a folder (Q4's order: needs input, waiting, working, running, parked). */
+    function wtFolderSt(alias) {
+      const k = lc(alias);
+      const ts = terminals.filter(t => lc(tFolder(t)) === k);
+      const running = ts.filter(t => t.status === 'running' && t.kind !== 'parked');
+      if (running.some(t => t.agentState === 'needs-input')) return 'input';
+      if (running.some(t => t.agentState === 'waiting')) return 'waiting';
+      if (running.some(t => t.agentState === 'working')) return 'working';
+      if (running.length) return 'running';
+      if (ts.some(t => t.kind === 'parked')) return 'parked';
+      return '';
+    }
+    const WT_ST_RANK = { input: 5, waiting: 4, working: 3, running: 2, parked: 1, '': 0 };
+    function wtStrongest(list) { let best = ''; for (const s of list) if ((WT_ST_RANK[s] || 0) > (WT_ST_RANK[best] || 0)) best = s; return best; }
+
+    // Open or not, per device and project (the arrow), and a group's, for this page's life (closed at first).
+    let wtOpenV = null;
+    function wtOpenMap() { if (!wtOpenV) { try { wtOpenV = JSON.parse(localStorage.getItem('crundi_wt_open') || '{}') || {}; } catch { wtOpenV = {}; } } return wtOpenV; }
+    function wtIsOpen(project) { return !!wtOpenMap()[lc(project)]; }
+    function wtSetOpen(project, on) {
+      const m = wtOpenMap();
+      if (on) m[lc(project)] = 1; else delete m[lc(project)];
+      try { localStorage.setItem('crundi_wt_open', JSON.stringify(m)); } catch { /* private mode */ }
+    }
+    const wtGroupOpen = new Set();
+    let wtMenuFor = '';   // the project whose rows the narrow rail's menu shows
+    /** Are this project's rows on screen now (the open list or sheet, or its menu)? Only then is an event asked for. */
+    function wtShown(project) {
+      const p = lc(project);
+      if (!p) return false;
+      // A worktree of it is open: the top bar names it, and its going must be seen.
+      if (isWtAlias(currentProject) && lc(curBase()) === p) return true;
+      const menu = document.getElementById('shl-wt-menu');
+      if (menu && !menu.hidden && lc(wtMenuFor) === p) return true;
+      const sheet = document.getElementById('shl-projects');
+      const wide = !!($('#sidebar') && $('#sidebar').classList.contains('shl-rail--wide'));
+      return wtIsOpen(p) && (wide || (sheet && !sheet.hidden));
+    }
+    function wtShownProjects() { return projects.filter(p => wtHas(p) && wtShown(p.alias)).map(p => lc(p.alias)); }
+    // A list came or changed: what shows it is drawn again (each only when its markup changed).
+    function wtChanged(project) {
+      // The arrow's count follows the list that came.
+      const p = projOf(project), body = wtStore() && wtStore().get(project);
+      if (p && body && typeof p.worktrees === 'number') p.worktrees = (body.worktrees || []).length;
+      renderProjects();
+      shlPhoneProjectsRefresh();
+      const menu = document.getElementById('shl-wt-menu');
+      if (menu && !menu.hidden && menu.__shlRebuild && lc(wtMenuFor) === lc(project)) menu.__shlRebuild();
+      if (currentProject && lc(baseOf(currentProject)) === lc(project)) { paintProjectIcon(); wtCheckOpen(); wtRevealOnLoad(); }
+    }
+    // F100: a page loaded with a worktree open shows it as the PC client does: its project's rows open, its group open
+    // when it is in one, its row marked (is-on) and scrolled into view. Once per page load, from the list the page
+    // reads anyway for the open worktree (no request of its own): what the person closes afterwards stays closed.
+    let wtRevealDone = false;
+    function wtRevealOnLoad() {
+      if (wtRevealDone || !currentProject) return;
+      if (!isWtAlias(currentProject)) { wtRevealDone = true; return; }
+      const s = wtStore(), base = baseOf(currentProject);
+      if (!s || !s.get(base)) return;   // its list is on its way: wtChanged calls again
+      wtRevealDone = true;
+      const r = s.row(currentProject);
+      if (!r || r.state === 'gone') return;
+      const p = projOf(base);
+      if (!wtHas(p)) return;
+      wtSetOpen(p.alias, true);
+      const grp = window.CrundiWorktrees.words.groups(s.rows(base)).groups.find(g => g.rows.indexOf(r) >= 0);
+      if (grp) wtGroupOpen.add(lc(p.alias) + '|' + grp.kind);
+      renderProjects();
+      shlPhoneProjectsRefresh();
+      requestAnimationFrame(() => wtRevealRow(document.getElementById('project-list')));
+    }
+    /** The open worktree's row brought into view in a list of rows (the rail, the phone's sheet). */
+    function wtRevealRow(root) {
+      if (!root || !isWtAlias(currentProject)) return;
+      const row = [...root.querySelectorAll('.shl-wt__row[data-alias]')].find(n => lc(n.dataset.alias) === lc(currentProject));
+      if (row && row.getClientRects().length) row.scrollIntoView({ block: 'nearest' });
+    }
+    // The open worktree went (removed elsewhere, its folder gone): its project instead, and said so.
+    function wtCheckOpen() {
+      if (!isWtAlias(currentProject)) return;
+      const s = wtStore(); if (!s) return;
+      const body = s.get(baseOf(currentProject));
+      if (!body) return;
+      const r = s.row(currentProject);
+      if (!r || r.state === 'gone') { const b = baseOf(currentProject); toast('That worktree is gone: back to ' + ((projOf(b) || {}).name || b), 'info'); selectProject(b); }
+    }
+    /** Ask for a project's rows (they are coming on screen). */
+    function wtWant(project) { const s = wtStore(); if (s && wtHas(projOf(project))) s.load(baseOf(project)); }
+
+    /**
+     * Go to a folder: a project, or a worktree when it is still there. A worktree that is gone opens its project and
+     * says so. -> true when the page is at that very alias.
+     */
+    async function goFolder(alias) {
+      const a = String(alias || '');
+      if (!a) return false;
+      if (!isWtAlias(a)) {
+        const p = projects.find(x => lc(x.alias) === lc(a));
+        if (!p) return false;
+        if (lc(currentProject) !== lc(p.alias)) await selectProject(p.alias);
+        return true;
+      }
+      const base = baseOf(a);
+      if (lc(currentProject) === lc(a)) return true;
+      const s = wtStore();
+      let r = s ? s.row(a) : null;
+      if (s && (!r || r.state === 'gone')) { await s.load(base, true); r = s.row(a); }
+      // A chat of it is proof enough on a server whose list cannot be read now.
+      const viaChat = !r && terminals.some(t => t.worktree && lc(t.worktree.alias) === lc(a));
+      if ((r && r.state !== 'gone') || (viaChat && !(s && s.get(base)))) { await selectProject(r ? r.alias : lc(a)); return true; }
+      toast('That worktree is gone: here is ' + ((projOf(base) || {}).name || base), 'info');
+      if (lc(currentProject) !== lc(base)) await selectProject(base);
+      return false;
+    }
+
+    // ─── The rows (the 240 list and the phone's sheet: the same rows) ───
+    function wtRowHtml(r, project, sheet, sub) {
+      const W = window.CrundiWorktrees.words;
+      const on = lc(currentProject) === lc(r.alias);
+      const gone = r.state === 'gone';
+      const st = gone ? '' : wtFolderSt(r.alias);
+      const dot = st ? '<span class="ds-dot ' + shlDotCls(st) + '" aria-hidden="true"></span>' : '';
+      const line = W.line(r);
+      const name = sub ? W.label(r) : (r.branch || r.name);
+      const cls = (sheet ? 'ds-sheet__row ' : 'ds-row ds-row--click ') + 'shl-wt__row' + (on ? ' is-on' : '') + (gone ? ' is-gone' : '') + (sub ? ' is-sub' : '');
+      const tip = wtTip(r, sub);
+      return '<button type="button" class="' + cls + '" data-action="' + (gone ? 'shl-wt-item' : 'shl-wt-open') + '" data-alias="' + escHtml(r.alias) + '" data-wtp="' + escHtml(project) + '" data-worktree-row="' + escHtml(r.alias) + '" data-worktree-kind="' + escHtml(r.kind || '') + '" title="' + escHtml(tip) + '" aria-label="' + escHtml(name + (line ? ', ' + line : '')) + '"' + (on ? ' aria-current="true"' : '') + '>'
+        + ic('git-branch') + '<span class="shl-wt__name">' + escHtml(name) + '</span>' + dot
+        + wtLineHtml(r) + '</button>';
+    }
+    // A row's tooltip: its branch once (a group's row shows its owner's name, then the branch; review F60 c).
+    function wtTip(r, sub) {
+      const W = window.CrundiWorktrees.words;
+      return sub && W.label(r) !== (r.branch || r.name) ? W.label(r) + (r.branch ? ' \\u00b7 branch ' + r.branch : '') + ' \\u00b7 ' + W.tip(r) : W.tipFull(r);
+    }
+    // The line in parts (CrundiWorktrees.words.lineParts): a row short of room gives up ahead/behind first, and then,
+    // only when its name would otherwise be cut under its minimum, the word "changed" (wtFit, after layout).
+    function wtLineHtml(r) {
+      const parts = window.CrundiWorktrees.words.lineParts(r);
+      if (!parts.length) return '';
+      return '<span class="shl-wt__st ds-mono">' + parts.map(x => x.part ? '<span data-p="' + x.part + '">' + escHtml(x.text) + '</span>' : escHtml(x.text)).join('') + '</span>';
+    }
+    // The name keeps at least this much before "changed" gives way (as a project's name, shlMarksFit).
+    const WT_NAME_MIN = 64;
+    function wtFit(root) {
+      if (!root) return;
+      const rows = [...root.querySelectorAll('.shl-wt__row, .ds-mi')].filter(r => r.querySelector('.shl-wt__st [data-p]'));
+      if (!rows.length) return;
+      rows.forEach(r => { if (r.classList.contains('is-tight1')) r.classList.remove('is-tight1', 'is-tight2', 'is-tight3'); });
+      // Not laid out (a sheet or menu not shown yet, a font not in): measured again on the next frame (review F57).
+      if (rows.some(r => !r.getClientRects().length || !r.getBoundingClientRect().width)) { if (!root.__wtFitLater) { root.__wtFitLater = true; requestAnimationFrame(() => { root.__wtFitLater = false; if (root.isConnected && rows.some(r => r.getClientRects().length)) wtFit(root); }); } return; }
+      const nameOf = (r) => r.querySelector('.shl-wt__name, .ds-mi__title');
+      const cut = (n) => !!n && n.scrollWidth > n.clientWidth + 1;
+      // Short of room (the name is cut): ahead/behind go first.
+      let t = rows.filter(r => cut(nameOf(r)));
+      t.forEach(r => r.classList.add('is-tight1'));
+      // "changed" stays while the name keeps its minimum, cut or not; else a bare count, its tooltip saying it. Only
+      // then is the line itself capped (is-tight3), so the name keeps some room whatever the line says.
+      const under = (r) => { const n = nameOf(r); return cut(n) && n.getBoundingClientRect().width < WT_NAME_MIN; };
+      t = t.filter(under);
+      t.forEach(r => { if (r.querySelector('.shl-wt__st [data-p="word"]')) r.classList.add('is-tight2'); });
+      t.filter(under).forEach(r => r.classList.add('is-tight3'));
+      rows.forEach(r => {
+        const st = r.querySelector('.shl-wt__st');
+        const hid = r.classList.contains('is-tight1') && [...st.querySelectorAll('[data-p]')].some(x => !x.getClientRects().length && x.textContent.trim().replace(/^\\u00b7\\s*/, ''));
+        if (hid) st.title = st.textContent.replace(/\\s+/g, ' ').trim(); else st.removeAttribute('title');
+      });
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { const l = $('#project-list'); if (l) wtFit(l); const m = document.getElementById('shl-wt-menu'); if (m && !m.hidden) wtFit(m); });
+    function wtBlockHtml(project, sheet) {
+      const s = wtStore();
+      if (!s) return '';
+      const body = s.get(project);
+      const err = s.error(project);
+      let h = '';
+      if (!body) {
+        h = err ? '<div class="shl-wt__say is-bad" role="status">' + escHtml(err) + '</div>' : '<div class="shl-wt__say" role="status">Reading the worktrees\\u2026</div>';
+        return '<div class="shl-wt" data-wtp="' + escHtml(project) + '">' + h + '</div>';
+      }
+      const W = window.CrundiWorktrees.words;
+      const g = W.groups(body.worktrees || []);
+      for (const r of g.own) h += wtRowHtml(r, project, sheet, false);
+      for (const grp of g.groups) {
+        const open = wtGroupOpen.has(lc(project) + '|' + grp.kind);
+        const st = wtStrongest(grp.rows.map(r => wtFolderSt(r.alias)));
+        const dot = st ? '<span class="ds-dot ' + shlDotCls(st) + '" aria-hidden="true"></span>' : '';
+        h += '<button type="button" class="' + (sheet ? 'ds-sheet__row ' : 'ds-row ds-row--click ') + 'shl-wt__row shl-wt__grp" data-action="shl-wt-group" data-keep="1" data-wtp="' + escHtml(project) + '" data-kind="' + grp.kind + '" data-worktree-group="' + grp.kind + '" aria-expanded="' + (open ? 'true' : 'false') + '" title="' + escHtml(grp.label + ': ' + grp.rows.length) + '">'
+          + ic(grp.icon) + '<span class="shl-wt__name">' + escHtml(grp.label) + '</span>' + dot + '<span class="shl-wt__st ds-mono">' + grp.rows.length + '</span><span class="shl-wt__chev">' + ic(open ? 'chevron-down' : 'chevron-right') + '</span></button>';
+        if (open) for (const r of grp.rows) h += wtRowHtml(r, project, sheet, true);
+      }
+      for (const r of g.gone) h += wtRowHtml(r, project, sheet, false);
+      if (!(body.worktrees || []).length) h += '<div class="shl-wt__say">No worktrees now</div>';
+      if (err) h += '<div class="shl-wt__say is-bad" role="status">' + escHtml(err) + '</div>';
+      return '<div class="shl-wt" data-wtp="' + escHtml(project) + '">' + h + '</div>';
+    }
+    /** What the rail's signature needs of a project's rows: its list, its chats' dots, what is open. */
+    function wtSig(p) {
+      if (!wtHas(p)) return '';
+      const s = wtStore();
+      const open = wtIsOpen(p.alias);
+      if (!open || !s) return 'a' + (open ? 1 : 0);
+      const body = s.get(p.alias);
+      const rows = (body && body.worktrees) || [];
+      return ['o', body ? body.rev : '-', s.error(p.alias), lc(currentProject), rows.map(r => wtFolderSt(r.alias)).join(','), [...wtGroupOpen].filter(k => k.indexOf(lc(p.alias) + '|') === 0).join(',')].join('/');
+    }
+    function wtArrowHtml(p) {
+      const open = wtIsOpen(p.alias);
+      return '<button type="button" class="shl-wt-arrow" data-action="shl-wt-toggle" data-keep="1" data-wtp="' + escHtml(p.alias) + '" data-worktree-toggle="' + escHtml(p.alias) + '" aria-expanded="' + (open ? 'true' : 'false') + '" title="' + (open ? 'Hide' : 'Show') + ' its worktrees (' + p.worktrees + ')" aria-label="' + (open ? 'Hide' : 'Show') + ' the worktrees of ' + escHtml(p.name || p.alias) + '">' + ic(open ? 'chevron-down' : 'chevron-right') + '</button>';
+    }
+
+    // ─── The narrow rail's menu: the same rows beside the rail ───
+    function wtMenuRows(project) {
+      const s = wtStore();
+      const body = s ? s.get(project) : null;
+      const W = window.CrundiWorktrees.words;
+      const rows = [];
+      if (!body) rows.push({ info: (s && s.error(project)) || 'Reading the worktrees\\u2026' });
+      else {
+        const g = W.groups(body.worktrees || []);
+        const item = (r, sub) => {
+          const gone = r.state === 'gone';
+          const st = gone ? '' : wtFolderSt(r.alias);
+          return { icon: 'git-branch', title: sub ? W.label(r) : (r.branch || r.name), tip: wtTip(r, sub), act: gone ? 'shl-wt-item' : 'shl-wt-open', data: { alias: r.alias, wtp: project, 'worktree-row': r.alias, 'worktree-kind': r.kind || '' }, radio: lc(currentProject) === lc(r.alias) ? true : undefined, tick: true,
+            valueHtml: '<span class="ds-mi__value shl-wt__mv">' + (st ? '<span class="ds-dot ' + shlDotCls(st) + '"></span> ' : '') + wtLineHtml(r) + '</span>' };
+        };
+        for (const r of g.own) rows.push(item(r, false));
+        for (const grp of g.groups) {
+          const open = wtGroupOpen.has(lc(project) + '|' + grp.kind);
+          const st = wtStrongest(grp.rows.map(r => wtFolderSt(r.alias)));
+          rows.push({ icon: grp.icon, title: grp.label, act: 'shl-wt-group', stay: true, expanded: open, data: { wtp: project, kind: grp.kind, menu: '1', 'worktree-group': grp.kind }, valueHtml: '<span class="ds-mi__value">' + (st ? '<span class="ds-dot ' + shlDotCls(st) + '"></span> ' : '') + '<span class="ds-mono">' + grp.rows.length + '</span><span class="shl-wt__chev">' + ic(open ? 'chevron-down' : 'chevron-right') + '</span></span>' });
+          if (open) for (const r of grp.rows) rows.push(item(r, true));
+        }
+        for (const r of g.gone) rows.push(item(r, false));
+      }
+      rows.push({ sep: true }, { icon: 'plus', title: 'New worktree\\u2026', act: 'shl-wt-new', data: { wtp: project } });
+      if (body && body.gone) rows.push({ icon: 'trash', title: 'Clean up ' + body.gone + ' gone', act: 'shl-wt-clean', data: { wtp: project } });
+      return rows;
+    }
+    function wtMenu(trigger, project) {
+      wtMenuFor = project;
+      const p = projOf(project);
+      const build = () => ({ title: (p && (p.name || p.alias)) || project, rows: wtMenuRows(project), align: 'start', side: 'right', label: 'Worktrees' });
+      const el = shlOpenRows(trigger, 'shl-wt-menu', Object.assign(build(), { rebuild: () => { setTimeout(() => wtFit(document.getElementById('shl-wt-menu')), 0); return build(); } }));
+      wtFit(el);
+      // Its tooltip is hidden while its menu is open (the shared look); the next hover over it brings it back.
+      if (trigger && trigger.title) { trigger.dataset.tip = trigger.title; trigger.removeAttribute('title'); }
+      wtWant(project);
+    }
+
+    // ─── A worktree's menu (right-click, long press, the switcher) ───
+    function wtItemRows(alias) {
+      const r = wtRow(alias);
+      const rows = [];
+      if (!r) return [{ info: 'Reading the worktree\\u2026' }];
+      if (r.state === 'gone') {
+        rows.push({ info: 'Its folder is gone' + (window.CrundiWorktrees ? window.CrundiWorktrees.words.looseWords(r, ': ', '') : '') });
+        rows.push({ icon: 'trash', title: 'Clean up', act: 'shl-wt-clean', data: { wtp: baseOf(alias) } });
+        return rows;
+      }
+      const base = baseOf(alias);
+      const body = (wtStore() && wtStore().get(base)) || {};
+      rows.push({ icon: 'folder', title: 'Open', act: 'shl-wt-open', data: { alias } });
+      rows.push({ icon: 'message-square', title: 'New chat', act: 'shl-wt-chat', data: { alias } });
+      rows.push({ icon: 'terminal', title: 'New terminal', act: 'shl-wt-term', data: { alias } });
+      rows.push({ icon: 'folder', title: 'Open in Files', act: 'shl-wt-files', data: { alias } });
+      // Merge back: the Git tab's compare and merge in the project. Not for a detached one, nor with nothing to merge.
+      const nothing = r.against && r.against === body.branch && !r.ahead;
+      const why = !r.branch ? 'It is not on a branch' : r.branch === body.branch ? 'It is on the project\\u2019s own branch' : !body.branch ? 'The project is not on a branch' : nothing ? 'It has no commits ' + body.branch + ' does not have' : '';
+      rows.push({ sep: true }, { icon: 'git-merge', title: 'Merge back\\u2026', act: 'shl-wt-merge', data: { alias }, unavailable: !!why, reason: why });
+      if (r.kind === 'factory' && r.owner && r.owner.runId) rows.push({ icon: 'factory', title: 'Open the run', act: 'shl-wt-run', data: { run: r.owner.runId } });
+      rows.push({ sep: true }, { icon: 'trash', title: 'Remove\\u2026', act: 'shl-wt-remove', data: { alias }, danger: true });
+      return rows;
+    }
+    function wtItemMenu(trigger, alias, sheet) {
+      const r = wtRow(alias);
+      const W = window.CrundiWorktrees.words;
+      const build = () => { const x = wtRow(alias) || r; return { title: x ? (x.branch || x.name) : alias, desc: x ? W.tip(x) : '', rows: wtItemRows(alias), align: 'start', side: trigger && trigger.closest && trigger.closest('.shl-rail') ? 'right' : '', sheet: !!sheet }; };
+      shlOpenRows(trigger, 'shl-wt-item', Object.assign(build(), { rebuild: build }));
+      // Its row is read fresh (that one only, review F50): what it says, Merge back's reason, come from now.
+      const s = wtStore(), base = baseOf(alias);
+      if (s && s.get(base)) s.load(base, true, alias).then(() => { const m = document.getElementById('shl-wt-item'); if (m && !m.hidden && m.__shlRebuild) m.__shlRebuild(); });
+    }
+    function wtCtx() {
+      return {
+        apiFetch, toast, store: wtStore(),
+        projectOf: (a) => baseOf(a),
+        opened: (alias) => { goFolder(alias); },
+        done: (alias) => { if (lc(currentProject) === lc(alias)) selectProject(baseOf(alias)); renderProjects(); },
+      };
+    }
+    async function wtNew(project) {
+      const base = baseOf(project);
+      const s = wtStore();
+      if (!s) return;
+      const body = s.get(base) || await s.load(base);
+      await window.CrundiWorktrees.newWorktree(wtCtx(), base, body);
+    }
+    async function wtNewChat(alias, mode) {
+      if (!await goFolder(alias)) return;
+      switchTab('workbench');
+      launchTerminal(mode, undefined, '', mode === 'chat' ? 'new' : undefined);
+    }
+    async function wtOpenFiles(alias) {
+      if (!await goFolder(alias)) return;
+      switchTab('files');
+    }
+    // Merge back (next-4.md C): the Git tab's own compare (the project's branch against the worktree's) and its merge,
+    // in the project. Changes not committed in the worktree are said first: the merge does not bring them.
+    async function wtMerge(alias) {
+      const s = wtStore();
+      const base = baseOf(alias);
+      if (s) await s.load(base, true);
+      const r = wtRow(alias);
+      const body = (s && s.get(base)) || {};
+      if (!r || !r.branch || !body.branch) { toast('This worktree cannot be merged back now', 'error'); return; }
+      if (r.changes) {
+        const go = await CrundiDS.ask({ title: 'Merge ' + r.branch + ' back?', body: r.branch + ' has ' + r.changes + ' change' + (r.changes === 1 ? '' : 's') + ' that ' + (r.changes === 1 ? 'is' : 'are') + ' not committed: the merge brings only its commits. Commit them in the worktree first to bring them too.', confirm: 'Merge its commits' });
+        if (!go) return;
+      }
+      if (lc(currentProject) !== lc(base)) await selectProject(base);
+      switchTab('git');
+      const v = gitTabView();
+      if (v && v.compare) v.compare(body.branch, r.branch);
+      else toast('Open Git, then compare ' + body.branch + ' with ' + r.branch, 'info');
+    }
+    function wtAct(act, d, el, e) {
+      switch (act) {
+        case 'shl-wt-toggle': {
+          if (e) e.stopPropagation();
+          const p = d.wtp;
+          const on = !wtIsOpen(p);
+          wtSetOpen(p, on);
+          if (on) wtWant(p);
+          // Drawn again: focus stays on the arrow that was pressed (review F55, F91: focusKeep in the redraw itself).
+          renderProjects();
+          shlPhoneProjectsRefresh();
+          return true;
+        }
+        case 'shl-wt-menu': if (e) e.stopPropagation(); wtMenu(el, d.wtp); return true;
+        case 'shl-wt-open': CrundiDS.closeMenu(); CrundiDS.closeSheet(); shlNamesClose(); goFolder(d.alias); return true;
+        case 'shl-wt-item': wtItemMenu(el, d.alias, isPhone()); return true;
+        case 'shl-wt-group': {
+          const k = lc(d.wtp) + '|' + d.kind;
+          if (wtGroupOpen.has(k)) wtGroupOpen.delete(k); else wtGroupOpen.add(k);
+          renderProjects();
+          shlPhoneProjectsRefresh();
+          const m = document.getElementById('shl-wt-menu');
+          if (d.menu && m && m.__shlRebuild) {
+            // Drawn again in place: where it was scrolled stays, and the group's rows come into view under it.
+            const sc = [m, ...m.querySelectorAll('*')].filter(n => n.scrollHeight > n.clientHeight + 1 && n.scrollTop);
+            const tops = sc.map(n => n.scrollTop);
+            m.__shlRebuild(true);
+            sc.forEach((n, i) => { if (n.isConnected) n.scrollTop = tops[i]; });
+            const g = [...m.querySelectorAll('.ds-mi[data-action="shl-wt-group"]')].find(n => n.dataset.kind === d.kind);
+            const last = g && wtGroupOpen.has(k) ? (() => { let n = g; for (let i = 0; i < 4 && n.nextElementSibling && n.nextElementSibling.dataset.alias; i++) n = n.nextElementSibling; return n; })() : g;
+            if (last) last.scrollIntoView({ block: 'nearest' });
+          }
+          return true;
+        }
+        case 'shl-wt-new': CrundiDS.closeMenu(); CrundiDS.closeSheet(); wtNew(d.wtp); return true;
+        case 'shl-wt-clean': { CrundiDS.closeMenu(); CrundiDS.closeSheet(); const s = wtStore(); if (s) window.CrundiWorktrees.cleanUp(wtCtx(), baseOf(d.wtp), s.get(baseOf(d.wtp))); return true; }
+        case 'shl-wt-chat': CrundiDS.closeMenu(); CrundiDS.closeSheet(); wtNewChat(d.alias, 'chat'); return true;
+        case 'shl-wt-term': CrundiDS.closeMenu(); CrundiDS.closeSheet(); wtNewChat(d.alias, 'shell'); return true;
+        case 'shl-wt-files': CrundiDS.closeMenu(); CrundiDS.closeSheet(); wtOpenFiles(d.alias); return true;
+        case 'shl-wt-merge': CrundiDS.closeMenu(); CrundiDS.closeSheet(); wtMerge(d.alias); return true;
+        case 'shl-wt-remove': { CrundiDS.closeMenu(); CrundiDS.closeSheet(); const r = wtRow(d.alias); if (r) window.CrundiWorktrees.remove(wtCtx(), r); return true; }
+        case 'shl-wt-run': CrundiDS.closeMenu(); CrundiDS.closeSheet(); switchTab('factories'); if (typeof factoriesView !== 'undefined' && factoriesView && factoriesView.openRun) factoriesView.openRun(d.run); return true;
+      }
+      return false;
+    }
+    // A worktree row's menu by right-click or a long press, wherever the rows are (the list, the sheet).
+    document.addEventListener('contextmenu', (e) => {
+      const row = e.target && e.target.closest ? e.target.closest('.shl-wt__row[data-alias]') : null;
+      if (!row) return;
+      e.preventDefault();
+      e.stopPropagation();
+      wtItemMenu(row, row.dataset.alias, !!row.closest('.shl-sheet'));
+    }, true);
+    // The narrow rail's arrow has its tooltip back once its menu is closed.
+    document.addEventListener('pointerover', (e) => {
+      const a = e.target && e.target.closest ? e.target.closest('.shl-wt-rarrow[data-tip]') : null;
+      if (!a) return;
+      const m = document.getElementById('shl-wt-menu');
+      if (m && !m.hidden && m.classList.contains('is-open')) return;
+      a.title = a.dataset.tip;
+      delete a.dataset.tip;
+    });
+    // The window came back: the rows on screen are asked again (since= keeps it to a word when nothing changed).
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      const s = wtStore();
+      if (s && s.enabled()) s.awake(wtShownProjects());
+    });
 
     // The names toggle (Q3): the rail, or the 240 list; remembered per device.
     const shlNamesMq = window.matchMedia('(min-width: 641px) and (max-width: 1023px)');
@@ -3545,7 +4155,9 @@ ${TABS_CSS}
           if (!target) { if (_projDropLine.parentNode) _projDropLine.remove(); return; }
           if (target.before) list.insertBefore(_projDropLine, target.before);
           else {
-            const after = [...list.children].filter(c => c.dataset && c.dataset.project).pop();
+            // After the last project and what hangs on it (its arrow, its worktree rows).
+            let after = [...list.children].filter(c => c.dataset && c.dataset.project).pop();
+            while (after && after.nextElementSibling && after.nextElementSibling !== _projDropLine && !(after.nextElementSibling.dataset && after.nextElementSibling.dataset.project)) after = after.nextElementSibling;
             if (after) after.after(_projDropLine); else list.appendChild(_projDropLine);
           }
         },
@@ -3569,6 +4181,8 @@ ${TABS_CSS}
       if (paneFull.key && alias !== currentProject) setPaneFull(null, false, true);
       const arriving = alias !== currentProject;
       currentProject = alias;
+      // A worktree: its project's list (its branch, its folder) when this page has not read it yet.
+      if (isWtAlias(alias)) wtWant(baseOf(alias));
       if (typeof brdSetProject === 'function') brdSetProject(alias);
       // Being at a project is what keeps its chats awake: say where we are now.
       reportPresence(true);
@@ -3590,6 +4204,7 @@ ${TABS_CSS}
       wbArriving = true;
       try { switchTab('workbench'); } finally { wbArriving = false; }
       renderTermGrid();
+      wtRevealOnLoad();
     }
     // While a project is being opened: on the phone nothing takes the keyboard's focus then (it would open the keyboard).
     let wbArriving = false;
@@ -3745,9 +4360,10 @@ ${TABS_CSS}
     /** Open where a pull put the files: that folder, in Files. */
     async function openPcPullPlace(dest) {
       if (!dest || !dest.path) return;
-      if (dest.project && dest.project !== currentProject) {
-        if (!projects.some(p => p.alias === dest.project)) return;
-        try { await selectProject(dest.project); } catch (err) { /* stays where it is */ }
+      // A worktree's folder (an @ alias): opened when it is still there; gone, its project, said so, and no further.
+      if (dest.project && lc(dest.project) !== lc(currentProject)) {
+        if (!projOf(dest.project)) return;
+        try { if (!await goFolder(dest.project)) return; } catch (err) { /* stays where it is */ }
       }
       if (!currentProject) return;
       // One load, of that folder: the Files tab loads the folder it is told to be at when it is switched to.
@@ -3772,7 +4388,7 @@ ${TABS_CSS}
       try { const p = m.slice(1).map(decodeURIComponent); return { project: p[0], path: p[1], view: p[2], at: p[4] ? { repo: p[3], file: p[4] } : null }; } catch (err) { return null; }
     }
     async function openGitLink(link) {
-      if (link.project && link.project !== currentProject && projects.some(p => p.alias === link.project)) await selectProject(link.project);
+      if (link.project && lc(link.project) !== lc(currentProject) && projOf(link.project)) { if (!await goFolder(link.project)) return; }
       const v = gitTabView();
       switchTab('git');
       if (v) v.openFile(link.path, link.view, link.at);
@@ -3837,7 +4453,9 @@ ${TABS_CSS}
         if (!data.ok) { toast(data.error || 'Failed to launch', 'error'); done(); return; }
         if (localId) pendingCells = pendingCells.filter(x => x !== localId);
         if (!terminals.some(t => t.id === data.id)) {
-          terminals.push({ id: data.id, project: currentProject, title: data.title || (isChat ? 'Chat' : 'Terminal'), order: data.order || 0, status: 'running', kind: isChat ? 'ui' : 'terminal' });
+          // As the server will give it: project the parent, and in a worktree the worktree beside it.
+          const wtF = wtFieldOf(currentProject);
+          terminals.push(Object.assign({ id: data.id, project: curBase(), title: data.title || (isChat ? 'Chat' : 'Terminal'), order: data.order || 0, status: 'running', kind: isChat ? 'ui' : 'terminal' }, wtF ? { worktree: wtF } : {}));
         }
         focusedTermId = data.id; wbFocusFell = false;
         wbPlaceSet({ focus: String(data.id), shown: 'live:' + data.id });
@@ -4093,7 +4711,7 @@ ${TABS_CSS}
         const data = await res.json();
         if (!data.ok) { toast('Failed to remove project: ' + (data.error || 'Unknown error'), 'error'); return; }
         terminals = terminals.filter(t => t.project !== alias);
-        if (currentProject === alias) {
+        if (currentProject && lc(curBase()) === lc(alias)) {
           currentProject = null;
           paintProjectIcon();
           focusedTermId = null;
@@ -4168,6 +4786,8 @@ ${TABS_CSS}
       const data = Object.assign({}, r.data || {});
       if (r.act) data.action = r.act;
       if (r.keep) data.keep = '1';
+      // stay: a menu's row that opens or closes rows of the same menu (a group), so the menu stays open.
+      if (r.stay) data.stay = '1';
       const icon = r.iconHtml || (r.icon ? ic(r.icon) : '');
       const sw = r.check !== undefined ? '<span class="ds-switch" aria-hidden="true"><span class="ds-switch__knob"></span></span>' : '';
       const off = r.unavailable ? ' aria-disabled="true"' : '';
@@ -4184,13 +4804,19 @@ ${TABS_CSS}
       const role = r.check !== undefined ? 'menuitemcheckbox' : r.radio !== undefined ? 'menuitemradio' : 'menuitem';
       const checked = r.check !== undefined ? ' aria-checked="' + (r.check ? 'true' : 'false') + '"' : r.radio !== undefined ? ' aria-checked="' + (r.radio ? 'true' : 'false') + '"' : '';
       // sub: the row opens a submenu beside the menu (crundi-ds keeps the menu open for it), a chevron at its end.
-      const sub = r.sub ? ' aria-haspopup="menu" aria-expanded="false"' : '';
+      const sub = r.sub ? ' aria-haspopup="menu" aria-expanded="false"' : r.expanded !== undefined ? ' aria-expanded="' + (r.expanded ? 'true' : 'false') + '"' : '';
       return '<button type="button" class="ds-mi' + (r.check !== undefined ? ' ds-mi--switch' : '') + (r.danger ? ' ds-mi--danger' : '') + '" role="' + role + '"' + checked + off + sub + tip + shlAttrs(data) + '>'
         + icon + '<span class="ds-mi__body"><span class="ds-mi__title' + (r.monoTitle ? ' ds-mono' : '') + '">' + escHtml(r.title || '') + '</span>' + (descH ? '<span class="ds-mi__desc">' + descH + '</span>' : '') + '</span>'
         + (r.valueHtml || (r.value !== undefined && r.value !== '' ? '<span class="ds-mi__value' + (r.mono ? ' ds-mono' : '') + '">' + escHtml(String(r.value)) + '</span>' : '')) + sw + (r.sub ? '<span class="ds-mi__value">' + ic('chevron-right') + '</span>' : '') + '</button>';
     }
     // Opens the rows as a menu under the trigger (desktop) or as a sheet (phone; or o.sheet). A second press of
     // the trigger closes the menu. The element is kept by id and redrawn each time.
+    // A menu's trigger as it is drawn now: the same item of the rail, when the rail was drawn again under the menu.
+    function shlLiveTrigger(t) {
+      if (!t || t.isConnected) return t;
+      const k = focusSig(t), list = $('#project-list');
+      return (k && list && [...list.querySelectorAll(t.tagName)].find(n => focusSig(n) === k)) || t;
+    }
     function shlOpenRows(trigger, id, o) {
       const sheet = !!(o.sheet || isPhone());
       if (id !== 'shl-remove-ask') shlOpenRows.lastTrigger = trigger;
@@ -4225,10 +4851,12 @@ ${TABS_CSS}
       const hadKey = had ? rowKey(had) : '';
       el.innerHTML = head + (o.rows || []).map((r) => shlRowHtml(r, sheet)).join('');
       // How to draw it again when what it shows changes while it is open (shlCapsRefresh).
-      el.__shlRebuild = o.rebuild ? () => shlOpenRows(trigger, id, Object.assign(o.rebuild(), { refresh: true, rebuild: o.rebuild })) : null;
+      // stay: rows opened or closed in it, so it keeps its place. The rail may have been drawn again since it opened,
+      // its trigger with it: the one there now is what it hangs on (owner, 31 Dec: it jumped to the page's corner).
+      el.__shlRebuild = o.rebuild ? (stay) => shlOpenRows(shlLiveTrigger(trigger), id, Object.assign(o.rebuild(), { refresh: true, rebuild: o.rebuild, stay: stay === true })) : null;
       if (o.refresh) {
         // A menu that grew or shrank (a row came or went) is placed again by openMenu's own rule (F309).
-        if (!sheet) CrundiDS.placeMenu(trigger, el, { align: o.align || 'start', beside: o.side === 'right' && trigger ? (trigger.closest('.shl-rail') || true) : false });
+        if (!sheet) CrundiDS.placeMenu(trigger, el, { align: o.align || 'start', beside: o.side === 'right' && trigger ? (trigger.closest('.shl-rail') || true) : false, stay: o.stay });
         if (had) { const again = [...el.querySelectorAll('[data-action]')].find((n) => rowKey(n) === hadKey); if (again) again.focus(); else el.focus(); }
         return el;
       }
@@ -4264,10 +4892,10 @@ ${TABS_CSS}
     }
 
 
+    // The workbench's: a worktree's own chats and terminals; a project's own, and its worktrees' chats (next-4.md E).
     function liveTermsForProject() {
       if (!currentProject) return [];
-      const k = currentProject.toLowerCase();
-      return terminals.filter(t => String(t.project).toLowerCase() === k).sort((a, b) => (a.order || 0) - (b.order || 0));
+      return terminals.filter(wtInView).sort((a, b) => (a.order || 0) - (b.order || 0));
     }
 
     // Reconcile the grid DOM against the desired set of cells (live terminals +
@@ -4808,7 +5436,8 @@ ${TABS_CSS}
       if (!mountEl || !window.CrundiChat) return;
       const view = window.CrundiChat.mount(mountEl, {
         sessionId: t.id,
-        project: t.project || currentProject,
+        // The folder's (a worktree's chat: its worktree): its attachments, drafts and scheduled messages.
+        project: tFolder(t) || currentProject,
         // Where the reader stopped, kept across a reload and a switch of project.
         place: window.CrundiChat.place(t.id, localStorage),
         apiFetch,
@@ -4827,7 +5456,7 @@ ${TABS_CSS}
         onWaiting: (w) => { chatLiveOf(t.id).waiting = w || null; chatRepaint(t.id); },
         onWaitingOpen: (w) => chatWaitOpen(t.id, w),
         openAside: () => shlAsideOpen(t.id),
-        openPath: (p) => openPathFromChat(t.project, p),
+        openPath: (p) => openPathFromChat(tFolder(t), p),
         toolExtra: (entry) => widgetToolExtra(t, entry),
       });
       chatViews.set(t.id, view);
@@ -4879,7 +5508,7 @@ ${TABS_CSS}
         });
         window.CrundiWidgets.setChipHost(document.getElementById('wg-chips'));
       }
-      window.CrundiWidgets.setProject(currentProject || '');
+      window.CrundiWidgets.setProject(curBase() || '');
       return true;
     }
     function widgetCellIds() { return widgetsOn() && currentProject ? window.CrundiWidgets.cellIds() : []; }
@@ -5076,7 +5705,7 @@ ${TABS_CSS}
         },
       })), { trigger, title: 'Send to a chat', desc: "It goes into the chat's message box, to send from there." });
     }
-    function notesCommon() { return { project: currentProject, apiFetch, toast, clientId: notesClientId, dragBlock: notesDragBlock, sendBlock: notesSendBlock, sendWhy: notesSendWhy }; }
+    function notesCommon() { return { project: curBase(), apiFetch, toast, clientId: notesClientId, dragBlock: notesDragBlock, sendBlock: notesSendBlock, sendWhy: notesSendWhy }; }
     function mountNotesCell(cell, body) {
       const prev = notesViews.get(cell.id);
       if (prev && prev.body === body && prev.pageId === (cell.pageId || null)) return;
@@ -5133,18 +5762,19 @@ ${TABS_CSS}
       if (!panel) return;
       const say = (o) => { panel.innerHTML = ''; const v = document.createElement('div'); v.className = 'ds ds-view'; if (window.CrundiDS) v.appendChild(CrundiDS.empty(o)); panel.appendChild(v); };
       if (!currentProject) { closeNotesTab(); say({ icon: 'file-text', title: 'Choose a project to see its notes' }); return; }
-      if (notesTab && notesTab.project === currentProject) return;
+      // The project's notes, a worktree of it open or not.
+      if (notesTab && notesTab.project === curBase()) return;
       closeNotesTab();
       if (!window.CrundiNotes) { say({ icon: 'alert-triangle', title: 'Notes did not load', body: 'Reload the page.' }); return; }
       panel.innerHTML = '';
-      const key = 'crundi_notes_last_' + currentProject;
+      const key = 'crundi_notes_last_' + curBase();
       const mgr = window.CrundiNotes.mountManager(panel, Object.assign(notesCommon(), {
         onFont: (dir) => setNotesFont(dir),
         initialPageId: (() => { const id = localStorage.getItem(key); return id && !notesBusyIds(null, false)[id] ? id : null; })(),
         busyIds: () => notesBusyIds(null, false),
         onCurrent: (id) => { try { localStorage.setItem(key, id); } catch { /* ignore */ } },
       }));
-      notesTab = { project: currentProject, mgr };
+      notesTab = { project: curBase(), mgr };
     }
     // Leaving the tab closes its page (saving it first), so the tab never
     // holds a page out of a workbench pane while it is not even on screen.
@@ -5208,7 +5838,7 @@ ${TABS_CSS}
     function headHtmlParked(t) {
       const isChat = t.paneKind === 'ui';
       return panelHeadHtml({ icon: isChat ? 'message-square' : 'terminal', iconHtml: chatIconHtml(t, 15), iconSig: chatIconSig(t), title: { text: t.title || (isChat ? 'Chat' : 'Terminal'), tip: t.title || '', mark: tbyMarked(t) },
-        kind: parkedHeadWord(t), state: { st: 'parked', word: '', tip: parkedWhy(t) }, more: shlPaneMore(), pin: true, full: true,
+        tagHtml: wtTagHtml(t), kind: parkedHeadWord(t), state: { st: 'parked', word: '', tip: parkedWhy(t) }, more: shlPaneMore(), pin: true, full: true,
         close: { act: 'term-close', data: { tid: t.id }, label: 'Close this pane for good' } });
     }
 
@@ -5263,7 +5893,7 @@ ${TABS_CSS}
           });
         };
         const v = window.CrundiChat.mount(view, {
-          sessionId: t.id, project: t.project,
+          sessionId: t.id, project: tFolder(t) || t.project,
           // Shut, its last lines show above the card and nothing is kept; Peek opens it where the reader stopped, as Resume does.
           place: ((keep) => ({ get: () => (cellEl.classList.contains('pk-peek') ? keep.get() : null), set: (at) => { if (cellEl.classList.contains('pk-peek')) keep.set(at); } }))(window.CrundiChat.place(t.id, localStorage)),
           apiFetch: peekFetch,
@@ -5323,6 +5953,8 @@ ${TABS_CSS}
       const kindEl = cellEl.querySelector(':scope > .term-head .ds-ph__kind');
       const word = parkedHeadWord(t);
       if (kindEl && kindEl.textContent !== word) kindEl.textContent = word;
+      const pHead = cellEl.querySelector(':scope > .term-head');
+      if (pHead) wtTagSync(pHead, t);
     }
     function parkedRedraw(id) { document.querySelectorAll('.parked-cell').forEach((c) => { if (c.dataset.tid === id) parkedDraw(c); }); }
     // Peek (O7): the transcript at full strength, the card gives way to the peek strip over the chat's own composer.
@@ -5411,6 +6043,8 @@ ${TABS_CSS}
       else if (t.act) h += '<button type="button" class="ds-ph__title' + (t.cls ? ' ' + t.cls : '') + '"' + shlAttrs(Object.assign({ action: t.act }, t.data || {})) + ' title="' + escHtml(t.tip || 'Click to rename') + '"' + (t.long ? ' data-long="' + escHtml(t.long) + '"' : '') + '>' + escHtml(t.text || '') + '</button>';
       else h += '<span class="ds-ph__title' + (t.cls ? ' ' + t.cls : '') + '"' + (t.tip ? ' title="' + escHtml(t.tip) + '"' : '') + '>' + escHtml(t.text || '') + '</span>';
       if (t.mark !== undefined) h += '<span class="ds-ph__mark tby-mark" title="' + TBY_MARK_TITLE + '" aria-label="' + TBY_MARK_TITLE + '"' + (t.mark ? '' : ' hidden') + '>' + ic('pencil') + '</span>';
+      // tagHtml: what stays beside the title at every width (a worktree's branch), escaped by the caller.
+      if (o.tagHtml) h += o.tagHtml;
       if (o.kind) h += '<span class="ds-ph__kind">' + (typeof o.kind === 'string' ? escHtml(o.kind) : (o.kind.html || '')) + '</span>';
       if (o.state && o.state.st) h += phStateHtml(o.state);
       h += '<span class="ds-ph__sp"></span><span class="ds-ph__tools">';
@@ -5764,9 +6398,11 @@ ${TABS_CSS}
       const reveal = () => {
         if (wbReveal(goTerm.id)) { const v = chatViews.get(goTerm.id); if (v && v.focus) v.focus(); }
       };
-      wbPlaceAim(goTerm.project, goTerm.id);
-      if (goTerm.project && String(goTerm.project).toLowerCase() !== String(currentProject || '').toLowerCase()) {
-        Promise.resolve(selectProject(goTerm.project)).then(() => requestAnimationFrame(reveal));
+      // A worktree's chat: where it shows now, else its project's workbench (a chat) or its own (a terminal).
+      const home = chatHome(goTerm);
+      wbPlaceAim(home, goTerm.id);
+      if (home && lc(home) !== lc(currentProject)) {
+        Promise.resolve(isWtAlias(home) ? goFolder(home) : selectProject(home)).then(() => requestAnimationFrame(reveal));
       } else {
         switchTab('workbench');
         reveal();
@@ -6261,6 +6897,7 @@ ${TABS_CSS}
       return panelHeadHtml({
         icon: isChat ? 'message-square' : 'terminal', iconHtml: chatIconHtml(t, 15), iconSig: chatIconSig(t),
         title: { text: t.title || (isChat ? 'Chat' : 'Terminal'), act: 'term-rename', data: { tid: t.id }, tip: 'Click to rename', long: t.longTitle || '', cls: 'term-title', mark: tbyMarked(t) },
+        tagHtml: wtTagHtml(t),
         kind: { html: '<span class="term-kind-tag">' + (isChat ? 'Chat' : 'Terminal') + '</span>' },
         state: liveState(t),
         buttons, more: liveMoreRows(t), pin: true, full: true,
@@ -6307,6 +6944,7 @@ ${TABS_CSS}
       if (!head || !head.classList.contains('ds-ph')) return;
       // The run screen's docked Director chat (3.4.4) is titled by its role, not the chat's title.
       const docked = head.dataset.dock === '1';
+      if (!docked) wtTagSync(head, t);
       // The title, unless it is being renamed (hidden while its field is out).
       const titleEl = head.querySelector('.ds-ph__title');
       if (titleEl && !titleEl.hidden && !docked) {
@@ -6522,7 +7160,7 @@ ${TABS_CSS}
                 const b64 = arrayBufferToBase64(await blob.arrayBuffer());
                 const r = await apiFetch('/api/clipboard/paste-image', {
                   method: 'POST', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ project: currentProject, data: b64 }),
+                  body: JSON.stringify({ project: paneFolder(t.id), data: b64 }),
                 });
                 const data = await r.json();
                 if (data.ok && data.path && ws && ws.readyState === 1) {
@@ -6716,7 +7354,7 @@ ${TABS_CSS}
       if (!view || !t) throw new Error('That chat is not open');
       let path = '';
       if (png) {
-        const d = await uploadWithProgress('/api/attachments/upload', { project: t.project || currentProject, name: 'browser-' + Date.now() + '.png', data: png }, null);
+        const d = await uploadWithProgress('/api/attachments/upload', { project: tFolder(t) || currentProject, name: 'browser-' + Date.now() + '.png', data: png }, null);
         if (!d || !d.ok || !d.path) throw new Error((d && d.error) || 'upload failed');
         path = d.path;
       }
@@ -7224,6 +7862,18 @@ ${TABS_CSS}
           // (it used to be uploaded into no visible input, "Attached: name"), it says to resume first (F133).
           if (dropParkedAt(e.target)) { toast(DROP_PARKED_SAYS, ''); return; }
           const files = e.dataTransfer?.files;
+          // The pane it was dropped on takes it (its folder, its input); elsewhere the focused one, as before.
+          const onCell = e.target && e.target.closest ? e.target.closest('.term-cell[data-tid]') : null;
+          const dropTid = (onCell && onCell.dataset.tid) || focusedTermId;
+          // A chat's cell: its own view takes it (its folder: a worktree's chat saves into the worktree).
+          const chatV = dropTid ? chatViews.get(dropTid) : null;
+          if (chatV && chatV.attach) {
+            const sameHost = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
+            for (const file of (files || [])) { const local = sameHost ? (window.api?.getPathForFile?.(file) || file.path || '') : ''; if (local) chatV.insertText(local); else chatV.attach(file); }
+            const tx = files && files.length ? '' : e.dataTransfer?.getData('text/plain');
+            if (tx) chatV.insertText(tx);
+            return;
+          }
           if (files && files.length > 0) {
             const paths = [];
             for (const file of files) {
@@ -7234,13 +7884,13 @@ ${TABS_CSS}
               const local = sameMachine ? (window.api?.getPathForFile?.(file) || file.path || '') : '';
               // (Nothing is uploaded on the same machine, pictures included.)
               if (local) paths.push(local);
-              else await uploadAttachment(file);
+              else await uploadAttachment(file, dropTid);
             }
-            if (paths.length) { insertIntoTermInput(paths.join(' ')); toast(paths.length === 1 ? 'File added' : paths.length + ' files added'); }
+            if (paths.length) { insertIntoTermInput(paths.join(' '), dropTid); toast(paths.length === 1 ? 'File added' : paths.length + ' files added'); }
             return;
           }
           const text = e.dataTransfer?.getData('text/plain');
-          if (text) insertIntoTermInput(text);
+          if (text) insertIntoTermInput(text, dropTid);
         });
       }
 
@@ -7741,6 +8391,12 @@ ${TABS_CSS}
       row.querySelector('.tu-pct').textContent = p >= 1 ? 'saving' : (p * 100).toFixed(0) + '%';
     }
 
+    // The folder of the pane a file goes to (review F46): a worktree's chat in its project's workbench saves into the
+    // worktree, never the project the page shows.
+    function paneFolder(tid) {
+      const t = tid ? terminals.find(x => x.id === tid) : null;
+      return (t && tFolder(t)) || currentProject;
+    }
     async function uploadAttachment(file, tid) {
       if (!file || !currentProject) return;
       tid = tid || focusedTermId;
@@ -7752,7 +8408,7 @@ ${TABS_CSS}
       try {
         const b64 = arrayBufferToBase64(await file.arrayBuffer());
         const d = await uploadWithProgress('/api/attachments/upload',
-          { project: currentProject, name, data: b64 },
+          { project: paneFolder(tid), name, data: b64 },
           (p) => showTermUpload(name, p, tid));
         if (d.ok && d.path) { insertIntoTermInput(d.path, tid); toast('Attached: ' + d.name); }
         else toast('Upload failed: ' + (d.error || '?'), 'error');
@@ -8413,7 +9069,7 @@ ${TABS_CSS}
       refreshBackupNotice();
       es.addEventListener('notes', (e) => {
         let d; try { d = JSON.parse(e.data); } catch { return; }
-        if (!currentProject || d.project !== currentProject.toLowerCase()) return;
+        if (!currentProject || d.project !== lc(curBase())) return;
         notesViews.forEach(v => { try { if (v.kind === 'editor') v.view.remoteChange(d); else v.view.reload(); } catch { /* ignore */ } });
         if (notesTab && notesTab.mgr) notesTab.mgr.remoteChange(d);
       });
@@ -8421,7 +9077,7 @@ ${TABS_CSS}
         try {
           const d = JSON.parse(e.data);
           // On its tab or in a workbench panel (D9): wherever the board is on screen, it follows.
-          if (kanbanVisible() && currentProject && d.project === currentProject.toLowerCase()) {
+          if (kanbanVisible() && currentProject && d.project === lc(curBase())) {
             loadKanban();
           }
         } catch { /* ignore */ }
@@ -8429,6 +9085,21 @@ ${TABS_CSS}
       // The Git tab's two events (3.7): a write by any route, and an operation that started, moved or ended.
       es.addEventListener('git', (e) => {
         try { if (gitTab) gitTab.event('git', JSON.parse(e.data)); } catch (err) { /* a malformed frame must not stop the stream */ }
+      });
+      // A project's worktrees changed (next-4.md B): a list this page has is asked again only while it shows; a
+      // project whose list it never read takes its count from the event (the arrow comes or goes), nothing read
+      // (review F60 d). A server whose event has no count: the projects are read again, once for a burst.
+      let wtCountT = null;
+      es.addEventListener('worktrees', (e) => {
+        try {
+          const d = JSON.parse(e.data);
+          const s = wtStore();
+          if (!s || !s.enabled() || !d || !d.project) return;
+          const p = projOf(d.project);
+          if (p && !s.get(d.project) && typeof d.count === 'number' && typeof p.worktrees === 'number' && p.worktrees !== d.count) { p.worktrees = d.count; renderProjects(); }
+          if (s.get(d.project) || s.error(d.project)) s.event(d);
+          else if (typeof d.count !== 'number') { clearTimeout(wtCountT); wtCountT = setTimeout(loadProjects, 400); }
+        } catch (err) { /* a malformed frame must not stop the stream */ }
       });
       es.addEventListener('git-op', (e) => {
         try { if (gitTab) gitTab.event('git-op', JSON.parse(e.data)); } catch (err) { /* a malformed frame must not stop the stream */ }
@@ -8930,7 +9601,9 @@ ${TABS_CSS}
         const ls = t && t.kind !== 'parked' ? liveState(t) : null;
         const word = ls && (ls.st === 'input' || ls.st === 'waiting') ? ls.word : '';
         const since = ls && ls.st === 'working' ? Number(ls.since) || 0 : 0;
-        return { title, word, since, mark: tbyMarked(t), tip: ws ? title + ' \\u00b7 ' + ws.tip : '', chic: chatIconSig(t), chicHtml: chatIconHtml(t, 13), st: t ? (t.kind === 'parked' ? 'parked' : t.status === 'exited' ? '' : ws ? ws.st : (t.agentState === 'needs-input' ? 'input' : t.agentState === 'working' ? 'working' : t.agentState === 'waiting' ? 'waiting' : 'running')) : '' };
+        // A worktree's chat in its project's workbench: its branch after the title (wtTagHtml's rule).
+        const wtb = t && t.worktree && !isWtAlias(currentProject) ? (t.worktree.branch || wtBranchOf(t.worktree.alias) || t.worktree.id || '') : '';
+        return { title, word, since, wtb, mark: tbyMarked(t), tip: (ws ? title + ' \\u00b7 ' + ws.tip : '') || (wtb ? title + ' \\u00b7 ' + wtb : ''), chic: chatIconSig(t), chicHtml: chatIconHtml(t, 13), st: t ? (t.kind === 'parked' ? 'parked' : t.status === 'exited' ? '' : ws ? ws.st : (t.agentState === 'needs-input' ? 'input' : t.agentState === 'working' ? 'working' : t.agentState === 'waiting' ? 'waiting' : 'running')) : '' };
       }
       const titleEl = cell.querySelector('.term-head .ds-ph__title, .term-head .term-title');
       return { title: (titleEl && titleEl.textContent) || (cell.dataset.wgid ? 'Widget' : 'Panel'), st: '' };
@@ -9057,7 +9730,7 @@ ${TABS_CSS}
       const tools = isPhone() && !!shownEl && shownEl.classList.contains('shl-alone');
       const shown = items.find(i => i.key === shlShownKey);
       if (tools && shown) Object.assign(shown, shlChipTools(shown.key));
-      const sig = items.map(i => i.key + '|' + i.title + '|' + i.st + '|' + (i.chic || '') + '|' + (i.tip || '')).join('\\u0001') + '|' + shlShownKey + '|' + (narrow ? 'n' : 'p')
+      const sig = items.map(i => i.key + '|' + i.title + '|' + i.st + '|' + (i.chic || '') + '|' + (i.tip || '') + '|' + (i.wtb || '')).join('\\u0001') + '|' + shlShownKey + '|' + (narrow ? 'n' : 'p')
         + (tools && shown ? '|' + (shown.word || '') + '|' + (shown.since || 0) + '|' + (shown.mark ? 'k' : '') + '|' + (shown.more ? 'm' : '') + '|' + (shown.close ? shown.close.label + shown.close.act : '') + '|' + (shlChipArm.key === shown.key ? 'armed' : '') : '');
       if (strip.__sig === sig) return;
       strip.__sig = sig;
@@ -9068,14 +9741,14 @@ ${TABS_CSS}
         const lead = (dot ? '<span class="ds-dot ds-chip__dot ' + dot + '" aria-hidden="true"></span>' : '') + (i.chicHtml || '');
         if (!(tools && on)) {
           return '<button type="button" class="ds-chip" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-action="shl-chip-go" data-key="' + escHtml(i.key) + '" title="' + escHtml(i.tip || i.title) + '">'
-            + lead + '<span class="ds-chip__t">' + escHtml(i.title) + '</span></button>';
+            + lead + '<span class="ds-chip__t">' + escHtml(i.title) + '</span>' + (i.wtb ? '<span class="ds-chip__wt">' + escHtml(i.wtb) + '</span>' : '') + '</button>';
         }
         // The shown chip: a tab holding two buttons, so it is not a button itself.
         if (i.since) timer = true;
         const armed = shlChipArm.key === i.key;
         const x = i.close;
         return '<div class="ds-chip ds-chip--tools" role="tab" tabindex="0" aria-selected="true" data-action="shl-chip-go" data-key="' + escHtml(i.key) + '" title="' + escHtml(i.tip || i.title) + '">'
-          + lead + '<span class="ds-chip__t">' + escHtml(i.word || i.title) + '</span>'
+          + lead + '<span class="ds-chip__t">' + escHtml(i.word || i.title) + '</span>' + (i.wtb && !i.word ? '<span class="ds-chip__wt">' + escHtml(i.wtb) + '</span>' : '')
           // "You named this": the header's pencil, after the title (it goes with the title while the word shows).
           + (i.mark && !i.word ? '<span class="ds-chip__mark" title="' + TBY_MARK_TITLE + '" aria-label="' + TBY_MARK_TITLE + '">' + ic('pencil') + '</span>' : '')
           + (i.since ? '<span class="ds-chip__time" data-since="' + i.since + '" aria-live="off">' + chatClock(Date.now() - i.since) + '</span>' : '')
@@ -9402,7 +10075,7 @@ ${TABS_CSS}
       const c = Object.assign(factoryCtx(), {
         ic: ic,
         project: () => currentProject || '',
-        root: (alias) => ((projects || []).find(p => p.alias === alias) || {}).path || '',
+        root: (alias) => folderRoot(alias),
         role: () => userRole,
         caps: () => shlCapsNow || [],
         canDrag: true,
@@ -9464,7 +10137,9 @@ ${TABS_CSS}
         role: () => userRole,
         // A file's history and blame are the new Git tab's: without it they are not offered.
         caps: () => (shlCapsNow || []).filter(c => c !== 'git-graph' || git()),
-        root: (alias) => ((projects || []).find(p => p.alias === alias) || {}).path || '',
+        root: (alias) => folderRoot(alias),
+        // A worktree's file window says its branch (review F60 a).
+        mark: (alias) => isWtAlias(alias) ? (wtBranchOf(alias) || String(alias).slice(String(alias).lastIndexOf('@') + 1)) : '',
         upload: uploadWithProgress,
         download: (o) => crundiDownload(o),
         wireDrag: (el) => wireDragRefs(el),
@@ -9731,6 +10406,8 @@ ${TABS_CSS}
           role: () => userRole,
           project: () => currentProject || '',
           projects: () => (projects || []).map(p => ({ alias: p.alias, name: p.name })),
+          // A worktree said as "Project · branch", never its @ alias (review F54).
+          folderName: (alias, wt) => folderLabel(alias, wt),
           changed: (list) => { services = list; renderProjects(); },
         });
       }
@@ -9917,7 +10594,7 @@ ${TABS_CSS}
       const t = terminals.find(x => x.id === chatId) || { id: chatId, project: currentProject };
       const send = (obj) => { if (obj && obj.type === 'unsubscribe-ui' && chatViews.has(chatId)) return; if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
       const view = window.CrundiChat.mount(el, {
-        sessionId: chatId, project: t.project || currentProject, apiFetch, apiUpload: uploadWithProgress, token: () => token, toast, wsSend: send,
+        sessionId: chatId, project: tFolder(t) || currentProject, apiFetch, apiUpload: uploadWithProgress, token: () => token, toast, wsSend: send,
         band: o.band,
         onChatMeta: (patch) => applyChatMeta(chatId, patch),
         onAgents: (s) => { chatLiveOf(chatId).agents = s; chatHeadsOf(chatId).forEach((h) => chatAgPaint(h, chatId)); },
@@ -9925,7 +10602,7 @@ ${TABS_CSS}
         onWaiting: (w) => { chatLiveOf(chatId).waiting = w || null; chatRepaint(chatId); if (o.onWaiting) o.onWaiting(w); },
         onWaitingOpen: (w) => chatWaitOpen(chatId, w),
         openAside: () => shlAsideOpen(chatId),
-        openPath: (p) => openPathFromChat(t.project, p), toolExtra: (entry) => widgetToolExtra(t, entry),
+        openPath: (p) => openPathFromChat(tFolder(t), p), toolExtra: (entry) => widgetToolExtra(t, entry),
       });
       facDockViews.set(chatId, view);
       return { view, destroy() { if (facDockViews.get(chatId) === view) facDockViews.delete(chatId); try { view.destroy(); } catch { /* gone */ } } };
@@ -10003,7 +10680,7 @@ ${TABS_CSS}
         apiFetch: apiFetch,
         toast: toast,
         icon: ic,
-        currentProject: () => currentProject || '',
+        currentProject: () => curBase() || '',
         projects: () => (projects || []).map(p => ({ alias: p.alias, name: p.name || p.alias })),
         flowJs: FACTORY_FLOW_JS,
         flowCss: FACTORY_FLOW_CSS,
@@ -10013,8 +10690,9 @@ ${TABS_CSS}
           const t = terminals.find(x => x.id === chatId && (x.kind === 'ui' || x.paneKind === 'ui'));
           if (!t) return false;
           const go = () => { switchTab('workbench'); wbReveal(chatId); };
-          wbPlaceAim(t.project, t.id);
-          if (String(t.project || '').toLowerCase() !== String(currentProject || '').toLowerCase()) selectProject(t.project).then(go);
+          const home = chatHome(t);
+          wbPlaceAim(home, t.id);
+          if (lc(home) !== lc(currentProject)) Promise.resolve(isWtAlias(home) ? goFolder(home) : selectProject(home)).then(go);
           else go();
           return true;
         },
@@ -10050,7 +10728,7 @@ ${TABS_CSS}
       const B = window.CrundiFactoryBench || window.CrundiFactories;
       if (!B) return;
       if (!factoryPanelView) factoryPanelView = B.mountPanel(document.getElementById('factory-panel'), factoryCtx());
-      factoryPanelView.load(currentProject);
+      factoryPanelView.load(curBase());
     }
 
     // ─── Info (app/vendor/crundi-info.js, inf- in src/design-system/info.css) ───
@@ -10060,11 +10738,11 @@ ${TABS_CSS}
         infoView = CrundiInfo.mount(document.getElementById('info-panel'), {
           apiFetch: (path, o) => apiFetch(path, o),
           toast: (text, kind) => toast(text, kind),
-          project: () => projects.find(p => p.alias === currentProject) || null,
+          project: () => projOf(currentProject),
           projects: () => projects.map(p => ({ alias: p.alias, name: p.name || p.alias })),
           counts: () => {
-            const mine = services.filter(s => s.alias === currentProject);
-            return { chats: terminals.filter(t => t.project === currentProject && t.kind !== 'parked').length, services: mine.length, running: mine.filter(s => s.status === 'running').length };
+            const mine = services.filter(s => lc(s.alias) === lc(curBase()));
+            return { chats: terminals.filter(t => lc(t.project) === lc(curBase()) && t.kind !== 'parked').length, services: mine.length, running: mine.filter(s => s.status === 'running').length };
           },
           subscribe: () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'subscribe-logs' })); },
           polled: () => pollStats(),
@@ -10088,7 +10766,7 @@ ${TABS_CSS}
         role: () => userRole,
         caps: () => shlCaps.ready(),
         // The system prompt's second box is the open project's; its text is kept in step with what is saved.
-        project: () => { const p = projects.find((x) => x.alias === currentProject); return p ? { alias: p.alias, name: p.name || p.alias, systemPrompt: p.systemPrompt || '', saved: (t) => { p.systemPrompt = t; } } : null; },
+        project: () => { const p = projOf(currentProject); return p ? { alias: p.alias, name: p.name || p.alias, systemPrompt: p.systemPrompt || '', saved: (t) => { p.systemPrompt = t; } } : null; },
         updates: api.getUpdateState ? { api, get: () => updateState, put: applyUpdateState, on: (f) => { updateHears.add(f); return () => updateHears.delete(f); } } : null,
         worker: api.worker || null,
         newlineKey: { get: () => termNewlineKey, set: (v) => { setTermNewlineKey(v); shlTermHints(); } },
@@ -10110,7 +10788,7 @@ ${TABS_CSS}
     function settingsShow() {
       const v = settingsTab();
       if (!v) return;
-      if (settingsProject !== (currentProject || '')) { settingsProject = currentProject || ''; settingsEvent('project'); }
+      if (settingsProject !== (curBase() || '')) { settingsProject = curBase() || ''; settingsEvent('project'); }
       v.show();
     }
 
@@ -10175,7 +10853,7 @@ ${TABS_CSS}
       // A project draws its own picture, as everywhere else (ds-pic at 16: its icon, or its letters).
       for (const p of projects) {
         const src = projIconSrc(p.icon);
-        out.push({ group: 'Projects', id: 'j:' + p.alias, project: p.alias, title: p.name || p.alias, meta: currentProject === p.alias ? 'Open' : '',
+        out.push({ group: 'Projects', id: 'j:' + p.alias, project: p.alias, title: p.name || p.alias, meta: lc(curBase()) === lc(p.alias) ? 'Open' : '',
           pic: { icon: src || '', letters: projectInitials(p.name || p.alias) }, icon: shlJumpPic(p), hay: (p.name || '') + ' ' + p.alias });
       }
       document.querySelectorAll('#tab-bar .tab-btn[data-tab]').forEach((b) => {
@@ -10240,10 +10918,10 @@ ${TABS_CSS}
       shlJump.open();
       // This project's cards, fetched once each time it opens; the list is redrawn when they arrive.
       shlJumpCards = [];
-      if (currentProject && userRole !== 'collaborator') {
-        const proj = currentProject;
+      if (curBase() && userRole !== 'collaborator') {
+        const proj = curBase();
         apiFetch('/api/kanban?project=' + encodeURIComponent(proj)).then(r => r.json()).then((d) => {
-          if (!d || !d.ok || !d.board || proj !== currentProject) return;
+          if (!d || !d.ok || !d.board || proj !== curBase()) return;
           shlJumpCards = (d.board.tasks || []).map(t => ({ id: t.id, title: t.title, status: (KANBAN_STATUS_LABELS[t.status] || t.status || '') }));
           if (!shlJump || !shlJump.isOpen()) return;
           // The cards join the list where it is: the item under the keyboard stays the one chosen.
@@ -10281,6 +10959,7 @@ ${TABS_CSS}
       // A row of one of the shell's sheets closes its sheet before it acts (so what it opens is not closed with
       // it); a switch row, or one marked data-keep, keeps the sheet open.
       if (actionEl && actionEl.closest('.ds-sheet.shl-sheet') && !d.keep && actionEl.getAttribute('role') !== 'switch') CrundiDS.closeSheet();
+      if (action.indexOf('shl-wt-') === 0 && wtAct(action, d, actionEl, e)) return;
       switch (action) {
         case 'add-project': showAddModal(); break;
         case 'term-select': if (d.tid) termToggleSelect(d.tid); break;
@@ -10383,17 +11062,18 @@ ${TABS_CSS}
             // Prefer the live session's own project over the one recorded on the
             // card, which can be stale if the chat outlived the request.
             const goTerm = terminals.find(t => String(t.id) === String(d.sid));
-            const goProj = (goTerm && goTerm.project) || d.proj || '';
+            // A worktree's chat: where it shows (chatHome).
+            const goProj = (goTerm && chatHome(goTerm)) || d.proj || '';
             const reveal = () => {
               // Scroll it into view rather than assuming it is on screen: the
               // whole point of the inbox is that you were looking elsewhere.
               if (wbReveal(d.sid, true)) { const v = chatViews.get(d.sid); if (v && v.focus) v.focus(); }
             };
-            if (goTerm) wbPlaceAim(goTerm.project, goTerm.id);
+            if (goTerm) wbPlaceAim(goProj, goTerm.id);
             if (goProj && String(goProj).toLowerCase() !== String(currentProject || '').toLowerCase()) {
               // selectProject rebuilds the grid; the chat cell mounts with it,
               // so wait a frame before reaching for it.
-              Promise.resolve(selectProject(goProj)).then(() => requestAnimationFrame(reveal));
+              Promise.resolve(isWtAlias(goProj) ? goFolder(goProj) : selectProject(goProj)).then(() => requestAnimationFrame(reveal));
             } else {
               switchTab('workbench');
               reveal();
@@ -10635,34 +11315,34 @@ ${TABS_CSS}
       if (!panel) return;
       panel.classList.add('ds');
       kanWatchWidth(panel);
-      if (!currentProject) {
+      if (!curBase()) {
         kanbanBoard = null; kanLoadedFor = '';
         panel.innerHTML = '<div class="kan-root"><p class="kan-state">Select a project to use its Kanban board</p></div>';
         return;
       }
       // Another project's board never shows under this one's name: the text alone while it loads (no spinner loop).
-      if (kanLoadedFor !== currentProject) { kanbanBoard = null; panel.innerHTML = '<div class="kan-root"><p class="kan-state">Loading the board</p></div>'; }
-      const want = currentProject;
+      if (kanLoadedFor !== curBase()) { kanbanBoard = null; panel.innerHTML = '<div class="kan-root"><p class="kan-state">Loading the board</p></div>'; }
+      const want = curBase();
       try {
         const inc = kanbanView === 'trash' ? '&includeDeleted=1' : '';
         const res = await apiFetch('/api/kanban?project=' + encodeURIComponent(want) + inc);
         const data = await res.json();
-        if (want !== currentProject) return;
+        if (want !== curBase()) return;
         if (!data.ok) { kanShowError(data.error || 'the server did not say why'); return; }
         // Attachments are extra: a board whose media list fails still shows, without its counts.
         try { await loadKanbanMedia(); } catch (e) { /* drawn without attachment counts */ }
-        if (want !== currentProject) return;
+        if (want !== curBase()) return;
         kanbanBoard = data.board;
         kanLoadedFor = want;
         renderKanban();
       } catch (err) {
-        if (want === currentProject) kanShowError(err.message);
+        if (want === curBase()) kanShowError(err.message);
       }
     }
     function kanShowError(why) {
       const panel = $('#kanban-panel');
       // A board already on screen stays where it is; the failure is said once.
-      if (kanbanBoard && kanLoadedFor === currentProject && !panel.querySelector('.kan-state')) { toast('Could not refresh the board: ' + why, 'error'); return; }
+      if (kanbanBoard && kanLoadedFor === curBase() && !panel.querySelector('.kan-state')) { toast('Could not refresh the board: ' + why, 'error'); return; }
       panel.innerHTML = '<div class="kan-root"><div class="kan-state kan-state--bad"></div></div>';
       panel.querySelector('.kan-state').appendChild(CrundiDS.notLoaded('the board', why, () => loadKanban()));
     }
@@ -10671,7 +11351,7 @@ ${TABS_CSS}
     // cards can show their counts without a request per card.
     let kanbanMediaByTask = {}, kanbanMediaByTodo = {};
     async function loadKanbanMedia() {
-      if (!currentProject) { kanbanMediaByTask = {}; kanbanMediaByTodo = {}; return; }
+      if (!curBase()) { kanbanMediaByTask = {}; kanbanMediaByTodo = {}; return; }
       const items = (await fetchMedia({ scope: 'project', kind: 'kanban' })) || [];
       // Built aside and swapped in whole: two loads in flight at once (an
       // upload reloads the board from two places) each filled the shared maps
@@ -10955,7 +11635,7 @@ ${TABS_CSS}
     }
 
     async function kanbanPost(payload) {
-      payload.project = currentProject;
+      payload.project = curBase();
       try {
         const res = await apiFetch('/api/kanban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         const d = await res.json();
@@ -11047,7 +11727,7 @@ ${TABS_CSS}
       if (!td) return null;
       return { title: td.text, key: 'todo:' + taskId + '|' + todoId, rows: [
         { icon: 'check', title: td.done ? 'Mark not done' : 'Mark done', run: async () => { await kanbanPost({ action: 'updateTodo', taskId, todoId, done: !td.done }); loadKanban(); } },
-        { icon: 'paperclip', title: 'Attach media', run: () => openMediaModal('Subtask media', { scope: 'project', kind: 'all', linkFilter: { type: 'todo', taskId, todoId }, uploadLink: { type: 'todo', taskId, todoId }, uploadProject: currentProject }) },
+        { icon: 'paperclip', title: 'Attach media', run: () => openMediaModal('Subtask media', { scope: 'project', kind: 'all', linkFilter: { type: 'todo', taskId, todoId }, uploadLink: { type: 'todo', taskId, todoId }, uploadProject: curBase() }) },
         { icon: 'pencil', title: 'Rename', run: () => kanRenameTodo(taskId, todoId) },
         { sep: true },
         { icon: 'trash', title: 'Delete', danger: true, run: async () => { await kanbanPost({ action: 'deleteTodo', taskId, todoId }); loadKanban(); } },
@@ -11152,7 +11832,7 @@ ${TABS_CSS}
       loadKanban();
     }
     function kanTaskMedia(taskId) {
-      openMediaModal('Task media', { scope: 'project', kind: 'all', linkFilter: { type: 'task', taskId }, uploadLink: { type: 'task', taskId }, uploadProject: currentProject });
+      openMediaModal('Task media', { scope: 'project', kind: 'all', linkFilter: { type: 'task', taskId }, uploadLink: { type: 'task', taskId }, uploadProject: curBase() });
     }
     async function kanStartSubtask(taskId) {
       // Another card's open row keeps what was typed in it.
@@ -11170,11 +11850,11 @@ ${TABS_CSS}
     async function kanBrainstorm(taskId) {
       const task = kanTask(taskId);
       if (!task) return;
-      const r = await mindmapPost({ action: 'addNode', text: task.title, project: currentProject, taskId });
+      const r = await mindmapPost({ action: 'addNode', text: task.title, project: curBase(), taskId });
       if (r.ok && r.node) {
         // The task's subtasks come over as child ideas.
         const todos = kanTodos(task);
-        for (const td of todos) await mindmapPost({ action: 'addNode', text: td.text, parentId: r.node.id, project: currentProject, taskId, todoId: td.id });
+        for (const td of todos) await mindmapPost({ action: 'addNode', text: td.text, parentId: r.node.id, project: curBase(), taskId, todoId: td.id });
         toast('Added to the Mind map' + (todos.length ? ' with ' + todos.length + ' subtask' + (todos.length === 1 ? '' : 's') : ''), 'success');
         switchTab('mindmap');
       }
@@ -11398,7 +12078,7 @@ ${TABS_CSS}
         if ((b = t.closest('[data-kclip]'))) { openClipPop(b); return; }
         if ((b = t.closest('[data-kmedia-todo]'))) {
           const [taskId, todoId] = b.dataset.kmediaTodo.split('|');
-          openMediaModal('Subtask media', { scope: 'project', kind: 'all', linkFilter: { type: 'todo', taskId, todoId }, uploadLink: { type: 'todo', taskId, todoId }, uploadProject: currentProject });
+          openMediaModal('Subtask media', { scope: 'project', kind: 'all', linkFilter: { type: 'todo', taskId, todoId }, uploadLink: { type: 'todo', taskId, todoId }, uploadProject: curBase() });
           return;
         }
         if ((b = t.closest('[data-krun]'))) {
@@ -11554,7 +12234,7 @@ ${TABS_CSS}
       mindmapTab = CrundiMindmap.mount(panel, {
         apiFetch: (u, i) => apiFetch(u, i),
         projects: () => projects,
-        project: () => currentProject || '',
+        project: () => curBase() || '',
         collab: () => userRole === 'collaborator',
         toast: (t, k) => toast(t, k),
         onNodes: (n) => { mindmapNodes = n; },
@@ -11590,7 +12270,7 @@ ${TABS_CSS}
     function mmMediaChanged() { if (mindmapTab) mindmapTab.mediaChanged(); }
     /** An idea's linked card, on its board: its project first if it is another, then the card, flashed. */
     async function mmOpenCard(project, taskId) {
-      if (project && project !== currentProject) {
+      if (project && !wtAt(project, false)) {
         if (projects.find(p => p.alias === project)) await selectProject(project);
         else { toast('That project is not available here', 'error'); return; }
       }
@@ -11616,7 +12296,7 @@ ${TABS_CSS}
     }
     function mediaListUrl(state) {
       const p = new URLSearchParams();
-      if (state.scope === 'project' && currentProject) { p.set('project', currentProject); p.set('includeGeneral', '1'); }
+      if (state.scope === 'project' && curBase()) { p.set('project', curBase()); p.set('includeGeneral', '1'); }
       if (state.linkFilter) {
         const f = state.linkFilter;
         p.set('linkType', f.type);
@@ -11641,7 +12321,7 @@ ${TABS_CSS}
     function mediaOpts(extra) {
       return Object.assign({
         apiFetch: (u, i) => apiFetch(u, i),
-        project: () => currentProject || '',
+        project: () => curBase() || '',
         projects: () => projects,
         rawUrl: mediaRawUrl,
         toast: (t, k) => toast(t, k || 'success'),
@@ -11685,7 +12365,7 @@ ${TABS_CSS}
       ctx = ctx || {};
       // Scope: an explicit ctx.project wins; else the open project (so it shows under it), unless it is a link (the
       // server derives it then).
-      const project = ctx.project || (!ctx.link && currentProject) || null;
+      const project = ctx.project || (!ctx.link && curBase()) || null;
       const r = await CrundiMedia.upload(files, { apiFetch: (u, i) => apiFetch(u, i), project, link: ctx.link || null });
       if (r.done) toast('Uploaded ' + r.done + ' file' + (r.done === 1 ? '' : 's'), 'success');
       if (r.failed.length) toast('Could not upload ' + r.failed[0].file.name + ': ' + r.failed[0].error, 'error');
@@ -11734,7 +12414,7 @@ ${TABS_CSS}
       if (!it || !it.link) return;
       if (it.linkStatus === 'deleted') { toast('The original was deleted', 'error'); return; }
       closeMediaModal(); closeMediaLightbox();
-      if (it.project && it.project !== currentProject) {
+      if (it.project && !wtAt(it.project, false)) {
         if (projects.find(p => p.alias === it.project)) await selectProject(it.project);
         else { toast('Source project not available', 'error'); return; }
       }
@@ -11815,7 +12495,7 @@ ${TABS_CSS}
         panel.textContent = '';
         scheduleTab = CrundiSchedule.mount(panel, {
           apiFetch: (u, i) => apiFetch(u, i),
-          project: () => currentProject || '',
+          project: () => curBase() || '',
           projects: () => projects,
           statusLabel: (st) => KANBAN_STATUS_LABELS[st] || st,
           toast: (t, k) => toast(t, k),
@@ -11912,6 +12592,12 @@ ${TABS_CSS}
       try {
         const last = localStorage.getItem('crundi_last_project');
         if (last && projects.some(p => p.alias === last)) pick = last;
+        // A worktree that was open (review F59): opened again when it is still there, on a server that has them, for
+        // its owner; gone, its project, said so (goFolder). Else its project.
+        else if (last && isWtAlias(last) && projOf(last)) {
+          if (userRole !== 'collaborator' && wtCapable(projOf(last))) { const b = projOf(last).alias; goFolder(last).catch(() => selectProject(b)); return; }
+          pick = projOf(last).alias;
+        }
       } catch { /* private mode: fall through to the live session */ }
       if (!pick) {
         const live = terminals.find(t => t && t.project && projects.some(p => p.alias === t.project));

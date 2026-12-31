@@ -31,6 +31,7 @@ import {
 import { gitSandboxArgs } from './collab-sandbox.js';
 import { findRepos, invalidate, worktreeOf } from './git/discover.js';
 import { listWorktrees } from './git/worktrees.js';
+import { worktreeRoots as allWorktreeRoots } from './worktree-roots.js';
 import { repoState, status as fileStatus, rev as repoRev, currentOp, eachLimit, untrackedInWay, untrackedInWayOf } from './git/state.js';
 import { graph as graphOf, refMap } from './git/graph.js';
 import {
@@ -40,6 +41,7 @@ import {
 import { previewMerge, merge } from './git/merge.js';
 import { previewRebase, rebase, cherryPick, revert, previewReset, reset, commit, continueOp, skipOp, previewAbort, abortOp, resolvedFiles, previewAbortStash, abortStash, expectHead } from './git/ops.js';
 import { stashList, stashSave, stashShow, stashApply, stashPop, previewDropStash, stashDrop, stashBranch } from './git/stash.js';
+import { stashPart } from './git/stash-parts.js';
 import { fetch, pull, previewPush, push, pushTarget } from './git/remote.js';
 import { conflicts as conflictList, conflictFile, resolve as resolveFile, unresolve, decode as decodeBytes } from './git/conflicts.js';
 import { showCommit, fileDiff, applyLines, stage, unstage, previewDiscard, discard, compare, fileHistory, blame } from './git/inspect.js';
@@ -86,14 +88,25 @@ export function shortPlace(dir, from, h = homedir()) {
   return fwd(dir);
 }
 
-export function worktreeRoots(dataDir, h = homedir()) {
-  return [
-    process.env.FACTORY_WORKTREES_DIR || join(h, 'crundi-factory-worktrees'),
-    process.env.COLLAB_WORKTREES_DIR || join(h, 'crundi-worktrees'),
-    dataDir ? join(dataDir, 'workers', 'worktrees') : null,
-    join(h, 'crundi-project-worktrees'),
-    dataDir ? join(dataDir, 'worktrees') : null, // collaborators' worktrees before COLLAB_WORKTREES_DIR
-  ].filter(Boolean);
+// The worktree roots discovery skips: one list, worktree-roots.js (PROJECT_WORKTREES_DIR honoured too).
+export const worktreeRoots = (dataDir, h = homedir()) => allWorktreeRoots(dataDir, h);
+
+/**
+ * Each repository's label for the repository button (card cfe17c00207401d1, 2): its name, or, when two share it, the
+ * shortest end of its path that tells them apart (work/api, old/api). Forward slashes; names compared case-blind.
+ */
+export function repoLabels(list) {
+  const segs = list.map((r) => String(r.dir || '').split(/[\\/]+/).filter(Boolean));
+  return list.map((r, i) => {
+    const name = String(r.name || segs[i][segs[i].length - 1] || '');
+    const twins = list.map((x, j) => j).filter((j) => j !== i && String(list[j].name || '').toLowerCase() === name.toLowerCase());
+    if (!twins.length) return name;
+    for (let k = 2; k <= segs[i].length; k++) {
+      const end = segs[i].slice(-k).join('/').toLowerCase();
+      if (twins.every((j) => segs[j].slice(-k).join('/').toLowerCase() !== end)) return segs[i].slice(-k).join('/');
+    }
+    return segs[i].join('/') || name;
+  });
 }
 
 class HttpError extends Error {
@@ -296,6 +309,7 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
     if (e.upstream) x.upstream = e.upstream;
     if (e.what) x.what = e.what;
     if (e.ref) x.ref = e.ref;
+    if (e.code === 'stash-kept') Object.assign(x, { part: e.part, cause: e.cause, act: e.act }); // why, in its words
     const body = {
       ok: false,
       error: e.code === 'bad-input' && e.message ? e.message.replace(/\.$/, '') : W.errorText(e.code, x),
@@ -310,7 +324,10 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
     if (e.operation) body.doing = await doingOf(dir, e.operation);
     else if (e.code === 'conflict' && dir) body.doing = await currentDoing(dir);
     if (e.stash) { body.stash = e.stash; body.kept = !!e.kept; }
+    if (e.code === 'stash-kept') Object.assign(body, { part: e.part, cause: e.cause, stash: e.hash, ...(e.act ? { act: e.act } : {}) });
     if (e.diff) body.diff = e.diff;
+    // Card cfe17c00207401d1: the repository a worktree's .git names is gone, and where it was.
+    if (e.code === 'main-gone' && e.path && !(loc && loc.confined)) body.path = e.path;
     // Contract 2: where it could go instead, for "Push to origin/feature and track it".
     if (e.code === 'other-name') Object.assign(body, { upstream: e.upstream, remote: e.remote, branch: e.branch });
     // Contract 8: what runs.
@@ -455,7 +472,7 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
       return entry;
     } catch (e) {
       const f = await failure(e, null);
-      return { ...base, rev: null, head: null, upstream: null, ahead: 0, behind: 0, counts: null, stashes: 0, doing: null, ...(confined ? {} : { worktrees: [] }), op: null, error: f.body.error };
+      return { ...base, rev: null, head: null, upstream: null, ahead: 0, behind: 0, counts: null, stashes: 0, doing: null, ...(confined ? {} : { worktrees: [] }), op: null, error: f.body.error, ...(f.body.code === 'main-gone' ? { code: 'main-gone', ...(confined ? {} : { path: f.body.path }) } : {}) };
     }
   }
 
@@ -1143,11 +1160,19 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
       },
       'stash-save': {
         facts: async () => {
+          // One part (card 60a28b402c67eb2b, capability git-stash-parts): what 'staged' | 'unstaged', files to name some.
+          if (b.what !== undefined || b.files !== undefined) {
+            if (b.what !== 'staged' && b.what !== 'unstaged') throw new GitError('bad-input', 'what is staged or unstaged.');
+            if (b.files !== undefined && (!Array.isArray(b.files) || !b.files.length || b.files.some((x) => typeof x !== 'string' || !x))) throw new GitError('bad-input', 'files is a list of paths.');
+            return { what: b.what, files: b.files ? b.files.length : 0, named: b.files ? b.files.map(String) : null };
+          }
           const rows = await changedFileRows(dir);
           return { files: rows.tracked.length + (b.untracked ? rows.untracked.length : 0) };
         },
-        run: ({ signal }) => stashSave({ dir, message: str(b.message), untracked: !!b.untracked, signal }),
-        said: (r, f) => W.said('stash-save', f),
+        run: ({ signal }, f) => (f.what
+          ? stashPart({ dir, what: f.what, files: f.named, message: str(b.message), signal })
+          : stashSave({ dir, message: str(b.message), untracked: !!b.untracked, signal })),
+        said: (r, f) => (f.what ? W.said('stash-save', { what: f.what, files: r.files, name: r.one || '' }) : W.said('stash-save', f)),
       },
       'stash-apply': {
         facts: () => ({ hash: checkHash(str(b.hash)) }),
@@ -1601,7 +1626,8 @@ export function createGitRoutes({ json, readBody, broadcastOwner = () => {}, isC
           const rv = await listRev(loc, list);
           if (q.get('since') && q.get('since') === rv) return { ok: true, same: true, rev: rv };
           const repos = await Promise.all(list.map((r) => slot(() => entryOf(loc, r, { confined: loc.confined }))));
-          return { ok: true, rev: rv, truncated, repos };
+          const labels = repoLabels(repos);
+          return { ok: true, rev: rv, truncated, repos: repos.map((r, i) => ({ ...r, label: labels[i] })) };
         },
         '/api/git/info': (loc) => info(loc, { since: q.get('since') }),
         '/api/git/diff': (loc) => (q.get('parts') === '1' ? partsDiff(loc, q) : legacyDiff(loc, q.get('file') || '', q.get('cached') === '1')),

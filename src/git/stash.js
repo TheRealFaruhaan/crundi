@@ -6,6 +6,8 @@
  *   stashShow({ dir, hash })             { hash, message, branch, date, files, untracked }
  *   stashApply({ dir, hash, index })     apply and keep the stash
  *   stashPop({ dir, hash, index })       apply, then drop it (kept when the apply stopped on conflicts)
+ *                                        (both: a stash of staged changes only comes back staged, onto files that
+ *                                        keep their unstaged part too: stash-parts.js applyStaged, F104, F110)
  *   previewDropStash / stashDrop         drop, with the preview's token
  *   stashBranch({ dir, hash, branch })   a new branch where the stash was made, with it applied, then dropped
  *
@@ -16,10 +18,11 @@
 
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { git, gitPaths, GitError, topOf, withRepoLock, checkHash, checkRefName, pathspecs, makePreview, confirmed, FS, isoDate } from './run.js';
+import { git, gitPaths, GitError, topOf, repoPaths, withRepoLock, checkHash, checkRefName, pathspecs, makePreview, confirmed, FS, isoDate } from './run.js';
 import { status } from './state.js';
 import { changedFiles } from './merge.js';
 import { ask } from './words.js';
+import { applyStaged, scratchIn } from './stash-parts.js';
 
 /** Every stash, newest first. */
 export async function stashList(dir, { signal } = {}) {
@@ -116,8 +119,53 @@ export async function stashFootprint(top, hash) {
   return { head, indexBefore, files: [...files], had, stash: hash };
 }
 
+/**
+ * A stash of the staged part only (F104): its index commit differs from its first parent's tree and is
+ * its own tree, so everything in it was staged (the untracked parent does not count). → { base, idx } or null
+ */
+async function stagedOnly(top, hash) {
+  const r = await git(top, ['rev-parse', `${hash}^1^{tree}`, `${hash}^2^{tree}`, `${hash}^{tree}`], { ok: [0, 1, 128] });
+  const [base, idx, tree] = r.stdout.trim().split('\n');
+  return r.code === 0 && !!idx && idx !== base && idx === tree ? { base, idx } : null;
+}
+
+/**
+ * The index `stash apply --index` would leave: the person's index before (`indexBefore`) with the stash's
+ * staged part laid on it, worked out in a temporary index. → its tree, or null when the part does not fit
+ * there (git: "Conflicts in index. Try without --index"), so nothing is staged, as any stash. Only for a
+ * staged part applyStaged leaves to git's own apply (one with an untracked part, say).
+ */
+async function stagedIndex(top, part, indexBefore, signal) {
+  const sc = scratchIn((await repoPaths(top)).gitDir);
+  const env = { GIT_INDEX_FILE: sc.index(false) };
+  try {
+    await git(top, ['read-tree', indexBefore], { write: true, env, signal });
+    // As bytes: a file that is not UTF-8 (Latin-1 text, say) read as text would be staged damaged.
+    const patch = (await git(top, ['diff-tree', '-p', '--binary', '--full-index', '--no-renames', '--no-ext-diff', '--no-textconv', part.base, part.idx], { signal, binary: true })).stdout;
+    const fits = await git(top, ['apply', '--cached', '--whitespace=nowarn'], { write: true, env, input: patch, ok: [0, 1, 128], signal });
+    if (fits.code !== 0) return null;
+    return (await git(top, ['write-tree'], { write: true, env, signal })).stdout.trim();
+  } finally {
+    sc.done();
+  }
+}
+
 async function apply(top, s, index, signal) {
+  // A staged part comes back staged, onto a file that keeps its unstaged part too (F110): worked out and written
+  // as a part is stashed (stash-parts.js applyStaged). What does not fit there goes git's own way, as before.
+  const part = !index ? await stagedOnly(top, s.hash).catch(() => null) : null;
+  if (part) {
+    const done = await applyStaged({ top, hash: s.hash, signal }).catch((e) => {
+      if (['stale', 'stash-kept', 'cancelled', 'timeout'].includes(e && e.code)) throw e;
+      return false; // not worked out: nothing written, git's own way
+    });
+    if (done) return;
+  }
   const stop = await stashFootprint(top, s.hash).catch(() => null);
+  // Not git's own --index for a staged part: with any other file staged it refuses after it has already
+  // put the index back to HEAD (git 2.53), so the person's staged files would come out unstaged. The
+  // stash is applied as any other (the same merge, stop on conflicts and Abort), and once it is in, its
+  // staged files are staged again from the index --index would have made; the other entries untouched.
   try {
     await git(top, ['stash', 'apply', ...(index ? ['--index'] : []), s.hash], { write: true, signal });
   } catch (e) {
@@ -125,6 +173,14 @@ async function apply(top, s, index, signal) {
     if (st.conflicted.length || e.code === 'conflict') throw new GitError('conflict', '', e.detail, { files: st.conflicted.map((f) => f.path), stash: s.hash, kept: true, stop });
     throw e;
   }
+  if (!part || !stop) return;
+  // Applied: from here on a failure only leaves it unstaged, as before, never a failed Pop.
+  try {
+    const tree = await stagedIndex(top, part, stop.indexBefore, signal);
+    if (!tree) return;
+    const files = (await git(top, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', part.base, part.idx], { signal })).stdout.split('\0').filter(Boolean);
+    if (files.length) await gitPaths(top, ['reset', '-q', tree], pathspecs(top, files), { write: true, signal });
+  } catch { /* left unstaged, as any stash */ }
 }
 
 async function drop(top, hash, signal) {

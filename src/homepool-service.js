@@ -23,6 +23,7 @@ import { createHomepoolStore, SERVER_NETWORK, publicKey } from './homepool-store
 import { createHomepool } from './homepool.js';
 import { nodeCode, NODE_PATH } from '../app/homepool-node.js';
 import { checkChatToken } from './chat-token.js';
+import { folderWords } from './project-store.js';
 import { toSvg as qrSvg } from './qr.js';
 
 const NODE_SCRIPT = fileURLToPath(new URL('../app/homepool-node.js', import.meta.url));
@@ -275,7 +276,7 @@ export function createHomepoolService({ dataDir, basePort, publicUrl = () => '',
       try {
         notifyOwner({
           title: 'Homepool: a chat asks for access',
-          body: `${chat.title || 'A chat'}${who.project ? ` (${who.project})` : ''} asks for ${kind === 'software' ? `a software key "${r.name || 'software'}"` : kind === 'project' ? 'access for its whole project' : 'access'} through ${nets.map(n => engine.networkName(n)).join(', ')}.${r.reason ? ` Why: ${r.reason}` : ''} Approve it in the chat, or in Homepool.`,
+          body: `${chat.title || 'A chat'}${who.project ? ` (${folderWords(who.project)})` : ''} asks for ${kind === 'software' ? `a software key "${r.name || 'software'}"` : kind === 'project' ? 'access for its whole project' : 'access'} through ${nets.map(n => engine.networkName(n)).join(', ')}.${r.reason ? ` Why: ${r.reason}` : ''} Approve it in the chat, or in Homepool.`,
           chat: { id: who.chatId, project: who.project, title: chat.title || '' },
         });
       } catch { /* the request is still listed */ }
@@ -463,7 +464,7 @@ export function createHomepoolService({ dataDir, basePort, publicUrl = () => '',
     try {
       notifyOwner({
         title: 'Homepool: a chat asks to browse through it',
-        body: `${chat.title || 'A chat'}${who.project ? ` (${who.project})` : ''} asks to use the browser drawer's homepool tabs${net ? ` (${engine.networkName(net)})` : ''}.${r.reason ? ` Why: ${r.reason}` : ''} Approve it in the chat, or in Homepool.`,
+        body: `${chat.title || 'A chat'}${who.project ? ` (${folderWords(who.project)})` : ''} asks to use the browser drawer's homepool tabs${net ? ` (${engine.networkName(net)})` : ''}.${r.reason ? ` Why: ${r.reason}` : ''} Approve it in the chat, or in Homepool.`,
         chat: { id: who.chatId, project: who.project, title: chat.title || '' },
       });
     } catch { /* the request is still listed */ }

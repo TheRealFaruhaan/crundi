@@ -55,7 +55,10 @@ impl Fail {
     fn read(v: Value) -> Fail {
         let code = match v["code"].as_str() { Some(c) => c, None => "git" };
         let error = match v["error"].as_str() { Some(e) if !e.is_empty() => e, _ => "Git could not do it" };
-        Fail { code: code.into(), error: error.into(), detail: text(&v, "detail"), answer: v }
+        // A worktree whose main repository is gone (card cfe17c00): the server's words, and the path it names with them.
+        let (detail, path) = (text(&v, "detail"), text(&v, "path"));
+        let detail = if detail.is_empty() && code == "main-gone" && !path.is_empty() && !error.contains(&path) { path } else { detail };
+        Fail { code: code.into(), error: error.into(), detail, answer: v }
     }
 }
 
@@ -78,10 +81,14 @@ pub fn read(r: ApiResult) -> Option<Answer> {
 
 /// What the server can do (redesign-8-4a.md 3.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Caps { pub repos: bool, pub graph: bool, pub commit_act: bool }
+pub struct Caps {
+    pub repos: bool, pub graph: bool, pub commit_act: bool,
+    /// `git-stash-parts`: stash-save takes `what` (staged, unstaged) and `files`; an older server would stash everything.
+    pub stash_parts: bool,
+}
 
 impl Caps {
-    pub fn of(list: &[String]) -> Caps { let has = |n: &str| list.iter().any(|c| c == n); Caps { repos: has("git-repos"), graph: has("git-graph"), commit_act: has("git-commit-act") } }
+    pub fn of(list: &[String]) -> Caps { let has = |n: &str| list.iter().any(|c| c == n); Caps { repos: has("git-repos"), graph: has("git-graph"), commit_act: has("git-commit-act"), stash_parts: has("git-stash-parts") } }
     /// What the shell knows of the server; asked for here (blocking) while it does not know yet. None: not reached.
     fn read(known: Option<Caps>, api: &Api) -> Option<Caps> {
         known.or_else(|| {
@@ -149,6 +156,9 @@ pub struct Repo {
     /// Its folder from the project's ("" for the project's own).
     pub repo: String,
     pub name: String,
+    /// What the repository button says: its name, or, when two share it, the shortest end of the path that tells them
+    /// apart (`work/api`). The server's, else worked out by `labelled` (card cfe17c00).
+    pub label: String,
     pub dir: String,
     pub kind: String,
     pub above: bool,
@@ -176,7 +186,7 @@ impl Repo {
         let c = &v["counts"];
         let d = &v["doing"];
         Repo {
-            repo: text(v, "repo"), name: text(v, "name"), dir: text(v, "dir"), kind: text(v, "kind"), above: yes(v, "above"),
+            repo: text(v, "repo"), name: text(v, "name"), label: text(v, "label"), dir: text(v, "dir"), kind: text(v, "kind"), above: yes(v, "above"),
             linked_to: Some(v["linkedTo"].clone()).filter(|x| !x.is_null()),
             rev: text(v, "rev"),
             head: Head::read(&v["head"]),
@@ -311,6 +321,24 @@ impl<T: PartialEq> Read<T> {
             Err(f) => { let new = self.error.as_ref() != Some(&f); self.error = Some(f); new }
         }
     }
+}
+
+/// The labels an older server does not give, by its rule (docs/build/next-4.md D): a name that no other repository of the
+/// list has is the label; two that share one get the shortest end of their folder's path that no other of that name ends in.
+pub fn labelled(mut repos: Vec<Repo>) -> Vec<Repo> {
+    let shown = |r: &Repo| if r.name.is_empty() { r.repo.clone() } else { r.name.clone() };
+    let parts = |r: &Repo| -> Vec<String> { let p = if r.dir.is_empty() { &r.repo } else { &r.dir }; p.split(['/', '\\']).filter(|x| !x.is_empty()).map(String::from).collect() };
+    let names: Vec<String> = repos.iter().map(shown).collect();
+    let paths: Vec<Vec<String>> = repos.iter().map(parts).collect();
+    let end = |p: &[String], k: usize| p[p.len().saturating_sub(k)..].join("/");
+    for (i, r) in repos.iter_mut().enumerate() {
+        if !r.label.is_empty() { continue; }
+        let others: Vec<usize> = (0..names.len()).filter(|&j| j != i && names[j] == names[i]).collect();
+        if others.is_empty() { continue; }
+        let p = &paths[i];
+        r.label = (1..=p.len()).find(|&k| others.iter().all(|&j| end(&paths[j], k) != end(p, k))).map_or_else(|| end(p, p.len()), |k| end(p, k));
+    }
+    repos
 }
 
 /// A repository's graph as far as it was read.
@@ -530,7 +558,7 @@ impl GitStore {
         if self.stale.take().is_some() { self.tell("", Kind::Repos); }
         if fresh { for p in self.places.values_mut().filter(|p| p.info_error.is_some()) { p.held = None; p.info_rev.clear(); } }
         if yes(&v, "same") { return self.read_behind(); }
-        let new = Repos { rev: text(&v, "rev"), truncated: yes(&v, "truncated"), older: false, repos: list(&v, "repos", Repo::read) };
+        let new = Repos { rev: text(&v, "rev"), truncated: yes(&v, "truncated"), older: false, repos: labelled(list(&v, "repos", Repo::read)) };
         let ops: Vec<Op> = v["repos"].as_array().into_iter().flatten().filter(|r| r["op"].is_object()).map(|r| Op::read(&r["op"], &text(r, "repo"))).collect();
         self.put_list(new);
         // An operation the list no longer shows ended while nobody looked, or the server started again: it is asked.
@@ -547,8 +575,9 @@ impl GitStore {
         let moved: Vec<String> = new.repos.iter().filter(|r| old.as_ref().and_then(|o| o.repos.iter().find(|x| x.repo == r.repo)).is_none_or(|o| o.rev != r.rev || new.older)).map(|r| r.repo.clone()).collect();
         for r in &moved {
             let p = self.place(r);
-            // Read again when it is on view (its screen asks); until then it is known to be old.
-            if p.graph.read { p.graph.stale = true; }
+            // Read again when it is on view (its screen asks); until then it is known to be old. A read on its way was
+            // asked before this: it is old too, and its answer asks once more (card 312160ec).
+            if p.graph.read || p.graph.loading { p.graph.stale = true; }
         }
         self.places.retain(|k, _| new.repos.iter().any(|r| r.repo == *k));
         if let [only] = &new.repos[..] { let r = only.repo.clone(); self.place(&r).wanted = true; }
@@ -687,6 +716,9 @@ impl GitStore {
         g.loading = true;
         g.quiet = matches!(page, Page::Quiet { .. } | Page::More { .. });
         g.want_more = false;
+        // What is drawn is read from the top: the moves before this are in its answer, the ones after it are not (card
+        // 312160ec: cleared when asked, never when answered, as the web's "old").
+        if matches!(page, Page::First | Page::Again | Page::Quiet { .. }) { g.stale = false; }
         let load = g.load;
         self.asks.push(Ask::Graph { repo: repo.into(), load, page, limit, cursor });
     }
@@ -761,9 +793,10 @@ impl GitStore {
             }
             Err(f) => {
                 if let Page::More { before, flat, rev, .. } = page { return self.put_graph(repo, before, flat, rev, None); }
-                (g.loading, g.quiet, g.stale) = (false, false, false);
+                (g.loading, g.quiet) = (false, false);
                 g.error = Some(f);
-                return self.tell(repo, Kind::Graph);
+                self.tell(repo, Kind::Graph);
+                return self.moved_meanwhile(repo);
             }
         };
         if old {
@@ -776,8 +809,9 @@ impl GitStore {
             g.older = true; g.flat = true;
             if page == Page::Next { g.add(rows) } else { g.splice(rows) }
             g.done = !yes(&v, "more");
-            (g.loading, g.quiet, g.stale, g.read, g.error) = (false, false, false, true, None);
-            return self.tell(repo, Kind::Graph);
+            (g.loading, g.quiet, g.read, g.error) = (false, false, true, None);
+            self.tell(repo, Kind::Graph);
+            return self.moved_meanwhile(repo);
         }
         let rows = list(&v, "rows", GraphRow::from_json);
         let cursor = v["cursor"].as_str().map(String::from);
@@ -788,17 +822,19 @@ impl GitStore {
                 g.add(rows);
                 g.rev = rev; g.done = cursor.is_none(); g.cursor = cursor;
                 (g.loading, g.quiet, g.error) = (false, false, None);
-                self.tell(repo, Kind::Graph)
+                self.tell(repo, Kind::Graph);
+                self.moved_meanwhile(repo)
             }
             Page::Quiet { want } => {
                 let same = g.rows.len() >= rows.len() && flat == g.flat && rows.iter().zip(g.rows.iter()).all(|(a, b)| *a == **b) && (cursor.is_some() || g.rows.len() == rows.len());
                 if same {
                     // Nothing drawn moved. A page the view wanted meanwhile is asked for now.
                     g.rev = rev;
-                    (g.loading, g.quiet, g.stale) = (false, false, false);
+                    (g.loading, g.quiet) = (false, false);
                     let told = g.error.take().is_some();
-                    let more = std::mem::take(&mut g.want_more);
+                    let (more, moved) = (std::mem::take(&mut g.want_more), g.stale);
                     if told { self.tell(repo, Kind::Graph); }
+                    if moved { return self.moved_meanwhile(repo); }
                     if more { self.more_graph(repo); }
                     return;
                 }
@@ -820,8 +856,16 @@ impl GitStore {
         let g = &mut self.place(repo).graph;
         g.splice(rows);
         g.flat = flat; g.rev = rev; g.done = cursor.is_none(); g.cursor = cursor;
-        (g.loading, g.quiet, g.stale, g.dropped, g.read, g.older, g.error) = (false, false, false, false, true, false, None);
+        (g.loading, g.quiet, g.dropped, g.read, g.older, g.error) = (false, false, false, true, false, None);
         self.tell(repo, Kind::Graph);
+        self.moved_meanwhile(repo);
+    }
+
+    /// A read ended (answered or failed) and the repository moved after it was asked: it was on view then, so it is read
+    /// once more, quietly. Its own answer clears nothing, so one more change while that is out leads to one more again.
+    fn moved_meanwhile(&mut self, repo: &str) {
+        let g = &self.place(repo).graph;
+        if g.stale && !g.loading { self.reread_graph(repo); }
     }
 
     // ── operations ──
@@ -953,8 +997,21 @@ fn wire(cx: &mut App, path: String, body: Option<Value>, done: impl FnOnce(Optio
     crundi_shell::run(cx, move || {
         // (Not reached is not a server that can do nothing.)
         let Some(caps) = Caps::read(known, &api) else { return (None, Some(Err(Fail::offline()))) };
-        (Some(caps), if path.is_empty() { Some(Ok(Value::Null)) } else { read(match body { Some(b) => api.post(&path, &b), None => api.get(&path) }) })
+        // (An act is read raw: its refusals may come with a status of their own and the whole answer, `overlap`'s files.)
+        (Some(caps), if path.is_empty() { Some(Ok(Value::Null)) } else { read(match body { Some(b) => raw(api.send_raw("POST", &path, "application/json", b.to_string().as_bytes())), None => api.get(&path) }) })
     }, move |(caps, r), cx| done(caps, r, cx));
+}
+
+/// A raw answer as the API reads one, except that a refusal of the git routes' own (a 400 or 409 with its `code`:
+/// `empty`, `overlap` and its files, `stale`) is kept whole, for `read` to make a `Fail` of it with all it says.
+fn raw(r: ApiResult<(u16, String)>) -> ApiResult {
+    let (status, text) = r?;
+    if status == 0 { return Err(ApiError::Net("The server did not answer".into())); }
+    let v = crundi_core::json::parse(text.as_bytes()).unwrap_or(Value::Null);
+    if (200..300).contains(&status) { return Ok(v); }
+    if crundi_core::outdated::is_refusal(status, &v) { crundi_core::outdated::seen(&v); }
+    if v["ok"] == false && v["code"].as_str().is_some_and(|c| !c.is_empty()) && status != 401 && status != 403 && status != 404 { return Ok(v); }
+    Err(ApiError::Status(status, v["error"].as_str().unwrap_or("").to_string()))
 }
 
 /// The tests' server: what is asked waits here until the test answers it, in the order it likes.
@@ -1231,10 +1288,27 @@ pub mod tests {
     use core::prelude::v1::test;
     use crate::git::diff::web::fixture;
 
+    /// An act's refusal with a status of its own is kept whole: `overlap` with its files, `empty` with its words;
+    /// what is not the git routes' own (no code, a sign-in's, an older server's 404) is read as before.
+    #[test]
+    fn a_refusal_with_its_own_status() {
+        let got = |status: u16, body: &str| read(raw(Ok((status, body.to_string()))));
+        let overlap = got(409, r#"{"ok":false,"error":"src/app.js has staged and unstaged changes on the same lines: they cannot be stashed apart","code":"overlap","detail":"","files":["src/app.js"]}"#).unwrap().unwrap_err();
+        assert_eq!((overlap.code.as_str(), overlap.error.as_str(), &overlap.answer["files"]), ("overlap", "src/app.js has staged and unstaged changes on the same lines: they cannot be stashed apart", &json!(["src/app.js"])));
+        let empty = got(400, r#"{"ok":false,"error":"There are no changes to stash.","code":"empty"}"#).unwrap().unwrap_err();
+        assert_eq!((empty.code.as_str(), empty.error.as_str()), ("empty", "There are no changes to stash."));
+        assert_eq!(got(200, r#"{"ok":true,"said":"Stashed"}"#).unwrap().unwrap()["said"], "Stashed");
+        assert_eq!(got(404, r#"{"error":"Not found"}"#).unwrap().unwrap_err().code, Fail::older().code);
+        let f = got(500, r#"{"error":"Internal error"}"#).unwrap().unwrap_err();
+        assert_eq!((f.code.as_str(), f.detail.as_str()), ("git", "Internal error"));
+        assert_eq!(got(403, r#"{"ok":false,"code":"x","error":"Not yours"}"#).unwrap().unwrap_err().code, "forbidden");
+        assert_eq!(got(0, "").unwrap().unwrap_err().code, Fail::offline().code);
+    }
+
     /// A store whose server has everything, with a list on show.
     fn store(list: Value) -> GitStore {
         let mut s = GitStore::new("demo");
-        s.caps = Some(Caps { repos: true, graph: true, commit_act: true });
+        s.caps = Some(Caps { repos: true, graph: true, commit_act: true, stash_parts: true });
         s.asker.see(true, true);
         s.refresh(false);
         assert_eq!(s.asks, [Ask::Repos { since: String::new(), fresh: false }]);
@@ -1458,6 +1532,145 @@ pub mod tests {
         assert_eq!(told(&mut s), [("".into(), Kind::Graph)]);
         assert_eq!(hashes(&s), ["n", "a", "b"]);
         assert!(Rc::ptr_eq(&keep, &s.graph("").unwrap().rows[1]));
+    }
+
+    /// The repository moves to `rev` (the list says so); the graph's question on its way is taken out first and given back.
+    fn moved_under(s: &mut GitStore, rev: &str) -> Ask {
+        let i = s.asks.iter().position(|a| matches!(a, Ask::Graph { .. })).expect("a read of the graph on its way");
+        let ask = s.asks.remove(i);
+        let mut l = fixture("repos-one");
+        l["repos"][0]["rev"] = json!(rev);
+        s.refresh(false);
+        let at = s.asks.iter().position(|a| matches!(a, Ask::Repos { .. })).unwrap();
+        let r = s.asks.remove(at);
+        let t = s.turn;
+        s.took(t, r, Ok(l));
+        s.asks.retain(|a| matches!(a, Ask::Graph { .. }));
+        ask
+    }
+    fn graph_asks(s: &GitStore) -> Vec<&Page> { s.asks.iter().filter_map(|a| if let Ask::Graph { page, .. } = a { Some(page) } else { None }).collect() }
+
+    /// A store whose graph was read once, rows n, a, b; nothing on its way.
+    fn read_once() -> GitStore {
+        let mut s = store(fixture("repos-one"));
+        s.asks.clear();
+        s.see_graph("");
+        give(&mut s, Ok(page(&["n", "a", "b"], None)));
+        assert!(s.asks.is_empty());
+        s
+    }
+
+    // Card 312160ec: a change while the graph is read leads to one more read, whether the read was the first, a quiet one,
+    // a page of more rows of a quiet one, or ended in an error; and only one.
+
+    #[test]
+    fn a_change_while_the_first_read_is_out() {
+        let mut s = store(fixture("repos-one"));
+        s.asks.clear();
+        s.see_graph("");
+        let ask = moved_under(&mut s, "rev-moved");
+        s.see_graph("");
+        assert!(graph_asks(&s).is_empty(), "one at a time");
+        let t = s.turn;
+        s.took(t, ask, Ok(page(&["a", "b"], None)));
+        assert_eq!(graph_asks(&s), [&Page::Quiet { want: 2 }], "once more");
+        give(&mut s, Ok(page(&["n", "a", "b"], None)));
+        assert!(s.asks.is_empty() && !s.graph("").unwrap().stale, "and no more");
+        assert_eq!(hashes(&s), ["n", "a", "b"]);
+    }
+
+    #[test]
+    fn a_change_while_a_quiet_read_is_out() {
+        let mut s = read_once();
+        moved_under_idle(&mut s, "rev-3");
+        s.see_graph("");
+        let ask = moved_under(&mut s, "rev-4");
+        let t = s.turn;
+        s.took(t, ask, Ok(page(&["n", "a", "b"], None)));
+        assert_eq!(graph_asks(&s).len(), 1, "once more");
+        give(&mut s, Ok(page(&["m", "n", "a", "b"], None)));
+        assert!(s.asks.is_empty() && !s.graph("").unwrap().stale);
+        assert_eq!(hashes(&s), ["m", "n", "a", "b"]);
+    }
+
+    #[test]
+    fn a_change_while_a_page_of_more_rows_is_out() {
+        let mut s = read_once();
+        moved_under_idle(&mut s, "rev-5");
+        s.see_graph("");
+        give(&mut s, Ok(page(&["x", "n"], Some("c"))));
+        assert!(matches!(graph_asks(&s)[..], [Page::More { .. }]));
+        let ask = moved_under(&mut s, "rev-6");
+        let t = s.turn;
+        s.took(t, ask, Ok(page(&["a", "b"], None)));
+        assert_eq!(graph_asks(&s).len(), 1, "once more");
+        give(&mut s, Ok(page(&["y", "x", "n", "a", "b"], None)));
+        assert!(s.asks.is_empty());
+        assert_eq!(hashes(&s), ["y", "x", "n", "a", "b"]);
+    }
+
+    #[test]
+    fn a_change_while_a_read_that_fails_is_out() {
+        let mut s = read_once();
+        moved_under_idle(&mut s, "rev-7");
+        s.see_graph("");
+        let ask = moved_under(&mut s, "rev-8");
+        let t = s.turn;
+        s.took(t, ask, Err(Fail::new("offline", "x")));
+        assert_eq!(graph_asks(&s).len(), 1, "once more");
+        give(&mut s, Err(Fail::new("offline", "x")));
+        assert!(s.asks.is_empty() && s.graph("").unwrap().error.is_some());
+        s.see_graph("");
+        assert!(s.asks.is_empty(), "an error stays until the next change or Try again");
+        // A failed page of more rows: what was read before it is drawn, and the change still reads once more.
+        moved_under_idle(&mut s, "rev-9");
+        s.see_graph("");
+        give(&mut s, Ok(page(&["x", "n"], Some("c"))));
+        let ask = moved_under(&mut s, "rev-10");
+        let t = s.turn;
+        s.took(t, ask, Err(Fail::new("offline", "x")));
+        assert_eq!(graph_asks(&s).len(), 1, "a failed page of more rows: once more");
+    }
+
+    /// It moves while nothing of the graph is on its way.
+    fn moved_under_idle(s: &mut GitStore, rev: &str) {
+        let mut l = fixture("repos-one");
+        l["repos"][0]["rev"] = json!(rev);
+        s.refresh(false);
+        give(s, Ok(l));
+        s.asks.clear();
+        assert!(s.graph("").unwrap().stale);
+    }
+
+    /// Card cfe17c00 (2): the button tells two repositories of the same name apart; the server's label wins.
+    #[test]
+    fn two_repositories_of_one_name_get_the_end_of_their_paths() {
+        let r = |repo: &str, name: &str, dir: &str, label: &str| Repo { repo: repo.into(), name: name.into(), dir: dir.into(), label: label.into(), ..Default::default() };
+        let got = |l: Vec<Repo>| labelled(l).into_iter().map(|r| r.label).collect::<Vec<_>>();
+        assert_eq!(got(vec![r("", "crundi", "/p/crundi", ""), r("work/api", "api", "/p/crundi/work/api", ""), r("old/api", "api", "/p/crundi/old/api", "")]), ["", "work/api", "old/api"], "a name of its own needs no label");
+        assert_eq!(got(vec![r("a/x/api", "api", "/p/a/x/api", ""), r("b/x/api", "api", "/p/b/x/api", ""), r("c/api", "api", "/p/c/api", "")]), ["a/x/api", "b/x/api", "c/api"], "each as short as it can be");
+        assert_eq!(got(vec![r("w\\api", "api", "C:\\w\\api", ""), r("v\\api", "api", "C:\\v\\api", "")]), ["w/api", "v/api"], "Windows paths");
+        assert_eq!(got(vec![r("w/api", "api", "", "mine"), r("v/api", "api", "", "")]), ["mine", "v/api"], "the server's label wins; without dir, the repo's path");
+        // The repos route reads it.
+        let mut s = store(json!({ "ok": true, "rev": "r", "repos": [{ "repo": "a/api", "name": "api", "dir": "/x/a/api", "label": "from server" }, { "repo": "b/api", "name": "api", "dir": "/x/b/api" }] }));
+        let _ = told(&mut s);
+        assert_eq!((s.repo("a/api").unwrap().label.as_str(), s.repo("b/api").unwrap().label.as_str()), ("from server", "b/api"));
+    }
+
+    /// Card cfe17c00 (1): a worktree whose main repository is gone is said in the server's words, with the path.
+    #[test]
+    fn a_worktree_whose_repository_is_gone_says_so() {
+        let gone = json!({ "ok": false, "code": "main-gone", "error": "The repository this worktree belongs to is gone", "path": "/home/o/old/crundi" });
+        let mut s = GitStore::new("demo");
+        s.caps = Some(Caps { repos: true, graph: true, commit_act: true, stash_parts: true });
+        s.asker.see(true, true);
+        s.refresh(false);
+        give(&mut s, Err(Fail::read(gone.clone())));
+        let e = s.error.clone().unwrap();
+        assert_eq!((e.code.as_str(), e.error.as_str(), e.detail.as_str()), ("main-gone", "The repository this worktree belongs to is gone", "/home/o/old/crundi"));
+        // Words that hold the path already, or a detail of its own: nothing added.
+        assert_eq!(Fail::read(json!({ "ok": false, "code": "main-gone", "error": "Gone: /x", "path": "/x" })).detail, "");
+        assert_eq!(Fail::read(json!({ "ok": false, "code": "main-gone", "error": "Gone", "detail": "d", "path": "/x" })).detail, "d");
     }
 
     #[test]

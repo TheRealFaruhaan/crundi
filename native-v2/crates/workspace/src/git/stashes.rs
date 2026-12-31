@@ -16,7 +16,27 @@ use gpui::{prelude::FluentBuilder as _, *};
 use serde_json::{json, Value};
 use std::ops::Range;
 
-pub struct Stashes { at: At, name: Entity<w::InputState>, untracked: bool, focus: FocusHandle, _subs: Vec<Subscription> }
+pub struct Stashes {
+    at: At, name: Entity<w::InputState>, untracked: bool, focus: FocusHandle,
+    /// What is put away, when both parts are there (`git-stash-parts`): 0 everything, 1 the staged, 2 the rest.
+    part: usize,
+    _subs: Vec<Subscription>,
+}
+
+/// The choice's words, Everything first.
+pub const PARTS: [&str; 3] = ["Everything", "Staged", "Not staged"];
+
+thread_local! { static OPEN: std::cell::RefCell<Option<WeakEntity<Stashes>>> = const { std::cell::RefCell::new(None) }; }
+fn shown_one(cx: &App) -> Option<Entity<Stashes>> { OPEN.with(|o| o.borrow().as_ref().and_then(|w| w.upgrade())).filter(|_| super::branches::popped(cx)) }
+/// For the driver: the open stashes (Null when none).
+pub fn shown(cx: &App) -> Value { shown_one(cx).map_or(Value::Null, |v| v.read(cx).props(cx)) }
+/// For the driver: the choice set to `i` (0 Everything, 1 Staged, 2 Not staged), and what is typed as its name.
+pub fn choose(i: usize, name: Option<String>, window: &mut Window, cx: &mut App) {
+    let Some(v) = shown_one(cx) else { return };
+    v.update(cx, |v, cx| { v.part = i.min(2); if let Some(t) = name { v.name.update(cx, |s, cx| s.set_value(t, window, cx)); } cx.notify() });
+}
+/// For the driver: its Stash pressed.
+pub fn save(cx: &mut App) { if let Some(v) = shown_one(cx) { v.update(cx, |v, cx| v.save(cx)) } }
 
 /// The stashes, under `at.place`.
 pub fn open(at: &At, window: &mut Window, cx: &mut App) {
@@ -28,18 +48,35 @@ pub fn open(at: &At, window: &mut Window, cx: &mut App) {
             cx.subscribe(&at.store, |v: &mut Stashes, _, n: &News, cx| if n.repo == v.at.repo && matches!(n.kind, Kind::Stashes | Kind::Repos | Kind::Ops) || n.repo.is_empty() && n.kind == Kind::Repos { cx.notify() }),
             cx.subscribe(&name, |v: &mut Stashes, _, e: &w::InputEvent, cx| if matches!(e, w::InputEvent::PressEnter { .. }) { v.save(cx) }),
         ];
-        Stashes { at, name, untracked: true, focus: super::branches::stop(cx), _subs: subs }
+        Stashes { at, name, untracked: true, focus: super::branches::stop(cx), part: 0, _subs: subs }
     });
     let f = v.read(cx).name.focus_handle(cx);
+    OPEN.with(|o| *o.borrow_mut() = Some(v.downgrade()));
     pop(place, v.into(), &f, window, cx);
 }
 
 /// What a stash says under its name.
 fn about(s: &Stash) -> String { format!("On {}, {}, {}", if s.branch.is_empty() { "?" } else { &s.branch }, acts::ago(&s.date), plural(s.files, "file")) }
+/// What a stash is made with: a part (0 everything, 1 staged, 2 not staged) sends `what` and its name; the
+/// untracked files go with the changes, never asked apart; everything, as before.
+fn save_args(part: usize, message: Option<String>, untracked: bool) -> Value {
+    match part {
+        1 => json!({ "what": "staged", "message": message }),
+        2 => json!({ "what": "unstaged", "message": message }),
+        _ => json!({ "message": message, "untracked": untracked }),
+    }
+}
+
 fn name_of(s: &Stash) -> String { if s.message.is_empty() { "A stash".into() } else { s.message.clone() } }
 
 impl Stashes {
     fn now(&self, cx: &App) -> Now { self.at.now(cx) }
+    /// Both parts are there to choose from (the staged, and changes not staged or new files).
+    fn two(n: &Now) -> bool { n.parts && n.repo.counts.staged > 0 && n.repo.counts.unstaged + n.repo.counts.untracked > 0 }
+    /// The part chosen, while there is a choice.
+    /// How many files each part holds, as the web shows them: everything, staged, not staged (with the new files).
+    fn counts(n: &Now) -> [usize; 3] { let c = &n.repo.counts; [c.files, c.staged, c.unstaged + c.untracked] }
+    fn part(&self, n: &Now) -> usize { if Self::two(n) { self.part } else { 0 } }
     /// There is something to put away, and now is a time for it.
     fn can_save(&self, n: &Now) -> bool { n.repo.counts.files > 0 && n.can(What::Checkout) }
 
@@ -47,7 +84,8 @@ impl Stashes {
         let n = self.now(cx);
         if !self.can_save(&n) { return; }
         let msg = self.name.read(cx).value().trim().to_string();
-        let args = json!({ "message": Some(msg).filter(|m| !m.is_empty()), "untracked": self.untracked && n.repo.counts.untracked > 0 });
+        let message = Some(msg).filter(|m| !m.is_empty());
+        let args = save_args(self.part(&n), message, self.untracked && n.repo.counts.untracked > 0);
         pop_close(cx);
         let at = self.at.clone();
         cx.defer(move |cx| asks::run(&at, "stash-save", args, cx));
@@ -79,7 +117,8 @@ impl Stashes {
     /// For the driver.
     pub fn props(&self, cx: &App) -> Value {
         let l = self.at.store.read(cx).stashes(&self.at.repo).cloned().unwrap_or_default();
-        json!({ "untracked": self.untracked, "can": self.can_save(&self.now(cx)), "stashes": l.held.iter().flat_map(|l| l.iter()).map(|s| json!([s.message, about(s)])).collect::<Vec<_>>(), "error": l.error.map(|e| e.error) })
+        let n = self.now(cx);
+        json!({ "untracked": self.untracked, "can": self.can_save(&n), "parts": Self::two(&n).then(|| PARTS.to_vec()), "counts": Self::two(&n).then(|| Self::counts(&n).to_vec()), "part": PARTS[self.part(&n)], "stashes": l.held.iter().flat_map(|l| l.iter()).map(|s| json!([s.message, about(s)])).collect::<Vec<_>>(), "error": l.error.map(|e| e.error) })
     }
 }
 
@@ -89,6 +128,8 @@ impl Render for Stashes {
         let n = self.now(cx);
         let l = self.at.store.read(cx).stashes(&self.at.repo).cloned().unwrap_or_default();
         let untracked = n.repo.counts.untracked;
+        let (two, part) = (Self::two(&n), self.part(&n));
+        let me = cx.weak_entity();
         let on = self.untracked;
         let why = if n.repo.counts.files == 0 { "Nothing has changed".to_string() } else { n.why(What::Checkout) };
         let can = self.can_save(&n);
@@ -108,14 +149,51 @@ impl Render for Stashes {
         };
         div().flex().flex_col().w_full()
             .child(div().pt(S::POP_PAD).px(T::S_2).pb(T::S_1).text_size(T::TX).font_weight(T::W_500).child("Put away what is not committed"))
-            .child(div().flex().items_center().gap(T::S_2).pt(T::S_1).px(T::S_1).pb(T::S_2)
+            // Both parts there: which to put away, over the name.
+            .when(two, |d| d.child(div().pt(T::S_1).px(T::S_1).child(w::segmented_opts("git-stash-part", &PARTS.iter().zip(Self::counts(&n)).map(|(l, c)| w::SegOpt::new(*l).count(c.to_string())).collect::<Vec<_>>(), part, true, move |i, _, cx| { let i = *i; let _ = me.update(cx, |v, cx| { v.part = i; cx.notify() }); }))))
+            .child(div().flex().items_center().gap(T::S_2).pt(if two { T::S_2 } else { T::S_1 }).px(T::S_1).pb(T::S_2)
                 .child(div().flex_1().min_w_0().child(w::input(&self.name)))
                 .child(w::disabled(w::button("git-stash-save", "Stash"), !can).when(!can && !why.is_empty(), |b| b.tooltip(why)).on_click(cx.listener(|v, _, _, cx| v.save(cx)))))
-            .when(untracked > 0, |d| d.child(div().id("git-stash-untracked").relative().track_focus(&self.focus).tab_index(0).rounded(T::R_CTL).pt(T::S_1).px(T::S_2).pb(T::S_2).cursor_pointer()
+            .when(untracked > 0 && part == 0, |d| d.child(div().id("git-stash-untracked").relative().track_focus(&self.focus).tab_index(0).rounded(T::R_CTL).pt(T::S_1).px(T::S_2).pb(T::S_2).cursor_pointer()
                 .on_click(cx.listener(|v, _, _, cx| { v.untracked = !v.untracked; cx.notify() }))
                 .when(ring, |d| d.child(div().absolute().inset_0().rounded(T::R_CTL).border_2().border_color(T::accent())))
                 .child(w::check("git-stash-untracked-box", format!("With the {} git does not track yet", plural(untracked, "file")), on, |_, _, _| {}))))
             .child(sep())
             .child(div().px(T::S_1).pb(T::S_1).child(list))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+    use crate::git::acts::tests::{now_of, states};
+
+    #[test]
+    fn the_choice_of_a_part() {
+        let s = states();
+        let base = now_of(&s[0].0, s[0].1.as_ref());
+        let with = |parts: bool, staged: usize, unstaged: usize, untracked: usize| {
+            let mut n = Now { parts, ..base.clone() };
+            (n.repo.counts.staged, n.repo.counts.unstaged, n.repo.counts.untracked) = (staged, unstaged, untracked);
+            Stashes::two(&n)
+        };
+        // Only with the capability, and only when both parts are there (new files count with the changes).
+        assert!(with(true, 1, 1, 0) && with(true, 2, 0, 1));
+        assert!(!with(false, 1, 1, 1) && !with(true, 0, 3, 1) && !with(true, 2, 0, 0));
+        assert_eq!(PARTS, ["Everything", "Staged", "Not staged"]);
+        let mut n = Now { parts: true, ..base.clone() };
+        n.repo.counts = crate::git::store::Counts { files: 4, staged: 1, unstaged: 2, untracked: 1, conflicted: 0 };
+        assert_eq!(Stashes::counts(&n), [4, 1, 3], "the counts beside the parts");
+        assert_eq!(save_args(1, Some("wip".into()), true), json!({ "what": "staged", "message": "wip" }));
+        assert_eq!(save_args(2, None, true), json!({ "what": "unstaged", "message": null }));
+        assert_eq!(save_args(0, None, true), json!({ "message": null, "untracked": true }));
+    }
+
+    #[test]
+    fn the_capability() {
+        use crate::git::store::Caps;
+        assert!(Caps::of(&["git-repos".into(), "git-stash-parts".into()]).stash_parts);
+        assert!(!Caps::of(&["git-repos".into(), "git-graph".into()]).stash_parts);
     }
 }

@@ -139,14 +139,17 @@ export async function remove(item, { root = Git.worktreesRoot() } = {}) {
     if (repo) await Git.removeWorktree({ repo, path: wt, branch, deleteBranch: branch.startsWith('factory/') });
   }
   try { rmSync(item.path, { recursive: true, force: true }); } catch (err) { return { ok: false, error: err.message }; }
-  if (item.repo) await Git.git(['worktree', 'prune'], item.repo);
+  if (item.repo) await Git.pruneOwn(item.repo, root);
   return { ok: true };
 }
 
-/** At boot: forget worktrees whose folders are gone, in every repo a run used. */
-export async function prune(runs) {
+/**
+ * At boot and every 6 h: forget the factory's own worktrees whose folders are gone, in every repo a run used.
+ * Only records whose folder was in the factory root (Git.pruneOwn): never the repository's other worktrees.
+ */
+export async function prune(runs, { root = Git.worktreesRoot() } = {}) {
   const repos = new Set(runs.map(r => r.repo).filter(Boolean));
-  for (const repo of repos) if (existsSync(repo)) await Git.git(['worktree', 'prune'], repo);
+  for (const repo of repos) if (existsSync(repo)) await Git.pruneOwn(repo, root);
 }
 
 export function readSettings(dataDir) {

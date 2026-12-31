@@ -353,7 +353,7 @@ fun WorkbenchScreen(
                 shown?.takeIf { k -> rootRow.kids.withIndex().any { (i, col) -> i in keep && col.leaves().any { stripKey(it) == k } } }
                     ?: rootRow.kids.getOrNull(keep.first)?.leaves()?.firstNotNullOfOrNull(::stripKey)
             // A chip per panel in layout order (an empty pane's says so): the phone's strip and the narrow tablet's.
-            val chips = if (phone || narrow) order.map { k -> ui.panes[k]?.let { v -> DsChipData(k, paneHead(v).title, chipDot(v), v.pane?.icon?.takeIf { ChatIcons.known(it.name) }) } ?: DsChipData(k, EMPTY_PANE, null) } else emptyList()
+            val chips = if (phone || narrow) order.map { k -> ui.panes[k]?.let { v -> DsChipData(k, paneHead(v).title + (v.branch?.let { " \u00b7 $it" } ?: ""), chipDot(v), v.pane?.icon?.takeIf { ChatIcons.known(it.name) }) } ?: DsChipData(k, EMPTY_PANE, null) } else emptyList()
             Column(Modifier.fillMaxSize()) {
                 if (phone) DsTheme {
                     // The active chip carries the panel's tools only while it is shown alone; with two or more on

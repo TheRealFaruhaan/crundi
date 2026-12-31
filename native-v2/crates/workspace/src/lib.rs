@@ -286,6 +286,20 @@ pub fn init(cx: &mut App) {
             } else { open(cx); }
         })
         // A path clicked in a chat: in the file viewer (the web's openPathFromChat).
+        // A worktree's Merge back (crundi_shell::wt_menu): the project's Git tab on the compare of its branch
+        // with the worktree's, where Merge is (next-4.md E).
+        .action("worktree-merge-back", |stores, window, cx| {
+            let Some(m) = cx.try_global::<crundi_shell::wt_menu::MergeBack>() else { return };
+            let (into, branch) = (m.2.clone(), m.1.clone());
+            stores.nav.update(cx, |n, cx| n.show_tab("git", cx));
+            let h = window.window_handle();
+            cx.defer(move |cx| { let _ = h.update(cx, |_, window, cx| {
+                git::ensure(window, cx);
+                let Some(g) = git::current(cx) else { return };
+                let repo = g.read(cx).repo.clone();
+                g.update(cx, |g, cx| g.open_tool(&repo, git::tool::Show::Compare { from: into, to: branch }, window, cx));
+            }); });
+        })
         .action("open-path", |_, _, cx| {
             let p = cx.try_global::<crundi_shell::OpenPath>().map(|o| o.0.clone()).unwrap_or_default();
             // (In the chat's own project; "" is the open one.)

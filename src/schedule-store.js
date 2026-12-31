@@ -32,6 +32,7 @@ import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { normalizeTrigger } from './factory-triggers.js';
 import { config } from './config.js';
+import { baseAlias } from './project-store.js';
 
 const FILE = () => join(config.dataDir, 'schedules.json');
 
@@ -56,7 +57,7 @@ function genId() { return randomBytes(8).toString('hex'); }
 export function listSchedules(project = null) {
   const all = load().schedules;
   if (!project) return all;
-  const k = String(project).toLowerCase();
+  const k = baseAlias(project);
   return all.filter(s => String(s.project || '').toLowerCase() === k);
 }
 
@@ -102,7 +103,7 @@ function sanitize(data = {}, prevHook = null) {
   const tz = typeof data.tz === 'string' && /^[A-Za-z_+\-/0-9]{1,64}$/.test(data.tz) ? data.tz : '';
   return {
     name: (data.name || '').toString().slice(0, 120) || 'Scheduled task',
-    project: String(data.project || '').toLowerCase(),
+    project: baseAlias(data.project || ''),
     enabled: data.enabled !== false,
     tz,
     action,

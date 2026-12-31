@@ -135,7 +135,14 @@ export function driver(port, alive) {
           while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); waiting.shift()?.(JSON.parse(line)); }
         });
         sock.setNoDelay(true);
-        resolve({ send: (cmd) => new Promise((r) => { waiting.push(r); sock.write(JSON.stringify(cmd) + '\n'); }), close: () => sock.end() });
+        // A reply that never comes fails its own check, not the whole suite (F116). Its place in the line is kept.
+        const send = (cmd) => new Promise((r) => {
+          const t = setTimeout(() => r({ ok: false, error: `no reply to ${JSON.stringify(cmd).slice(0, 80)} in 3 min` }), 180000);
+          t.unref();
+          waiting.push((v) => { clearTimeout(t); r(v); });
+          sock.write(JSON.stringify(cmd) + '\n');
+        });
+        resolve({ send, close: () => sock.end() });
       });
       sock.once('error', () => (left > 0 && alive() ? setTimeout(() => tryConnect(left - 1), 500) : reject(new Error('no test driver'))));
     };

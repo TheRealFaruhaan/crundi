@@ -13,6 +13,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { baseAlias } from './project-store.js';
 
 /** Built in, never stored: the server's own connection. */
 export const SERVER_NETWORK = 'server';
@@ -189,7 +190,7 @@ export function createHomepoolStore({ dataDir, now = () => Date.now(), file } = 
       kind,
       name: String(k.name ?? prev.name ?? '').trim().slice(0, 60),
       chatId: kind === 'chat' ? String(k.chatId ?? prev.chatId ?? '') : '',
-      project: kind === 'project' || kind === 'chat' ? String(k.project ?? prev.project ?? '').toLowerCase() : '',
+      project: kind === 'project' || kind === 'chat' ? baseAlias(k.project ?? prev.project ?? '') : '',
       networks,
       fallbackToServer: !!(k.fallbackToServer ?? prev.fallbackToServer),
       enabled: k.enabled == null ? (prev.enabled ?? true) : !!k.enabled,
@@ -270,7 +271,9 @@ export function createHomepoolStore({ dataDir, now = () => Date.now(), file } = 
     return rec && sameHash(rec.secretHash, hash(secret)) ? rec : null;
   }
   /** The key a chat may use: its own, else its project's. */
-  function keyForChat(chatId, project) {
+  function keyForChat(chatId, projectIn) {
+    // A chat in a worktree uses its project's key (grants are the project's: next-4.md A).
+    const project = projectIn ? baseAlias(projectIn) : projectIn;
     const live = (k) => !keyRefusal(k);
     return d.keys.find(k => k.kind === 'chat' && chatId && k.chatId === chatId && live(k))
       || d.keys.find(k => k.kind === 'project' && project && k.project === project && live(k))
@@ -285,12 +288,12 @@ export function createHomepoolStore({ dataDir, now = () => Date.now(), file } = 
   function browserAllows(chatId, project) {
     const k = browserKey();
     if (!k || keyRefusal(k)) return false;
-    return !!((chatId && (k.browserChats || []).includes(String(chatId))) || (project && (k.browserProjects || []).includes(String(project).toLowerCase())));
+    return !!((chatId && (k.browserChats || []).includes(String(chatId))) || (project && (k.browserProjects || []).includes(baseAlias(project))));
   }
   function browserRevoke({ chatId = '', project = '' } = {}) {
     const k = browserKey(); if (!k) throw new Error('There is no PC browser key.');
     if (chatId) k.browserChats = (k.browserChats || []).filter(x => x !== String(chatId));
-    if (project) k.browserProjects = (k.browserProjects || []).filter(x => x !== String(project).toLowerCase());
+    if (project) k.browserProjects = (k.browserProjects || []).filter(x => x !== baseAlias(project));
     log('browser-revoked', { key: k.id, chatId, project });
     save(true);
     return k;
@@ -308,7 +311,7 @@ export function createHomepoolStore({ dataDir, now = () => Date.now(), file } = 
     const pending = d.requests.find(r => r.status === 'pending' && r.chatId === chatId && r.kind === kind && r.name === String(name || ''));
     if (pending) return pending;
     const r = {
-      id: `r${rid(5)}`, status: 'pending', chatId: String(chatId), project: String(project), kind,
+      id: `r${rid(5)}`, status: 'pending', chatId: String(chatId), project: project ? baseAlias(project) : '', kind,
       name: String(name || '').slice(0, 60), networks: [...new Set((networks || []).map(String))],
       reason: String(reason || '').slice(0, 500), createdAt: now(), decidedAt: 0, keyId: '',
     };

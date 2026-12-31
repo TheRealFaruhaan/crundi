@@ -1,0 +1,53 @@
+<div class="wna a-pwt">
+  <div class="bg"></div>
+  <div class="rail">
+    <div class="pr">
+      <span class="pic">H</span><span class="nm">Harbour</span>
+      <svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+    </div>
+    <div class="rows">
+      <div class="r r1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="8" r="2.4"/><path d="M6 8.4v7.2M18 10.4c0 4-6 3-10.6 5.8"/></svg><span class="n">login-page</span><span class="d"></span><span class="s">3 changed</span></div>
+      <div class="r r2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="8" r="2.4"/><path d="M6 8.4v7.2M18 10.4c0 4-6 3-10.6 5.8"/></svg><span class="n">fix/upload</span><span class="s">&uarr;2</span></div>
+      <div class="r r3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="10" width="18" height="10" rx="1.5"/><path d="M7 10V6l4 3V6l4 3V4h3v6"/></svg><span class="n">Factory runs</span><span class="s">2</span><svg class="cv" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></div>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="top"><span class="t1">Harbour</span><span class="t2">/ login-page</span></div>
+    <div class="cell"><i></i><i></i><i class="h"></i></div>
+  </div>
+  <div class="pt"></div>
+  <style>
+    /* The design system's tokens and Geist, as the page around it (docs/design-system.md, Worktrees). */
+    .a-pwt{position:absolute;inset:0;font-family:var(--sans);color:var(--t1);font-size:20px;line-height:1.2}
+    .a-pwt .bg{position:absolute;inset:0;background:var(--bg0)}
+    .a-pwt .rail{position:absolute;left:30px;top:40px;width:300px;height:320px;box-sizing:border-box;padding:12px 10px;border:1px solid var(--line-2);border-radius:12px;background:var(--bg1)}
+    .a-pwt .pr{display:flex;align-items:center;gap:12px;height:48px;padding:0 10px;border-radius:8px;background:var(--bg2)}
+    .a-pwt .pic{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:var(--bg3);color:var(--t2);font:500 14px/1 "Geist Mono",var(--mono)}
+    .a-pwt .nm{flex:1;font-weight:500}
+    .a-pwt svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .a-pwt .ar{width:24px;height:24px;color:var(--t3);animation:wtA 8s both}
+    .a-pwt .rows{overflow:hidden;max-height:0;animation:wtR 8s both}
+    .a-pwt .r{display:flex;align-items:center;gap:10px;height:46px;margin-top:4px;padding:0 10px 0 24px;border-radius:8px;color:var(--t2);font-size:18px}
+    .a-pwt .r svg{flex:none;width:20px;height:20px;color:var(--t3)}
+    .a-pwt .r .n{flex:1;white-space:nowrap}
+    .a-pwt .r .cv{width:18px;height:18px;margin-left:-4px}
+    .a-pwt .r .s{white-space:nowrap;font-family:"Geist Mono",var(--mono);font-size:15px;color:var(--t3)}
+    .a-pwt .r .d{width:9px;height:9px;border-radius:50%;background:var(--warn)}
+    .a-pwt .r1{animation:wtO 8s both}
+    .a-pwt .pane{position:absolute;left:350px;top:40px;width:260px;height:320px;box-sizing:border-box;border:1px solid var(--line-2);border-radius:12px;background:var(--bg1);overflow:hidden}
+    .a-pwt .top{display:flex;align-items:center;gap:8px;height:52px;padding:0 16px;border-bottom:1px solid var(--line);font-weight:500;white-space:nowrap}
+    .a-pwt .t2{color:var(--t2);font-weight:400;font-family:"Geist Mono",var(--mono);font-size:17px;opacity:0;animation:wtT 8s both}
+    .a-pwt .cell{display:flex;flex-direction:column;gap:12px;padding:22px 16px;opacity:.35;animation:wtC 8s both}
+    .a-pwt .cell i{display:block;height:12px;border-radius:4px;background:var(--bg3)}
+    .a-pwt .cell .h{width:60%}
+    .a-pwt .pt{position:absolute;left:282px;top:70px;width:22px;height:22px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 6px var(--line-2);opacity:0;animation:wtP 8s both}
+    @keyframes wtA{0%,18%{transform:none;color:var(--t3)}24%,100%{transform:rotate(90deg);color:var(--t1)}}
+    @keyframes wtR{0%,20%{max-height:0}34%,100%{max-height:160px}}
+    @keyframes wtO{0%,56%{background:transparent;color:var(--t2)}62%,100%{background:var(--bg3);color:var(--t1)}}
+    @keyframes wtT{0%,60%{opacity:0;transform:translateX(-8px)}68%,100%{opacity:1;transform:none}}
+    @keyframes wtC{0%,60%{opacity:.35}70%,100%{opacity:1}}
+    @keyframes wtP{0%,6%{opacity:0;transform:translate(30px,40px)}12%{opacity:1;transform:none}16%{transform:scale(.8)}20%{transform:none;opacity:1}30%{opacity:0}40%{opacity:0;transform:translate(-120px,48px)}48%{opacity:1;transform:translate(-120px,48px)}54%{transform:translate(-120px,48px) scale(.8)}58%{opacity:1;transform:translate(-120px,48px)}70%,100%{opacity:0;transform:translate(-120px,48px)}}
+    /* Plays once and stays on its last frame (the worktree open beside its project); with reduced motion it starts there. */
+    @media (prefers-reduced-motion:reduce){.a-pwt .ar,.a-pwt .rows,.a-pwt .r1,.a-pwt .t2,.a-pwt .cell,.a-pwt .pt{animation:none}.a-pwt .ar{transform:rotate(90deg)}.a-pwt .rows{max-height:160px}.a-pwt .r1{background:var(--bg3);color:var(--t1)}.a-pwt .t2{opacity:1}.a-pwt .cell{opacity:1}.a-pwt .pt{opacity:0}}
+  </style>
+</div>

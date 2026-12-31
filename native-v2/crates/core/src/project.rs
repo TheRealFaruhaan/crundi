@@ -43,7 +43,10 @@ pub struct Facts {
 /// run are what the caller has (the scheduled projects, the first run of this project and whether it needs you).
 pub fn facts(alias: &str, terminals: &[Value], services: &[Value], scheduled: bool, factory: Option<(&str, &str, bool)>) -> Facts {
     let k = alias.to_lowercase();
-    let mine: Vec<&Value> = terminals.iter().filter(|t| s(t, "project").to_lowercase() == k).collect();
+    // A project's entries keep its alias with their worktree beside it, so its worktrees' chats count on its dot
+    // (next-4.md E); a worktree's (its alias as `alias`) are the ones of that folder.
+    let ours = |t: &Value| s(t, "project").to_lowercase() == k || crate::worktrees::folder(t).to_lowercase() == k;
+    let mine: Vec<&Value> = terminals.iter().filter(|t| ours(t)).collect();
     let running: Vec<&&Value> = mine.iter().filter(|t| s(t, "status") == "running" && s(t, "kind") != "parked").collect();
     let has = |st: &str| running.iter().any(|t| s(t, "agentState") == st);
     let st = if has("needs-input") {
@@ -145,6 +148,17 @@ mod tests {
         assert_eq!(t(json!([{ "project": "web", "status": "running" }])), St::None);
         assert_eq!([St::Input, St::Waiting, St::Working, St::Running, St::Parked, St::None].map(dot), [Dot::Warn, Dot::Warn, Dot::OkLive, Dot::Ok, Dot::Parked, Dot::None]);
         assert_eq!(letters("crundi factory"), "CF");
+    }
+
+    /// next-4.md E: the project's own dot counts its worktrees' chats; a worktree's dot is its own.
+    #[test]
+    fn a_worktrees_chat_shows_on_its_project() {
+        let t = json!([{ "project": "crundi", "status": "running", "agentState": "needs-input", "worktree": { "alias": "crundi@login-page-3fa91c", "id": "login-page" } }, { "project": "crundi", "status": "running", "agentState": "idle" }]);
+        let t = t.as_array().unwrap();
+        assert_eq!(facts("crundi", t, &[], false, None).st, St::Input);
+        assert_eq!(facts("crundi@login-page-3fa91c", t, &[], false, None).st, St::Input);
+        assert_eq!(facts("crundi@other-000000", t, &[], false, None).st, St::None);
+        assert_eq!(facts("dhivo", t, &[], false, None).st, St::None);
     }
 
     #[test]

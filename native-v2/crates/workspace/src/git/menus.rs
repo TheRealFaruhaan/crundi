@@ -98,7 +98,9 @@ pub fn file(x: &File, n: &Now) -> Vec<Item> {
         vec![Some(if x.staged { it(IconName::Minus, "Unstage", Do::Unstage(one.clone())) } else { it(IconName::Plus, "Stage", Do::Stage(one.clone())) })],
         if n.collab { vec![] } else { vec![Some(history), Some(blame)] },
         vec![Some(copy)],
-        vec![(!n.collab && !x.staged).then(|| it(IconName::RotateCcw, "Discard…", Do::Discard(one)).danger())],
+        // Stash this file, of the part it stands in (`git-stash-parts`), before Discard….
+        vec![n.parts.then(|| it(IconName::Archive, "Stash this file", Do::StashPart { staged: x.staged, files: one.clone() }).off(n.stash_off())),
+            (!n.collab && !x.staged).then(|| it(IconName::RotateCcw, "Discard…", Do::Discard(one)).danger())],
     ])
 }
 
@@ -359,6 +361,47 @@ mod tests {
             let theirs = theirs.to_string().replace("/home/me/demo-fix", "../demo-fix").replace("Then tap", "Then Ctrl-click");
             assert_eq!(ours.to_string(), theirs, "{what}");
         }
+    }
+
+    #[test]
+    fn stash_this_file_per_section() {
+        let s = states();
+        fn labels(i: &[Item]) -> Vec<&str> { i.iter().map(|i| i.label.as_str()).collect() }
+        let find = |i: &[Item]| i.iter().find(|i| i.label == "Stash this file").map(|i| (i.act.clone(), i.off.clone(), i.sep));
+        let on = Now { parts: true, ..now_of(&s[0].0, s[0].1.as_ref()) };
+        for (status, staged) in [("modified", true), ("modified", false), ("untracked", false), ("deleted", true)] {
+            let f = File { file: "src/a.js".into(), status: status.into(), staged, ..Default::default() };
+            // Without the capability: exactly as today, nothing greyed.
+            assert_eq!(find(&file(&f, &now_of(&s[0].0, s[0].1.as_ref()))), None, "{status} {staged}");
+            let i = file(&f, &on);
+            assert_eq!(find(&i), Some((Do::StashPart { staged, files: vec!["src/a.js".into()] }, None, true)), "{status} {staged}: its section, a line over it");
+            let l = labels(&i);
+            let at = l.iter().position(|l| *l == "Stash this file").unwrap();
+            // The last group: Stash this file, then Discard… for a file not staged.
+            assert_eq!(&l[at..], if staged { &["Stash this file"][..] } else { &["Stash this file", "Discard…"][..] }, "{status} {staged}");
+        }
+        // A conflicted file has none.
+        let c = File { file: "x".into(), status: "conflicted".into(), ..Default::default() };
+        assert_eq!(find(&file(&c, &on)), None);
+        // Off, with the reason, where the plain Stash is off.
+        let f = File { file: "src/a.js".into(), status: "modified".into(), ..Default::default() };
+        let merging = Now { parts: true, ..now_of(&s[5].0, s[5].1.as_ref()) };
+        assert_eq!(find(&file(&f, &merging)).and_then(|x| x.1), Some("Finish the merge first".into()));
+        // Hidden, not off, for a collaborator and before the first commit (the web's rule, in Now::of).
+        let caps = crate::git::store::Caps { stash_parts: true, ..Default::default() };
+        let mut st = crate::git::store::GitStore::new("p");
+        st.caps = Some(caps);
+        st.list = Some(Rc::new(crate::git::store::Repos { rev: "1".into(), truncated: false, older: false, repos: vec![crate::git::store::Repo::read(&s[0].0), crate::git::store::Repo::read(&{ let mut u = s[4].0.clone(); u["repo"] = serde_json::json!("fresh"); u })] }));
+        let (here, fresh) = (st.list.as_ref().unwrap().repos[0].repo.clone(), st.list.as_ref().unwrap().repos[1].repo.clone());
+        assert!(Now::of(&st, &here).parts);
+        assert!(!Now::of(&st, &fresh).parts, "before the first commit");
+        st.collab = true;
+        assert!(!Now::of(&st, &here).parts, "a collaborator");
+        st.collab = false;
+        st.caps = Some(crate::git::store::Caps::default());
+        assert!(!Now::of(&st, &here).parts, "without the capability");
+        let busy = Now { busy: true, ..on.clone() };
+        assert_eq!(find(&file(&f, &busy)).and_then(|x| x.1), Some("Another git operation is running here".into()));
     }
 
     #[test]
