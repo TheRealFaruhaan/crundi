@@ -61,6 +61,17 @@ app has been run on one.
   `docs/privacy.html`; it is live once that file is on `main`).
 - The steps to a public release are in `PLAY_RELEASE.md`, beside this file.
 
+## Release notes, 1.1.6-dev.2 (en-US)
+
+Version code 80. Internal track, since 1.1.6-dev.1 (code 79). Server 1.21.12-dev.7 for worktrees; on an older one nothing extra shows.
+
+```
+<en-US>
+- Worktrees: see each project's git worktrees under it, open one with its own chats and terminals, make, merge back or remove it.
+- Git: stash only the staged part or only the rest.
+</en-US>
+```
+
 ## Release notes, 1.1.6-dev.1 (en-US)
 
 Version code 79. Internal track, since 1.1.5 (code 78). Server 1.21.12-dev.4.
