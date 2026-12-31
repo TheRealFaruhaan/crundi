@@ -30,7 +30,8 @@ jobs:
     runs-on: windows-latest
     # A job that hangs should die in minutes, not burn six hours of the
     # default. A test with an unbounded scan hung every Windows job here.
-    timeout-minutes: 25
+    # 19 to 30 minutes of real work: a slow runner ran out of 25 on 1.21.12-dev.7.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4

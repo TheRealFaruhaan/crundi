@@ -63,7 +63,7 @@ app has been run on one.
 
 ## Release notes, 1.1.6-dev.2 (en-US)
 
-Version code 80. Internal track, since 1.1.6-dev.1 (code 79). Server 1.21.12-dev.7 for worktrees; on an older one nothing extra shows.
+Version code 80. Internal track, since 1.1.6-dev.1 (code 79). Server 1.21.12-dev.8 for worktrees; on an older one nothing extra shows.
 
 ```
 <en-US>

@@ -44,7 +44,8 @@ jobs:
     runs-on: windows-latest
     # A job that hangs should die in minutes, not burn six hours of the
     # default. A test with an unbounded scan hung every Windows job here.
-    timeout-minutes: 25
+    # 19 to 30 minutes of real work: a slow runner ran out of 25 on 1.21.12-dev.7.
+    timeout-minutes: 45
     # The staging folder has no .npmrc: onnxruntime-node's CUDA download
     # (404s since 1.21.8-dev.8) is skipped here the same way (.npmrc, docker).
     env:
@@ -150,7 +151,7 @@ jobs:
     runs-on: ubuntu-24.04
     # A job that hangs should die in minutes, not burn six hours of the
     # default. A test with an unbounded scan hung every Windows job here.
-    timeout-minutes: 50   # the full check with the real-Chrome UI suites takes ~30 min here
+    timeout-minutes: 75   # the full check with the real-Chrome UI suites takes 30 to 45 min here
     # The staging folder has no .npmrc: onnxruntime-node's CUDA download
     # (404s since 1.21.8-dev.8) is skipped here the same way (.npmrc, docker).
     env:

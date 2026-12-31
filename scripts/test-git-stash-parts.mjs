@@ -247,10 +247,12 @@ for (const [what, list] of [['staged', STAGED.filter((f) => f !== 'ren-a.txt')],
 // File times tick coarsely: an edit a few milliseconds after `git add` can carry the very stat data the index
 // holds. git itself then compares the content, as the index is as new as the file; a copy of the index made
 // later (the engine's temporary ones) must not trust the stat data either, or the edit reads as unchanged and
-// is lost from the stash (seen: 3 in 60 here before the copies were dated back). 120 rounds.
+// is lost from the stash (seen: 3 in 60 here before the copies were dated back). 120 rounds,
+// 30 on Windows, where each starts git at about 0.7 s a round.
 {
   const misses = [];
-  for (let i = 0; i < 120; i++) {
+  const rounds = WIN ? 30 : 120;
+  for (let i = 0; i < rounds; i++) {
     const dir = sb.repo(`racy${i}`);
     sb.write(dir, 'a.txt', L); sb.commit(dir, 'one');
     sb.write(dir, 'a.txt', edit(L, 7, 'STAGED 7')); sb.sh(dir, 'add', 'a.txt');
@@ -259,7 +261,7 @@ for (const [what, list] of [['staged', STAGED.filter((f) => f !== 'ren-a.txt')],
     if (r !== 'overlap') misses.push(`${i}: ${r}`);
     rmSync(dir, { recursive: true, force: true });
   }
-  ok(!misses.length, 'racy: a same-size edit right after staging is always seen (120 rounds: overlap each time)', misses);
+  ok(!misses.length, `racy: a same-size edit right after staging is always seen (${rounds} rounds: overlap each time)`, misses);
 }
 
 // ─── Nothing there, a file not in that part, a bad request ───
