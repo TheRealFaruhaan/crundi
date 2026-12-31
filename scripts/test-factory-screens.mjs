@@ -640,9 +640,11 @@ if (noBrowser) {
     key = 'fac-live';
     o = await H({ type: 'browserOpen', key, url: base + '/', width: 1920, height: 1000, dpr: 1 });
     r = await evalJs(key, settle + `
-      const t = document.querySelector('.fac-rlist [data-ds-since]'); const a = t && t.textContent;
-      await new Promise((r) => setTimeout(r, 1300));
-      return { a, b: t && t.textContent };
+      // Read again each time (a redraw replaces the row), and with room for a busy machine: the tick is once a second.
+      const now = () => (document.querySelector('.fac-rlist [data-ds-since]') || {}).textContent;
+      const a = now(); let b = a;
+      for (const t0 = Date.now(); b === a && Date.now() - t0 < 8000;) { await new Promise((r) => setTimeout(r, 100)); b = now(); }
+      return { a, b };
     `);
     ok(r.a && r.b && r.a !== r.b, 'a running run\'s time moves on the shared tick', JSON.stringify(r));
 

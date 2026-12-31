@@ -149,7 +149,13 @@ if (!headless.isSupported()) {
         if (b.action === 'worker-storage-clean') return answer({ ok: true, started: true, clean: { req: 'c' + S.calls.length, state: 'running', startedAt: new Date().toISOString(), endedAt: null, error: '', results: [], freed: 0, asked: { copies: b.copies || [], confirm: b.confirm || [] } }, ending: [] });
         if (b.action === 'jobs') return answer({ ok: true, jobs: b.id === 'w-studio' ? [{ job: 'j1', command: 'cargo build --release -j4', project: 'crundi', branch: 'dev', commit: '469a68b5aa', source: 'chat', state: 'done', running: false, exitCode: 0, durationMs: 412000, createdAt: new Date(fx.now - 3600000).toISOString(), artifacts: { count: 2, bytes: 48234567 } }] : [] });
         if (b.action === 'history') return answer({ ok: true, history: [{ at: '2026-12-20T10:00:00.000Z', type: 'joined' }, { at: '2026-12-22T08:00:00.000Z', type: 'renamed', by: 'owner', to: 'Studio PC' }] });
-        if (b.action === 'code') return answer({ ok: true, code: 'P4XR-7KQM', expiresAt: new Date(Date.now() + 600000).toISOString() });
+        if (b.action === 'code') {
+          // Listed as waiting too, as the server does: a code that is not on the list counts as used, and the page
+          // takes it away (it did here, when a millisecond passed between the answer and the next read).
+          const made = { code: 'P4XR-7KQM', expiresAt: new Date(Date.now() + 600000).toISOString() };
+          S.list = Object.assign({}, S.list, { codes: (S.list.codes || []).filter((c) => c.code !== made.code).concat(made) });
+          return answer(Object.assign({ ok: true }, made));
+        }
         return answer({ ok: true });
       };
       document.getElementById('host').textContent = '';
