@@ -21,6 +21,7 @@ The redesign shipped in 1.21.11 (25 Dec), so stages A and B below are history. T
 | 6 | **Cru on the PC: the server prototype** | `d76f448fbe910de2` | No PC parts. A project has one factory run at a time, so it follows 5; its shadow mode can go on during 7. It needs days of real events before it says anything |
 | 7 | **PC client groundwork** | Sizes into the theme `8417275faebae7c4`, the gpui-fast test build (first step of Code mode) `213459f36bbbe27a`, the GPUI upgrade `f3d131d5b65a17ed` | One decision, not two: Code mode moves the client to gpui-fast, the upgrade card to upstream GPUI, and an app can hold only one. The test build decides which |
 | 8 | **Code mode** | `e4e9085481553e05` | Needs 7 |
+| 8b | **Device drawer**: an Android phone, emulator or iOS simulator live in the PC client (`docs/device-drawer.md`) | `2e9268ef7c941bb0`; its network tools `961be8abedffbc83`, optional and later | After Code mode (owner, 2 Jan). Starts with a test of live video in the client. iOS waits for a PC client on the Mac |
 | 9 | **Cru on the PC: the build** | `6d8e4d963982194c` | Needs the prototype's results; pointing inside the editor needs 8 |
 | Any | **Android tablet: Cru over dialogs** | `6d2c3794308da35e` | Reaches every dialog in the app, for tablets only. Fits any Android work after round 2 |
 
